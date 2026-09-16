@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 import subprocess
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
@@ -667,7 +668,8 @@ def _parallel_artifact_routine() -> RoutineConfig:
     )
 
 
-def _init_repo(path: Path) -> None:
+def _create_repo(path: Path) -> None:
+    """Create the one immutable repository template for this test module."""
     path.mkdir()
     (path / "README.md").write_text("# tmp repo\n")
     subprocess.run(["git", "init"], cwd=path, check=True, capture_output=True, text=True)
@@ -689,6 +691,47 @@ def _init_repo(path: Path) -> None:
         check=True,
         capture_output=True,
         text=True,
+    )
+
+
+def _init_repo(path: Path) -> None:
+    """Create an independent repository for integration modules importing this helper."""
+    _create_repo(path)
+
+
+@pytest.fixture(scope="module")
+def runner_repo_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One read-only Git seed, copied into each independently-owned test repo."""
+    template = tmp_path_factory.mktemp("graph_runner_e2e_repo") / "repo"
+    _create_repo(template)
+    return template
+
+
+def _copy_repo(template: Path, path: Path) -> None:
+    """Create an isolated working repository without repeating Git setup."""
+    shutil.copytree(template, path)
+
+
+def test_runner_repo_template_copies_are_isolated(
+    tmp_path: Path,
+    runner_repo_template: Path,
+) -> None:
+    """A test's Git mutation must never flow back into the shared seed."""
+    repo = tmp_path / "isolated-repo"
+    _copy_repo(runner_repo_template, repo)
+
+    (repo / "README.md").write_text("# changed\n")
+
+    assert (runner_repo_template / "README.md").read_text() == "# tmp repo\n"
+    assert (
+        subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=runner_repo_template,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        == ""
     )
 
 
@@ -761,10 +804,11 @@ async def _schedule_dispatch_and_wait(
 async def test_graph_runner_builder_verifier_pass_accepts_task(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     _, session_factory = file_db
     repo = tmp_path / "repo-pass"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     clock = FixedClock()
     ids = SequentialIds()
     run_id = "graph-runner-pass"
@@ -842,11 +886,12 @@ async def test_graph_runner_builder_verifier_pass_accepts_task(
 async def test_duplicate_runner_callback_reads_back_finalized_acknowledgement(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     """A retained production callback reports temporal truth across finalization."""
     _, session_factory = file_db
     repo = tmp_path / "repo-submit-ack-readback"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     clock = FixedClock()
     ids = SequentialIds()
     run_id = "graph-runner-submit-ack-readback"
@@ -895,10 +940,11 @@ async def test_duplicate_runner_callback_reads_back_finalized_acknowledgement(
 async def test_parallel_worker_start_acknowledgements_retry_stale_positions(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     _, session_factory = file_db
     repo = tmp_path / "repo-parallel-start"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     clock = FixedClock()
     ids = SequentialIds()
     run_id = "graph-runner-parallel-start"
@@ -941,10 +987,11 @@ async def test_parallel_worker_start_acknowledgements_retry_stale_positions(
 async def test_graph_runner_verifier_fail_needs_revision(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     _, session_factory = file_db
     repo = tmp_path / "repo-fail"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     clock = FixedClock()
     ids = SequentialIds()
     run_id = "graph-runner-fail"
@@ -972,10 +1019,11 @@ async def test_graph_runner_verifier_fail_needs_revision(
 async def test_graph_runner_restart_reattaches_running_builder(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     engine, session_factory = file_db
     repo = tmp_path / "repo-reattach"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     clock = FixedClock()
     ids = SequentialIds()
     run_id = "graph-runner-reattach"
@@ -1076,10 +1124,11 @@ async def test_graph_runner_restart_reattaches_running_builder(
 async def test_graph_runner_restart_marks_missing_builder_dead_and_redispatches(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     _, session_factory = file_db
     repo = tmp_path / "repo-dead"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     clock = FixedClock()
     ids = SequentialIds()
     run_id = "graph-runner-dead"
@@ -1155,11 +1204,12 @@ async def test_graph_runner_restart_marks_missing_builder_dead_and_redispatches(
 async def test_reconcile_runtime_preserves_currently_redispatched_agent(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     """Recovery must not quiesce work it just dispatched on the new executor."""
     _, session_factory = file_db
     repo = tmp_path / "repo-current-redispatch"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     clock = FixedClock()
     ids = SequentialIds()
     run_id = "graph-current-redispatch"
@@ -1206,11 +1256,12 @@ async def test_reconcile_runtime_preserves_currently_redispatched_agent(
 async def test_runner_refusal_quiesces_mutating_owner_before_recovery(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     """Recovery cannot restore while a refused live owner can still mutate."""
     _, session_factory = file_db
     repo = tmp_path / "repo-refusal-quiescence"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     clock = FixedClock()
     ids = SequentialIds()
     run_id = "graph-runner-refusal-quiescence"
@@ -1298,10 +1349,11 @@ async def test_runner_refusal_quiesces_mutating_owner_before_recovery(
 async def test_reconcile_runtime_skips_lease_already_recovered_by_another_driver(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     _, session_factory = file_db
     repo = tmp_path / "repo-reconcile-stale"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     clock = FixedClock()
     ids = SequentialIds()
     run_id = "graph-runner-reconcile-stale"
@@ -1360,10 +1412,11 @@ async def test_reconcile_runtime_skips_lease_already_recovered_by_another_driver
 async def test_graph_runner_exception_requests_recovery_before_retry(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     _, session_factory = file_db
     repo = tmp_path / "repo-raise"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     (repo / "unrelated-dirt.txt").write_text("preserve me\n")
     clock = FixedClock()
     ids = SequentialIds()
@@ -1489,11 +1542,12 @@ async def test_graph_runner_exception_requests_recovery_before_retry(
 async def test_managed_runner_transport_failure_persists_before_recovery(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     """A sanitized Codex transport error remains visible after recovery begins."""
     _, session_factory = file_db
     repo = tmp_path / "repo-transport-failure"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     clock = FixedClock()
     ids = SequentialIds()
     run_id = "graph-runner-transport-failure"
@@ -1544,11 +1598,12 @@ async def test_managed_runner_transport_failure_persists_before_recovery(
 async def test_cache_descendants_are_opaque_to_tiny_byte_budget_across_restart(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     """Cache contents stay opaque while the compiled byte budget survives replay."""
     _, session_factory = file_db
     repo = tmp_path / "repo-cache-budget"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     exclude = repo / ".git" / "info" / "exclude"
     exclude.write_text(f"{exclude.read_text(encoding='utf-8')}node_modules/\n", encoding="utf-8")
     clock = FixedClock()
@@ -1648,10 +1703,11 @@ async def test_cache_descendants_are_opaque_to_tiny_byte_budget_across_restart(
 async def test_prebaseline_cache_descendants_are_opaque_to_tiny_entry_budget(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     _, session_factory = file_db
     repo = tmp_path / "repo-prebaseline-cache-budget"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     exclude = repo / ".git" / "info" / "exclude"
     exclude.write_text(
         f"{exclude.read_text(encoding='utf-8')}ui/node_modules/\n",
@@ -1750,10 +1806,11 @@ async def test_prebaseline_cache_descendants_are_opaque_to_tiny_entry_budget(
 async def test_graph_runner_unsuccessful_result_recovers_staged_submission_before_retry(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     _, session_factory = file_db
     repo = tmp_path / "repo-unsuccessful-result"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     (repo / "unrelated-dirt.txt").write_text("preserve me\n")
     clock = FixedClock()
     ids = SequentialIds()
@@ -1897,13 +1954,14 @@ async def test_graph_runner_unsuccessful_result_recovers_staged_submission_befor
 
 
 @pytest.mark.asyncio
-async def test_normal_return_after_gate_rejection_preserves_candidate_failure(
+async def test_normal_return_after_gate_rejection_preserves_candidate_failure_without_retry(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     _, session_factory = file_db
     repo = tmp_path / "repo-rejected-submit"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     (repo / "README.md").write_text("ready\n")
     config_dir = repo / ".task-world"
     config_dir.mkdir()
@@ -1962,9 +2020,23 @@ async def test_normal_return_after_gate_rejection_preserves_candidate_failure(
     assert before.recovery_snapshot_ref is not None
 
     await dispatcher.dispatch_pending(run_id=run_id, allowed_kinds=frozenset({"runner_recovery"}))
-    after = execution_attempts_view(await controller.read_projection(run_id))[execution_id]
+    recovered_projection = await controller.read_projection(run_id)
+    after = execution_attempts_view(recovered_projection)[execution_id]
     assert after.recovery_reason == "candidate_check_failed"
-    assert after.retry_scheduled is True
+    # The submission gate rejected before it could stage an exact candidate
+    # identity.  A retry would invent corrective authority without a retained
+    # candidate input, so recovery keeps the rejection inspectable and fails
+    # the worker rather than scheduling another model execution.
+    assert after.retry_scheduled is False
+    assert node_states_view(recovered_projection)["worker-step-1-task-1"] == "failed"
+    assert any(
+        event.event_type == "node_state_changed"
+        and event.payload.get("node_id") == "worker-step-1-task-1"
+        and event.payload.get("trigger") == "semantic_correction_not_authorized"
+        and event.payload.get("reason")
+        == "candidate correction requires the staged candidate input"
+        for event in await _read_events(session_factory, run_id)
+    )
     assert not any(
         event.event_type == "cleanup_requested"
         and event.payload.get("snapshot_role") == "recovery"
@@ -1977,10 +2049,11 @@ async def test_normal_return_after_gate_rejection_preserves_candidate_failure(
 async def test_graph_runner_success_without_submit_requests_managed_recovery_before_retry(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     _, session_factory = file_db
     repo = tmp_path / "repo-no-submit"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     (repo / "unrelated-dirt.txt").write_text("preserve me\n")
     clock = FixedClock()
     ids = SequentialIds()
@@ -2157,10 +2230,11 @@ async def test_graph_runner_success_without_submit_requests_managed_recovery_bef
 async def test_graph_runner_boundary_mismatch_recovers_without_publishing_staged_submission(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     _, session_factory = file_db
     repo = tmp_path / "repo-boundary-mismatch"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     (repo / "unrelated-dirt.txt").write_text("preserve me\n")
     clock = FixedClock()
     ids = SequentialIds()
@@ -2302,10 +2376,11 @@ async def test_graph_runner_boundary_mismatch_recovers_without_publishing_staged
 async def test_restart_recovers_cache_root_whose_ignore_kind_changed(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     _, session_factory = file_db
     repo = tmp_path / "repo-cache-transition"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     (repo / ".gitignore").write_text("custom-cache/\n")
     subprocess.run(
         ["git", "add", ".gitignore"], cwd=repo, check=True, capture_output=True, text=True
@@ -2462,10 +2537,11 @@ async def test_restart_recovers_cache_root_whose_ignore_kind_changed(
 async def test_graph_runner_restart_recovers_orphaned_staged_submission_before_unobserved_failure(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     _, session_factory = file_db
     repo = tmp_path / "repo-submit-failure"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     (repo / "unrelated-dirt.txt").write_text("preserve me\n")
     clock = FixedClock()
     ids = SequentialIds()
@@ -2622,13 +2698,14 @@ async def test_graph_runner_restart_recovers_orphaned_staged_submission_before_u
 async def _exercise_completion_witness_restart(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
     *,
     ref_fault: str,
 ) -> None:
     """A restart accepts only the exact Git refs recorded by the witness."""
     _, session_factory = file_db
     repo = tmp_path / f"repo-witness-{ref_fault}"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     clock = FixedClock()
     ids = SequentialIds()
     run_id = f"graph-runner-witness-{ref_fault}"
@@ -2675,7 +2752,9 @@ async def _exercise_completion_witness_restart(
                 text=True,
             )
 
-        restarted_controller = GraphController(session_factory, clock, SequentialIds(start=1000), auto_dispatch=False)
+        restarted_controller = GraphController(
+            session_factory, clock, SequentialIds(start=1000), auto_dispatch=False
+        )
         restarted_executor = GraphDispatchExecutor(
             session_factory,
             restarted_controller,
@@ -2685,7 +2764,9 @@ async def _exercise_completion_witness_restart(
         )
         restarted_dispatcher = OutboxDispatcher(session_factory, restarted_executor, clock)
         report = await recover(session_factory, restarted_dispatcher, run_id=run_id)
-        await reconcile_runtime(restarted_controller, restarted_executor, report, restarted_dispatcher)
+        await reconcile_runtime(
+            restarted_controller, restarted_executor, report, restarted_dispatcher
+        )
         events = await _read_events(session_factory, run_id)
         finalized = [event for event in events if event.event_type == "runner_execution_finalized"]
         recoveries = [event for event in events if event.event_type == "runner_recovery_requested"]
@@ -2702,26 +2783,35 @@ async def _exercise_completion_witness_restart(
 
 @pytest.mark.asyncio
 async def test_restart_finalizes_exact_durable_completion_witness_once(
-    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
-    await _exercise_completion_witness_restart(file_db, tmp_path, ref_fault="none")
+    await _exercise_completion_witness_restart(
+        file_db, tmp_path, runner_repo_template, ref_fault="none"
+    )
 
 
 @pytest.mark.asyncio
 async def test_restart_rejects_altered_staged_completion_witness_ref(
-    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
-    await _exercise_completion_witness_restart(file_db, tmp_path, ref_fault="altered_staged")
+    await _exercise_completion_witness_restart(
+        file_db, tmp_path, runner_repo_template, ref_fault="altered_staged"
+    )
 
 
 @pytest.mark.asyncio
 async def test_graph_runner_corrupt_staged_callback_artifact_requests_managed_recovery(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     _, session_factory = file_db
     repo = tmp_path / "repo-staged-callback-corrupt"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     (repo / "unrelated-dirt.txt").write_text("preserve me\n")
     clock = FixedClock()
     ids = SequentialIds()
@@ -2836,11 +2926,12 @@ async def test_graph_runner_corrupt_staged_callback_artifact_requests_managed_re
 async def test_graph_runner_restart_orphaned_staged_submission_exhausts_original_retry_limit(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     """Restart recovery retains the compiled retry limit, rather than defaulting unlimited."""
     _, session_factory = file_db
     repo = tmp_path / "repo-staged-exhausted"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     clock = FixedClock()
     ids = SequentialIds()
     run_id = "graph-runner-staged-exhausted"
@@ -2935,10 +3026,11 @@ async def test_graph_runner_restart_orphaned_staged_submission_exhausts_original
 async def test_graph_runner_rejects_stale_generation_callback_through_stack(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     _, session_factory = file_db
     repo = tmp_path / "repo-stale"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     clock = FixedClock()
     ids = SequentialIds()
     run_id = "graph-runner-stale"
@@ -2989,10 +3081,11 @@ async def test_graph_runner_rejects_stale_generation_callback_through_stack(
 async def test_graph_dispatch_requires_base_snapshot_id_without_inventing_identity(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     _, session_factory = file_db
     repo = tmp_path / "repo-missing-snapshot"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     clock = FixedClock()
     ids = SequentialIds()
     run_id = "graph-runner-missing-snapshot"
@@ -3041,10 +3134,11 @@ async def test_graph_dispatch_requires_base_snapshot_id_without_inventing_identi
 async def test_graph_dispatch_carries_projection_base_snapshot_id_to_callback(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
+    runner_repo_template: Path,
 ) -> None:
     _, session_factory = file_db
     repo = tmp_path / "repo-custom-snapshot"
-    _init_repo(repo)
+    _copy_repo(runner_repo_template, repo)
     clock = FixedClock()
     ids = SequentialIds()
     run_id = "graph-runner-custom-snapshot"

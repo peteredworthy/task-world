@@ -923,7 +923,6 @@ class _Compiler:
                 "role": "verifier",
                 "task_region_id": task_region_id,
                 "attempt_number": 1,
-                "candidate_id": candidate_id,
                 "base_snapshot_selection": "candidate_under_test",
                 "execution_id": f"exec-{verifier_id}-1",
                 "max_attempts": task.retry.max_attempts,
@@ -936,11 +935,17 @@ class _Compiler:
                 },
                 "inputs": [
                     {
+                        "port": "routine_snapshot",
+                        "direction": "input",
+                        "schema": "RoutineSnapshot",
+                        "required": True,
+                    },
+                    {
                         "port": "candidate_under_test",
                         "direction": "input",
                         "schema": "ImplementationCandidate",
                         "required": True,
-                    }
+                    },
                 ],
                 "outputs": [
                     {

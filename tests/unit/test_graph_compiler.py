@@ -353,6 +353,25 @@ def test_verifier_rubric_maps_to_verifier_node() -> None:
     projection = _project(events)
 
     assert node_kinds_view(projection)["verifier-s-01-t-01"] == "verifier"
+    verifier = _node_event(events, "verifier-s-01-t-01").payload
+    assert "candidate_id" not in verifier
+    assert verifier["inputs"] == [
+        {
+            "port": "routine_snapshot",
+            "direction": "input",
+            "schema": "RoutineSnapshot",
+            "required": True,
+        },
+        {
+            "port": "candidate_under_test",
+            "direction": "input",
+            "schema": "ImplementationCandidate",
+            "required": True,
+        },
+    ]
+    assert input_bindings_view(projection)["verifier-s-01-t-01"]["routine_snapshot"].record_ids == [
+        "routine-snapshot-record"
+    ]
     assert any(
         edge.from_node_id == "worker-s-01-t-01"
         and edge.to_node_id == "verifier-s-01-t-01"

@@ -520,8 +520,18 @@ def check_http_health(url: str, *, timeout_seconds: float) -> HealthcheckResult:
     return HealthcheckResult(healthy=False, detail=f"HTTP {status}")
 
 
-def reclaim_stale_child(state: SupervisorState, *, grace_seconds: float) -> StaleChildReclaimResult:
-    """Safely terminate a verified child process group left by a dead supervisor."""
+def reclaim_stale_child(
+    state: SupervisorState,
+    *,
+    grace_seconds: float,
+    _monotonic: Callable[[], float] = time.monotonic,
+    _sleep: Callable[[float], None] = time.sleep,
+) -> StaleChildReclaimResult:
+    """Safely terminate a verified child process group left by a dead supervisor.
+
+    The private timing seams keep deadline behavior deterministic in tests while
+    production continues to use the operating system's monotonic clock and sleep.
+    """
     if state.child_pid is None:
         return StaleChildReclaimResult(
             outcome="refused",
@@ -600,10 +610,10 @@ def reclaim_stale_child(state: SupervisorState, *, grace_seconds: float) -> Stal
         )
 
     try:
-        deadline = time.monotonic() + grace_seconds
-        while _live_process_group_members(process_group_id) and time.monotonic() < deadline:
+        deadline = _monotonic() + grace_seconds
+        while _live_process_group_members(process_group_id) and _monotonic() < deadline:
             _reap_child_if_owned(state.child_pid)
-            time.sleep(0.05)
+            _sleep(0.05)
         _reap_child_if_owned(state.child_pid)
         graceful_survivors = _live_process_group_members(process_group_id)
     except ProcessGroupInspectionError as exc:
@@ -675,10 +685,10 @@ def reclaim_stale_child(state: SupervisorState, *, grace_seconds: float) -> Stal
         )
 
     try:
-        kill_deadline = time.monotonic() + max(1.0, grace_seconds)
-        while _live_process_group_members(process_group_id) and time.monotonic() < kill_deadline:
+        kill_deadline = _monotonic() + max(1.0, grace_seconds)
+        while _live_process_group_members(process_group_id) and _monotonic() < kill_deadline:
             _reap_child_if_owned(state.child_pid)
-            time.sleep(0.05)
+            _sleep(0.05)
         _reap_child_if_owned(state.child_pid)
         survivors = _live_process_group_members(process_group_id)
     except ProcessGroupInspectionError as exc:
@@ -711,8 +721,14 @@ def reclaim_stale_collector(
     *,
     grace_seconds: float,
     inspect_identity: Callable[[int], ProcessIdentityInspection] = inspect_process_identity,
+    _monotonic: Callable[[], float] = time.monotonic,
+    _sleep: Callable[[float], None] = time.sleep,
 ) -> StaleChildReclaimResult:
-    """Terminate an orphaned collector PID without signaling its shared process group."""
+    """Terminate an orphaned collector PID without signaling its shared process group.
+
+    The private timing seams keep deadline behavior deterministic in tests while
+    production continues to use the operating system's monotonic clock and sleep.
+    """
     if state.collector_pid is None:
         return StaleChildReclaimResult(
             outcome="not_running",
@@ -800,8 +816,8 @@ def reclaim_stale_collector(
             process_group_id=state.collector_process_group_id,
             detail="verified stale collector exited before SIGTERM was delivered",
         )
-    deadline = time.monotonic() + grace_seconds
-    while time.monotonic() < deadline:
+    deadline = _monotonic() + grace_seconds
+    while _monotonic() < deadline:
         try:
             observed_identity, observed_detail = inspect_expected(
                 before_signal="while awaiting SIGTERM"
@@ -810,7 +826,7 @@ def reclaim_stale_collector(
             # Kernel identity reads can be unavailable during process exit.
             # Keep observing within the existing deadline without signaling or
             # claiming exit. Escalation still requires a fresh full identity.
-            time.sleep(0.05)
+            _sleep(0.05)
             continue
         except ProcessGroupInspectionError as exc:
             return StaleChildReclaimResult(
@@ -830,7 +846,7 @@ def reclaim_stale_collector(
                     f"verified stale collector exited after SIGTERM; {detail}; {observed_detail}"
                 ),
             )
-        time.sleep(0.05)
+        _sleep(0.05)
     try:
         kill_identity, kill_detail = inspect_expected(before_signal="immediately before SIGKILL")
     except ProcessGroupInspectionError as exc:
@@ -859,14 +875,14 @@ def reclaim_stale_collector(
             signal_number=signal.SIGTERM,
             detail="verified stale collector exited before SIGKILL was delivered",
         )
-    kill_deadline = time.monotonic() + max(1.0, grace_seconds)
-    while time.monotonic() < kill_deadline:
+    kill_deadline = _monotonic() + max(1.0, grace_seconds)
+    while _monotonic() < kill_deadline:
         try:
             observed_identity, observed_detail = inspect_expected(
                 before_signal="while awaiting SIGKILL"
             )
         except ProcessIdentityUnavailableError:
-            time.sleep(0.05)
+            _sleep(0.05)
             continue
         except ProcessGroupInspectionError as exc:
             return StaleChildReclaimResult(
@@ -884,7 +900,7 @@ def reclaim_stale_collector(
                 signal_number=signal.SIGKILL,
                 detail=(f"verified stale collector required SIGKILL; {detail}; {observed_detail}"),
             )
-        time.sleep(0.05)
+        _sleep(0.05)
     return StaleChildReclaimResult(
         outcome="failed",
         child_pid=state.collector_pid,

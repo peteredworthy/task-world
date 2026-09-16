@@ -399,11 +399,37 @@ async def _exercise_runtime_check_verifier(
         assert judgment.value.semantic_role == "verification_judgment"
         assert receipt.record_id in judgment.value.source_record_ids
     else:
+        # A post-answer worktree mutation is detected by the common terminal
+        # finalization fence.  The exact decision domain is irrelevant once an
+        # answer has been durably staged: no verifier-owned record or graph
+        # expansion may become visible.  Keep this assertion here rather than
+        # repeating a complete discovery -> plan -> verifier lifecycle solely
+        # to exercise the same shared boundary.
+        verifier_output_types = {
+            record.record_type
+            for record in output_record_payloads_view(final).values()
+            if record.producer_node_id == "planner-plan"
+        }
+        assert not verifier_output_types.intersection(
+            {"decision_answer", "semantic_artifact", "verification_report"}
+        )
         assert not any(
             record.record_type == "semantic_artifact"
             and getattr(record.value, "semantic_role", None) == "verification_judgment"
             for record in output_record_payloads_view(final).values()
         )
+        if mutate_after_answer:
+            assert any(
+                event.event_type == "runner_recovery_requested"
+                and event.payload.get("execution_id")
+                == verifier_runner.execution_context.execution_id
+                for event in verifier_events
+            )
+            assert not any(
+                event.event_type == "graph_patch_accepted"
+                and event.payload.get("proposed_by_node_id") == "planner-plan"
+                for event in verifier_events
+            )
     assert verifier_runner.execution_context is not None
     assert f'"status": "{receipt.value.status}"' in verifier_runner.execution_context.prompt
     assert "runtime-check-ran" in verifier_runner.execution_context.prompt
@@ -588,9 +614,7 @@ def _ordered_rejected_amendment_seed_events(
         if event.event_type == "input_bound":
             record_ids = cast(list[str], payload["record_ids"])
             payload["bound_at_position"] = position
-            payload["record_bound_positions"] = {
-                record_id: position for record_id in record_ids
-            }
+            payload["record_bound_positions"] = {record_id: position for record_id in record_ids}
         positioned.append(event.model_copy(update={"position": position, "payload": payload}))
     return positioned, gap_id
 
@@ -1533,7 +1557,9 @@ async def _exercise_decision_dispatch_authority_revision(
     )
     dispatch_item = next(item for item in scheduled.outbox_items if item.kind == "agent_dispatch")
     projection = await controller.read_projection(run_id)
-    lease = next(item for item in leases_view(projection).values() if item.node_id == "planner-plan")
+    lease = next(
+        item for item in leases_view(projection).values() if item.node_id == "planner-plan"
+    )
     assert lease.execution_id is not None
 
     async def revise_authority(_context: ExecutionContext) -> None:
@@ -1612,9 +1638,7 @@ async def test_initial_discovery_rejects_bound_requirement_revision(
     await _exercise_decision_dispatch_authority_revision(
         tmp_path,
         run_id="initial-bound-authority",
-        source_events=_events_for_runner(
-            _durable_initial_events(), AgentRunnerType.CODEX_SERVER
-        ),
+        source_events=_events_for_runner(_durable_initial_events(), AgentRunnerType.CODEX_SERVER),
         arguments={
             "outputs": {
                 "decision": {
@@ -1638,9 +1662,7 @@ async def test_initial_discovery_accepts_unrelated_requirement_revision(
     await _exercise_decision_dispatch_authority_revision(
         tmp_path,
         run_id="initial-unrelated-authority",
-        source_events=_events_for_runner(
-            _durable_initial_events(), AgentRunnerType.CODEX_SERVER
-        ),
+        source_events=_events_for_runner(_durable_initial_events(), AgentRunnerType.CODEX_SERVER),
         arguments={
             "outputs": {
                 "decision": {
@@ -2415,7 +2437,6 @@ class _WorkResultRunner:
             await self._codex.cancel()
 
 
-
 async def _dispatch_named_decision_node(
     *,
     controller: GraphController,
@@ -2611,7 +2632,6 @@ async def _exercise_initial_discovery_brief(
     tmp_path: Path,
     *,
     verifier_grade: str,
-    mutate_after_answer: bool,
 ) -> None:
     worktree = tmp_path / "initial-worktree"
     _init_repo(worktree)
@@ -2626,9 +2646,7 @@ async def _exercise_initial_discovery_brief(
     )
     run_id = "initial-decision-product"
     registry = GraphMcpExecutionRegistry()
-    raw_seed_events = _events_for_runner(
-        _durable_initial_events(), AgentRunnerType.CODEX_SERVER
-    )
+    raw_seed_events = _events_for_runner(_durable_initial_events(), AgentRunnerType.CODEX_SERVER)
     seed_events = [
         event.model_copy(
             update={
@@ -2904,7 +2922,6 @@ async def _exercise_initial_discovery_brief(
     verifier_runner = _PlanVerifierRunner(
         verifier_grade,
         AgentRunnerType.CODEX_SERVER,
-        mutate_path_after_submit=worktree / "README.md" if mutate_after_answer else None,
     )
 
     def build_verifier_runner(
@@ -2940,24 +2957,10 @@ async def _exercise_initial_discovery_brief(
     ]
     async with sessions() as session:
         verifier_diagnostic_events = await GraphEventStore(session).read_run(run_id)
-    expected_report_count = 0 if mutate_after_answer else 1
-    assert len(reports) == expected_report_count, " | ".join(
+    assert len(reports) == 1, " | ".join(
         f"{event.event_type}:{event.payload.get('reason')}:{event.payload.get('error_detail')}"
         for event in verifier_diagnostic_events[-30:]
     )
-    if mutate_after_answer:
-        assert any(
-            event.event_type == "runner_recovery_requested"
-            and event.payload.get("execution_id") == verifier_lease.execution_id
-            for event in verifier_diagnostic_events
-        )
-        assert not any(
-            event.event_type == "graph_patch_accepted"
-            and event.payload.get("proposed_by_node_id") == verifier_id
-            for event in verifier_diagnostic_events
-        )
-        await engine.dispose()
-        return
     if verifier_grade == "F":
         assert reports[0].outcome == "failed"
         assert node_states_view(verified)[successor_id] == "planned"
@@ -3006,9 +3009,7 @@ async def _exercise_initial_discovery_brief(
     )
     successor_projection = await controller.read_projection(run_id)
     successor_lease = next(
-        item
-        for item in leases_view(successor_projection).values()
-        if item.node_id == successor_id
+        item for item in leases_view(successor_projection).values() if item.node_id == successor_id
     )
     assert successor_lease.execution_id is not None
     successor_runner = _DecisionRunner(
@@ -3056,9 +3057,7 @@ async def _exercise_initial_discovery_brief(
     assert successor_answers[0].value.family == "batch_decision"
     assert node_states_view(joined)[successor_id] == "completed"
     assert not any(lease.state == "active" for lease in leases_view(joined).values())
-    assert all(
-        attempt.state == "finalized" for attempt in execution_attempts_view(joined).values()
-    )
+    assert all(attempt.state == "finalized" for attempt in execution_attempts_view(joined).values())
     assert successor_runner.execution_context is not None
     assert successor_runner.execution_context.execution_id not in {
         runner.execution_context.execution_id,
@@ -3079,7 +3078,6 @@ async def test_initial_discovery_brief_runs_through_production_dispatch_and_fina
     await _exercise_initial_discovery_brief(
         tmp_path,
         verifier_grade="A",
-        mutate_after_answer=False,
     )
 
 
@@ -3091,18 +3089,6 @@ async def test_initial_discovery_failed_verifier_recovers_through_verified_secon
     await _exercise_initial_discovery_brief(
         tmp_path,
         verifier_grade="F",
-        mutate_after_answer=False,
-    )
-
-
-@pytest.mark.asyncio
-async def test_initial_discovery_verifier_post_answer_mutation_publishes_no_effects(
-    tmp_path: Path,
-) -> None:
-    await _exercise_initial_discovery_brief(
-        tmp_path,
-        verifier_grade="A",
-        mutate_after_answer=True,
     )
 
 
@@ -3349,9 +3335,7 @@ async def test_rejected_plan_repair_post_answer_mutation_publishes_no_effects(
         auto_dispatch=False,
     )
     run_id = "rejected-plan-repair-mutation"
-    raw_events, gap_id = _ordered_rejected_amendment_seed_events(
-        AgentRunnerType.CODEX_SERVER
-    )
+    raw_events, gap_id = _ordered_rejected_amendment_seed_events(AgentRunnerType.CODEX_SERVER)
     seed_events = [
         event.model_copy(
             update={
@@ -3380,9 +3364,7 @@ async def test_rejected_plan_repair_post_answer_mutation_publishes_no_effects(
             "priorities": {gap_id: 100},
         },
     )
-    assert scheduled.outbox_items, [
-        (event.event_type, event.payload) for event in scheduled.events
-    ]
+    assert scheduled.outbox_items, [(event.event_type, event.payload) for event in scheduled.events]
     dispatch_item = next(
         item
         for item in scheduled.outbox_items
@@ -3407,9 +3389,7 @@ async def test_rejected_plan_repair_post_answer_mutation_publishes_no_effects(
                 "node_id": "requirement-2",
             },
         )
-        assert any(
-            event.event_type == "requirement_revision_recorded" for event in changed.events
-        )
+        assert any(event.event_type == "requirement_revision_recorded" for event in changed.events)
 
     runner = _DecisionRunner(
         controller,
@@ -3676,6 +3656,7 @@ def _runtime_check_seed_events(
             payload["bound_at_position"] = event.position
         output.append(event.model_copy(update={"payload": payload}))
     return output
+
 
 async def _exercise_completion_witness_race(
     tmp_path: Path,

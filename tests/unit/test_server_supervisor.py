@@ -75,6 +75,19 @@ def _kill_exact_process(identity: ProcessIdentity) -> None:
     os.kill(identity.pid, signal.SIGKILL)
 
 
+class _DeterministicTiming:
+    """Advance reclamation deadlines without making a real process test sleep."""
+
+    def __init__(self) -> None:
+        self._now = 0.0
+
+    def monotonic(self) -> float:
+        return self._now
+
+    def sleep(self, seconds: float) -> None:
+        self._now += seconds
+
+
 def test_restart_backoff_is_exponential_and_capped() -> None:
     values = [
         restart_backoff(attempt, initial_seconds=0.5, maximum_seconds=2.0)
@@ -366,7 +379,7 @@ def test_reclaim_stale_child_terminates_verified_real_process_group(tmp_path: Pa
                 "command": command,
             }
         )
-        result = reclaim_stale_child(state, grace_seconds=1)
+        result = reclaim_stale_child(state, grace_seconds=0.1)
         child.wait(timeout=2)
     finally:
         if child.poll() is None:
@@ -407,7 +420,7 @@ def test_reclaim_stale_collector_signals_only_verified_real_pid(tmp_path: Path) 
                 "collector_command": command,
             }
         )
-        result = reclaim_stale_collector(state, grace_seconds=1)
+        result = reclaim_stale_collector(state, grace_seconds=0.1)
         collector.wait(timeout=2)
     finally:
         if collector.poll() is None:
@@ -447,9 +460,21 @@ def test_reclaim_collector_requires_exit_evidence_after_inspection_loss(
                 "collector_command": identity.command,
             }
         )
-        result = reclaim_stale_collector(
-            state, grace_seconds=0.2, inspect_identity=inspect_with_loss
-        )
+        if persistent:
+            timing = _DeterministicTiming()
+            result = reclaim_stale_collector(
+                state,
+                grace_seconds=0.2,
+                inspect_identity=inspect_with_loss,
+                _monotonic=timing.monotonic,
+                _sleep=timing.sleep,
+            )
+        else:
+            result = reclaim_stale_collector(
+                state,
+                grace_seconds=0.2,
+                inspect_identity=inspect_with_loss,
+            )
         collector.wait(timeout=2)
         assert result.signal_number == signal.SIGTERM
         if persistent:
@@ -534,8 +559,18 @@ def test_reclaim_collector_requires_exit_evidence_after_sigkill(
                 "collector_command": identity.command,
             }
         )
+        timing = _DeterministicTiming()
+
+        def await_real_sigkill_exit(_seconds: float) -> None:
+            timing.sleep(_seconds)
+            collector.wait(timeout=2)
+
         result = reclaim_stale_collector(
-            state, grace_seconds=0.1, inspect_identity=inspect_with_exit_loss
+            state,
+            grace_seconds=0,
+            inspect_identity=inspect_with_exit_loss,
+            _monotonic=timing.monotonic,
+            _sleep=await_real_sigkill_exit,
         )
         assert collector.wait(timeout=2) == -signal.SIGKILL
         assert unavailable_observations >= 1
@@ -597,9 +632,8 @@ def test_reclaim_live_legacy_collector_without_identity_still_refuses(
         collector.wait(timeout=2)
 
 
-@pytest.mark.parametrize("_iteration", range(3))
 def test_reclaim_stale_child_refuses_when_zombie_leader_has_live_group_member(
-    tmp_path: Path, _iteration: int
+    tmp_path: Path,
 ) -> None:
     descendant_path = tmp_path / "descendant.pid"
     code = """
@@ -658,9 +692,8 @@ time.sleep(60)
         leader.wait(timeout=5)
 
 
-@pytest.mark.parametrize("_iteration", range(3))
 def test_reclaim_stale_collector_refuses_sigkill_after_exec_changes_identity(
-    tmp_path: Path, _iteration: int
+    tmp_path: Path,
 ) -> None:
     ready_path = tmp_path / "collector-ready"
     changed_path = tmp_path / "collector-execed"
@@ -673,16 +706,20 @@ from pathlib import Path
 
 def replace_process(_signum, _frame):
     Path(sys.argv[2]).write_text("execed", encoding="utf-8")
+    print("execed", flush=True)
     os.execv(sys.executable, [sys.executable, "-c", "import time; time.sleep(60)"])
 
 signal.signal(signal.SIGTERM, replace_process)
 Path(sys.argv[1]).write_text("ready", encoding="utf-8")
+print("ready", flush=True)
 time.sleep(60)
 """
     command = (sys.executable, "-c", code, str(ready_path), str(changed_path))
-    collector = subprocess.Popen(command)
+    collector = subprocess.Popen(command, stdout=subprocess.PIPE)
     cleanup_identity: ProcessIdentity | None = None
     try:
+        assert collector.stdout is not None
+        assert collector.stdout.readline() == b"ready\n"
         deadline = time.monotonic() + 5
         while not ready_path.exists() and time.monotonic() < deadline:
             time.sleep(0.05)
@@ -696,7 +733,24 @@ time.sleep(60)
             }
         )
 
-        result = reclaim_stale_collector(state, grace_seconds=0.3)
+        timing = _DeterministicTiming()
+        exec_observed = False
+
+        def await_exec_after_sigterm(seconds: float) -> None:
+            nonlocal exec_observed
+            timing.sleep(seconds)
+            if exec_observed:
+                return
+            assert collector.stdout is not None
+            assert collector.stdout.readline() == b"execed\n"
+            exec_observed = True
+
+        result = reclaim_stale_collector(
+            state,
+            grace_seconds=0.3,
+            _monotonic=timing.monotonic,
+            _sleep=await_exec_after_sigterm,
+        )
 
         assert changed_path.exists()
         assert result.outcome == "refused"
@@ -710,6 +764,8 @@ time.sleep(60)
         if cleanup_identity is not None:
             _kill_exact_process(cleanup_identity)
         collector.wait(timeout=5)
+        if collector.stdout is not None:
+            collector.stdout.close()
 
 
 def test_supervisor_records_exact_exit_and_stops_at_crash_loop_bound(tmp_path: Path) -> None:
