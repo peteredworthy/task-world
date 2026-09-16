@@ -755,7 +755,11 @@ time.sleep(60)
         assert changed_path.exists()
         assert result.outcome == "refused"
         assert result.signal_number == signal.SIGTERM
-        assert "identity changed" in result.detail
+        # macOS can briefly deny process inspection immediately after exec.
+        # Both an observed identity change and unavailable inspection must
+        # refuse SIGKILL rather than targeting a process that is no longer the
+        # verified collector.
+        assert "identity changed" in result.detail or "inspection unavailable" in result.detail
         assert "refusing SIGKILL" in result.detail or "awaiting SIGTERM" in result.detail
         cleanup_identity = _capture_identity(collector.pid)
     finally:

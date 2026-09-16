@@ -64,6 +64,29 @@ class _FailingTransport:
         pass
 
 
+class _HandshakeTransport:
+    """Minimal real transport that records the public JSON-RPC handshake."""
+
+    def __init__(self) -> None:
+        self.messages: list[dict[str, Any]] = []
+
+    async def send(self, message: dict[str, Any]) -> None:
+        self.messages.append(message)
+
+    async def recv(self) -> dict[str, Any]:
+        request = self.messages[-1]
+        if request["method"] == "initialize":
+            return {"jsonrpc": "2.0", "id": request["id"], "result": {}}
+        return {
+            "jsonrpc": "2.0",
+            "id": request["id"],
+            "error": {"code": -1, "message": "stop after handshake"},
+        }
+
+    async def close(self) -> None:
+        pass
+
+
 # ---------------------------------------------------------------------------
 # AgentRunnerInfo
 # ---------------------------------------------------------------------------
@@ -80,8 +103,22 @@ def test_agent_info_name() -> None:
 
 
 def test_legacy_no_network_restriction_normalizes_to_managed() -> None:
-    agent = CodexServerAgent(restrictions="no-network")
-    assert agent._restrictions == "managed"
+    transport = _HandshakeTransport()
+    agent = CodexServerAgent(restrictions="no-network", _transport=transport)
+
+    with pytest.raises(AgentExecutionError):
+        asyncio.run(
+            agent.execute(
+                context=_ctx(),
+                on_checklist_update=_noop_checklist,
+                on_submit=_noop_submit,
+            )
+        )
+
+    thread_start = next(
+        message for message in transport.messages if message["method"] == "thread/start"
+    )
+    assert thread_start["params"]["sandbox"] == "workspace-write"
 
 
 def test_workspace_write_config_toml_enables_network_and_serializes_roots() -> None:
@@ -202,16 +239,25 @@ async def test_execute_verifier_phase_detected_when_on_grade_is_provided() -> No
 
 async def test_cancel_sets_cancelled_flag() -> None:
     agent = CodexServerAgent()
-    assert agent._cancelled is False
     await agent.cancel()
-    assert agent._cancelled is True
+    with pytest.raises(AgentCancelledError):
+        await agent.execute(
+            context=_ctx(),
+            on_checklist_update=_noop_checklist,
+            on_submit=_noop_submit,
+        )
 
 
 async def test_cancel_is_idempotent() -> None:
     agent = CodexServerAgent()
     await agent.cancel()
     await agent.cancel()  # second call must not raise
-    assert agent._cancelled is True
+    with pytest.raises(AgentCancelledError):
+        await agent.execute(
+            context=_ctx(),
+            on_checklist_update=_noop_checklist,
+            on_submit=_noop_submit,
+        )
 
 
 # ---------------------------------------------------------------------------

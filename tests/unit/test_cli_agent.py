@@ -1,8 +1,10 @@
 """Tests for CLIAgent construction, info, and prompt building."""
 
 import asyncio
+import os
 import re
 import signal
+import subprocess
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -16,7 +18,6 @@ from orchestrator.runners import (
     CLIAgent,
     SubmissionContract,
     SubmissionOutputContract,
-    create_cli_agent,
     is_owned_terminal_answer_stop,
 )
 from orchestrator.runners.types import ExecutionContext
@@ -181,99 +182,149 @@ def test_cli_agent_custom_args() -> None:
     assert agent.info.name == "python3"
 
 
-def test_stdin_mode_default_close() -> None:
-    """stdin_mode defaults to 'close'."""
-    agent = CLIAgent(command="claude")
-    assert agent._stdin_mode == "close"  # pyright: ignore[reportPrivateUsage]
+@pytest.mark.parametrize(("channel", "expected"), [("rest", "/api/runs/"), ("mcp", "/mcp/sse")])
+def test_callback_channel_public_prompt_contract(channel: str, expected: str) -> None:
+    context = _make_context(api_base_url="http://orchestrator", prompt="Original")
+    result = CLIAgent.build_prompt("Original", context, callback_channel=channel)
+    assert expected in result
+    assert "Original" in result
 
 
-def test_stdin_mode_open() -> None:
-    """stdin_mode can be set to 'open'."""
-    agent = CLIAgent(command="claude", stdin_mode="open")
-    assert agent._stdin_mode == "open"  # pyright: ignore[reportPrivateUsage]
+@pytest.mark.parametrize(("stdin_mode", "expected"), [("close", "closed"), ("open", "open")])
+def test_stdin_mode_public_execution_contract(
+    tmp_path: Path, stdin_mode: str, expected: str
+) -> None:
+    marker = tmp_path / "stdin.txt"
+    script = (
+        "import pathlib,select,sys;"
+        "sys.stdin.readline();"
+        f"pathlib.Path({str(marker)!r}).write_text("
+        "'closed' if select.select([sys.stdin], [], [], 0.2)[0] else 'open')"
+    )
+    agent = CLIAgent(command=sys.executable, args=["-c", script], stdin_mode=stdin_mode)
+
+    async def submit() -> None:
+        return None
+
+    result = asyncio.run(agent.execute(_make_context(), submit, submit))
+    assert result.success
+    assert marker.read_text() == expected
 
 
-def test_callback_channel_default_rest() -> None:
-    """callback_channel defaults to 'rest'."""
-    agent = CLIAgent(command="claude")
-    assert agent._callback_channel == "rest"  # pyright: ignore[reportPrivateUsage]
+@pytest.mark.parametrize("model", [None, "claude-4"])
+def test_model_arguments_public_process_contract(tmp_path: Path, model: str | None) -> None:
+    marker = tmp_path / "argv.txt"
+    command = tmp_path / "capture-args"
+    command.write_text(
+        "#!/usr/bin/env python3\n"
+        "import pathlib, sys\n"
+        f"pathlib.Path({str(marker)!r}).write_text('\\n'.join(sys.argv[1:]))\n"
+    )
+    os.chmod(command, 0o700)
+    agent = CLIAgent(command=str(command), args=["custom"], model=model)
+
+    async def submit() -> None:
+        return None
+
+    result = asyncio.run(agent.execute(_make_context(), submit, submit))
+    assert result.success
+    args = marker.read_text().splitlines()
+    assert args == (["custom"] if model is None else ["--model", model, "custom"])
 
 
-def test_callback_channel_mcp() -> None:
-    """callback_channel can be set to 'mcp'."""
-    agent = CLIAgent(command="claude", callback_channel="mcp")
-    assert agent._callback_channel == "mcp"  # pyright: ignore[reportPrivateUsage]
+def test_codex_model_is_after_exec_in_public_process_contract(tmp_path: Path) -> None:
+    marker = tmp_path / "argv.txt"
+    command = tmp_path / "codex"
+    command.write_text(
+        "#!/usr/bin/env python3\n"
+        "import pathlib, sys\n"
+        f"pathlib.Path({str(marker)!r}).write_text('\\n'.join(sys.argv[1:]))\n"
+    )
+    os.chmod(command, 0o700)
+    agent = CLIAgent(command=str(command), args=["exec", "--full-auto"], model="gpt-5.2-codex")
+
+    async def submit() -> None:
+        return None
+
+    result = asyncio.run(agent.execute(_make_context(), submit, submit))
+    assert result.success
+    assert marker.read_text().splitlines() == ["exec", "--model", "gpt-5.2-codex", "--full-auto"]
 
 
-def test_model_parameter_none() -> None:
-    """When model is None, no --model flag is added to args."""
-    agent = CLIAgent(command="claude", args=["-p"])
-    assert agent._args == ["-p"]  # pyright: ignore[reportPrivateUsage]
+def _execute_factory_agent_in_isolated_process(
+    tmp_path: Path,
+    *,
+    command: str,
+    config: str,
+) -> list[str]:
+    """Run a factory-built agent against a disposable executable of the requested name."""
+    marker = tmp_path / "argv.txt"
+    executable = tmp_path / command
+    executable.write_text(
+        "#!/usr/bin/env python3\n"
+        "import os, pathlib, sys\n"
+        "pathlib.Path(os.environ['ARGV_MARKER']).write_text('\\n'.join(sys.argv[1:]))\n"
+    )
+    os.chmod(executable, 0o700)
+    environment = {
+        **os.environ,
+        "ARGV_MARKER": str(marker),
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+    }
+    program = f"""
+import asyncio
+
+from orchestrator.runners import create_cli_agent
+from orchestrator.runners.types import ExecutionContext
 
 
-def test_model_parameter_prepended() -> None:
-    """When model is set, --model flag is prepended to args."""
-    agent = CLIAgent(command="claude", model="claude-4", args=["-p"])
-    assert agent._args == ["--model", "claude-4", "-p"]  # pyright: ignore[reportPrivateUsage]
+async def submit() -> None:
+    return None
 
 
-def test_create_cli_agent_codex_default_args_put_model_after_exec() -> None:
-    agent = create_cli_agent({"command": "codex", "model": "gpt-5.2-codex"})
+async def main() -> None:
+    agent = create_cli_agent({config})
+    result = await agent.execute(
+        ExecutionContext(
+            run_id='run-1',
+            task_id='task-1',
+            working_dir={str(tmp_path)!r},
+            prompt='Do the thing',
+            requirements=['R1'],
+        ),
+        submit,
+        submit,
+    )
+    assert result.success
 
-    assert [agent._command, *agent._args] == [  # pyright: ignore[reportPrivateUsage]
-        "codex",
-        "exec",
-        "--model",
-        "gpt-5.2-codex",
-        "--full-auto",
-        "--json",
-    ]
+
+asyncio.run(main())
+"""
+    subprocess.run([sys.executable, "-c", program], cwd=tmp_path, env=environment, check=True)
+    return marker.read_text().splitlines()
 
 
-def test_codex_absolute_command_preserves_custom_args_after_exec() -> None:
-    agent = CLIAgent(
-        command="/usr/local/bin/codex",
-        args=["exec", "--dangerously-bypass-approvals-and-sandbox", "Do the thing"],
-        model="gpt-5.2-codex",
+@pytest.mark.parametrize("max_turns", [200, 12])
+def test_create_cli_agent_factory_passes_claude_turn_limit_to_process(
+    tmp_path: Path, max_turns: int
+) -> None:
+    args = _execute_factory_agent_in_isolated_process(
+        tmp_path,
+        command="claude",
+        config=repr({"command": "claude", "max_turns": max_turns}),
     )
 
-    assert [agent._command, *agent._args] == [  # pyright: ignore[reportPrivateUsage]
-        "/usr/local/bin/codex",
-        "exec",
-        "--model",
-        "gpt-5.2-codex",
-        "--dangerously-bypass-approvals-and-sandbox",
-        "Do the thing",
-    ]
+    assert args[args.index("--max-turns") + 1] == str(max_turns)
 
 
-def test_claude_model_order_remains_unchanged() -> None:
-    agent = CLIAgent(command="claude", model="claude-4", args=["-p"])
+def test_create_cli_agent_codex_default_args_put_model_after_exec(tmp_path: Path) -> None:
+    args = _execute_factory_agent_in_isolated_process(
+        tmp_path,
+        command="codex",
+        config=repr({"command": "codex", "model": "gpt-5.2-codex"}),
+    )
 
-    assert [agent._command, *agent._args] == [  # pyright: ignore[reportPrivateUsage]
-        "claude",
-        "--model",
-        "claude-4",
-        "-p",
-    ]
-
-
-def test_model_parameter_no_args() -> None:
-    """When model is set and args is empty, only --model flag is in args."""
-    agent = CLIAgent(command="claude", model="gpt-5-mini")
-    assert agent._args == ["--model", "gpt-5-mini"]  # pyright: ignore[reportPrivateUsage]
-
-
-def test_create_cli_agent_defaults_claude_max_turns() -> None:
-    agent = create_cli_agent({"command": "claude"})
-    assert "--max-turns" in agent._args  # pyright: ignore[reportPrivateUsage]
-    assert agent._args[agent._args.index("--max-turns") + 1] == "200"  # pyright: ignore[reportPrivateUsage]
-
-
-def test_create_cli_agent_uses_configured_claude_max_turns() -> None:
-    agent = create_cli_agent({"command": "claude", "max_turns": 12})
-    assert "--max-turns" in agent._args  # pyright: ignore[reportPrivateUsage]
-    assert agent._args[agent._args.index("--max-turns") + 1] == "12"  # pyright: ignore[reportPrivateUsage]
+    assert args == ["exec", "--model", "gpt-5.2-codex", "--full-auto", "--json"]
 
 
 def test_build_prompt_without_api_url() -> None:

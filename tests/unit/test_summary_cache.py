@@ -128,24 +128,53 @@ class TestCacheHit:
 
 
 class TestCriticalAspectRetry:
-    def test_check_critical_aspects_passes_when_words_present(self) -> None:
-        """_check_critical_aspects returns True when all long critical words are present."""
-        cache = SummaryCache()
+    @pytest.mark.asyncio
+    async def test_critical_aspects_present_returns_summary(self) -> None:
+        """A summary preserving the critical words is accepted by the public API."""
         summary = "The authentication token expiry mechanism is described here."
-        assert cache._check_critical_aspects(summary, "token expiry") is True
+        cache = StubSummaryCache(responses=[summary])
 
-    def test_check_critical_aspects_fails_when_word_missing(self) -> None:
-        """_check_critical_aspects returns False when a long critical word is missing."""
-        cache = SummaryCache()
-        summary = "The login mechanism is described here."
-        assert cache._check_critical_aspects(summary, "token expiry") is False
+        result = await cache.get_or_generate(
+            artifact_path="auth.md",
+            content="Details about authentication, token expiry, and the mechanism. " * 5,
+            critical="token expiry",
+        )
 
-    def test_check_critical_aspects_ignores_short_words(self) -> None:
-        """Short words (<=4 chars) in critical are ignored during the check."""
-        cache = SummaryCache()
-        # 'the' and 'an' are short words, should be ignored
+        assert result == summary
+        assert (
+            cache.get_cached(
+                "auth.md", "Details about authentication, token expiry, and the mechanism. " * 5
+            )
+            == summary
+        )
+
+    @pytest.mark.asyncio
+    async def test_missing_critical_aspect_retries_and_returns_corrected_summary(self) -> None:
+        """A summary missing a critical word is regenerated through the public API."""
+        corrected = "The token expiry mechanism is fully described."
+        cache = StubSummaryCache(responses=["The login mechanism is described here.", corrected])
+        content = "Details about token expiry and the login mechanism. " * 5
+
+        result = await cache.get_or_generate(
+            artifact_path="auth.md", content=content, critical="token expiry"
+        )
+
+        assert result == corrected
+        assert cache.get_cached("auth.md", content) == corrected
+
+    @pytest.mark.asyncio
+    async def test_short_critical_words_do_not_force_retry(self) -> None:
+        """Short critical words are optional when the generated summary is otherwise valid."""
         summary = "Some random content."
-        assert cache._check_critical_aspects(summary, "the an or") is True
+        cache = StubSummaryCache(responses=[summary, "should not be used"])
+        content = "Some random content with a few details. " * 5
+
+        result = await cache.get_or_generate(
+            artifact_path="doc.md", content=content, critical="the an or"
+        )
+
+        assert result == summary
+        assert cache.get_cached("doc.md", content) == summary
 
     @pytest.mark.asyncio
     async def test_missing_critical_triggers_second_api_call(self) -> None:
