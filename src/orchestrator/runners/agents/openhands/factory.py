@@ -41,6 +41,7 @@ def create_local(
         max_iterations=max_iterations,
         max_actions=max_actions,
         llm_config=llm_config,
+        phase=str(kwargs.get("phase", "building")),
     )
 
 

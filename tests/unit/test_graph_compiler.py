@@ -340,6 +340,30 @@ def test_auto_verify_cmd_resolves_run_config_placeholders() -> None:
     assert definitions["check-s-01-t-01-auto_verify-unresolved"]["cmd"] == "echo {{unknown_key}}"
 
 
+def test_auto_verify_cmd_resolves_run_config_placeholders_only_once() -> None:
+    routine = _routine_with_task(
+        TaskConfig(
+            id="T-01",
+            title="Task",
+            auto_verify=AutoVerifyConfig(
+                items=[AutoVerifyItemConfig(id="literal", cmd="echo {{request}}")],
+            ),
+        )
+    )
+
+    events = compile_routine(
+        routine,
+        FakeClock(),
+        SequentialIdGenerator(),
+        run_id="run-1",
+        run_config={"request": "{{feature}}", "feature": "expanded"},
+    )
+    projection = _project(events)
+
+    definitions = node_command_definitions_view(projection)
+    assert definitions["check-s-01-t-01-auto_verify-literal"]["cmd"] == "echo {{feature}}"
+
+
 def test_verifier_rubric_maps_to_verifier_node() -> None:
     routine = _routine_with_task(
         TaskConfig(

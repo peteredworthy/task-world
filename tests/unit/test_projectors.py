@@ -164,7 +164,7 @@ async def test_run_status_changed_clears_completed_at_for_recovery_pause(
 ) -> None:
     await populated_session.execute(
         text("UPDATE runs SET status = 'failed', completed_at = :completed_at WHERE id = 'r1'"),
-        {"completed_at": NOW.replace(tzinfo=None)},
+        {"completed_at": NOW.replace(tzinfo=None).isoformat(sep=" ")},
     )
     await populated_session.flush()
 
@@ -241,6 +241,46 @@ async def test_clarification_responded_applies_run_config_delta(
         ],
         "_compressed_decisions_request_id": "req-42",
     }
+
+
+async def test_clarification_responded_replay_merges_task_scoped_decisions(
+    populated_session: AsyncSession,
+) -> None:
+    projector = RunStateProjector()
+    for task_id, request_id, decision in (
+        ("t1", "req-1", "A"),
+        ("t2", "req-2", "B"),
+    ):
+        await projector.handle(
+            ClarificationResponded(
+                run_id="r1",
+                event_type="clarification_responded",
+                task_id=task_id,
+                request_id=request_id,
+                run_config_delta={
+                    "_compressed_decisions_by_task": {
+                        task_id: {
+                            "request_ids": [request_id],
+                            "decisions": [
+                                {
+                                    "question": f"Question {task_id}?",
+                                    "decision": decision,
+                                    "rationale": "Concurrent replay",
+                                }
+                            ],
+                        }
+                    }
+                },
+                timestamp=NOW,
+            ),
+            populated_session,
+        )
+    await populated_session.flush()
+
+    run = await _get_run(populated_session, "r1")
+    scoped = run.config["_compressed_decisions_by_task"]
+    assert scoped["t1"]["decisions"][0]["decision"] == "A"
+    assert scoped["t2"]["decisions"][0]["decision"] == "B"
 
 
 async def test_step_completed_marks_step_and_advances_run(populated_session: AsyncSession) -> None:
@@ -599,7 +639,7 @@ async def test_clarification_responded_clears_pending(populated_session: AsyncSe
             " (id, run_id, task_id, attempt_num, questions, created_at)"
             " VALUES ('req-42', 'r1', 't1', 1, '[]', :created_at)"
         ),
-        {"created_at": NOW},
+        {"created_at": NOW.isoformat()},
     )
     await populated_session.flush()
 
@@ -705,7 +745,7 @@ async def test_clarification_responded_empty_answers_inserts_response_row(
             " (id, run_id, task_id, attempt_num, questions, created_at)"
             " VALUES ('req-empty', 'r1', 't1', 1, '[]', :created_at)"
         ),
-        {"created_at": NOW},
+        {"created_at": NOW.isoformat()},
     )
     await populated_session.flush()
 

@@ -16,7 +16,7 @@ try:
     from orchestrator.config.enums import AgentRunnerType
     from orchestrator.runners.agent_factory import register
 
-    register(AgentRunnerType.OPENHANDS_LOCAL, create_local)
+    register(AgentRunnerType.OPENHANDS_LOCAL, create_local, graph_capable=True)
     register(AgentRunnerType.OPENHANDS_DOCKER, create_docker)
 except ImportError:
     pass

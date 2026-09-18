@@ -170,6 +170,138 @@ def test_worker_payload_carries_required_routine_checks_into_submission_gate() -
     assert worker.payload["access_mode"] == "write"
 
 
+def test_compile_resolves_run_inputs_across_routine_authored_graph_fields() -> None:
+    routine = RoutineConfig.model_validate(
+        {
+            "id": "templated-graph-fields",
+            "name": "Templated graph fields",
+            "steps": [
+                {
+                    "id": "plan",
+                    "kind": "planner",
+                    "title": "Plan {{feature}}",
+                    "step_context": "Plan {{request}} while retaining {{runtime_value}}.",
+                },
+                {
+                    "id": "build",
+                    "title": "Build {{feature}}",
+                    "step_context": "Step context for {{feature}}",
+                    "tasks": [
+                        {
+                            "id": "write",
+                            "title": "Write {{feature}}",
+                            "task_context": "Request: {{request}}; later: {{runtime_value}}",
+                            "requirements": [
+                                {"id": "R1", "desc": "Create docs/{{feature}}/intent.md"}
+                            ],
+                            "artifacts": [{"path": "docs/{{feature}}/intent.md"}],
+                            "implementation_paths": ["src/{{feature}}"],
+                            "context_from": [
+                                {
+                                    "artifact": "docs/{{feature}}/source.md",
+                                    "as": "source_{{feature}}",
+                                    "critical": "Preserve {{request}}",
+                                }
+                            ],
+                            "auto_verify": {
+                                "items": [
+                                    {
+                                        "id": "intent",
+                                        "cmd": "test -f docs/{{feature}}/intent.md",
+                                    }
+                                ]
+                            },
+                            "verifier": {
+                                "rubric": [
+                                    {"id": "R1", "text": "Verify {{request}} for {{feature}}"}
+                                ]
+                            },
+                        },
+                        {
+                            "id": "fanout",
+                            "title": "Fan out {{feature}}",
+                            "fan_out": {
+                                "input_glob": "docs/{{feature}}/*.md",
+                                "output_pattern": "docs/{{feature}}/{{item_stem}}.out",
+                                "per_item_prompt": (
+                                    "Apply {{request}} to {{item_content}} at {{output_path}}"
+                                ),
+                                "shared_context": [
+                                    "{{file:docs/{{feature}}/shared.md}}",
+                                    "{{runtime_value}}",
+                                ],
+                                "auto_verify": {
+                                    "items": [
+                                        {"id": "fanout-output", "cmd": "test -f {{output_path}}"}
+                                    ]
+                                },
+                            },
+                        },
+                    ],
+                },
+            ],
+        }
+    )
+
+    events = compile_routine(
+        routine,
+        FakeClock(),
+        SequentialIdGenerator(),
+        run_id="templated-graph-fields-run",
+        run_config={"feature": "share-task-detail-ui", "request": "Share task detail UI"},
+    )
+
+    planner = _node_event(events, "planner-plan").payload
+    worker = _node_event(events, "worker-build-write").payload
+    verifier = _node_event(events, "verifier-build-write").payload
+    fanout_reader = _node_event(events, "fanout-reader-build-fanout").payload
+    fanout_worker = _node_event(events, "worker-build-fanout").payload
+    requirement = _accepted_record(events, "requirement-build-write-r1").payload
+    context_artifact = _accepted_record(events, "artifact-reference-build-write-0").payload
+
+    assert planner["title"] == "Plan share-task-detail-ui"
+    assert planner["step_context"] == (
+        "Plan Share task detail UI while retaining {{runtime_value}}."
+    )
+    assert worker["title"] == "Write share-task-detail-ui"
+    assert worker["task_context"] == ("Request: Share task detail UI; later: {{runtime_value}}")
+    assert worker["artifacts"] == [
+        {"path": "docs/share-task-detail-ui/intent.md", "required": True, "track_resolution": False}
+    ]
+    assert worker["authority"]["resource_claims"][0]["paths"] == [
+        "docs/share-task-detail-ui/intent.md",
+        "src/share-task-detail-ui",
+    ]
+    assert worker["acceptance_commands"] == [
+        "test -f docs/share-task-detail-ui/intent.md",
+        "test -f docs/share-task-detail-ui/source.md",
+    ]
+    assert verifier["rubric"][0]["text"] == ("Verify Share task detail UI for share-task-detail-ui")
+    assert requirement["value"]["text"] == "Create docs/share-task-detail-ui/intent.md"
+    assert context_artifact["value"]["uri"] == "docs/share-task-detail-ui/source.md"
+    assert context_artifact["value"]["summary"] == "Preserve Share task detail UI"
+
+    expected_fan_out = {
+        "input_glob": "docs/share-task-detail-ui/*.md",
+        "output_pattern": "docs/share-task-detail-ui/{{item_stem}}.out",
+        "per_item_prompt": ("Apply Share task detail UI to {{item_content}} at {{output_path}}"),
+        "shared_context": [
+            "{{file:docs/share-task-detail-ui/shared.md}}",
+            "{{runtime_value}}",
+        ],
+        "max_attempts": 4,
+        "max_concurrent": 4,
+        "max_turns": None,
+        "auto_verify": {
+            "items": [{"id": "fanout-output", "cmd": "test -f {{output_path}}", "must": True}],
+            "tail_lines": 20,
+        },
+    }
+    assert fanout_reader["fan_out"] == expected_fan_out
+    assert fanout_worker["fan_out"] == expected_fan_out
+    assert fanout_worker["acceptance_commands"] == ["test -f {{output_path}}"]
+
+
 @pytest.mark.asyncio
 async def test_seed_run_checkpoint_retains_worker_submission_gate_contract(
     tmp_path: Path,

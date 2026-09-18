@@ -11,6 +11,7 @@ from orchestrator.config.models import NudgerConfig
 from orchestrator.runners.agents.claude_cli.agent import CLIAgent
 from orchestrator.runners.agents.claude_cli.parser import ClaudeStreamParser
 from orchestrator.runners.agents.codex.parser import CodexStreamParser
+from orchestrator.runners.errors import AgentNotAvailableError
 
 if TYPE_CHECKING:
     from orchestrator.runners.runtime.monitor import AgentRunnerMonitor
@@ -45,6 +46,12 @@ def create_cli_agent(
     Returns:
         A configured CLIAgent instance.
     """
+    if phase == "recovering":
+        raise AgentNotAvailableError(
+            "cli_subprocess",
+            "CLI subprocess runners do not support callback-owned recovery phases; "
+            "select Codex Server or OpenHands for recovery",
+        )
     command = agent_runner_config.get("command", "claude")
     model = agent_runner_config.get("model")
     callback_channel = agent_runner_config.get("callback_channel", "rest")

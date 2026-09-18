@@ -1143,6 +1143,16 @@ async def test_record_clarification_request_emits_event_and_projects_pending_sta
     harness: CommandHarness,
 ) -> None:
     await _create_base_run_step_task(harness)
+    await _run_handler(
+        harness,
+        handle_update_task_status,
+        UpdateTaskStatusCommand(
+            run_id="run-1",
+            task_id="task-1",
+            old_status=TaskStatus.PENDING,
+            new_status=TaskStatus.BUILDING,
+        ),
+    )
 
     await _run_handler(
         harness,

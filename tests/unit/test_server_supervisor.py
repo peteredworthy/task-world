@@ -743,6 +743,16 @@ time.sleep(60)
                 return
             assert collector.stdout is not None
             assert collector.stdout.readline() == b"execed\n"
+            identity_deadline = time.monotonic() + 5
+            while time.monotonic() < identity_deadline:
+                inspection = inspect_process_identity(collector.pid)
+                if inspection.outcome == "available" and inspection.identity is not None:
+                    matches, _ = process_identity_matches(original_identity, inspection.identity)
+                    if not matches:
+                        break
+                time.sleep(0.01)
+            else:
+                raise AssertionError("collector exec did not produce an observable identity change")
             exec_observed = True
 
         result = reclaim_stale_collector(

@@ -1276,6 +1276,23 @@ async def test_verifier_node_gets_graph_mcp_route_too() -> None:
     assert len(captured_tokens) == 1
 
 
+@pytest.mark.asyncio
+async def test_worker_clarification_gets_per_execution_graph_mcp_route() -> None:
+    registry = GraphMcpExecutionRegistry()
+    context = replace(
+        _context(node_id="worker-1", node_kind="worker", node_role="builder"),
+        runtime_task_id="runtime-task-1",
+    )
+    captured_tokens: list[str] = []
+    agent = GraphMcpUrlCapturingAgent(registry, captured_tokens)
+    executor = RecordingExecutorWithGraphMcp(registry)
+
+    await executor._run_agent(context, agent)
+
+    assert executor.submitted == [context]
+    assert len(captured_tokens) == 1
+
+
 class GraphMcpRaisingAgent(OutputAgent):
     """Fake agent that raises during execute() after confirming the
     per-execution graph MCP route is live, to prove the route is unmounted
@@ -2304,6 +2321,37 @@ def test_execution_context_does_not_grant_graph_tools_to_fan_out_planner_role() 
     execution_context = executor._execution_context(context)
 
     assert execution_context.available_tools is None
+
+
+def test_execution_context_filters_clarification_without_runtime_task_mapping() -> None:
+    context = _context(
+        node_id="fan-out-reader-1",
+        node_kind="planner",
+        node_role="fan_out_reader",
+        node_payload={
+            "available_tools": ["request_clarification"],
+            "authority": {
+                "allowed_actions": ["submit_records", "request_clarification"],
+                "resource_claims": [],
+            },
+        },
+    )
+
+    async def clarify(_question: str) -> str:
+        return "pending"
+
+    without_mapping = RecordingExecutor()._execution_context(
+        context, clarification_callback=clarify
+    )
+    with_mapping = RecordingExecutor()._execution_context(
+        replace(context, runtime_task_id="runtime-task-1"),
+        clarification_callback=clarify,
+    )
+
+    assert without_mapping.available_tools is None
+    assert without_mapping.clarification_callback is None
+    assert with_mapping.available_tools == ["request_clarification"]
+    assert with_mapping.clarification_callback is clarify
 
 
 def test_execution_context_verifier_has_explicit_empty_graph_tool_allowlist() -> None:

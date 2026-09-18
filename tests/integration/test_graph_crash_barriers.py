@@ -97,9 +97,7 @@ async def _exercise_dispatch_barrier_boundary(tmp_path: Path, point: CrashBarrie
         assert reached.status == "reached"
         events_at_barrier = await _read_events(session_factory, run_id)
         event_types = [event.event_type for event in events_at_barrier]
-        assert event_types.count("runner_submission_staged") == (
-            0 if point == "pre_stage" else 1
-        )
+        assert event_types.count("runner_submission_staged") == (0 if point == "pre_stage" else 1)
         assert event_types.count("runner_completion_witnessed") == (
             1 if point in {"after_witness_pre_finalization", "after_commit_pre_ack"} else 0
         )
@@ -128,7 +126,9 @@ async def _exercise_dispatch_barrier_boundary(tmp_path: Path, point: CrashBarrie
 
 
 @pytest.mark.asyncio
-async def test_dispatch_barrier_releases_after_durable_finalization_boundary(tmp_path: Path) -> None:
+async def test_dispatch_barrier_releases_after_durable_finalization_boundary(
+    tmp_path: Path,
+) -> None:
     await _exercise_dispatch_barrier_boundary(tmp_path, "after_commit_pre_ack")
 
 

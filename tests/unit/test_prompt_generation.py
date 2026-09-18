@@ -20,6 +20,7 @@ from orchestrator.workflow import (
     CompressedDecision,
     CompressedDecisions,
     generate_builder_prompt,
+    generate_recovery_prompt,
     generate_verifier_prompt,
     get_task_context,
 )
@@ -114,6 +115,37 @@ def test_builder_prompt_variable_substitution() -> None:
     assert "widget" in prompt.task_context
     assert "platform" in prompt.task_context
     assert "{{name}}" not in prompt.task_context
+
+
+def test_builder_prompt_variable_substitution_is_one_pass_for_task_and_step_context() -> None:
+    config = _task_config(task_context="Build {{feature}}; keep {{missing}}")
+    state = _task_state()
+    variables = {"feature": "{{request}}", "request": "actual request"}
+
+    prompt = generate_builder_prompt(
+        config,
+        state,
+        variables,
+        step_context="Prepare {{feature}}; keep {{missing}}",
+    )
+
+    assert prompt.task_context == "Build {{request}}; keep {{missing}}"
+    assert prompt.step_context == "Prepare {{request}}; keep {{missing}}"
+
+
+def test_recovery_prompt_variable_substitution_is_one_pass() -> None:
+    config = _task_config(task_context="Recover {{feature}}; keep {{missing}}")
+    state = _task_state()
+
+    prompt = generate_recovery_prompt(
+        config,
+        state,
+        failure_context="failed",
+        run_config={"feature": "{{request}}", "request": "actual request"},
+    )
+
+    assert prompt.task_description == "Recover {{request}}; keep {{missing}}"
+    assert "Recover {{request}}; keep {{missing}}" in prompt.user
 
 
 def test_builder_prompt_model_override() -> None:

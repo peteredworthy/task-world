@@ -51,7 +51,10 @@ from orchestrator.graph_runtime import (
     seed_run,
     verified_reliable_plan_seed_config,
 )
-from orchestrator.runners import get_graph_capable_agent_runner_types
+from orchestrator.runners import (
+    get_graph_capable_agent_runner_types,
+    is_graph_capable_configuration,
+)
 from orchestrator.workflow.engine.errors import RunFinalizationError
 
 if TYPE_CHECKING:
@@ -519,6 +522,23 @@ class GraphRunDriver:
                 completed=False,
                 blocked_reason=message,
             )
+        if not is_graph_capable_configuration(
+            run.agent_runner_type,
+            run.agent_runner_config,
+        ):
+            command = str(run.agent_runner_config.get("command", ""))
+            message = (
+                "Graph execution requires a runner configuration that can consume the "
+                "per-execution graph MCP server; CLI command "
+                f"{command!r} is unsupported. Use command 'claude'."
+            )
+            await self._apply_pause(run_id, "graph_runner_unsupported", message)
+            return GraphRunOutcome(
+                run_id=run_id,
+                run_state=None,
+                completed=False,
+                blocked_reason=message,
+            )
 
         reliable_plan_facts = None
         if "reliable_plan_skeleton_id" in run.config:
@@ -660,7 +680,13 @@ class GraphRunDriver:
 
         async def _still_active() -> bool:
             current = await self._get_run(run_id)
-            return current.status == RunStatus.ACTIVE
+            if current.status != RunStatus.ACTIVE:
+                return False
+            # A clarification PAUSE is owned by the signal consumer. Stop the
+            # graph loop as soon as that durable lifecycle intent exists;
+            # otherwise the still-ACTIVE row could dispatch another attempt
+            # before the consumer applies the pause.
+            return not await self._has_pending_clarification_lifecycle(run_id)
 
         try:
             outcome = await _drive_with_transient_retries(
@@ -721,7 +747,14 @@ class GraphRunDriver:
             elif outcome.run_state == "failed":
                 await self._apply_fail(run_id, outcome.blocked_reason)
             else:
-                await self._apply_pause(run_id, "graph_blocked", outcome.blocked_reason)
+                # A clarification callback commits its pending action and
+                # PAUSE signal atomically. The driver can reach quiescence
+                # before the signal consumer applies that pause; do not race
+                # it with a direct graph_blocked transition. This also covers
+                # a fast answer where the action has cleared but the durable
+                # PAUSE -> RESUME pair is still waiting in FIFO order.
+                if not await self._has_pending_clarification_lifecycle(run_id):
+                    await self._apply_pause(run_id, "graph_blocked", outcome.blocked_reason)
 
         leaked = find_leaked_paths(
             before_dirty, await asyncio.to_thread(dirty_paths, main_worktree)
@@ -1154,6 +1187,11 @@ class GraphRunDriver:
             run = await service.get_run(run_id)
             if run.status in (RunStatus.ACTIVE, RunStatus.STOPPING):
                 await service.apply_pause_run(run_id, reason=reason, error_detail=error_detail)
+
+    async def _has_pending_clarification_lifecycle(self, run_id: str) -> bool:
+        async with self._session_factory() as session:
+            service = await self._create_service(session)
+            return await service.has_pending_clarification_lifecycle(run_id)
 
 
 async def _renew_running_leases_near_expiry(

@@ -23,9 +23,11 @@ from orchestrator.workflow.agent.context_builder import (
 )
 from orchestrator.workflow.agent.clarifications import (
     ClarificationAnswer,
+    ClarificationConflictError,
     ClarificationQuestion,
     ClarificationRequest,
     ClarificationResponse,
+    ClarificationValidationError,
     CompressedDecision,
     CompressedDecisions,
     build_artifact_header,
@@ -33,6 +35,9 @@ from orchestrator.workflow.agent.clarifications import (
     decisions_from_config,
     format_clarification_artifact,
     resolve_artifact_path,
+    resolve_worktree_artifact_path,
+    validate_clarification_answers,
+    validate_clarification_questions,
 )
 from orchestrator.workflow.agent.auto_verify import (
     AutoVerifyResult,
@@ -49,9 +54,11 @@ __all__ = [
     "AutoVerifyRunner",
     "BuilderPrompt",
     "ClarificationAnswer",
+    "ClarificationConflictError",
     "ClarificationQuestion",
     "ClarificationRequest",
     "ClarificationResponse",
+    "ClarificationValidationError",
     "CompressedDecision",
     "CompressedDecisions",
     "ContextError",
@@ -75,6 +82,9 @@ __all__ = [
     "get_task_context",
     "has_crashes",
     "resolve_artifact_path",
+    "resolve_worktree_artifact_path",
+    "validate_clarification_answers",
+    "validate_clarification_questions",
     "resolve_template",
     "resolve_variables",
     "truncate_to_tokens",

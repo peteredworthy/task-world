@@ -1691,6 +1691,11 @@ def handle_complete_runner_recovery(
         )
         or (attempt.recovery_reason == "cancelled" and attempt.retry_after_recovery)
     )
+    clarification_resume = (
+        attempt.recovery_reason == "cancelled"
+        and attempt.retry_after_recovery
+        and attempt.recovery_error_detail == "awaiting_user_input"
+    )
     if attempt.recovery_reason == "validation_environment_blocked":
         reason = attempt.recovery_error_detail or "submission validation environment blocked"
         lifecycle_events.extend(
@@ -1860,7 +1865,31 @@ def handle_complete_runner_recovery(
         max_attempts = attempt.recovery_max_attempts or node_max_attempts_view(projection).get(
             attempt.node_id, 0
         )
-        if (
+        if clarification_resume:
+            lifecycle_events.extend(
+                [
+                    make_event(
+                        "runtime_retry_scheduled",
+                        {
+                            "node_id": attempt.node_id,
+                            "lease_id": attempt.lease_id,
+                            "generation": attempt.lease_generation,
+                            "policy": "v1_resume_same_attempt_after_clarification",
+                            "reason": "awaiting_user_input",
+                        },
+                    ),
+                    make_event(
+                        "node_state_changed",
+                        {
+                            "node_id": attempt.node_id,
+                            "new_state": "ready",
+                            "trigger": "clarification_resume_scheduled",
+                            "attempt_number": attempt_number,
+                        },
+                    ),
+                ]
+            )
+        elif (
             attempt.recovery_reason == "runner_died"
             and legacy_completion_shortcut
             and non_gap_planner_completion_contract_satisfied(projection, attempt.node_id)

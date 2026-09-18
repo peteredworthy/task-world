@@ -20,6 +20,7 @@ import subprocess
 import sys
 from typing import Any
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.artifacts import FilesystemArtifactStore
@@ -365,7 +366,7 @@ async def test_codex_execute_retains_late_real_gate_failure_and_durable_audit(
 
 
 # ---------------------------------------------------------------------------
-# grade: dispatched in verifier phase, ignored in builder phase
+# grade: dispatched with a verifier callback, rejected without one
 # ---------------------------------------------------------------------------
 
 
@@ -387,16 +388,17 @@ async def test_integration_local_grade_dispatched_verifier() -> None:
     assert grades == [("R-01", "A", "Excellent")]
 
 
-async def test_integration_local_grade_no_op_in_builder() -> None:
-    """Local agent: grade is silently ignored (no error) in builder phase."""
+async def test_integration_local_grade_rejected_without_callback() -> None:
+    """Local agent: grade fails closed when no callback is registered."""
     agent = _local()
-    await agent._route_tool_call(
-        "grade",
-        {"req_id": "R-01", "grade": "A"},
-        _noop_checklist,
-        _noop_submit,
-        on_grade=None,
-    )
+    with pytest.raises(ValueError, match="grade is not registered for this session"):
+        await agent._route_tool_call(
+            "grade",
+            {"req_id": "R-01", "grade": "A"},
+            _noop_checklist,
+            _noop_submit,
+            on_grade=None,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -405,11 +407,19 @@ async def test_integration_local_grade_no_op_in_builder() -> None:
 
 
 async def test_integration_local_request_clarification_handled() -> None:
-    """Local agent: request_clarification is handled without raising."""
     agent = _local()
-    await agent._route_tool_call(
+    questions: list[str] = []
+
+    async def clarify(question: str) -> str:
+        questions.append(question)
+        return "pending"
+
+    result = await agent._route_tool_call(
         "request_clarification",
         {"question": "What does R-01 require?"},
         _noop_checklist,
         _noop_submit,
+        on_request_clarification=clarify,
     )
+    assert result == "pending"
+    assert questions == ["What does R-01 require?"]

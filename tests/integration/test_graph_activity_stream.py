@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import subprocess
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
@@ -9,7 +10,7 @@ from typing import Any
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from orchestrator.config.enums import AgentRunnerType
+from orchestrator.config.enums import AgentRunnerType, RunStatus
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import (
     create_engine,
@@ -17,7 +18,12 @@ from orchestrator.db import (
     create_wired_event_store_v2,
     init_db,
 )
-from orchestrator.graph_runtime import GraphController, GraphDispatchContext, GraphDispatchExecutor
+from orchestrator.graph_runtime import (
+    GraphController,
+    GraphDispatchContext,
+    GraphDispatchExecutor,
+    GraphEventStore,
+)
 from orchestrator.runners import AgentRunner, OutputBatcher
 from orchestrator.runners.types import (
     AgentMetadataCallback,
@@ -31,7 +37,12 @@ from orchestrator.runners.types import (
     SubmitCallback,
 )
 from orchestrator.state.factory import create_run_from_routine
-from orchestrator.workflow import AgentOutputEvent, WorkflowService
+from orchestrator.workflow import (
+    AgentOutputEvent,
+    ClarificationAnswer,
+    SignalConsumer,
+    WorkflowService,
+)
 from orchestrator.workflow.graph_driver import GraphRunDriver
 
 pytestmark = pytest.mark.slow
@@ -104,6 +115,35 @@ class OutputAgent:
         return ExecutionResult(success=True)
 
     async def cancel(self) -> None:
+        return None
+
+
+class ClarificationAgent(OutputAgent):
+    def __init__(self) -> None:
+        super().__init__([])
+        self.prompts: list[str] = []
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        self.prompts.append(context.prompt)
+        assert context.clarification_callback is not None
+        if len(self.prompts) == 1:
+            await context.clarification_callback("Which audience should see the task detail?")
+            return ExecutionResult(success=True, completion_cause="terminal_answer_completed")
+        assert "Which audience should see the task detail?" in context.prompt
+        assert "Only workspace members" in context.prompt
+        await on_submit()
+        return ExecutionResult(success=True)
+
+    async def request_terminal_answer_completion(self) -> None:
         return None
 
 
@@ -298,6 +338,96 @@ async def test_graph_run_emits_agent_output_activity_events(
         "step-1/task-1",
     }
     assert {event["payload"]["attempt_num"] for event in events} == {1}
+
+
+@pytest.mark.asyncio
+async def test_graph_clarification_creates_pending_action_and_resumed_prompt_decision(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, session_factory = file_db
+    repo = tmp_path / "repo-graph-clarification"
+    _init_repo(repo)
+    run_id = "graph-clarification"
+    await _create_run(session_factory, _routine(), run_id=run_id, repo=repo)
+    worker = ClarificationAgent()
+    driver = _driver(
+        session_factory,
+        repo=repo,
+        agents={
+            "worker": worker,
+            "verifier": OutputAgent([], grade="A"),
+        },
+        on_agent_output=None,
+    )
+
+    await driver.run(run_id)
+
+    # The graph driver must leave the durable clarification PAUSE to the
+    # signal consumer instead of racing it with a direct graph_blocked pause.
+    async with session_factory() as session:
+        before_consumer = await WorkflowService(session).get_run(run_id)
+    assert before_consumer.status == RunStatus.ACTIVE
+    assert before_consumer.pause_reason is None
+
+    consumer = SignalConsumer(session_factory, _create_service, poll_interval=0.01)
+    await consumer.start()
+    try:
+        for _ in range(100):
+            async with session_factory() as session:
+                paused = await WorkflowService(session).get_run(run_id)
+            if paused.status == RunStatus.PAUSED:
+                break
+            await asyncio.sleep(0.01)
+        else:
+            pytest.fail("clarification PAUSE signal was not consumed")
+    finally:
+        await consumer.stop()
+
+    async with session_factory() as session:
+        service = WorkflowService(session)
+        run = await service.get_run(run_id)
+        actions = await service.get_pending_actions(run_id)
+        assert run.status == RunStatus.PAUSED
+        assert run.pause_reason == "awaiting_user_input"
+        assert len(actions) == 1
+        runtime_task_id = actions[0]["task_id"]
+        assert runtime_task_id != "task-1"
+        request = actions[0]["clarification_request"]
+        question = request["questions"][0]
+        await service.respond_to_clarification(
+            run_id,
+            runtime_task_id,
+            request["id"],
+            [
+                ClarificationAnswer(
+                    question_id=question["id"],
+                    free_text="Only workspace members",
+                    answered_by="test-user",
+                    answered_at=datetime.now(UTC),
+                )
+            ],
+            "test-user",
+        )
+        await service.apply_resume_run(run_id, resume_strategy="continue")
+
+    await driver.run(run_id)
+
+    async with session_factory() as session:
+        completed = await WorkflowService(session).get_run(run_id)
+        graph_events = await GraphEventStore(session).read_run(run_id)
+    assert completed.status == RunStatus.COMPLETED
+    assert len(worker.prompts) == 2
+    assert "Which audience should see the task detail?" in worker.prompts[1]
+    assert "Only workspace members" in worker.prompts[1]
+    assert not any(event.event_type == "agent_died" for event in graph_events)
+    clarification_rearm = next(
+        event
+        for event in graph_events
+        if event.event_type == "node_state_changed"
+        and event.payload.get("trigger") == "clarification_resume_scheduled"
+    )
+    assert clarification_rearm.payload["attempt_number"] == 1
 
 
 @pytest.mark.asyncio

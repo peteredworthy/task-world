@@ -17,6 +17,7 @@ from typing import Any, cast
 
 from orchestrator.runners.types import (
     ChecklistUpdateCallback,
+    CompleteRecoveryCallback,
     ExecutionContext,
     ExecutionMetrics,
     ExecutionResult,
@@ -25,6 +26,8 @@ from orchestrator.runners.types import (
     SubmitCallbackResult,
 )
 from orchestrator.config.enums import ChecklistStatus
+
+DOCKER_OPENHANDS_RECOVERY_TOOL_NAME = "docker_orc_complete_recovery"
 
 
 # ---------------------------------------------------------------------------
@@ -72,12 +75,14 @@ class CallbackRegistry:
         on_submit: SubmitCallback,
         loop: asyncio.AbstractEventLoop,
         on_grade: GradeCallback | None = None,
+        on_complete_recovery: CompleteRecoveryCallback | None = None,
     ) -> None:
         """Register callbacks under the given key."""
         self._store[key] = {
             "on_checklist_update": on_checklist_update,
             "on_submit": on_submit,
             "on_grade": on_grade,
+            "on_complete_recovery": on_complete_recovery,
             "loop": loop,
         }
 
@@ -159,6 +164,36 @@ class UpdateChecklistExecutor:
         if self._make_obs is None:
             raise RuntimeError("observation_factory not provided")
         return self._make_obs(f"Updated requirement '{req_id}' to '{status_str}'.")
+
+
+class CompleteRecoveryExecutor:
+    """Bridge a recovery decision to the durable workflow callback."""
+
+    def __init__(
+        self,
+        callback: CompleteRecoveryCallback,
+        loop: asyncio.AbstractEventLoop,
+        observation_factory: Any = None,
+    ) -> None:
+        self._callback = callback
+        self._loop = loop
+        self._make_obs = observation_factory
+
+    def __call__(self, action: Any, conversation: Any = None) -> Any:
+        if self._make_obs is None:
+            raise RuntimeError("observation_factory not provided")
+        outcome = str(getattr(action, "outcome", ""))
+        if outcome not in {"retry", "skip", "abandon"}:
+            return self._make_obs("Invalid outcome; use retry, skip, or abandon")
+        notes = getattr(action, "notes", None)
+        normalized_notes = notes if isinstance(notes, str) else None
+
+        async def invoke_callback() -> None:
+            await self._callback(outcome, normalized_notes)
+
+        future = asyncio.run_coroutine_threadsafe(invoke_callback(), self._loop)
+        future.result(timeout=60)
+        return self._make_obs(f"Recovery completed with outcome: {outcome}")
 
 
 class SubmitExecutor:
@@ -359,7 +394,13 @@ def extract_metrics(conversation: Any, duration_ms: int = 0) -> ExecutionMetrics
 # ---------------------------------------------------------------------------
 
 
-def build_openhands_prompt(context: ExecutionContext, is_verifier: bool = False) -> str:
+def build_openhands_prompt(
+    context: ExecutionContext,
+    is_verifier: bool = False,
+    *,
+    recovery_available: bool = False,
+    recovery_tool_name: str = "orc_complete_recovery",
+) -> str:
     """Build the full prompt with requirements and tool instructions.
 
     Args:
@@ -385,6 +426,23 @@ def build_openhands_prompt(context: ExecutionContext, is_verifier: bool = False)
         "- Use git status and diff only to inspect your changes before submitting.\n"
         "- Always use `git --no-pager` for git commands.\n"
     )
+    graph_mcp_section = (
+        "\n## Per-execution Orchestrator Tools\n"
+        "Use the native **request_clarification** tool when the task needs user input. "
+        "It durably pauses this exact execution; do not use an external side channel.\n"
+        if context.graph_mcp_url is not None
+        and context.available_tools is not None
+        and "request_clarification" in context.available_tools
+        else ""
+    )
+
+    if recovery_available:
+        return (
+            f"{context.prompt}\n\n"
+            "## Orchestrator Integration (Recovery)\n"
+            f"Call **{recovery_tool_name}** with outcome retry, skip, or abandon, "
+            "plus concise notes. This callback durably updates the task."
+        )
 
     if is_verifier:
         verifier_action = (
@@ -460,6 +518,7 @@ def build_openhands_prompt(context: ExecutionContext, is_verifier: bool = False)
         "- For long output, pipe through `| head -80` to limit lines.\n"
         "- NEVER run bare `git diff`, `git log`, or `git show` without --no-pager.\n\n"
         f"{git_section}\n"
+        f"{graph_mcp_section}\n"
         "## File Exploration Guidelines\n"
         "- NEVER re-read a file you have already read in this session.\n"
         "- If you catch yourself about to read the same file again, stop and use your existing knowledge.\n"

@@ -11,6 +11,7 @@ from orchestrator.runners.types import (
     AgentMetadataCallback,
     AgentQuota,
     ChecklistUpdateCallback,
+    CompleteRecoveryCallback,
     EscalationCallback,
     ExecutionContext,
     ExecutionMetrics,
@@ -91,6 +92,7 @@ class MockAgent:
         on_grade: GradeCallback | None = None,
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
+        on_complete_recovery: CompleteRecoveryCallback | None = None,
     ) -> ExecutionResult:
         """Execute mock agent behavior."""
         if self._behavior.should_fail:

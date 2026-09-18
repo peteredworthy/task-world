@@ -19,29 +19,40 @@ VERIFIER_WORKFLOW_MCP_TOOLS = {
     "orchestrator_get_requirements",
     "orchestrator_submit",
     "orchestrator_set_grade",
-    "orchestrator_complete_recovery",
 }
 
-WORKFLOW_MCP_TOOLS = BUILDER_WORKFLOW_MCP_TOOLS | VERIFIER_WORKFLOW_MCP_TOOLS
+RECOVERY_WORKFLOW_MCP_TOOLS = {
+    "orchestrator_complete_recovery",
+    "orchestrator_request_clarification",
+}
+
+WORKFLOW_MCP_TOOLS = (
+    BUILDER_WORKFLOW_MCP_TOOLS | VERIFIER_WORKFLOW_MCP_TOOLS | RECOVERY_WORKFLOW_MCP_TOOLS
+)
 
 
 def scope_mcp_servers_to_available_tools(
     mcp_servers: list[MCPServerConfig] | None,
     available_tools: list[str] | None,
-    phase: Literal["building", "verifying"] = "building",
+    phase: Literal["building", "verifying", "recovering"] = "building",
+    excluded_tools: frozenset[str] = frozenset(),
 ) -> list[MCPServerConfig] | None:
     """Return MCP servers with orchestrator URLs scoped to phase plus task tools."""
 
     if not mcp_servers:
         return mcp_servers
 
-    workflow_tools = (
-        VERIFIER_WORKFLOW_MCP_TOOLS if phase == "verifying" else BUILDER_WORKFLOW_MCP_TOOLS
-    )
+    workflow_tools = {
+        "building": BUILDER_WORKFLOW_MCP_TOOLS,
+        "verifying": VERIFIER_WORKFLOW_MCP_TOOLS,
+        "recovering": RECOVERY_WORKFLOW_MCP_TOOLS,
+    }[phase]
     explicit_tools = {
-        tool_name for tool_name in (available_tools or []) if tool_name.startswith("orchestrator_")
+        tool_name
+        for tool_name in (available_tools or [])
+        if tool_name.startswith("orchestrator_") and tool_name not in WORKFLOW_MCP_TOOLS
     }
-    scoped_tools = sorted(workflow_tools | explicit_tools)
+    scoped_tools = sorted((workflow_tools | explicit_tools) - excluded_tools)
 
     return [_scope_server(server, scoped_tools) for server in mcp_servers]
 

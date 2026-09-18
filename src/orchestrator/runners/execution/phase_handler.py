@@ -485,6 +485,19 @@ class PhaseHandler:
         async def on_submit() -> None:  # pragma: no cover
             pass  # Recovery agent uses complete_recovery, not submit
 
+        async def on_complete_recovery(outcome: str, notes: str | None) -> None:
+            recovery_notes = notes or ""
+            if outcome == "retry":
+                await service.complete_recovery_retry(run.id, task_state.id, recovery_notes)
+            elif outcome == "skip":
+                await service.complete_recovery_skip(run.id, task_state.id, recovery_notes)
+            elif outcome == "abandon":
+                await service.complete_recovery_abandon(run.id, task_state.id, recovery_notes)
+            else:
+                raise ValueError(
+                    f"Invalid recovery outcome {outcome!r}. Must be retry, skip, or abandon"
+                )
+
         # Define output streaming callback
         attempt_num_recovering = task_state.current_attempt
 
@@ -509,6 +522,7 @@ class PhaseHandler:
             on_output=on_output,
             on_grade=None,
             on_agent_metadata=on_agent_metadata,
+            on_complete_recovery=on_complete_recovery,
         )
 
         # Flush any remaining buffered output before storing final results

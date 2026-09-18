@@ -398,16 +398,13 @@ async def _exercise_decision_v1_crash_matrix(tmp_path: Path, point: str) -> None
             assert counts["decision_answer"] == 1
             assert counts["decision_patch"] == 1
             assert node_states_view(final_projection)["planner-plan"] == "completed"
-        assert (
-            len(
-                [
-                    record
-                    for record in output_record_payloads_view(final_projection).values()
-                    if record.record_type == "decision_answer"
-                ]
-            )
-            == (1 if point in {"after_witness_pre_finalization", "after_commit_pre_ack"} else 0)
-        )
+        assert len(
+            [
+                record
+                for record in output_record_payloads_view(final_projection).values()
+                if record.record_type == "decision_answer"
+            ]
+        ) == (1 if point in {"after_witness_pre_finalization", "after_commit_pre_ack"} else 0)
     finally:
         await engine.dispose()
 

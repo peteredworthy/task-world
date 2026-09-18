@@ -18,8 +18,10 @@ from orchestrator.runners import (
     CLIAgent,
     SubmissionContract,
     SubmissionOutputContract,
+    create_cli_agent,
     is_owned_terminal_answer_stop,
 )
+from orchestrator.runners.errors import AgentNotAvailableError
 from orchestrator.runners.types import ExecutionContext
 
 
@@ -50,6 +52,59 @@ def test_cli_agent_info() -> None:
     assert agent.info.agent_runner_type == AgentRunnerType.CLI_SUBPROCESS
     assert agent.info.name == "claude"
     assert agent.info.runtime_observation.mode == "host_process"
+
+
+def test_recovery_prompt_does_not_emit_builder_workflow() -> None:
+    context = _make_context(api_base_url="http://localhost:8000")
+
+    prompt = CLIAgent.build_prompt(
+        "Recover safely", context, callback_channel="mcp", phase="recovering"
+    )
+
+    assert "orchestrator_complete_recovery" in prompt
+    assert "Implement each requirement" not in prompt
+    assert "orchestrator_update_checklist" not in prompt
+    assert "orchestrator_submit" not in prompt
+
+
+@pytest.mark.asyncio
+async def test_cli_recovery_fails_before_starting_subprocess() -> None:
+    started = False
+
+    async def start_process(*args: Any, **kwargs: Any) -> Any:
+        nonlocal started
+        started = True
+        raise AssertionError("recovery must fail before subprocess dispatch")
+
+    async def update(req_id: str, status: Any, note: str | None) -> None:
+        return None
+
+    async def submit() -> None:
+        return None
+
+    async def complete(outcome: str, notes: str | None) -> None:
+        return None
+
+    agent = CLIAgent(
+        command="not-a-real-cli",
+        phase="recovering",
+        subprocess_factory=start_process,
+    )
+
+    with pytest.raises(AgentNotAvailableError, match="recovery phases"):
+        await agent.execute(
+            _make_context(),
+            update,
+            submit,
+            on_complete_recovery=complete,
+        )
+
+    assert started is False
+
+
+def test_cli_factory_rejects_recovery_before_runner_creation() -> None:
+    with pytest.raises(AgentNotAvailableError, match="recovery phases"):
+        create_cli_agent({"command": "claude"}, phase="recovering")
 
 
 def test_terminal_answer_stop_requires_owned_sigterm_observation() -> None:
@@ -360,6 +415,13 @@ def test_build_prompt_with_graph_mcp_url_mentions_graph_tools() -> None:
     result = CLIAgent.build_prompt("Plan the graph", ctx)
     assert "submit_graph_patch" in result
     assert "http://localhost:8000/mcp-graph/tok1/sse" in result
+
+
+def test_build_prompt_with_graph_mcp_url_mentions_clarification_tool() -> None:
+    ctx = _make_context(graph_mcp_url="http://localhost:8000/mcp-graph/tok1/sse")
+    ctx.available_tools = ["request_clarification"]
+    result = CLIAgent.build_prompt("Build", ctx)
+    assert "request_clarification" in result
 
 
 def test_write_mcp_json_adds_graph_mcp_url_as_sse_server() -> None:

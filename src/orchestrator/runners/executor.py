@@ -1058,19 +1058,31 @@ class AgentRunnerExecutor:
 
         # Resolve clarifications artifact path if configured
         from orchestrator.workflow import (
+            ClarificationValidationError,
             decisions_from_config,
-            resolve_artifact_path as _resolve_path,
+            resolve_worktree_artifact_path,
         )
 
         clarifications_path: str | None = None
         if routine_config.clarifications is not None and run.worktree_path:
-            raw_clar_path = _resolve_path(routine_config.clarifications.artifact_path, run.config)
-            clar_artifact = Path(run.worktree_path) / raw_clar_path
-            if clar_artifact.exists():
-                clarifications_path = str(clar_artifact)
+            try:
+                clar_artifact = resolve_worktree_artifact_path(
+                    Path(run.worktree_path),
+                    routine_config.clarifications.artifact_path,
+                    run.config,
+                )
+            except ClarificationValidationError:
+                logger.warning(
+                    "Run %s: ignoring unsafe clarifications artifact path %r",
+                    run.id,
+                    routine_config.clarifications.artifact_path,
+                )
+            else:
+                if clar_artifact.exists():
+                    clarifications_path = str(clar_artifact)
 
         # Reconstruct compressed decisions from persisted run.config
-        decisions = decisions_from_config(run.config)
+        decisions = decisions_from_config(run.config, task_id=task_state.id)
 
         prompt = generate_builder_prompt(
             task_config,
@@ -1540,8 +1552,10 @@ class AgentRunnerExecutor:
         """
         from orchestrator.workflow import (
             LocalAutoVerifyRunner,
+            UnsafeWorktreePathError,
             run_auto_verify,
             resolve_template,
+            resolve_worktree_path,
         )
 
         child_id = child.id
@@ -1556,10 +1570,10 @@ class AgentRunnerExecutor:
             await sess.commit()
 
         # Read input file content
-        input_full = Path(worktree_path) / input_path
         try:
+            input_full = resolve_worktree_path(worktree_path, input_path)
             item_content = input_full.read_text()
-        except (FileNotFoundError, OSError) as e:
+        except (UnsafeWorktreePathError, FileNotFoundError, OSError) as e:
             item_content = f"[Error reading {input_path}: {e}]"
 
         item_stem = Path(input_path).stem
@@ -1575,6 +1589,7 @@ class AgentRunnerExecutor:
 
         # Build per_item_prompt with variables
         variables: dict[str, str] = {
+            "item_path": input_path,
             "item_content": item_content,
             "item_stem": item_stem,
             "output_path": output_path,
@@ -1658,7 +1673,11 @@ class AgentRunnerExecutor:
 
         # Run auto_verify if configured
         if fan_out.auto_verify is not None and fan_out.auto_verify.items:
-            auto_vars = {"output_path": output_path, "item_stem": item_stem}
+            auto_vars = {
+                "item_path": input_path,
+                "item_stem": item_stem,
+                "output_path": output_path,
+            }
             runner = LocalAutoVerifyRunner()
             cwd = Path(worktree_path)
 
@@ -1847,8 +1866,14 @@ class AgentRunnerExecutor:
 
         expected_run_branch = f"orchestrator/run-{run.id}"
 
-        # Create the agent for recovery phase (uses "building" MCP tools)
-        agent = self._create_agent(agent_runner_type, agent_runner_config, run.id, phase="building")
+        # Recovery has its own capability scope: only tools with live durable
+        # callbacks may be advertised to the runner.
+        agent = self._create_agent(
+            agent_runner_type,
+            agent_runner_config,
+            run.id,
+            phase="recovering",
+        )
 
         # Build the context - worktree_path is required for agent execution
         if not run.worktree_path:

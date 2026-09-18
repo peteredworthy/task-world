@@ -245,18 +245,29 @@ async def _exercise_graph_crash_pause_retry(tmp_path: Path, failure_stage: str) 
         if failure_stage == "construction" and service_attempts == 1:
             raise RuntimeError("transient construction failure")
         if failure_stage == "get":
+
             class FailFirstGetService(WorkflowService):
                 async def get_run(self, received_run_id: str) -> Run:
                     if service_attempts == 1:
                         raise RuntimeError("transient get failure")
                     return await super().get_run(received_run_id)
+
             return FailFirstGetService(session)
         if failure_stage == "pause":
+
             class FailFirstPauseService(WorkflowService):
-                async def pause_run(self, received_run_id: str, reason: str = "manual_pause", error_detail: str | None = None) -> Run:
+                async def pause_run(
+                    self,
+                    received_run_id: str,
+                    reason: str = "manual_pause",
+                    error_detail: str | None = None,
+                ) -> Run:
                     if service_attempts == 1:
                         raise RuntimeError("transient pause enqueue failure")
-                    return await super().pause_run(received_run_id, reason=reason, error_detail=error_detail)
+                    return await super().pause_run(
+                        received_run_id, reason=reason, error_detail=error_detail
+                    )
+
             return FailFirstPauseService(session)
         return WorkflowService(session)
 

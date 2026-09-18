@@ -45,6 +45,7 @@ from orchestrator.runners.runtime.repetition_detector import (
 from orchestrator.runners.runtime.quota import HttpQuotaFetcher, QuotaFetcher
 from orchestrator.runners.agents.openhands.common import (
     CallbackRegistry,
+    CompleteRecoveryExecutor,
     GetRequirementsExecutor,
     SubmitExecutor,
     UpdateChecklistExecutor,
@@ -58,6 +59,7 @@ from orchestrator.runners.types import (
     AgentMetadataCallback,
     AgentQuota,
     ChecklistUpdateCallback,
+    CompleteRecoveryCallback,
     EscalationCallback,
     ExecutionContext,
     ExecutionMetrics,
@@ -141,6 +143,13 @@ if _SDK_AVAILABLE:
     class OrcSetGradeObservation(_OHObservation):  # type: ignore[misc]
         pass
 
+    class OrcCompleteRecoveryAction(_OHAction):  # type: ignore[misc]
+        outcome: str
+        notes: str | None = None
+
+    class OrcCompleteRecoveryObservation(_OHObservation):  # type: ignore[misc]
+        pass
+
     # --- Observation factories ---
 
     def _obs_get_req(text: str) -> OrcGetReqObservation:  # type: ignore[type-arg]
@@ -154,6 +163,9 @@ if _SDK_AVAILABLE:
 
     def _obs_set_grade(text: str) -> OrcSetGradeObservation:  # type: ignore[type-arg]
         return OrcSetGradeObservation(content=[_OHTextContent(text=text)])  # type: ignore[call-arg]
+
+    def _obs_complete_recovery(text: str) -> OrcCompleteRecoveryObservation:  # type: ignore[type-arg]
+        return OrcCompleteRecoveryObservation(content=[_OHTextContent(text=text)])  # type: ignore[call-arg]
 
     # --- ToolExecutor wrappers (must subclass SDK ABC) ---
 
@@ -180,6 +192,13 @@ if _SDK_AVAILABLE:
 
     class _SetGradeExec(_OHToolExecutor):  # type: ignore[type-arg,misc]
         def __init__(self, inner: Any) -> None:
+            self._inner = inner
+
+        def __call__(self, action: Any, conversation: Any = None) -> Any:
+            return self._inner(action, conversation)
+
+    class _CompleteRecoveryExec(_OHToolExecutor):  # type: ignore[type-arg,misc]
+        def __init__(self, inner: CompleteRecoveryExecutor) -> None:
             self._inner = inner
 
         def __call__(self, action: Any, conversation: Any = None) -> Any:
@@ -278,6 +297,29 @@ if _SDK_AVAILABLE:
                 )
             ]
 
+    class OrcCompleteRecoveryTool(
+        _OHToolDefinition[OrcCompleteRecoveryAction, OrcCompleteRecoveryObservation]  # type: ignore[type-arg]
+    ):
+        @classmethod
+        def create(cls, *args: Any, **kwargs: Any) -> list[OrcCompleteRecoveryTool]:
+            reg = _callback_registry.get(kwargs["registry_key"])
+            callback = reg.get("on_complete_recovery")
+            if callback is None:
+                return []
+            inner = CompleteRecoveryExecutor(
+                callback,
+                reg["loop"],
+                observation_factory=_obs_complete_recovery,
+            )
+            return [
+                cls(
+                    description="Complete recovery with outcome retry, skip, or abandon.",
+                    action_type=OrcCompleteRecoveryAction,
+                    observation_type=OrcCompleteRecoveryObservation,
+                    executor=_CompleteRecoveryExec(inner),
+                )
+            ]
+
 
 # ---------------------------------------------------------------------------
 # SDK tool registration -- lazy, idempotent
@@ -365,6 +407,7 @@ def _register_sdk_tools(tool_names: list[str] | None = None) -> None:
     _oh_register_tool("OrcUpdateChecklistTool", OrcUpdateChecklistTool)  # pyright: ignore[reportPossiblyUnboundVariable]
     _oh_register_tool("OrcSubmitTool", OrcSubmitTool)  # pyright: ignore[reportPossiblyUnboundVariable]
     _oh_register_tool("OrcSetGradeTool", OrcSetGradeTool)  # pyright: ignore[reportPossiblyUnboundVariable]
+    _oh_register_tool("OrcCompleteRecoveryTool", OrcCompleteRecoveryTool)  # pyright: ignore[reportPossiblyUnboundVariable]
 
     _tools_registered = True
 
@@ -375,19 +418,28 @@ def _build_openhands_mcp_config(
     working_dir: str | None = None,
     *,
     is_verifier: bool = False,
+    graph_mcp_url: str | None = None,
+    phase: str | None = None,
 ) -> dict[str, Any] | None:
     """Convert MCPServerConfig list to OpenHands mcp_config format.
 
     Format: {"mcpServers": {"name": {"url": "...", "command": "...", ...}}}
     Auth tokens are resolved from environment variables via auth_token_env field.
     """
-    if not mcp_servers:
+    if not mcp_servers and graph_mcp_url is None:
         return None
 
     scoped_mcp_servers = scope_mcp_servers_to_available_tools(
         mcp_servers,
         available_tools,
-        phase="verifying" if is_verifier else "building",
+        phase=(
+            "recovering" if phase == "recovering" else "verifying" if is_verifier else "building"
+        ),
+        excluded_tools=(
+            frozenset({"orchestrator_request_clarification"})
+            if graph_mcp_url is not None
+            else frozenset()
+        ),
     )
     servers: dict[str, dict[str, Any]] = {}
     for mcp in scoped_mcp_servers or []:
@@ -416,7 +468,10 @@ def _build_openhands_mcp_config(
 
         servers[mcp.name] = entry
 
-    return {"mcpServers": servers}
+    if graph_mcp_url is not None:
+        servers["orchestrator-graph-exec"] = {"url": graph_mcp_url}
+
+    return {"mcpServers": servers} if servers else None
 
 
 # ---------------------------------------------------------------------------
@@ -460,6 +515,7 @@ class OpenHandsAgent:
         tools: list[str] | None = None,
         llm_config: dict[str, Any] | None = None,
         max_actions: int = 200,
+        phase: str = "building",
     ) -> None:
         self._server_url = server_url
         self._model = model
@@ -469,6 +525,7 @@ class OpenHandsAgent:
         self._tools = tools
         self._llm_config = llm_config or {}
         self._max_actions = max_actions
+        self._phase = phase
         self._cancelled = False
         self._conversation: _LocalConversation | None = None  # pyright: ignore[reportUnknownVariableType]
 
@@ -546,6 +603,7 @@ class OpenHandsAgent:
         on_grade: GradeCallback | None = None,
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
+        on_complete_recovery: CompleteRecoveryCallback | None = None,
     ) -> ExecutionResult:
         """Execute a task via OpenHands.
 
@@ -593,6 +651,7 @@ class OpenHandsAgent:
             on_submit,
             loop,
             on_grade=on_grade,
+            on_complete_recovery=on_complete_recovery,
         )
         is_verifier = on_grade is not None
 
@@ -662,7 +721,14 @@ class OpenHandsAgent:
                     params={"registry_key": registry_key},
                 ),
             ]
-            if is_verifier:
+            if on_complete_recovery is not None:
+                orchestrator_tools = [
+                    OHTool(
+                        name="OrcCompleteRecoveryTool",
+                        params={"registry_key": registry_key},
+                    )
+                ]
+            elif is_verifier:
                 orchestrator_tools.append(
                     OHTool(
                         name="OrcSetGradeTool",
@@ -683,6 +749,8 @@ class OpenHandsAgent:
                 context.available_tools,
                 context.working_dir,
                 is_verifier=is_verifier,
+                graph_mcp_url=context.graph_mcp_url,
+                phase=self._phase,
             )
 
             # Create agent with MCP config if supported by this SDK version
@@ -714,7 +782,11 @@ class OpenHandsAgent:
             # No checkout needed for verifier mode — the worktree is already
             # at end_commit (submit_for_verification auto-commits and captures HEAD).
 
-            full_prompt = build_openhands_prompt(context, is_verifier=is_verifier)
+            full_prompt = build_openhands_prompt(
+                context,
+                is_verifier=is_verifier,
+                recovery_available=on_complete_recovery is not None,
+            )
 
             # Create a visualizer that streams events to on_output in real time.
             # on_event is called synchronously from conversation.run()'s thread,
@@ -883,5 +955,10 @@ class OpenHandsAgent:
     async def cancel(self) -> None:
         """Cancel execution."""
         self._cancelled = True
+        if self._conversation is not None:  # pyright: ignore[reportUnknownMemberType]
+            self._conversation.pause()  # pyright: ignore[reportUnknownMemberType]
+
+    async def request_terminal_answer_completion(self) -> None:
+        """Pause the owned conversation after a durable terminal callback."""
         if self._conversation is not None:  # pyright: ignore[reportUnknownMemberType]
             self._conversation.pause()  # pyright: ignore[reportUnknownMemberType]

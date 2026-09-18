@@ -26,7 +26,7 @@ from orchestrator.runners import (
     select_preferred_codex_model,
 )
 from orchestrator.config.enums import ChecklistStatus
-from orchestrator.runners.types import ExecutionContext
+from orchestrator.runners.types import ClarificationCallback, ExecutionContext
 
 
 # ---------------------------------------------------------------------------
@@ -40,6 +40,7 @@ def _ctx(
     api_base_url: str | None = None,
     node_kind: str | None = None,
     node_role: str | None = None,
+    clarification_callback: ClarificationCallback | None = None,
 ) -> ExecutionContext:
     return ExecutionContext(
         run_id="run-1",
@@ -50,6 +51,7 @@ def _ctx(
         api_base_url=api_base_url,
         node_kind=node_kind,
         node_role=node_role,
+        clarification_callback=clarification_callback,
     )
 
 
@@ -199,8 +201,16 @@ def test_builder_prompt_contains_submit_tool() -> None:
 
 
 def test_builder_prompt_contains_request_clarification_tool() -> None:
-    result = build_codex_server_prompt(_ctx(), is_verifier=False)
+    async def clarify(_question: str) -> str:
+        return "pending"
+
+    result = build_codex_server_prompt(_ctx(clarification_callback=clarify), is_verifier=False)
     assert "request_clarification" in result
+
+
+def test_builder_prompt_omits_request_clarification_without_callback() -> None:
+    result = build_codex_server_prompt(_ctx(), is_verifier=False)
+    assert "request_clarification" not in result
 
 
 def test_builder_prompt_does_not_contain_grade_tool_section() -> None:
@@ -554,15 +564,20 @@ def test_builder_tools_are_present() -> None:
     assert "complete_recovery" not in names
 
 
-def test_verifier_tools_are_present() -> None:
-    """Verifier phase exposes grading and recovery tools."""
+def test_ordinary_verifier_does_not_expose_recovery_tool() -> None:
+    """Recovery completion is never advertised without a live callback."""
     specs = build_dynamic_tool_specs(is_verifier=True)
     names = {s["name"] for s in specs}
     assert "grade" in names
     assert "submit" in names
-    assert "complete_recovery" in names
+    assert "complete_recovery" not in names
     assert "update_checklist" not in names
     assert "request_clarification" not in names
+
+
+def test_recovery_callback_exposes_complete_recovery_tool() -> None:
+    specs = build_dynamic_tool_specs(is_verifier=False, recovery_available=True)
+    assert {s["name"] for s in specs} == {"complete_recovery"}
 
 
 def test_submit_graph_patch_exposed_only_to_graph_planner() -> None:

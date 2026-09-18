@@ -48,6 +48,7 @@ from orchestrator.runners.types import (
     AgentMetadataCallback,
     AgentQuota,
     ChecklistUpdateCallback,
+    CompleteRecoveryCallback,
     EscalationCallback,
     ExecutionContext,
     ExecutionMetrics,
@@ -300,9 +301,17 @@ class CLIAgent:
             and not advisory_submission
         ):
             graph_tool_names = ", ".join(
-                name
-                for name in GRAPH_PLANNER_TOOL_ORDER
-                if context.available_tools is None or name in context.available_tools
+                [
+                    name
+                    for name in GRAPH_PLANNER_TOOL_ORDER
+                    if context.available_tools is None or name in context.available_tools
+                ]
+                + (
+                    ["request_clarification"]
+                    if context.available_tools is not None
+                    and "request_clarification" in context.available_tools
+                    else []
+                )
             )
             graph_tools_section = (
                 "\n\n## Graph Tools\n"
@@ -346,6 +355,30 @@ class CLIAgent:
                 + submission_prompt_instruction(context.submission_contract)
                 + "\nUse the orchestrator-graph MCP submit tool once. No constructor, raw "
                 "patch, checklist, or separate finalization call is required."
+            )
+
+        if phase == "recovering":
+            if context.api_base_url is None:
+                return prompt + (
+                    "\n\n## Recovery Unavailable\n"
+                    "This CLI execution has no durable recovery callback channel."
+                )
+            base = context.api_base_url.rstrip("/")
+            if callback_channel == "mcp":
+                action = (
+                    f"Call **orchestrator_complete_recovery**('{context.run_id}', "
+                    f"'{context.task_id}', outcome, notes) exactly once."
+                )
+            else:
+                action = (
+                    f"POST {base}/api/runs/{context.run_id}/tasks/{context.task_id}/complete-recovery "
+                    'with body {"outcome": "retry|skip|abandon", "notes": "..."} exactly once.'
+                )
+            return (
+                prompt
+                + "\n\n## Orchestrator Integration (Recovery)\n"
+                + "Do not implement changes, update the checklist, grade, or submit. "
+                + action
             )
 
         if context.api_base_url is None:
@@ -460,7 +493,7 @@ class CLIAgent:
                 scope_mcp_servers_to_available_tools(
                     context.mcp_servers,
                     context.available_tools,
-                    phase="building",
+                    phase=("recovering" if phase == "recovering" else "building"),
                 )
                 or context.mcp_servers
             )
@@ -621,7 +654,18 @@ class CLIAgent:
         scoped_mcp_servers = scope_mcp_servers_to_available_tools(
             mcp_servers,
             available_tools,
-            phase="verifying" if self._phase == "verifying" else "building",
+            phase=(
+                "verifying"
+                if self._phase == "verifying"
+                else "recovering"
+                if self._phase == "recovering"
+                else "building"
+            ),
+            excluded_tools=(
+                frozenset({"orchestrator_request_clarification"})
+                if context is not None and context.graph_mcp_url is not None
+                else frozenset()
+            ),
         )
         mcp_config: dict[str, Any] = {"mcpServers": {}}
         for mcp in scoped_mcp_servers or []:
@@ -863,8 +907,15 @@ class CLIAgent:
         on_grade: GradeCallback | None = None,
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
+        on_complete_recovery: CompleteRecoveryCallback | None = None,
     ) -> ExecutionResult:
         """Execute the CLI tool with the given context."""
+        if self._phase == "recovering" or on_complete_recovery is not None:
+            raise AgentNotAvailableError(
+                "cli_subprocess",
+                "CLI subprocess runners do not support callback-owned recovery phases; "
+                "select Codex Server or OpenHands for recovery",
+            )
         path = shutil.which(self._command)
         if path is None:
             raise AgentNotAvailableError(

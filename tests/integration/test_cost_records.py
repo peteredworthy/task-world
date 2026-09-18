@@ -9,12 +9,13 @@ import sys
 from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import cast
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from orchestrator.config import ChecklistStatus, Priority, RunStatus, TaskStatus
+from orchestrator.config import AgentRunnerType, ChecklistStatus, Priority, RunStatus, TaskStatus
 from orchestrator.db import (
     CostRecordModel,
     InteractionLogArtifactModel,
@@ -28,12 +29,18 @@ from orchestrator.db import (
 )
 from orchestrator.runners import (
     AttemptStore,
+    AgentRunner,
     EventBroadcaster,
     MockAgent,
     MockBehavior,
     PhaseHandler,
 )
 from orchestrator.runners.types import ExecutionContext
+from orchestrator.runners.types import (
+    AgentRunnerInfo,
+    ExecutionResult,
+    RunnerRuntimeObservationCapability,
+)
 from orchestrator.state.models import ActionLog, ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow.service import WorkflowService
 
@@ -108,6 +115,31 @@ def _embedded_cost_routine() -> dict[str, object]:
             }
         ],
     }
+
+
+class RecoveryCompletingAgent:
+    @property
+    def info(self) -> AgentRunnerInfo:
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CODEX_SERVER,
+            name="recovery-completing",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="deterministic injected recovery runner",
+            ),
+        )
+
+    async def execute(self, *args: object, **kwargs: object) -> ExecutionResult:
+        callback = kwargs.get("on_complete_recovery")
+        assert callable(callback)
+        await callback("retry", "repair applied")
+        return ExecutionResult(success=True)
+
+    async def cancel(self) -> None:
+        return None
+
+    def get_quota(self, fetcher: object | None = None) -> None:
+        return None
 
 
 async def test_phase_handler_records_cost_and_interaction_logs_for_each_agent_execution(
@@ -320,6 +352,47 @@ async def test_phase_handler_records_recovering_cost_and_interaction_log_prompt(
         assert artifact.cost_record_id == cost_row.id
         assert artifact.prompt_text == recovery_context_prompt
         assert artifact.output_text == "recovery output"
+
+
+async def test_recovering_phase_routes_complete_recovery_to_workflow_service(
+    session_factory_fixture: async_sessionmaker[AsyncSession],
+    tmp_path: Path,
+) -> None:
+    phase_handler = PhaseHandler(
+        AttemptStore(session_factory_fixture),
+        EventBroadcaster(session_factory_fixture),
+    )
+    async with session_factory_fixture() as session:
+        service = WorkflowService(session)
+        run = _run_with_task()
+        run.routine_embedded = _embedded_cost_routine()
+        await service.create_run(run)
+        await service.apply_start_run(run.id)
+        await service.start_task(run.id, "cost-task")
+        await service.update_checklist_item(run.id, "cost-task", "R1", ChecklistStatus.DONE)
+        await service.submit_for_verification(run.id, "cost-task")
+        await service.trigger_recovery(run.id, "cost-task", "verification crashed")
+        recovering_run = await service.get_run(run.id)
+        recovering_task = await service.get_task(run.id, "cost-task")
+
+        await phase_handler.execute_phase(
+            phase="recovering",
+            run=recovering_run,
+            task_state=recovering_task,
+            service=service,
+            agent=cast(AgentRunner, RecoveryCompletingAgent()),
+            context=ExecutionContext(
+                run_id=run.id,
+                task_id="cost-task",
+                working_dir=str(tmp_path),
+                prompt="recover",
+                requirements=[],
+            ),
+            req_desc_to_id={},
+        )
+
+        resumed = await service.get_task(run.id, "cost-task")
+        assert resumed.status == TaskStatus.BUILDING
 
 
 async def test_phase_handler_persists_per_model_cost_usage(

@@ -43,12 +43,72 @@ class TestResolveTemplate:
         )
         assert result == "Read: [File not found: nonexistent.md]"
 
-    def test_file_no_worktree(self, tmp_path: Path) -> None:
+    def test_file_reference_without_worktree_cannot_read_absolute_path(
+        self, tmp_path: Path
+    ) -> None:
         target = tmp_path / "data.txt"
         target.write_text("direct read")
 
         result = resolve_template(f"Read: {{{{file:{target}}}}}")
-        assert result == "Read: direct read"
+
+        assert result == f"Read: [File not found: {target}]"
+        assert "direct read" not in result
+
+    def test_file_reference_rejects_absolute_path(self, tmp_path: Path) -> None:
+        worktree = tmp_path / "worktree"
+        worktree.mkdir()
+        target = tmp_path / "outside.txt"
+        target.write_text("TOP SECRET")
+
+        result = resolve_template(
+            f"Read: {{{{file:{target}}}}}",
+            worktree_path=str(worktree),
+        )
+
+        assert result == f"Read: [File not found: {target}]"
+        assert "TOP SECRET" not in result
+
+    def test_file_reference_rejects_parent_traversal(self, tmp_path: Path) -> None:
+        worktree = tmp_path / "worktree"
+        worktree.mkdir()
+        (tmp_path / "outside.txt").write_text("TOP SECRET")
+
+        result = resolve_template(
+            "Read: {{file:../outside.txt}}",
+            worktree_path=str(worktree),
+        )
+
+        assert result == "Read: [File not found: ../outside.txt]"
+        assert "TOP SECRET" not in result
+
+    def test_file_reference_rejects_traversal_from_nested_variable(self, tmp_path: Path) -> None:
+        worktree = tmp_path / "worktree"
+        worktree.mkdir()
+        (tmp_path / "outside.txt").write_text("TOP SECRET")
+
+        result = resolve_template(
+            "Read: {{file:{{artifact}}}}",
+            {"artifact": "../outside.txt"},
+            worktree_path=str(worktree),
+        )
+
+        assert result == "Read: [File not found: ../outside.txt]"
+        assert "TOP SECRET" not in result
+
+    def test_file_reference_rejects_symlink_escape(self, tmp_path: Path) -> None:
+        worktree = tmp_path / "worktree"
+        worktree.mkdir()
+        outside = tmp_path / "outside.txt"
+        outside.write_text("TOP SECRET")
+        (worktree / "linked.txt").symlink_to(outside)
+
+        result = resolve_template(
+            "Read: {{file:linked.txt}}",
+            worktree_path=str(worktree),
+        )
+
+        assert result == "Read: [File not found: linked.txt]"
+        assert "TOP SECRET" not in result
 
     def test_multiple_variables(self) -> None:
         template = "{{greeting}}, {{name}}! Welcome to {{place}}."
@@ -72,6 +132,29 @@ class TestResolveTemplate:
         """Variable values containing {{...}} are NOT recursively expanded."""
         result = resolve_template("Result: {{outer}}", {"outer": "has {{inner}}", "inner": "deep"})
         assert result == "Result: has {{inner}}"
+
+    def test_variable_value_cannot_inject_file_reference(self, tmp_path: Path) -> None:
+        secret = tmp_path / "secret.txt"
+        secret.write_text("TOP SECRET")
+        injected_marker = "{{file:secret.txt}}"
+
+        result = resolve_template(
+            "Untrusted content: {{item_content}}",
+            {"item_content": injected_marker},
+            worktree_path=str(tmp_path),
+        )
+
+        assert result == f"Untrusted content: {injected_marker}"
+        assert "TOP SECRET" not in result
+
+    def test_file_contents_cannot_inject_another_file_reference(self, tmp_path: Path) -> None:
+        (tmp_path / "outer.txt").write_text("{{file:secret.txt}}")
+        (tmp_path / "secret.txt").write_text("TOP SECRET")
+
+        result = resolve_template("{{file:outer.txt}}", worktree_path=str(tmp_path))
+
+        assert result == "{{file:secret.txt}}"
+        assert "TOP SECRET" not in result
 
     def test_whitespace_in_placeholder(self) -> None:
         """Whitespace around key is stripped."""
@@ -109,6 +192,21 @@ class TestResolveTemplate:
             worktree_path=str(tmp_path),
         )
         assert result == "v2 auth spec"
+
+    def test_variable_in_authored_file_path_cannot_inject_nested_file_read(
+        self, tmp_path: Path
+    ) -> None:
+        (tmp_path / "secret.txt").write_text("TOP SECRET")
+        (tmp_path / "{{file:secret.txt}}").write_text("literal marker filename")
+
+        result = resolve_template(
+            "{{file:{{path}}}}",
+            {"path": "{{file:secret.txt}}"},
+            worktree_path=str(tmp_path),
+        )
+
+        assert result == "literal marker filename"
+        assert "TOP SECRET" not in result
 
     def test_file_variable_not_found_leaves_placeholder(self) -> None:
         """If the variable inside file: path is unknown, path stays unresolved."""
@@ -172,3 +270,12 @@ class TestDeriveOutputPath:
             "a/b/c/deeply-nested.yaml",
         )
         assert result == "out/deeply-nested.json"
+
+    def test_substituted_values_are_not_reprocessed(self) -> None:
+        result = derive_output_path(
+            "out/{{feature}}/{{item_stem}}.md",
+            "inputs/{{suffix}}.txt",
+            variables={"feature": "{{file:secret.txt}}", "suffix": "expanded"},
+        )
+
+        assert result == "out/{{file:secret.txt}}/{{suffix}}.md"

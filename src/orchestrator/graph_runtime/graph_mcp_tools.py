@@ -18,13 +18,14 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.fastmcp.tools import Tool
 from mcp.types import ContentBlock, TextContent, Tool as MCPTool
-from pydantic import WithJsonSchema
+from pydantic import Field, WithJsonSchema
 
 from orchestrator.graph import (
     reliable_plan_check_decision_tool_schema,
     reliable_plan_dependencies_tool_schema,
 )
 from orchestrator.runners import (
+    ClarificationCallback,
     GradeCallback,
     GraphPatchCallback,
     SubmissionAcknowledgement,
@@ -57,6 +58,7 @@ _GRAPH_MCP_ALLOWLIST = frozenset(
         "create_successor_planner",
         "create_effectful_batch",
         "graph_grade",
+        "request_clarification",
     }
 )
 
@@ -155,6 +157,7 @@ def build_graph_mcp_server(
     on_submit: SubmitCallback | None = None,
     submission_contract: SubmissionContract | None = None,
     submission_invocation_factory: (Callable[[dict[str, Any]], SubmissionInvocation] | None) = None,
+    on_request_clarification: ClarificationCallback | None = None,
 ) -> FastMCP:
     """Build a fresh MCP server exposing the graph tools for one execution.
 
@@ -223,6 +226,7 @@ def build_graph_mcp_server(
             _noop_submit,
             on_submit_graph_patch=on_submit_graph_patch,
             on_grade=on_grade,
+            on_request_clarification=on_request_clarification,
             allowlist=_GRAPH_MCP_ALLOWLIST | {"grade"},
             agent_label="claude_cli-graph-exec",
         )
@@ -284,9 +288,15 @@ def build_graph_mcp_server(
     async def submit_graph_patch(
         patch_id: str,
         base_graph_position: int,
-        ops: Annotated[Any, WithJsonSchema(_GRAPH_PATCH_OPS_SCHEMA)] = _OMITTED,
-        macro_invocations: Annotated[Any, WithJsonSchema(_GRAPH_PATCH_MACROS_SCHEMA)] = _OMITTED,
-        rationale_record_id: Annotated[Any, WithJsonSchema(_STRING_SCHEMA)] = _OMITTED,
+        ops: Annotated[Any, WithJsonSchema(_GRAPH_PATCH_OPS_SCHEMA)] = Field(
+            default_factory=lambda: _OMITTED
+        ),
+        macro_invocations: Annotated[Any, WithJsonSchema(_GRAPH_PATCH_MACROS_SCHEMA)] = Field(
+            default_factory=lambda: _OMITTED
+        ),
+        rationale_record_id: Annotated[Any, WithJsonSchema(_STRING_SCHEMA)] = Field(
+            default_factory=lambda: _OMITTED
+        ),
     ) -> str:
         """Submit one atomic graph patch envelope of raw ops and/or macros."""
         values = {
@@ -810,6 +820,18 @@ def build_graph_mcp_server(
         name="create_effectful_batch",
         description="Create one declared implementation batch with checks and verification.",
     )
+
+    if on_request_clarification is not None:
+
+        async def request_clarification(question: str) -> str:
+            """Pause this execution and ask the user one free-text question."""
+            return await _route("request_clarification", {"question": question})
+
+        _add_tool(
+            request_clarification,
+            name="request_clarification",
+            description="Pause this execution and ask the user one clarification question.",
+        )
 
     if on_grade is not None:
 

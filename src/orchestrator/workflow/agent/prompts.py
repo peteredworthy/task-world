@@ -85,16 +85,12 @@ def generate_builder_prompt(
     """
     task_context = get_task_context(task_config, model)
 
-    # Simple variable substitution
-    for key, value in config.items():
-        task_context = task_context.replace(f"{{{{{key}}}}}", str(value))
+    task_context = resolve_plain_variables(task_context, config)
 
     # Apply variable substitution to step_context if present
     resolved_step_context: str | None = None
     if step_context is not None:
-        resolved_step_context = step_context
-        for key, value in config.items():
-            resolved_step_context = resolved_step_context.replace(f"{{{{{key}}}}}", str(value))
+        resolved_step_context = resolve_plain_variables(step_context, config)
 
     requirements = [
         f"- {req.id} [{req.priority.value}]: {req.desc}" for req in task_config.requirements
@@ -517,9 +513,7 @@ def generate_recovery_prompt(
     Returns:
         A RecoveryPrompt with system and user sections for the recovery agent.
     """
-    task_context = task_config.task_context
-    for key, value in run_config.items():
-        task_context = task_context.replace(f"{{{{{key}}}}}", str(value))
+    task_context = resolve_plain_variables(task_config.task_context, run_config)
 
     system = (
         "You are a recovery agent working within an orchestrated workflow.\n\n"

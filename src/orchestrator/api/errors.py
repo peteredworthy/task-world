@@ -20,7 +20,13 @@ from orchestrator.state.errors import (
     StepNotFoundError,
     TaskNotFoundError,
 )
-from orchestrator.workflow import GateBlockedError, InvalidTransitionError, RetiredAgentRunnerError
+from orchestrator.workflow import (
+    ClarificationConflictError,
+    ClarificationValidationError,
+    GateBlockedError,
+    InvalidTransitionError,
+    RetiredAgentRunnerError,
+)
 from orchestrator.workflow.locks import TaskLockedError
 
 
@@ -122,6 +128,24 @@ def register_error_handlers(app: FastAPI) -> None:
                 "from_status": exc.from_status,
                 "to_status": exc.to_status,
             },
+        )
+
+    @app.exception_handler(ClarificationValidationError)
+    async def clarification_validation(  # type: ignore[reportUnusedFunction]
+        _request: Request, exc: ClarificationValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"error": "clarification_validation_failed", "detail": str(exc)},
+        )
+
+    @app.exception_handler(ClarificationConflictError)
+    async def clarification_conflict(  # type: ignore[reportUnusedFunction]
+        _request: Request, exc: ClarificationConflictError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content={"error": "clarification_conflict", "detail": str(exc)},
         )
 
     @app.exception_handler(GateBlockedError)

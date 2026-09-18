@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from orchestrator.api.schemas.base import ApiModel
 
@@ -11,8 +11,8 @@ from orchestrator.api.schemas.base import ApiModel
 class ClarificationQuestionSchema(ApiModel):
     """A question from the builder needing human input."""
 
-    id: str
-    question: str
+    id: str = Field(min_length=1)
+    question: str = Field(min_length=1)
     context: str
     options: list[str] = []
     question_type: Literal["single_select", "multi_select", "free_text", "number"] = "single_select"
@@ -42,18 +42,30 @@ class ClarificationQuestionSchema(ApiModel):
 class ClarificationAnswerSchema(ApiModel):
     """Human's answer to a clarification question."""
 
-    question_id: str
+    question_id: str = Field(min_length=1)
     selected_option: str | None = None
     free_text: str | None = None
     selected_options: list[str] | None = None
     skipped: bool = False
     skip_reason: str | None = None
 
+    @model_validator(mode="after")
+    def validate_skip_shape(self) -> "ClarificationAnswerSchema":
+        values = [self.selected_option, self.free_text, self.selected_options]
+        if self.skipped:
+            if any(value is not None for value in values):
+                raise ValueError("A skipped answer cannot also contain an answer value")
+            if self.skip_reason is None or not self.skip_reason.strip():
+                raise ValueError("A skipped answer requires a non-empty skip_reason")
+        elif self.skip_reason is not None:
+            raise ValueError("skip_reason is only valid when skipped=true")
+        return self
+
 
 class CreateClarificationRequest(ApiModel):
     """Request to create a clarification from the builder."""
 
-    questions: list[ClarificationQuestionSchema]
+    questions: list[ClarificationQuestionSchema] = Field(min_length=1)
 
 
 class ClarificationRequestResponse(ApiModel):
@@ -74,6 +86,15 @@ class RespondToClarificationRequest(ApiModel):
     answers: list[ClarificationAnswerSchema]
     skipped: bool = False
     skip_reason: str | None = None
+
+    @model_validator(mode="after")
+    def validate_skip_shape(self) -> "RespondToClarificationRequest":
+        if self.skipped:
+            if self.skip_reason is None or not self.skip_reason.strip():
+                raise ValueError("A skipped clarification requires a non-empty skip_reason")
+        elif self.skip_reason is not None:
+            raise ValueError("skip_reason is only valid when skipped=true")
+        return self
 
 
 class ClarificationHistoryItem(ApiModel):

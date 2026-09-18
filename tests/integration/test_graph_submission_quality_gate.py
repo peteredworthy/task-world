@@ -39,6 +39,7 @@ from orchestrator.graph_runtime import (
     GraphDispatchExecutor,
     GraphEventStore,
     OutboxDispatcher,
+    SelectedRunnerGraphToolCatalog,
     StaticGraphAgentFactory,
     SubmissionGateCommand,
     capture_submission_gate_baseline,
@@ -57,6 +58,7 @@ from orchestrator.runners.types import (
     SubmitCallback,
 )
 from orchestrator.runners import ReliablePlanToolPreflightError
+from orchestrator.runners import RELIABLE_PLAN_REQUIRED_TOOL_NAMES
 from tests.integration.test_graph_runner_e2e import (
     AgentFactory,
     FixedClock,
@@ -67,6 +69,24 @@ from tests.integration.test_graph_runner_e2e import (
     _schedule_dispatch_and_wait,
     _seed_active_run,
 )
+
+
+def test_openhands_local_reliable_plan_preflight_uses_graph_mcp_catalog() -> None:
+    context = ExecutionContext(
+        run_id="run-openhands-reliable-plan",
+        task_id="planner",
+        working_dir="/tmp",
+        prompt="Construct the reliable plan",
+        requirements=["R1"],
+        available_tools=list(RELIABLE_PLAN_REQUIRED_TOOL_NAMES),
+        required_tools=tuple(RELIABLE_PLAN_REQUIRED_TOOL_NAMES),
+    )
+    catalog = SelectedRunnerGraphToolCatalog(AgentRunnerType.OPENHANDS_LOCAL, {})
+
+    catalog.preflight(context, graph_mcp_available=True)
+
+    with pytest.raises(ReliablePlanToolPreflightError, match="graph MCP registry is unavailable"):
+        catalog.preflight(context, graph_mcp_available=False)
 
 
 async def _seed_read_only_discovery(

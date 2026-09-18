@@ -32,6 +32,7 @@ from orchestrator.runners.types import (
     FailureDiagnostic,
     GradeCallback,
     GraphPatchCallback,
+    ClarificationCallback,
     LogLineCallback,
     RunnerRuntimeObservationCapability,
     SubmissionContract,
@@ -67,6 +68,7 @@ from orchestrator.runners.graph_tool_routing import (
 from orchestrator.runners.agent_factory import (
     create as create_agent_runner,
     get_graph_capable_agent_runner_types,
+    is_graph_capable_configuration,
     get_registered_agent_runner_types,
 )
 
@@ -95,6 +97,8 @@ from orchestrator.runners.agents.codex.parser import CodexStreamParser
 # NOTE: OpenHandsAgent is loaded lazily via __getattr__ to avoid eager openhands.sdk import
 from orchestrator.runners.agents.openhands.common import (
     CallbackRegistry,
+    CompleteRecoveryExecutor,
+    DOCKER_OPENHANDS_RECOVERY_TOOL_NAME,
     DEFAULT_OPENHANDS_TOOLS,
     GetRequirementsExecutor,
     OPENHANDS_TOOL_IMPORTS,
@@ -222,7 +226,11 @@ from orchestrator.runners.runtime import (
 if TYPE_CHECKING:
     from orchestrator.runners.executor import AgentRunnerExecutor, resolve_verifier_config
     from orchestrator.runners.agents.openhands.agent import OpenHandsAgent
-    from orchestrator.runners.agents.openhands.docker_agent import DockerOpenHandsAgent
+    from orchestrator.runners.agents.openhands.docker_agent import (
+        DockerOpenHandsAgent,
+        build_docker_openhands_prompt,
+        docker_openhands_recovery_tool_name,
+    )
     from orchestrator.runners.agents.openhands.parser import OpenHandsEventParser
 
 
@@ -235,6 +243,10 @@ def __getattr__(name: str):  # type: ignore[misc]
         from orchestrator.runners.agents.openhands.docker_agent import DockerOpenHandsAgent  # noqa: PLC0415
 
         return DockerOpenHandsAgent
+    if name in {"build_docker_openhands_prompt", "docker_openhands_recovery_tool_name"}:
+        import orchestrator.runners.agents.openhands.docker_agent as _oh_docker  # noqa: PLC0415
+
+        return getattr(_oh_docker, name)
     if name == "AgentRunnerExecutor":
         from orchestrator.runners.executor import AgentRunnerExecutor  # noqa: PLC0415
 
@@ -326,12 +338,14 @@ __all__ = [
     "ExecutionResult",
     "GradeCallback",
     "GraphPatchCallback",
+    "ClarificationCallback",
     "LogLineCallback",
     "RunnerRuntimeObservationCapability",
     "SubmitCallback",
     "create_agent_runner",
     "get_registered_agent_runner_types",
     "get_graph_capable_agent_runner_types",
+    "is_graph_capable_configuration",
     # Discovery
     "discover_agents",
     # Agent classes
@@ -359,6 +373,8 @@ __all__ = [
     "load_sub_agents",
     # OpenHands common
     "CallbackRegistry",
+    "CompleteRecoveryExecutor",
+    "DOCKER_OPENHANDS_RECOVERY_TOOL_NAME",
     "DEFAULT_OPENHANDS_TOOLS",
     "GetRequirementsExecutor",
     "OPENHANDS_TOOL_IMPORTS",
@@ -367,6 +383,8 @@ __all__ = [
     "UpdateChecklistExecutor",
     "ValidateRoutineExecutor",
     "build_openhands_prompt",
+    "build_docker_openhands_prompt",
+    "docker_openhands_recovery_tool_name",
     "build_openhands_execution_result",
     "extract_metrics",
     "register_builtin_tools",

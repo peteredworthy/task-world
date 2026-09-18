@@ -36,6 +36,8 @@ from orchestrator.runners.errors import (
 from orchestrator.workflow import GateBlockedError
 from orchestrator.runners.agents.openhands.common import (
     CallbackRegistry,
+    CompleteRecoveryExecutor,
+    DOCKER_OPENHANDS_RECOVERY_TOOL_NAME,
     GetRequirementsExecutor,
     SubmitExecutor,
     UpdateChecklistExecutor,
@@ -47,6 +49,7 @@ from orchestrator.runners.agents.openhands.common import (
 from orchestrator.runners.types import (
     AgentRunnerInfo,
     ChecklistUpdateCallback,
+    CompleteRecoveryCallback,
     EscalationCallback,
     ExecutionContext,
     ExecutionMetrics,
@@ -106,6 +109,33 @@ _callback_registry = CallbackRegistry()
 
 # Workspace registry for Docker execution routing
 _workspace_registry: dict[str, Any] = {}
+
+
+def docker_openhands_recovery_tool_name() -> str:
+    """Return the concrete SDK-visible recovery tool name for this adapter."""
+    tool_type = globals().get("DockerOrcCompleteRecoveryTool")
+    if tool_type is not None:
+        sdk_name = getattr(tool_type, "name", None)
+        if isinstance(sdk_name, str) and sdk_name:
+            return sdk_name
+    return DOCKER_OPENHANDS_RECOVERY_TOOL_NAME
+
+
+def build_docker_openhands_prompt(
+    context: ExecutionContext,
+    is_verifier: bool = False,
+    *,
+    recovery_available: bool = False,
+) -> str:
+    """Build a prompt whose recovery tool name matches the Docker SDK adapter."""
+    if context.graph_mcp_url is not None:
+        raise ValueError("OpenHands Docker does not support graph MCP execution")
+    return build_openhands_prompt(
+        context,
+        is_verifier=is_verifier,
+        recovery_available=recovery_available,
+        recovery_tool_name=docker_openhands_recovery_tool_name(),
+    )
 
 
 def _register_workspace(key: str, workspace: Any) -> None:
@@ -244,6 +274,13 @@ if _SDK_AVAILABLE:
     class DockerOrcSetGradeObservation(_OHObservation):  # type: ignore[misc]
         pass
 
+    class DockerOrcCompleteRecoveryAction(_OHAction):  # type: ignore[misc]
+        outcome: str
+        notes: str | None = None
+
+    class DockerOrcCompleteRecoveryObservation(_OHObservation):  # type: ignore[misc]
+        pass
+
     class DockerOrcValidateRoutineAction(_OHAction):  # type: ignore[misc]
         routine_path: str = Field(
             description="Path to routine YAML file relative to workspace root."
@@ -265,6 +302,9 @@ if _SDK_AVAILABLE:
 
     def _obs_set_grade(text: str) -> DockerOrcSetGradeObservation:  # type: ignore[type-arg]
         return DockerOrcSetGradeObservation(content=[_OHTextContent(text=text)])  # type: ignore[call-arg]
+
+    def _obs_complete_recovery(text: str) -> DockerOrcCompleteRecoveryObservation:  # type: ignore[type-arg]
+        return DockerOrcCompleteRecoveryObservation(content=[_OHTextContent(text=text)])  # type: ignore[call-arg]
 
     def _obs_validate_routine(text: str) -> DockerOrcValidateRoutineObservation:  # type: ignore[type-arg]
         return DockerOrcValidateRoutineObservation(content=[_OHTextContent(text=text)])  # type: ignore[call-arg]
@@ -294,6 +334,13 @@ if _SDK_AVAILABLE:
 
     class _DockerSetGradeExec(_OHToolExecutor):  # type: ignore[type-arg,misc]
         def __init__(self, inner: Any) -> None:
+            self._inner = inner
+
+        def __call__(self, action: Any, conversation: Any = None) -> Any:
+            return self._inner(action, conversation)
+
+    class _DockerCompleteRecoveryExec(_OHToolExecutor):  # type: ignore[type-arg,misc]
+        def __init__(self, inner: CompleteRecoveryExecutor) -> None:
             self._inner = inner
 
         def __call__(self, action: Any, conversation: Any = None) -> Any:
@@ -399,6 +446,29 @@ if _SDK_AVAILABLE:
                 )
             ]
 
+    class DockerOrcCompleteRecoveryTool(
+        _OHToolDefinition[DockerOrcCompleteRecoveryAction, DockerOrcCompleteRecoveryObservation]  # type: ignore[type-arg]
+    ):
+        @classmethod
+        def create(cls, *args: Any, **kwargs: Any) -> list[DockerOrcCompleteRecoveryTool]:
+            reg = _callback_registry.get(kwargs["registry_key"])
+            callback = reg.get("on_complete_recovery")
+            if callback is None:
+                return []
+            inner = CompleteRecoveryExecutor(
+                callback,
+                reg["loop"],
+                observation_factory=_obs_complete_recovery,
+            )
+            return [
+                cls(
+                    description="Complete recovery with outcome retry, skip, or abandon.",
+                    action_type=DockerOrcCompleteRecoveryAction,
+                    observation_type=DockerOrcCompleteRecoveryObservation,
+                    executor=_DockerCompleteRecoveryExec(inner),
+                )
+            ]
+
     class DockerOrcValidateRoutineTool(
         _OHToolDefinition[DockerOrcValidateRoutineAction, DockerOrcValidateRoutineObservation]  # type: ignore[type-arg]
     ):
@@ -448,6 +518,7 @@ def _register_sdk_tools() -> None:
     _oh_register_tool("DockerOrcUpdateChecklistTool", DockerOrcUpdateChecklistTool)  # pyright: ignore[reportPossiblyUnboundVariable]
     _oh_register_tool("DockerOrcSubmitTool", DockerOrcSubmitTool)  # pyright: ignore[reportPossiblyUnboundVariable]
     _oh_register_tool("DockerOrcSetGradeTool", DockerOrcSetGradeTool)  # pyright: ignore[reportPossiblyUnboundVariable]
+    _oh_register_tool("DockerOrcCompleteRecoveryTool", DockerOrcCompleteRecoveryTool)  # pyright: ignore[reportPossiblyUnboundVariable]
     _oh_register_tool("DockerOrcValidateRoutineTool", DockerOrcValidateRoutineTool)  # pyright: ignore[reportPossiblyUnboundVariable]
 
     _docker_tools_registered = True
@@ -561,6 +632,7 @@ class DockerOpenHandsAgent:
         on_output: LogLineCallback | None = None,
         on_grade: GradeCallback | None = None,
         on_escalation: EscalationCallback | None = None,
+        on_complete_recovery: CompleteRecoveryCallback | None = None,
     ) -> ExecutionResult:
         """Execute a task via Docker container using hybrid approach.
 
@@ -568,6 +640,13 @@ class DockerOpenHandsAgent:
         for the agent loop. This keeps callbacks working locally while routing
         built-in tool execution to the container.
         """
+        if context.graph_mcp_url is not None:
+            raise AgentNotAvailableError(
+                "openhands_docker",
+                "OpenHands Docker does not support graph MCP execution; use OpenHands local, "
+                "Claude CLI, or Codex Server",
+            )
+
         if not _SDK_AVAILABLE:
             raise AgentNotAvailableError(
                 "openhands_docker",
@@ -606,6 +685,7 @@ class DockerOpenHandsAgent:
             on_submit,
             loop,
             on_grade=on_grade,
+            on_complete_recovery=on_complete_recovery,
         )
         is_verifier = on_grade is not None
 
@@ -656,7 +736,14 @@ class DockerOpenHandsAgent:
                     params={"worktree_path": context.working_dir},
                 ),
             ]
-            if is_verifier:
+            if on_complete_recovery is not None:
+                tools = [
+                    _OHTool(  # pyright: ignore[reportPossiblyUnboundVariable]
+                        name="DockerOrcCompleteRecoveryTool",
+                        params={"registry_key": registry_key},
+                    )
+                ]
+            elif is_verifier:
                 tools.append(
                     _OHTool(  # pyright: ignore[reportPossiblyUnboundVariable]
                         name="DockerOrcSetGradeTool",
@@ -680,7 +767,11 @@ class DockerOpenHandsAgent:
             # worktree before this method is called.  Since Docker uses a bind
             # mount of the host worktree, no in-container checkout is needed.
 
-            full_prompt = build_openhands_prompt(context, is_verifier=is_verifier)
+            full_prompt = build_docker_openhands_prompt(
+                context,
+                is_verifier=is_verifier,
+                recovery_available=on_complete_recovery is not None,
+            )
 
             # Use LocalConversation with a local workspace
             # The actual execution routes to Docker via our custom tools

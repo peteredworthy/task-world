@@ -694,6 +694,10 @@ def _worker_like_prompt(context: GraphDispatchContext) -> str:
     title = str(node.get("title") or node.get("objective") or context.node_id)
     task_context = node.get("task_context")
     context_lines = [str(task_context)] if isinstance(task_context, str) and task_context else []
+    if context.clarification_decisions:
+        context_lines.append(
+            "human_clarification_decisions: " + _bounded_json(list(context.clarification_decisions))
+        )
 
     if context.node_kind == "worker":
         context_lines.append(f"work_contract: {_bounded_json(_worker_contract_packet(context))}")
@@ -1015,6 +1019,8 @@ def _planner_packet(context: GraphDispatchContext) -> dict[str, Any]:
         "accepted_planner_patches": proposals["accepted_patches"],
         "patch_rejections": proposals["patch_rejections"],
     }
+    if context.clarification_decisions:
+        packet["human_clarification_decisions"] = list(context.clarification_decisions)
     dynamic_feature = node.get("dynamic_feature")
     if isinstance(dynamic_feature, dict):
         visible_dynamic_feature = _planner_visible_dynamic_feature(

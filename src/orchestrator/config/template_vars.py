@@ -10,7 +10,11 @@ layers that IO-based behavior on top of the same plain-variable pass.
 
 from __future__ import annotations
 
+import re
 from typing import Any
+
+
+_PLAIN_VARIABLE = re.compile(r"\{\{([^{}]+)\}\}")
 
 
 def resolve_plain_variables(template: str, variables: dict[str, Any] | None) -> str:
@@ -22,7 +26,9 @@ def resolve_plain_variables(template: str, variables: dict[str, Any] | None) -> 
     """
     if not variables:
         return template
-    result = template
-    for key, value in variables.items():
-        result = result.replace(f"{{{{{key}}}}}", str(value))
-    return result
+
+    def replacement(match: re.Match[str]) -> str:
+        key = match.group(1)
+        return str(variables[key]) if key in variables else match.group(0)
+
+    return _PLAIN_VARIABLE.sub(replacement, template)

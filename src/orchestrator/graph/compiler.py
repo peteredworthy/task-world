@@ -19,7 +19,7 @@ import hashlib
 import json
 import posixpath
 import re
-from typing import Any
+from typing import Any, cast
 
 from orchestrator.config.models import (
     AutoVerifyItemConfig,
@@ -95,19 +95,20 @@ class _Compiler:
         source_ref: str | None,
         run_config: dict[str, Any] | None,
     ) -> None:
-        self._routine = routine
+        self._routine_template = routine
+        self._run_config = dict(run_config or {})
+        self._routine = _resolve_routine_inputs(routine, self._run_config)
         self._clock = clock
         self._id_gen = id_gen
         self._run_id = run_id
         self._source_path = source_path
         self._source_ref = source_ref
-        self._run_config = dict(run_config or {})
         self._reliable_plan_carrier = self._validated_reliable_plan_carrier()
         self._events: list[EventEnvelope] = []
-        self._stem_counts = _task_stem_counts(routine)
-        self._has_planner_step = any(step.kind == "planner" for step in routine.steps)
-        self._dynamic_feature_inputs = _dynamic_feature_inputs(routine, self._run_config)
-        self._cache_authority_policy = _cache_authority_policy(routine)
+        self._stem_counts = _task_stem_counts(self._routine)
+        self._has_planner_step = any(step.kind == "planner" for step in self._routine.steps)
+        self._dynamic_feature_inputs = _dynamic_feature_inputs(self._routine, self._run_config)
+        self._cache_authority_policy = _cache_authority_policy(self._routine)
         self._cache_authority_hash = cache_authority_hash(self._cache_authority_policy)
 
     def _validated_reliable_plan_carrier(self) -> ReliablePlanAssignmentCarrier | None:
@@ -261,7 +262,7 @@ class _Compiler:
             "routine_id": self._routine.id,
             "name": self._routine.name,
             "description": self._routine.description,
-            "content_hash": _routine_content_hash(self._routine),
+            "content_hash": _routine_content_hash(self._routine_template),
             "source_path": self._source_path,
             "source_ref": self._source_ref,
             "step_count": len(self._routine.steps),
@@ -1006,7 +1007,7 @@ class _Compiler:
                     "check_index": index,
                     "command_definition": {
                         "id": item.id,
-                        "cmd": resolve_plain_variables(item.cmd, self._run_config),
+                        "cmd": item.cmd,
                         "must": item.must,
                         "tail_lines": tail_lines,
                         "source": source,
@@ -1217,6 +1218,42 @@ class _CompiledTask:
 _ROUTINE_SNAPSHOT_NODE_ID = "routine-snapshot"
 _ROUTINE_SNAPSHOT_RECORD_ID = "routine-snapshot-record"
 _SLUG_RE = re.compile(r"[^a-zA-Z0-9_.-]+")
+_RUNTIME_TEMPLATE_VARIABLES = frozenset(
+    {
+        "item_path",
+        "item_stem",
+        "item_content",
+        "output_path",
+    }
+)
+
+
+def _resolve_routine_inputs(
+    routine: RoutineConfig,
+    run_config: dict[str, Any],
+) -> RoutineConfig:
+    """Resolve run inputs once, before routine-authored values become graph facts.
+
+    Runtime-owned fan-out placeholders remain literal even if an operator happens
+    to provide a run input with the same name. Unknown placeholders are retained by
+    ``resolve_plain_variables`` for the later runtime that owns them.
+    """
+    if not run_config:
+        return routine
+    variables = {
+        key: value for key, value in run_config.items() if key not in _RUNTIME_TEMPLATE_VARIABLES
+    }
+
+    def resolve(value: Any) -> Any:
+        if isinstance(value, str):
+            return resolve_plain_variables(value, variables)
+        if isinstance(value, list):
+            return [resolve(item) for item in cast(list[Any], value)]
+        if isinstance(value, dict):
+            return {key: resolve(item) for key, item in cast(dict[str, Any], value).items()}
+        return value
+
+    return RoutineConfig.model_validate(resolve(routine.model_dump(mode="json", by_alias=True)))
 
 
 def _task_region_id(step: StepConfig, task: TaskConfig) -> str:

@@ -4,8 +4,10 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from orchestrator.config import resolve_plain_variables
 from orchestrator.config.models import ContextSource
 from orchestrator.workflow.artifacts import ArtifactRegistry
+from orchestrator.workflow.paths import UnsafeWorktreePathError, resolve_worktree_path
 
 if TYPE_CHECKING:
     from orchestrator.workflow.agent.summary_cache import SummaryCache
@@ -122,7 +124,10 @@ class TaskContextBuilder:
 
         # Fall back to filesystem
         if self._worktree:
-            full_path = self._worktree / path
+            try:
+                full_path = resolve_worktree_path(self._worktree, path)
+            except UnsafeWorktreePathError:
+                return None
             if full_path.exists():
                 return full_path.read_text()
 
@@ -140,10 +145,7 @@ def resolve_variables(template: str, variables: dict[str, Any]) -> str:
     Returns:
         Resolved string
     """
-    result = template
-    for key, value in variables.items():
-        result = result.replace(f"{{{{{key}}}}}", str(value))
-    return result
+    return resolve_plain_variables(template, variables)
 
 
 def extract_section(content: str, section: str) -> str:

@@ -158,6 +158,9 @@ Returns:
     A status message to expose to the model.
 """
 
+ClarificationCallback = Callable[[str], Awaitable[str]]
+"""Persist one free-text clarification question and return a runner-facing receipt."""
+
 
 class ExecutionMetrics(BaseModel):
     """Metrics collected during agent execution."""
@@ -233,6 +236,7 @@ class ExecutionContext(BaseModel):
     node_role: str | None = None
     expected_git_branch: str | None = None
     graph_patch_callback: GraphPatchCallback | None = None
+    clarification_callback: ClarificationCallback | None = None
     graph_mcp_url: str | None = None
     available_tools: list[str] | None = None
     required_tools: tuple[str, ...] = ()

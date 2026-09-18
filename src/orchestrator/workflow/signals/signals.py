@@ -70,6 +70,11 @@ class SignalTransport(ABC):
         """
         ...
 
+    @abstractmethod
+    async def pending(self, run_id: str) -> list[PendingSignal]:
+        """Return unprocessed signals without consuming them."""
+        ...
+
 
 class InMemorySignalTransport(SignalTransport):
     """In-memory signal transport for testing. Stores signals in a list."""
@@ -106,6 +111,9 @@ class InMemorySignalTransport(SignalTransport):
             signal.handled_at = now
             result.append(signal)
         return result
+
+    async def pending(self, run_id: str) -> list[PendingSignal]:
+        return [s for s in self._queue if s.run_id == run_id and s.handled_at is None]
 
 
 class SignalForInactiveRunError(Exception):
@@ -369,3 +377,7 @@ class SignalQueue:
         timestamp to guarantee exactly-once consumption.
         """
         return await self._transport.drain(run_id)
+
+    async def pending(self, run_id: str) -> list[PendingSignal]:
+        """Return unprocessed signals without consuming them."""
+        return await self._transport.pending(run_id)

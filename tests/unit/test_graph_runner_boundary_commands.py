@@ -20,6 +20,7 @@ from orchestrator.graph import (
     initial_projection,
     map_set,
     ProjectionReplayConflictError,
+    RunnerCacheRoot,
     recovery_proof_hash,
     reduce_event,
     projection_from_checkpoint,
@@ -557,9 +558,7 @@ def test_cache_authority_phase_matrix_retains_each_root_in_its_durable_slot(phas
             "baseline_tree_sha": OID,
             "entries": [],
             "cache_roots": baseline_roots,
-            "cache_status_evidence": [
-                _cache_root(".pytest_cache/entry", "ignored")
-            ]
+            "cache_status_evidence": [_cache_root(".pytest_cache/entry", "ignored")]
             if baseline_roots
             else [],
         },
@@ -623,8 +622,8 @@ def test_cache_authority_phase_matrix_retains_each_root_in_its_durable_slot(phas
                     OID, entries, [_cache_root(".pytest_cache/entry", "ignored")]
                 ),
                 "boundary_entries": entries,
-                    "observed_cache_roots": [_cache_root(".pytest_cache", "ignored")],
-                    "cache_status_evidence": [_cache_root(".pytest_cache/entry", "ignored")],
+                "observed_cache_roots": [_cache_root(".pytest_cache", "ignored")],
+                "cache_status_evidence": [_cache_root(".pytest_cache/entry", "ignored")],
             },
         )
         for event in recovery_events:
@@ -645,9 +644,9 @@ def test_cache_authority_phase_matrix_retains_each_root_in_its_durable_slot(phas
         {(".pytest_cache", "ignored")} if phase == "final" else set()
     )
     assert root_set("recovery_observed_cache_roots") == (
-        {(".pytest_cache", "ignored")} if phase == "recovery" else (
-            {(".pytest_cache", "ignored")} if phase == "final" else set()
-        )
+        {(".pytest_cache", "ignored")}
+        if phase == "recovery"
+        else ({(".pytest_cache", "ignored")} if phase == "final" else set())
     )
 
 
@@ -680,8 +679,8 @@ def test_recovery_authority_collapses_identical_roots_retained_in_phase_history(
     attempt = projection.execution.attempts_by_execution_id["exec"].model_copy(
         update={
             "baseline_cache_roots": (
-                _cache_root(".pytest_cache", "ignored"),
-                _cache_root(".pytest_cache", "ignored"),
+                RunnerCacheRoot.model_validate(_cache_root(".pytest_cache", "ignored")),
+                RunnerCacheRoot.model_validate(_cache_root(".pytest_cache", "ignored")),
             )
         }
     )
@@ -894,6 +893,73 @@ def test_boundary_mismatch_recovery_fails_when_attempts_are_exhausted() -> None:
     }
     assert not any(event.event_type == "runtime_retry_scheduled" for event in completion_events)
     assert node_states_view(projection).get("node") == "failed"
+
+
+def test_clarification_recovery_rearms_same_attempt_at_execution_limit() -> None:
+    projection = _staged_projection(attempt_number=3, max_attempts=3)
+    requested = _apply(
+        projection,
+        "request_runner_recovery",
+        {
+            "execution_id": "exec",
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "reason": "cancelled",
+            "error_detail": "awaiting_user_input",
+            "max_attempts": 3,
+            "retry_after_recovery": True,
+            "final_tree_sha": OID,
+            "boundary_hash": boundary_manifest_hash(OID, []),
+            "boundary_entries": [],
+        },
+    )
+    projection = reduce_event(projection, requested[0])
+    request = requested[0].payload
+    proof = recovery_proof_hash(
+        execution_id="exec",
+        recovery_id=request["recovery_id"],
+        node_id="node",
+        lease_id="lease",
+        lease_generation=1,
+        baseline_snapshot_id=request["baseline_snapshot_id"],
+        baseline_tree_sha=request["baseline_tree_sha"],
+        requested_paths=tuple(request["paths"]),
+        restored_paths=tuple(request["paths"]),
+        removed_paths=(),
+    )
+
+    completed = _apply(
+        projection,
+        "complete_runner_recovery",
+        {
+            "execution_id": "exec",
+            "recovery_id": request["recovery_id"],
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "baseline_snapshot_id": request["baseline_snapshot_id"],
+            "baseline_tree_sha": request["baseline_tree_sha"],
+            "requested_paths": request["paths"],
+            "proof_hash": proof,
+            "restored_paths": request["paths"],
+            "removed_paths": [],
+        },
+    )
+
+    assert [event.event_type for event in completed[:4]] == [
+        "runner_recovery_completed",
+        "lease_revoked",
+        "runtime_retry_scheduled",
+        "node_state_changed",
+    ]
+    assert completed[2].payload["policy"] == "v1_resume_same_attempt_after_clarification"
+    assert completed[3].payload == {
+        "node_id": "node",
+        "new_state": "ready",
+        "trigger": "clarification_resume_scheduled",
+        "attempt_number": 3,
+    }
 
 
 def test_submission_repair_exhaustion_restores_then_fails_without_retry() -> None:

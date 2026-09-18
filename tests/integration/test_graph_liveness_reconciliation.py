@@ -1534,7 +1534,9 @@ async def _exercise_process_runner_metadata_failure(
 
 
 @pytest.mark.asyncio
-async def test_process_runner_unreported_metadata_is_durable_and_fail_closed(tmp_path: Path) -> None:
+async def test_process_runner_unreported_metadata_is_durable_and_fail_closed(
+    tmp_path: Path,
+) -> None:
     await _exercise_process_runner_metadata_failure(
         tmp_path,
         behavior="unreported",

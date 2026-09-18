@@ -758,7 +758,8 @@ async def test_runner_recovery_wraps_concrete_worktree_restore_failures(
         ).dispatch(fixture.item)
     assert isinstance(caught.value.__cause__, WorktreeError)
     assert not any(
-        event.event_type == "runner_recovery_completed" for event in await _events(session_factory, run_id)
+        event.event_type == "runner_recovery_completed"
+        for event in await _events(session_factory, run_id)
     )
 
 

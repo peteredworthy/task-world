@@ -11,6 +11,7 @@ from orchestrator.runners import (
     DEFAULT_OPENHANDS_TOOLS,
     OPENHANDS_TOOL_IMPORTS,
     CallbackRegistry,
+    CompleteRecoveryExecutor,
     build_openhands_prompt,
     extract_metrics,
 )
@@ -65,6 +66,66 @@ def test_build_openhands_prompt_single_requirement() -> None:
     )
     result = build_openhands_prompt(ctx)
     assert "- R1" in result
+
+
+def test_build_openhands_recovery_prompt_only_offers_durable_recovery() -> None:
+    ctx = ExecutionContext(
+        run_id="run-1",
+        task_id="task-1",
+        working_dir="/tmp",
+        prompt="Recover the interrupted task",
+        requirements=["R1"],
+    )
+
+    result = build_openhands_prompt(ctx, is_verifier=True, recovery_available=True)
+
+    assert "orc_complete_recovery" in result
+    assert "orc_submit" not in result
+    assert "orc_set_grade" not in result
+
+
+async def test_complete_recovery_executor_routes_valid_outcome() -> None:
+    calls: list[tuple[str, str | None]] = []
+
+    async def complete(outcome: str, notes: str | None) -> None:
+        calls.append((outcome, notes))
+
+    class Action:
+        outcome = "retry"
+        notes = "resume from the last durable checkpoint"
+
+    executor = CompleteRecoveryExecutor(
+        complete,
+        asyncio.get_running_loop(),
+        observation_factory=lambda text: text,
+    )
+
+    result = await asyncio.to_thread(executor, Action())
+
+    assert result == "Recovery completed with outcome: retry"
+    assert calls == [("retry", "resume from the last durable checkpoint")]
+
+
+async def test_complete_recovery_executor_rejects_invalid_outcome() -> None:
+    calls: list[tuple[str, str | None]] = []
+
+    async def complete(outcome: str, notes: str | None) -> None:
+        calls.append((outcome, notes))
+
+    class Action:
+        outcome = "invented"
+        notes = None
+
+    executor = CompleteRecoveryExecutor(
+        complete,
+        asyncio.get_running_loop(),
+        observation_factory=lambda text: text,
+    )
+
+    result = await asyncio.to_thread(executor, Action())
+
+    assert result == "Invalid outcome; use retry, skip, or abandon"
+    assert calls == []
 
 
 # --- extract_metrics ---

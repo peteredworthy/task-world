@@ -12178,9 +12178,7 @@ def test_record_decision_rejects_invalid_decision() -> None:
     "decision_type,decision",
     [("approval", "defer"), ("authority", "grant"), ("authority", "deny")],
 )
-def test_record_decision_command_rejects_removed_aliases(
-    decision_type: str, decision: str
-) -> None:
+def test_record_decision_command_rejects_removed_aliases(decision_type: str, decision: str) -> None:
     with pytest.raises(ValidationError, match="must be one of"):
         RecordDecisionCommand(
             decision_type=decision_type,

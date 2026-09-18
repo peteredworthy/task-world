@@ -743,7 +743,12 @@ class CodexServerAgent:
 
         start_ms = int(time.monotonic() * 1000)
         is_verifier = on_grade is not None
-        full_prompt = build_codex_server_prompt(context, is_verifier=is_verifier)
+        recovery_available = on_complete_recovery is not None
+        full_prompt = build_codex_server_prompt(
+            context,
+            is_verifier=is_verifier,
+            recovery_available=recovery_available,
+        )
 
         # Use injected transport (test) or spawn a real subprocess.
         transport: JsonRpcTransport | None = self._transport
@@ -818,6 +823,7 @@ class CodexServerAgent:
                 "dynamicTools": build_dynamic_tool_specs(
                     is_verifier=is_verifier,
                     context=context,
+                    recovery_available=recovery_available,
                 ),
             }
             if sandbox_mode is not None:
@@ -829,7 +835,18 @@ class CodexServerAgent:
             scoped_mcp_servers = scope_mcp_servers_to_available_tools(
                 context.mcp_servers,
                 context.available_tools,
-                phase="verifying" if is_verifier else "building",
+                phase=(
+                    "recovering"
+                    if recovery_available
+                    else "verifying"
+                    if is_verifier
+                    else "building"
+                ),
+                excluded_tools=(
+                    frozenset({"orchestrator_request_clarification"})
+                    if context.graph_mcp_url is not None
+                    else frozenset()
+                ),
             )
             if scoped_mcp_servers:
                 mcp_configs: list[dict[str, Any]] = []
@@ -1009,6 +1026,7 @@ class CodexServerAgent:
                         on_submit_graph_patch=context.graph_patch_callback,
                         on_grade=on_grade,
                         on_complete_recovery=on_complete_recovery,
+                        on_request_clarification=context.clarification_callback,
                         agent_label="CodexServerAgent",
                     )
                     parser.record_dynamic_tool_result(str(req_id), success=True)
@@ -1016,7 +1034,7 @@ class CodexServerAgent:
                         success=True,
                         output=feedback or None,
                         best_effort=(
-                            tool_name == "submit"
+                            tool_name in {"submit", "request_clarification"}
                             and self._terminal_answer_requested
                             and self._terminal_answer_interrupt_sent
                         ),
@@ -1158,6 +1176,7 @@ class CodexServerAgent:
                     context.graph_patch_callback,
                     on_complete_recovery,
                     submit_rejection_causes,
+                    context.clarification_callback,
                     decision_submission=is_decision_submission(context.submission_contract),
                 )
                 finish_reasons.extend(extract_turn_finish_reasons(msg))
@@ -1397,6 +1416,7 @@ class CodexServerAgent:
         on_submit: SubmitCallback,
         on_submit_graph_patch: Any | None = None,
         on_grade: GradeCallback | None = None,
+        on_request_clarification: Any | None = None,
     ) -> str:
         """Route an allow-listed callback tool call to the appropriate callback."""
         return await route_tool_call(
@@ -1406,6 +1426,7 @@ class CodexServerAgent:
             on_submit,
             on_submit_graph_patch=on_submit_graph_patch,
             on_grade=on_grade,
+            on_request_clarification=on_request_clarification,
             agent_label="CodexServerAgent",
         )
 
@@ -1536,6 +1557,7 @@ class CodexServerAgent:
         on_submit_graph_patch: Any | None = None,
         on_complete_recovery: CompleteRecoveryCallback | None = None,
         submit_rejection_causes: list[str] | None = None,
+        on_request_clarification: Any | None = None,
         *,
         decision_submission: bool = False,
     ) -> tuple[bool, dict[str, int]]:
@@ -1588,6 +1610,7 @@ class CodexServerAgent:
                     on_submit_graph_patch=on_submit_graph_patch,
                     on_grade=on_grade,
                     on_complete_recovery=on_complete_recovery,
+                    on_request_clarification=on_request_clarification,
                     agent_label="CodexServerAgent",
                 )
             except ValueError as exc:

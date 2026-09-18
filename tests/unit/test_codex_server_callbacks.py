@@ -156,28 +156,36 @@ async def test_codex_server_callbacks_grade_dispatched_in_verifier_phase() -> No
     assert grades == [("R-01", "A", "Excellent work")]
 
 
-async def test_codex_server_callbacks_grade_ignored_in_builder_phase() -> None:
-    """grade tool call is silently ignored when on_grade is None (builder phase)."""
+async def test_codex_server_callbacks_grade_rejected_without_callback() -> None:
+    """grade fails closed when on_grade is not registered."""
     agent = CodexServerAgent()
-    # No error should be raised; grade is a no-op in builder phase.
-    await agent._route_tool_call(
-        tool_name="grade",
-        args={"req_id": "R-01", "grade": "B"},
-        on_checklist_update=_noop_checklist,
-        on_submit=_noop_submit,
-        on_grade=None,
-    )
+    with pytest.raises(ValueError, match="grade is not registered for this session"):
+        await agent._route_tool_call(
+            tool_name="grade",
+            args={"req_id": "R-01", "grade": "B"},
+            on_checklist_update=_noop_checklist,
+            on_submit=_noop_submit,
+            on_grade=None,
+        )
 
 
-async def test_codex_server_callbacks_request_clarification_does_not_raise() -> None:
-    """request_clarification is allow-listed and handled without error."""
+async def test_codex_server_callbacks_request_clarification_routes_callback() -> None:
     agent = CodexServerAgent()
-    await agent._route_tool_call(
+    questions: list[str] = []
+
+    async def clarify(question: str) -> str:
+        questions.append(question)
+        return "pending"
+
+    result = await agent._route_tool_call(
         tool_name="request_clarification",
         args={"question": "What does R-01 require exactly?"},
         on_checklist_update=_noop_checklist,
         on_submit=_noop_submit,
+        on_request_clarification=clarify,
     )
+    assert result == "pending"
+    assert questions == ["What does R-01 require exactly?"]
 
 
 # ---------------------------------------------------------------------------

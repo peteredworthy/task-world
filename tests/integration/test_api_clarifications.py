@@ -5,11 +5,12 @@ from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from fastapi import FastAPI
 
 from orchestrator.api.app import create_app
 from orchestrator.config import RoutineSource
 from orchestrator.db import init_db
-from orchestrator.workflow import InMemorySignalTransport
+from orchestrator.workflow import InMemorySignalTransport, WorkflowSignal
 
 from tests.integration.signal_helpers import DrainFn, make_drain_fn
 
@@ -36,6 +37,24 @@ async def client_and_drain() -> AsyncGenerator[tuple[AsyncClient, DrainFn], None
 async def client(client_and_drain: tuple[AsyncClient, DrainFn]) -> AsyncClient:
     c, _ = client_and_drain
     return c
+
+
+@pytest.fixture
+async def client_drain_app() -> AsyncGenerator[tuple[AsyncClient, DrainFn, FastAPI], None]:
+    signal_transport = InMemorySignalTransport()
+    app = create_app(
+        db_path=":memory:",
+        routine_dirs=[(FIXTURES, RoutineSource.LOCAL)],
+    )
+    app.state.signal_transport = signal_transport
+    await init_db(app.state.engine)
+    drain = make_drain_fn(app, signal_transport)
+    async with AsyncClient(
+        transport=ASGITransport(app=app),  # type: ignore[arg-type]
+        base_url="http://test",
+    ) as client:
+        yield client, drain, app
+    await app.state.engine.dispose()
 
 
 async def _setup_building_task(
@@ -102,6 +121,49 @@ async def test_create_clarification(client_and_drain: tuple[AsyncClient, DrainFn
     task_resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
     assert task_resp.status_code == 200
     assert task_resp.json()["status"] == "pending_user_action"
+
+
+async def test_create_clarification_rejects_empty_questions(
+    client_and_drain: tuple[AsyncClient, DrainFn],
+) -> None:
+    client, drain = client_and_drain
+    run_id, task_id = await _setup_building_task(client, drain)
+
+    response = await client.post(
+        f"/api/runs/{run_id}/tasks/{task_id}/clarifications",
+        json={"questions": []},
+    )
+
+    assert response.status_code == 422
+
+
+async def test_response_rejects_answer_outside_question_contract(
+    client_and_drain: tuple[AsyncClient, DrainFn],
+) -> None:
+    client, drain = client_and_drain
+    run_id, task_id = await _setup_building_task(client, drain)
+    create_response = await client.post(
+        f"/api/runs/{run_id}/tasks/{task_id}/clarifications",
+        json={
+            "questions": [
+                {
+                    "id": "q1",
+                    "question": "Choose?",
+                    "context": "Need a decision",
+                    "options": ["A", "B"],
+                }
+            ]
+        },
+    )
+    request_id = create_response.json()["id"]
+
+    response = await client.post(
+        f"/api/runs/{run_id}/tasks/{task_id}/clarifications/{request_id}/respond",
+        json={"answers": [{"question_id": "q1", "selected_option": "C"}]},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "clarification_validation_failed"
 
 
 async def test_get_pending_clarification(client_and_drain: tuple[AsyncClient, DrainFn]) -> None:
@@ -465,6 +527,144 @@ async def test_respond_with_skipped_true(client_and_drain: tuple[AsyncClient, Dr
     task_resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
     assert task_resp.status_code == 200
     assert task_resp.json()["status"] == "building"
+
+    history_resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}/clarifications")
+    assert history_resp.status_code == 200
+    answer = history_resp.json()["items"][0]["response"]["answers"][0]
+    assert answer["question_id"] == "q1"
+    assert answer["skipped"] is True
+    assert answer["skip_reason"] == "Not needed"
+
+
+async def test_skip_entire_clarification_rejects_required_question(
+    client_and_drain: tuple[AsyncClient, DrainFn],
+) -> None:
+    client, drain = client_and_drain
+    run_id, task_id = await _setup_building_task(client, drain)
+    create_response = await client.post(
+        f"/api/runs/{run_id}/tasks/{task_id}/clarifications",
+        json={
+            "questions": [
+                {
+                    "id": "q1",
+                    "question": "Required choice?",
+                    "context": "Must be answered",
+                    "options": ["A", "B"],
+                    "required": True,
+                }
+            ]
+        },
+    )
+    request_id = create_response.json()["id"]
+
+    response = await client.post(
+        f"/api/runs/{run_id}/tasks/{task_id}/clarifications/{request_id}/respond",
+        json={"answers": [], "skipped": True, "skip_reason": "No answer"},
+    )
+
+    assert response.status_code == 422
+    pending = await client.get(f"/api/runs/{run_id}/tasks/{task_id}/clarifications/pending")
+    assert pending.status_code == 200
+    assert pending.json()["id"] == request_id
+
+
+async def test_clarification_response_resumes_only_through_signal_consumer(
+    client_drain_app: tuple[AsyncClient, DrainFn, FastAPI],
+) -> None:
+    client, drain, app = client_drain_app
+    run_id, task_id = await _setup_building_task(client, drain)
+    create_response = await client.post(
+        f"/api/runs/{run_id}/tasks/{task_id}/clarifications",
+        json={
+            "questions": [
+                {
+                    "id": "q1",
+                    "question": "Choose?",
+                    "context": "Need it",
+                    "options": ["A", "B"],
+                }
+            ]
+        },
+    )
+    request_id = create_response.json()["id"]
+    async with app.state.session_factory() as session:
+        service = await app.state.service_factory(session)
+        await service.apply_pause_run(run_id, reason="awaiting_user_input")
+
+    response = await client.post(
+        f"/api/runs/{run_id}/tasks/{task_id}/clarifications/{request_id}/respond",
+        json={"answers": [{"question_id": "q1", "selected_option": "A"}]},
+    )
+    assert response.status_code == 200
+
+    before_consumer = await client.get(f"/api/runs/{run_id}")
+    assert before_consumer.json()["status"] == "paused"
+    assert before_consumer.json()["pause_reason"] == "awaiting_user_input"
+
+    await drain(run_id)
+
+    after_consumer = await client.get(f"/api/runs/{run_id}")
+    assert after_consumer.json()["status"] == "active"
+    assert after_consumer.json()["pause_reason"] is None
+    activity = await client.get(f"/api/runs/{run_id}/activity?limit=100&payload_mode=full")
+    resumed = [
+        item
+        for item in activity.json()["events"]
+        if item["event_type"] == "run_status_changed"
+        and item["payload"].get("new_status") == "active"
+    ]
+    assert resumed
+
+
+async def test_fast_clarification_response_queues_resume_behind_pending_pause(
+    client_drain_app: tuple[AsyncClient, DrainFn, FastAPI],
+) -> None:
+    client, drain, app = client_drain_app
+    run_id, task_id = await _setup_building_task(client, drain)
+    create_response = await client.post(
+        f"/api/runs/{run_id}/tasks/{task_id}/clarifications",
+        json={
+            "questions": [
+                {
+                    "id": "q1",
+                    "question": "Choose?",
+                    "context": "Need it",
+                    "options": ["A", "B"],
+                }
+            ]
+        },
+    )
+    request_id = create_response.json()["id"]
+
+    # This models graph dispatch after it atomically commits the request and
+    # PAUSE signal, but before the signal consumer has applied that pause.
+    await app.state.signal_transport.enqueue(
+        run_id,
+        WorkflowSignal.PAUSE,
+        {"reason": "awaiting_user_input"},
+    )
+    response = await client.post(
+        f"/api/runs/{run_id}/tasks/{task_id}/clarifications/{request_id}/respond",
+        json={"answers": [{"question_id": "q1", "selected_option": "A"}]},
+    )
+    assert response.status_code == 200
+
+    before_consumer = await client.get(f"/api/runs/{run_id}")
+    assert before_consumer.json()["status"] == "active"
+
+    await drain(run_id)
+
+    after_consumer = await client.get(f"/api/runs/{run_id}")
+    assert after_consumer.json()["status"] == "active"
+    assert after_consumer.json()["pause_reason"] is None
+    activity = await client.get(f"/api/runs/{run_id}/activity?limit=100&payload_mode=full")
+    statuses = [
+        item["payload"].get("new_status")
+        for item in activity.json()["events"]
+        if item["event_type"] == "run_status_changed"
+    ]
+    assert "paused" in statuses
+    assert statuses[-1] == "active"
 
 
 async def test_respond_with_skipped_true_includes_skip_message_in_builder_prompt(

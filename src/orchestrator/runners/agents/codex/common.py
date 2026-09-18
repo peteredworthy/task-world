@@ -47,6 +47,7 @@ from orchestrator.runners.submission import (
 )
 from orchestrator.runners.types import (
     ChecklistUpdateCallback,
+    ClarificationCallback,
     GraphPatchCallback,
     CompleteRecoveryCallback,
     ExecutionContext,
@@ -379,6 +380,8 @@ def build_dynamic_tool_call_response(
 def build_dynamic_tool_specs(
     is_verifier: bool = False,
     context: ExecutionContext | None = None,
+    *,
+    recovery_available: bool = False,
 ) -> list[dict[str, Any]]:
     """Return the ``dynamicTools`` list for ``thread/start`` params.
 
@@ -948,22 +951,27 @@ def build_dynamic_tool_specs(
     reliable_plan = bool(context is not None and context.required_tools)
     decision_submission = is_decision_submission(submission_contract)
     advisory_submission = is_advisory_submission(submission_contract)
+    clarification_available = context is None or context.clarification_callback is not None
     if decision_submission or advisory_submission:
         specs: list[dict[str, Any]] = [submit_spec]
     elif is_verifier:
         specs = [
             submit_spec,
             grade_spec,
-            complete_recovery_spec,
         ]
+        if recovery_available:
+            specs.append(complete_recovery_spec)
     elif reliable_plan:
         specs = [submit_spec]
+    elif recovery_available:
+        specs = [complete_recovery_spec]
     else:
         specs = [
             update_checklist_spec,
             submit_spec,
-            request_clarification_spec,
         ]
+        if clarification_available:
+            specs.append(request_clarification_spec)
 
     if (
         not is_verifier
@@ -1381,7 +1389,12 @@ def enforce_tool_allowlist(tool_name: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def build_codex_server_prompt(context: ExecutionContext, is_verifier: bool = False) -> str:
+def build_codex_server_prompt(
+    context: ExecutionContext,
+    is_verifier: bool = False,
+    *,
+    recovery_available: bool = False,
+) -> str:
     """Build the full prompt for a Codex server session with phase-aware tool instructions.
 
     Produces a prompt that includes the task description, requirements, and
@@ -1447,6 +1460,14 @@ def build_codex_server_prompt(context: ExecutionContext, is_verifier: bool = Fal
             "- Keep claims grounded in the supplied evidence and available choices.\n"
             "- Do not invent graph identities or restate runtime-owned bookkeeping.\n"
         )
+    elif recovery_available:
+        tool_section = (
+            "## Orchestrator Integration (Recovery)\n"
+            "You are connected to an orchestrator for a recovery phase.\n\n"
+            "### Available Callback Tool\n"
+            "- **complete_recovery**(outcome, notes?)\n"
+            "  Finish recovery with outcome retry, skip, or abandon.\n"
+        )
     elif is_verifier:
         verifier_action = (
             "Review the oversight artifacts, orchestrator state updates, and evidence decisions "
@@ -1469,11 +1490,15 @@ def build_codex_server_prompt(context: ExecutionContext, is_verifier: bool = Fal
             "  - grade: One of 'A', 'B', 'C', 'D', 'F'\n"
             "  - grade_reason: Optional explanation for the grade\n\n"
             f"{submit_instruction}\n"
-            "  Complete the verification after grading all requirements.\n\n"
-            "- **complete_recovery**(outcome, notes?)\n"
-            "  Finalize recovery for a failed task only when this verifier phase is handling recovery."
+            "  Complete the verification after grading all requirements."
         )
     else:
+        clarification_tool_section = (
+            "\n- **request_clarification**(question)\n"
+            "  Request clarification on ambiguous requirements.\n"
+            if context.clarification_callback is not None
+            else ""
+        )
         planner_tool_section = ""
         if context.node_kind == "planner" and context.node_role in {None, "planner", "gap_planner"}:
             if context.required_tools:
@@ -1557,9 +1582,8 @@ def build_codex_server_prompt(context: ExecutionContext, is_verifier: bool = Fal
                 f"{submit_instruction}\n"
                 "  Submit your work for verification by a reviewer.\n"
                 "  Only call this after addressing all requirements.\n"
-                "  Submission will fail if any CRITICAL requirement is not 'done'.\n\n"
-                "- **request_clarification**(question)\n"
-                "  Request clarification on ambiguous requirements.\n\n"
+                "  Submission will fail if any CRITICAL requirement is not 'done'.\n"
+                f"{clarification_tool_section}\n"
                 f"{planner_tool_section}\n"
                 f"{git_section}"
                 "## Sandbox Constraints\n"
@@ -1686,6 +1710,7 @@ async def route_tool_call(
     on_submit_graph_patch: GraphPatchCallback | None = None,
     on_grade: GradeCallback | None = None,
     on_complete_recovery: CompleteRecoveryCallback | None = None,
+    on_request_clarification: ClarificationCallback | None = None,
     *,
     agent_label: str = "CodexServer",
 ) -> str:
@@ -1709,6 +1734,7 @@ async def route_tool_call(
         on_submit_graph_patch=on_submit_graph_patch,
         on_grade=on_grade,
         on_complete_recovery=on_complete_recovery,
+        on_request_clarification=on_request_clarification,
         allowlist=CODEX_SERVER_TOOL_ALLOWLIST,
         agent_label=agent_label,
     )

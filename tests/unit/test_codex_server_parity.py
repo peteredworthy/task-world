@@ -182,14 +182,22 @@ async def test_local_submit_dispatched_builder() -> None:
 
 
 async def test_local_request_clarification_handled() -> None:
-    """Local agent: request_clarification does not raise."""
     agent = _local_agent()
-    await agent._route_tool_call(
+    questions: list[str] = []
+
+    async def clarify(question: str) -> str:
+        questions.append(question)
+        return "pending"
+
+    result = await agent._route_tool_call(
         tool_name="request_clarification",
         args={"question": "What does R-01 require?"},
         on_checklist_update=_noop_checklist,
         on_submit=_noop_submit,
+        on_request_clarification=clarify,
     )
+    assert result == "pending"
+    assert questions == ["What does R-01 require?"]
 
 
 # ===========================================================================

@@ -8,8 +8,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 import logging
 
-from orchestrator.runners.executor import AgentRunnerExecutor
-from orchestrator.api.deps import get_runner_executor, get_run_repository, get_workflow_service
+from orchestrator.api.deps import get_run_repository, get_workflow_service
 from orchestrator.api.schemas.clarifications import (
     ClarificationAnswerSchema,
     ClarificationHistoryItem,
@@ -21,7 +20,6 @@ from orchestrator.api.schemas.clarifications import (
     RespondToClarificationRequest,
 )
 from orchestrator.api.schemas.tasks import TransitionResponse
-from orchestrator.config.enums import RunStatus
 from orchestrator.db import RunRepository
 from orchestrator.state.errors import TaskNotFoundError
 from orchestrator.workflow import ClarificationAnswer, ClarificationQuestion
@@ -291,8 +289,6 @@ async def respond_to_clarification(
     request: RespondToClarificationRequest,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
     user: Annotated[str, Depends(get_current_user)],
-    repo: Annotated[RunRepository, Depends(get_run_repository)],
-    executor: Annotated[AgentRunnerExecutor, Depends(get_runner_executor)],
 ) -> TransitionResponse:
     """Human submits answers to clarification questions.
 
@@ -312,10 +308,6 @@ async def respond_to_clarification(
     """
     from datetime import datetime, timezone
 
-    if not request.skipped:
-        # Guard: all required questions must have an answer
-        pass
-
     answers = [
         ClarificationAnswer(
             question_id=a.question_id,
@@ -330,26 +322,23 @@ async def respond_to_clarification(
         for a in request.answers
     ]
     try:
-        result = await service.respond_to_clarification(run_id, task_id, request_id, answers, user)
+        result = await service.respond_to_clarification(
+            run_id,
+            task_id,
+            request_id,
+            answers,
+            user,
+            skipped=request.skipped,
+            skip_reason=request.skip_reason,
+        )
     except StaleDataError:
         raise HTTPException(status_code=409, detail="Concurrent modification — please retry")
     # Re-fetch run after clarification response to get up-to-date status
-    run = await repo.get(run_id)
-    # Resume before spawning the agent, but ONLY when the run was paused
-    # specifically to await this clarification / user action. Resuming for any
-    # other pause reason would un-pause runs held for unrelated reasons and, for
-    # graph runs, let apply_resume_run falsely stamp the operator-reopen marker
-    # on a still-failed kernel (reopening it under a fabricated operator role).
-    if run.status == RunStatus.PAUSED and _is_clarification_pause_reason(run.pause_reason):
-        run = await service.apply_resume_run(run_id)
-        logger.info(f"API: Resumed paused run {run_id} after clarification response")
-    # Always re-spawn agent after a clarification response (run should now be ACTIVE)
-    if run.agent_runner_type is not None and not executor.is_running(run_id):
-        spawned = executor.spawn_for_run(run_id, run.agent_runner_type, run.agent_runner_config)
-        if spawned:
-            logger.info(
-                f"API: Re-spawned {run.agent_runner_type.value} agent after clarification response for run {run_id}"
-            )
+    # Queueing even while ACTIVE closes the fast-response race where the PAUSE
+    # signal is durable but has not yet been consumed. FIFO consumption then
+    # applies PAUSE followed by RESUME, with the consumer as sole state writer.
+    if await service.enqueue_clarification_resume(run_id):
+        logger.info(f"API: Enqueued resume for run {run_id} after clarification response")
     return TransitionResponse(
         success=result.success,
         new_status=result.new_status.value,

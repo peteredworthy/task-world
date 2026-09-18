@@ -570,9 +570,7 @@ def test_submission_contract_classifies_declared_batch_violation_exactly(
         "semantic_stage": "corrective_work",
     }
 
-    classification = classify_write_worker_semantics(
-        node["node_id"], node, projection, edges=[]
-    )
+    classification = classify_write_worker_semantics(node["node_id"], node, projection, edges=[])
 
     assert (classification == "invalid_declared_batch_write") is declared_batch_violation
 

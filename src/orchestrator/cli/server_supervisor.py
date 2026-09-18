@@ -817,6 +817,7 @@ def reclaim_stale_collector(
             detail="verified stale collector exited before SIGTERM was delivered",
         )
     deadline = _monotonic() + grace_seconds
+    identity_inspection_was_unavailable = False
     while _monotonic() < deadline:
         try:
             observed_identity, observed_detail = inspect_expected(
@@ -825,7 +826,9 @@ def reclaim_stale_collector(
         except ProcessIdentityUnavailableError:
             # Kernel identity reads can be unavailable during process exit.
             # Keep observing within the existing deadline without signaling or
-            # claiming exit. Escalation still requires a fresh full identity.
+            # claiming exit. Do not escalate later: a gap in identity evidence
+            # means SIGKILL could target an exec-replaced process.
+            identity_inspection_was_unavailable = True
             _sleep(0.05)
             continue
         except ProcessGroupInspectionError as exc:
@@ -847,6 +850,17 @@ def reclaim_stale_collector(
                 ),
             )
         _sleep(0.05)
+    if identity_inspection_was_unavailable:
+        return StaleChildReclaimResult(
+            outcome="refused",
+            child_pid=state.collector_pid,
+            process_group_id=state.collector_process_group_id,
+            signal_number=signal.SIGTERM,
+            detail=(
+                "SIGTERM was delivered, but collector identity inspection was unavailable "
+                "while awaiting SIGTERM; refusing SIGKILL"
+            ),
+        )
     try:
         kill_identity, kill_detail = inspect_expected(before_signal="immediately before SIGKILL")
     except ProcessGroupInspectionError as exc:

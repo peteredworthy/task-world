@@ -6,8 +6,12 @@ from orchestrator.runners import build_dynamic_tool_specs
 from orchestrator.runners.types import ExecutionContext
 
 
+async def _clarify(_question: str) -> str:
+    return "pending"
+
+
 def _make_context(**overrides) -> ExecutionContext:
-    defaults = dict(
+    defaults: dict[str, object] = dict(
         run_id="r1",
         task_id="t1",
         working_dir="/tmp",
@@ -15,6 +19,7 @@ def _make_context(**overrides) -> ExecutionContext:
         requirements=["R1"],
         available_tools=None,
         mcp_servers=None,
+        clarification_callback=None,
     )
     defaults.update(overrides)
     return ExecutionContext(**defaults)
@@ -43,7 +48,7 @@ class TestCodexPhaseFiltering:
         specs = build_dynamic_tool_specs(is_verifier=True)
         names = {s["name"] for s in specs}
 
-        assert names == {"grade", "submit", "complete_recovery"}
+        assert names == {"grade", "submit"}
 
     def test_planner_context_includes_submit_graph_patch(self):
         specs = build_dynamic_tool_specs(
@@ -105,7 +110,26 @@ class TestCodexPhaseFiltering:
             )
             names = {s["name"] for s in specs}
             assert "submit_graph_patch" not in names
-            assert names == {"update_checklist", "submit", "request_clarification"}
+            assert names == {"update_checklist", "submit"}
+
+    def test_clarification_requires_registered_callback(self):
+        unsupported = _make_context(
+            node_kind="planner",
+            node_role="fan_out_reader",
+            available_tools=None,
+        )
+        supported = _make_context(
+            node_kind="worker",
+            node_role="builder",
+            available_tools=["request_clarification"],
+            clarification_callback=_clarify,
+        )
+
+        unsupported_names = {spec["name"] for spec in build_dynamic_tool_specs(context=unsupported)}
+        supported_names = {spec["name"] for spec in build_dynamic_tool_specs(context=supported)}
+
+        assert "request_clarification" not in unsupported_names
+        assert "request_clarification" in supported_names
 
     def test_non_planner_context_excludes_submit_graph_patch(self):
         specs = build_dynamic_tool_specs(

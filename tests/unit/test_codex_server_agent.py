@@ -379,29 +379,36 @@ async def test_route_tool_call_grade_invokes_on_grade_callback() -> None:
     assert grades == [("R-01", "A", "Perfect")]
 
 
-async def test_route_tool_call_grade_ignored_in_builder_phase() -> None:
-    """grade tool call is silently ignored when on_grade is None (builder phase)."""
+async def test_route_tool_call_grade_rejected_without_callback() -> None:
+    """grade fails closed when the session has no grading callback."""
     agent = CodexServerAgent()
-    await agent._route_tool_call(
-        tool_name="grade",
-        args={"req_id": "R-01", "grade": "A"},
-        on_checklist_update=_noop_checklist,
-        on_submit=_noop_submit,
-        on_grade=None,  # builder phase — no grade callback
-    )
-    # No error raised; grade call silently ignored in builder phase.
+    with pytest.raises(ValueError, match="grade is not registered for this session"):
+        await agent._route_tool_call(
+            tool_name="grade",
+            args={"req_id": "R-01", "grade": "A"},
+            on_checklist_update=_noop_checklist,
+            on_submit=_noop_submit,
+            on_grade=None,
+        )
 
 
-async def test_route_tool_call_request_clarification_does_not_raise() -> None:
-    """request_clarification is on the allow-list and is handled without error."""
+async def test_route_tool_call_request_clarification_routes_callback() -> None:
     agent = CodexServerAgent()
-    await agent._route_tool_call(
+    questions: list[str] = []
+
+    async def clarify(question: str) -> str:
+        questions.append(question)
+        return "pending"
+
+    result = await agent._route_tool_call(
         tool_name="request_clarification",
         args={"question": "What does requirement R-01 mean exactly?"},
         on_checklist_update=_noop_checklist,
         on_submit=_noop_submit,
+        on_request_clarification=clarify,
     )
-    # No callback in v1 — just logs and returns.
+    assert result == "pending"
+    assert questions == ["What does requirement R-01 mean exactly?"]
 
 
 # ---------------------------------------------------------------------------

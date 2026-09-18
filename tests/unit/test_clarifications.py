@@ -1,12 +1,14 @@
 """Unit tests for clarification models and pure functions."""
 
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
 from orchestrator.workflow import (
     ClarificationAnswer,
+    ClarificationValidationError,
     ClarificationQuestion,
     ClarificationRequest,
     ClarificationResponse,
@@ -14,8 +16,11 @@ from orchestrator.workflow import (
     CompressedDecisions,
     build_artifact_header,
     compress_clarifications,
+    decisions_from_config,
     format_clarification_artifact,
     resolve_artifact_path,
+    resolve_worktree_artifact_path,
+    validate_clarification_answers,
 )
 
 
@@ -321,6 +326,43 @@ def test_resolve_artifact_path_with_int_values():
     config = {"run_id": 123, "step_num": 5}
     result = resolve_artifact_path(template, config)
     assert result == "artifacts/run-123/step-5.md"
+
+
+def test_resolve_artifact_path_does_not_recursively_expand_nested_values():
+    template = "docs/{{feature}}/{{missing}}.md"
+    config = {"feature": "{{request}}", "request": "actual"}
+
+    result = resolve_artifact_path(template, config)
+
+    assert result == "docs/{{request}}/{{missing}}.md"
+
+
+def test_resolve_worktree_artifact_path_accepts_contained_target(tmp_path: Path):
+    result = resolve_worktree_artifact_path(
+        tmp_path,
+        "docs/{{feature}}/clarifications.md",
+        {"feature": "share-ui"},
+    )
+
+    assert result == tmp_path / "docs" / "share-ui" / "clarifications.md"
+
+
+@pytest.mark.parametrize("template", ["../outside.md", "/tmp/outside.md"])
+def test_resolve_worktree_artifact_path_rejects_lexical_escape(
+    tmp_path: Path,
+    template: str,
+):
+    with pytest.raises(ClarificationValidationError):
+        resolve_worktree_artifact_path(tmp_path, template, {})
+
+
+def test_resolve_worktree_artifact_path_rejects_symlink_escape(tmp_path: Path):
+    outside = tmp_path.parent / f"{tmp_path.name}-outside"
+    outside.mkdir()
+    (tmp_path / "linked").symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(ClarificationValidationError, match="escapes"):
+        resolve_worktree_artifact_path(tmp_path, "linked/clarifications.md", {})
 
 
 # --- ClarificationQuestion validator tests ---
@@ -659,6 +701,125 @@ def test_compress_clarifications_multiple_questions():
     assert result.decisions[0].decision == "A"
     assert result.decisions[1].question == "Q2?"
     assert result.decisions[1].decision == "Y"
+
+
+def test_decisions_from_config_reads_accumulated_task_scoped_rounds() -> None:
+    config = {
+        "_compressed_decisions_by_task": {
+            "task-1": {
+                "request_ids": ["req-1", "req-2"],
+                "decisions": [
+                    {"question": "First?", "decision": "A", "rationale": "one"},
+                    {"question": "Second?", "decision": "B", "rationale": "two"},
+                ],
+            }
+        },
+        "_compressed_decisions": [{"question": "Latest?", "decision": "B", "rationale": "two"}],
+        "_compressed_decisions_request_id": "req-2",
+    }
+
+    task_decisions = decisions_from_config(config, task_id="task-1")
+    unrelated = decisions_from_config(config, task_id="task-2")
+
+    assert task_decisions is not None
+    assert [decision.decision for decision in task_decisions.decisions] == ["A", "B"]
+    assert task_decisions.source_request_id == "req-2"
+    assert unrelated is None
+
+
+def test_decisions_from_config_keeps_legacy_unscoped_configs_readable() -> None:
+    legacy = {
+        "_compressed_decisions": [
+            {"question": "Legacy?", "decision": "Yes", "rationale": "old run"}
+        ],
+        "_compressed_decisions_request_id": "legacy-req",
+    }
+
+    decisions = decisions_from_config(legacy, task_id="task-1")
+
+    assert decisions is not None
+    assert decisions.source_request_id == "legacy-req"
+    assert decisions.decisions[0].decision == "Yes"
+
+
+@pytest.mark.parametrize(
+    ("question", "answers", "message"),
+    [
+        (
+            ClarificationQuestion(
+                id="q1", question="Required?", context="Need it", options=["A", "B"]
+            ),
+            [],
+            "required question",
+        ),
+        (
+            ClarificationQuestion(id="q1", question="Pick?", context="Need it", options=["A", "B"]),
+            [
+                ClarificationAnswer(
+                    question_id="unknown",
+                    selected_option="A",
+                    answered_by="user",
+                    answered_at=datetime.now(timezone.utc),
+                )
+            ],
+            "unknown question",
+        ),
+        (
+            ClarificationQuestion(id="q1", question="Pick?", context="Need it", options=["A", "B"]),
+            [
+                ClarificationAnswer(
+                    question_id="q1",
+                    selected_option="C",
+                    answered_by="user",
+                    answered_at=datetime.now(timezone.utc),
+                )
+            ],
+            "listed option",
+        ),
+        (
+            ClarificationQuestion(
+                id="q1",
+                question="How many?",
+                context="Need it",
+                options=[],
+                question_type="number",
+                min=1,
+                max=3,
+            ),
+            [
+                ClarificationAnswer(
+                    question_id="q1",
+                    free_text="4",
+                    answered_by="user",
+                    answered_at=datetime.now(timezone.utc),
+                )
+            ],
+            "at most 3",
+        ),
+        (
+            ClarificationQuestion(
+                id="q1", question="Required?", context="Need it", options=["A", "B"]
+            ),
+            [
+                ClarificationAnswer(
+                    question_id="q1",
+                    skipped=True,
+                    skip_reason="Prefer not to say",
+                    answered_by="user",
+                    answered_at=datetime.now(timezone.utc),
+                )
+            ],
+            "required question",
+        ),
+    ],
+)
+def test_validate_clarification_answers_rejects_invalid_semantics(
+    question: ClarificationQuestion,
+    answers: list[ClarificationAnswer],
+    message: str,
+) -> None:
+    with pytest.raises(ClarificationValidationError, match=message):
+        validate_clarification_answers([question], answers)
 
 
 def test_compress_clarifications_unanswered_question_omitted():

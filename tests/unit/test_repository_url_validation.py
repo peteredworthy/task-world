@@ -18,7 +18,9 @@ def test_repository_url_accepts_all_supported_clone_forms(value: str) -> None:
     assert is_supported_repository_url(value)
 
 
-@pytest.mark.parametrize("value", ["file:///tmp/repo", "ftp://example.com/repo.git", "", "/tmp/repo"])
+@pytest.mark.parametrize(
+    "value", ["file:///tmp/repo", "ftp://example.com/repo.git", "", "/tmp/repo"]
+)
 def test_repository_url_rejects_unsupported_clone_forms(value: str) -> None:
     assert not is_supported_repository_url(value)
 

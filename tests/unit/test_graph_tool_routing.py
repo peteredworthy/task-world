@@ -15,7 +15,8 @@ from orchestrator.runners.graph_tool_routing import (
 )
 
 _ALLOWLIST = frozenset(
-    {"submit_graph_patch", "grade", "update_checklist", "submit"} | GRAPH_MACRO_TOOL_NAMES
+    {"submit_graph_patch", "grade", "update_checklist", "submit", "request_clarification"}
+    | GRAPH_MACRO_TOOL_NAMES
 )
 
 
@@ -139,6 +140,75 @@ async def test_route_tool_call_submit_graph_patch_calls_callback() -> None:
     )
     assert result == "accepted"
     assert calls == [{"patch_id": "p1", "base_graph_position": 1, "ops": []}]
+
+
+async def test_request_clarification_routes_nonblank_question_to_callback() -> None:
+    questions: list[str] = []
+
+    async def on_request_clarification(question: str) -> str:
+        questions.append(question)
+        return "clarification-request-id"
+
+    result = await route_tool_call(
+        "request_clarification",
+        {"question": "  Which audience should see the task?  "},
+        _noop_checklist,
+        _noop_submit,
+        on_request_clarification=on_request_clarification,
+        allowlist=_ALLOWLIST,
+    )
+
+    assert result == "clarification-request-id"
+    assert questions == ["Which audience should see the task?"]
+
+
+@pytest.mark.parametrize("question", ["", "   ", None])
+async def test_request_clarification_rejects_blank_question(question: object) -> None:
+    async def on_request_clarification(_question: str) -> str:
+        raise AssertionError("blank clarification must not reach callback")
+
+    with pytest.raises(ValueError, match="non-empty 'question'"):
+        await route_tool_call(
+            "request_clarification",
+            {"question": question},
+            _noop_checklist,
+            _noop_submit,
+            on_request_clarification=on_request_clarification,
+            allowlist=_ALLOWLIST,
+        )
+
+
+async def test_request_clarification_requires_registered_callback() -> None:
+    with pytest.raises(ValueError, match="not registered"):
+        await route_tool_call(
+            "request_clarification",
+            {"question": "Need input"},
+            _noop_checklist,
+            _noop_submit,
+            allowlist=_ALLOWLIST,
+        )
+
+
+async def test_complete_recovery_requires_registered_callback() -> None:
+    with pytest.raises(ValueError, match="not registered"):
+        await route_tool_call(
+            "complete_recovery",
+            {"outcome": "retry", "notes": "fixed"},
+            _noop_checklist,
+            _noop_submit,
+            allowlist=_ALLOWLIST | {"complete_recovery"},
+        )
+
+
+async def test_grade_requires_registered_callback() -> None:
+    with pytest.raises(ValueError, match="grade is not registered for this session"):
+        await route_tool_call(
+            "grade",
+            {"req_id": "R1", "grade": "A"},
+            _noop_checklist,
+            _noop_submit,
+            allowlist=_ALLOWLIST,
+        )
 
 
 @pytest.mark.parametrize(

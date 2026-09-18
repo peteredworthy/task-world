@@ -635,6 +635,27 @@ async def test_execute_routes_tool_call_grade_to_callback_in_verifier_phase() ->
     assert grades == [("R-01", "A", "Excellent")]
 
 
+async def test_execute_rejects_dynamic_grade_without_callback() -> None:
+    notifications = [
+        _tool_call_request("grade", {"req_id": "R-01", "grade": "A"}, 19),
+        _turn_completed(),
+    ]
+    agent, transport = _make_agent(notifications)
+
+    result = await agent.execute(
+        context=_ctx(),
+        on_checklist_update=_noop_checklist,
+        on_submit=_noop_submit,
+    )
+
+    assert result.success is True
+    response = next(sent for sent in transport.sent if sent.get("id") == 19)
+    assert response["result"]["success"] is False
+    assert response["result"]["contentItems"][0]["text"] == (
+        "grade is not registered for this session"
+    )
+
+
 async def test_execute_keeps_session_alive_when_submit_callback_is_rejected() -> None:
     notifications = [
         _tool_call_request("submit", {}, 10),
@@ -1122,6 +1143,65 @@ async def test_decision_ack_loss_after_staging_continues_to_owned_terminal() -> 
     )
     assert result.success
     assert result.completion_cause == "terminal_answer_completed"
+
+
+async def test_clarification_completion_uses_owned_interrupt_terminal() -> None:
+    notifications = [
+        _tool_call_request(
+            "request_clarification",
+            {"question": "Which audience should see this?"},
+            41,
+        ),
+        _turn_completed(status="interrupted"),
+    ]
+    agent, transport = _make_agent(notifications)
+    context = _ctx()
+    context.available_tools = ["request_clarification", "submit"]
+    questions: list[str] = []
+
+    async def clarify_and_stop(question: str) -> str:
+        questions.append(question)
+        await agent.request_terminal_answer_completion()
+        return '{"status":"awaiting_user_input"}'
+
+    context.clarification_callback = clarify_and_stop
+    result = await agent.execute(context, _noop_checklist, _noop_submit)
+
+    assert questions == ["Which audience should see this?"]
+    assert result.success
+    assert result.completion_cause == "terminal_answer_completed"
+    assert any(message.get("method") == "turn/interrupt" for message in transport.sent)
+
+
+async def test_recovery_execution_exposes_and_routes_complete_recovery() -> None:
+    notifications = [
+        _tool_call_request(
+            "complete_recovery",
+            {"outcome": "retry", "notes": "repair applied"},
+            41,
+        ),
+        _turn_completed(),
+    ]
+    agent, transport = _make_agent(notifications)
+    calls: list[tuple[str, str | None]] = []
+
+    async def complete(outcome: str, notes: str | None) -> None:
+        calls.append((outcome, notes))
+
+    result = await agent.execute(
+        _ctx(),
+        _noop_checklist,
+        _noop_submit,
+        on_complete_recovery=complete,
+    )
+
+    assert result.success
+    assert calls == [("retry", "repair applied")]
+    thread_start = next(
+        message for message in transport.sent if message.get("method") == "thread/start"
+    )
+    names = {tool["name"] for tool in thread_start["params"]["dynamicTools"]}
+    assert names == {"complete_recovery"}
 
 
 async def test_decision_refuses_dynamic_tool_after_staging_and_still_completes() -> None:

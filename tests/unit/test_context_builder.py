@@ -62,6 +62,12 @@ class TestResolveVariables:
         result = resolve_variables(template, variables)
         assert result == "step-42.md"
 
+    def test_nested_variable_value_is_not_recursively_expanded(self) -> None:
+        template = "docs/{{feature}}/{{missing}}.md"
+        variables = {"feature": "{{request}}", "request": "actual"}
+
+        assert resolve_variables(template, variables) == "docs/{{request}}/{{missing}}.md"
+
 
 class TestExtractSection:
     """Tests for markdown section extraction."""
@@ -286,6 +292,69 @@ class TestTaskContextBuilder:
         )
 
         assert context["plan"] == "Auth plan content."
+
+    @pytest.mark.asyncio
+    async def test_build_context_resolves_artifact_path_once(
+        self, registry: ArtifactRegistry, tmp_worktree: Path
+    ) -> None:
+        nested_variable_dir = tmp_worktree / "{{request}}"
+        nested_variable_dir.mkdir()
+        (nested_variable_dir / "plan.md").write_text("Literal nested placeholder path.")
+
+        builder = TaskContextBuilder(registry, tmp_worktree)
+        sources = [
+            ContextSource.model_validate(
+                {"artifact": "{{feature}}/plan.md", "as": "plan", "required": True}
+            ),
+        ]
+
+        context = await builder.build_context(
+            run_id="run-1",
+            context_sources=sources,
+            variables={"feature": "{{request}}", "request": "actual"},
+            total_token_limit=8000,
+        )
+
+        assert context["plan"] == "Literal nested placeholder path."
+
+    @pytest.mark.asyncio
+    async def test_build_context_rejects_variable_expanded_traversal(
+        self, registry: ArtifactRegistry, tmp_worktree: Path
+    ) -> None:
+        outside = tmp_worktree.parent / "outside.md"
+        outside.write_text("TOP SECRET")
+        builder = TaskContextBuilder(registry, tmp_worktree)
+        sources = [
+            ContextSource.model_validate(
+                {"artifact": "{{artifact}}", "as": "plan", "required": True}
+            ),
+        ]
+
+        with pytest.raises(ContextError, match="Required artifact not found"):
+            await builder.build_context(
+                run_id="run-1",
+                context_sources=sources,
+                variables={"artifact": "../outside.md"},
+            )
+
+    @pytest.mark.asyncio
+    async def test_build_context_rejects_symlink_escape(
+        self, registry: ArtifactRegistry, tmp_worktree: Path
+    ) -> None:
+        outside = tmp_worktree.parent / "outside.md"
+        outside.write_text("TOP SECRET")
+        (tmp_worktree / "linked.md").symlink_to(outside)
+        builder = TaskContextBuilder(registry, tmp_worktree)
+        sources = [
+            ContextSource.model_validate({"artifact": "linked.md", "as": "plan", "required": True}),
+        ]
+
+        with pytest.raises(ContextError, match="Required artifact not found"):
+            await builder.build_context(
+                run_id="run-1",
+                context_sources=sources,
+                variables={},
+            )
 
     @pytest.mark.asyncio
     async def test_build_context_with_section_extraction(

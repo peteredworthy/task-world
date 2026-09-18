@@ -369,7 +369,26 @@ class RunStateProjector:
                         select(RunModel.config).where(RunModel.id == event.run_id)
                     )
                     current_config = dict(row.scalar_one_or_none() or {})
-                    current_config.update(event.run_config_delta)
+                    config_delta = dict(event.run_config_delta)
+                    scoped_delta = config_delta.pop("_compressed_decisions_by_task", None)
+                    current_config.update(config_delta)
+                    if isinstance(scoped_delta, dict):
+                        current_scoped = current_config.get("_compressed_decisions_by_task")
+                        merged_scoped: dict[str, Any] = (
+                            {
+                                str(key): value
+                                for key, value in cast(dict[object, object], current_scoped).items()
+                            }
+                            if isinstance(current_scoped, dict)
+                            else {}
+                        )
+                        merged_scoped.update(
+                            {
+                                str(key): value
+                                for key, value in cast(dict[object, object], scoped_delta).items()
+                            }
+                        )
+                        current_config["_compressed_decisions_by_task"] = merged_scoped
                     await session.execute(
                         update(RunModel)
                         .where(RunModel.id == event.run_id)

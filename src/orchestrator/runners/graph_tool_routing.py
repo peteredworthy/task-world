@@ -10,13 +10,13 @@ adapter has to duplicate it.
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 from orchestrator.config.enums import ChecklistStatus
 from orchestrator.runners.types import (
     ChecklistUpdateCallback,
+    ClarificationCallback,
     CompleteRecoveryCallback,
     GradeCallback,
     GraphPatchCallback,
@@ -24,8 +24,6 @@ from orchestrator.runners.types import (
     SubmissionAcknowledgement,
 )
 from orchestrator.runners.planner_tools import GRAPH_PLANNER_TOOL_ORDER
-
-logger = logging.getLogger(__name__)
 
 GRAPH_MACRO_TOOL_NAMES: frozenset[str] = frozenset(
     name for name in GRAPH_PLANNER_TOOL_ORDER if name != "submit_graph_patch"
@@ -69,6 +67,7 @@ async def route_tool_call(
     on_submit_graph_patch: GraphPatchCallback | None = None,
     on_grade: GradeCallback | None = None,
     on_complete_recovery: CompleteRecoveryCallback | None = None,
+    on_request_clarification: ClarificationCallback | None = None,
     *,
     allowlist: frozenset[str],
     agent_label: str = "GraphRunner",
@@ -83,7 +82,7 @@ async def route_tool_call(
     - a name in ``GRAPH_MACRO_TOOL_NAMES`` -> ``on_submit_graph_patch(payload)``
       after macro-specific normalization
     - ``grade``            -> ``on_grade(req_id, grade, grade_reason)`` (verifier only)
-    - ``request_clarification`` -> logged; no callback
+    - ``request_clarification`` -> ``on_request_clarification(question)``
     - ``complete_recovery`` -> ``on_complete_recovery(outcome, notes)``
 
     Raises:
@@ -128,35 +127,33 @@ async def route_tool_call(
         return await on_submit_graph_patch(payload)
 
     if tool_name == "grade":
-        if on_grade is not None:
-            req_id = str(args.get("req_id", "")).strip()
-            grade: str = str(args.get("grade", "")).strip()
-            if not req_id:
-                raise ValueError("grade requires a non-empty 'req_id'")
-            if not grade:
-                raise ValueError("grade requires a non-empty 'grade'")
-            grade_reason: str | None = args.get("grade_reason")
-            await on_grade(req_id, grade, grade_reason)
-        else:
-            logger.warning("%s: 'grade' tool called in builder phase — ignoring", agent_label)
+        if on_grade is None:
+            raise ValueError("grade is not registered for this session")
+        req_id = str(args.get("req_id", "")).strip()
+        grade: str = str(args.get("grade", "")).strip()
+        if not req_id:
+            raise ValueError("grade requires a non-empty 'req_id'")
+        if not grade:
+            raise ValueError("grade requires a non-empty 'grade'")
+        grade_reason: str | None = args.get("grade_reason")
+        await on_grade(req_id, grade, grade_reason)
         return ""
 
     if tool_name == "request_clarification":
-        question: str = str(args.get("question", ""))
-        logger.info("%s: request_clarification received — question=%r", agent_label, question)
-        return ""
+        raw_question = args.get("question")
+        question = raw_question.strip() if isinstance(raw_question, str) else ""
+        if not question:
+            raise ValueError("request_clarification requires a non-empty 'question'")
+        if on_request_clarification is None:
+            raise ValueError("request_clarification is not registered for this session")
+        return await on_request_clarification(question)
 
     if tool_name == "complete_recovery":
         outcome: str = str(args.get("outcome", "retry"))
         notes: str | None = args.get("notes")
-        if on_complete_recovery is not None:
-            await on_complete_recovery(outcome, notes)
-        else:
-            logger.info(
-                "%s: complete_recovery called (outcome=%r) but no callback registered — ignoring",
-                agent_label,
-                outcome,
-            )
+        if on_complete_recovery is None:
+            raise ValueError("complete_recovery is not registered for this session")
+        await on_complete_recovery(outcome, notes)
         return ""
 
     return ""

@@ -50,6 +50,31 @@ async def test_verifier_server_has_graph_grade_tool() -> None:
     assert "graph_grade" in await _tool_names(mcp)
 
 
+async def test_worker_server_routes_clarification_through_execution_callback() -> None:
+    questions: list[str] = []
+
+    async def on_submit_graph_patch(payload: dict[str, Any]) -> str:
+        return "ok"
+
+    async def on_request_clarification(question: str) -> str:
+        questions.append(question)
+        return '{"status":"awaiting_user_input"}'
+
+    mcp = build_graph_mcp_server(
+        on_submit_graph_patch,
+        None,
+        allowed_tools=["request_clarification"],
+        on_request_clarification=on_request_clarification,
+    )
+    assert await _tool_names(mcp) == {"request_clarification"}
+    result = await mcp.call_tool(
+        "request_clarification",
+        {"question": "Which audience?"},
+    )
+    assert questions == ["Which audience?"]
+    assert any("awaiting_user_input" in str(item) for item in result)
+
+
 @pytest.mark.parametrize(
     ("disposition", "message"),
     [

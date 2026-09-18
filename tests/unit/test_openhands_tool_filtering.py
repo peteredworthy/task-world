@@ -3,7 +3,11 @@
 import os
 
 from orchestrator.config.models import MCPServerConfig
-from orchestrator.runners.mcp_scope import BUILDER_WORKFLOW_MCP_TOOLS, VERIFIER_WORKFLOW_MCP_TOOLS
+from orchestrator.runners.mcp_scope import (
+    BUILDER_WORKFLOW_MCP_TOOLS,
+    RECOVERY_WORKFLOW_MCP_TOOLS,
+    VERIFIER_WORKFLOW_MCP_TOOLS,
+)
 
 
 # Import the conversion function
@@ -93,6 +97,51 @@ class TestOpenHandsMCPConfig:
         assert url == _scoped_orchestrator_url(is_verifier=True)
         assert "orchestrator_set_grade" in url
         assert "orchestrator_update_checklist" not in url
+        assert "orchestrator_complete_recovery" not in url
+
+    def test_verifier_cannot_reintroduce_recovery_tool_through_task_tools(self) -> None:
+        server = MCPServerConfig(name="orchestrator", url="http://localhost:8000/mcp/sse")
+        config = _build_openhands_mcp_config(
+            [server],
+            available_tools=["orchestrator_complete_recovery"],
+            is_verifier=True,
+        )
+
+        assert config is not None
+        url = config["mcpServers"]["orchestrator"]["url"]
+        assert "orchestrator_complete_recovery" not in url
+
+    def test_orchestrator_url_recovery_scoped_to_recovery_tools(self) -> None:
+        server = MCPServerConfig(name="orchestrator", url="http://localhost:8000/mcp/sse")
+        config = _build_openhands_mcp_config([server], phase="recovering")
+        assert config is not None
+        scoped_tools = ",".join(sorted(RECOVERY_WORKFLOW_MCP_TOOLS))
+        assert config["mcpServers"]["orchestrator"]["url"] == (
+            f"http://localhost:8000/mcp-scoped/{scoped_tools}/sse"
+        )
+
+    def test_graph_execution_mcp_is_available_without_external_servers(self) -> None:
+        config = _build_openhands_mcp_config(
+            None,
+            graph_mcp_url="http://localhost:8000/mcp-graph/token/sse",
+        )
+        assert config == {
+            "mcpServers": {
+                "orchestrator-graph-exec": {"url": "http://localhost:8000/mcp-graph/token/sse"}
+            }
+        }
+
+    def test_graph_execution_removes_global_clarification_side_channel(self) -> None:
+        server = MCPServerConfig(name="orchestrator", url="http://localhost:8000/mcp/sse")
+        config = _build_openhands_mcp_config(
+            [server],
+            graph_mcp_url="http://localhost:8000/mcp-graph/token/sse",
+        )
+        assert config is not None
+        assert (
+            "orchestrator_request_clarification" not in config["mcpServers"]["orchestrator"]["url"]
+        )
+        assert "orchestrator-graph-exec" in config["mcpServers"]
 
     def test_env_variables(self) -> None:
         """Test environment variables are included in config."""

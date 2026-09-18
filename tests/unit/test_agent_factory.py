@@ -53,3 +53,14 @@ def test_get_graph_capable_agent_runner_types_is_a_snapshot() -> None:
     snapshot = agent_factory.get_graph_capable_agent_runner_types()
     agent_factory.register(AgentRunnerType.CLI_SUBPROCESS, _noop_factory, graph_capable=True)
     assert AgentRunnerType.CLI_SUBPROCESS not in snapshot
+
+
+def test_cli_graph_capability_requires_claude_command() -> None:
+    agent_factory.register(AgentRunnerType.CLI_SUBPROCESS, _noop_factory, graph_capable=True)
+
+    assert agent_factory.is_graph_capable_configuration(
+        AgentRunnerType.CLI_SUBPROCESS, {"command": "claude"}
+    )
+    assert not agent_factory.is_graph_capable_configuration(
+        AgentRunnerType.CLI_SUBPROCESS, {"command": "codex"}
+    )

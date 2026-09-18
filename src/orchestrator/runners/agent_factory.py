@@ -7,6 +7,7 @@ The executor calls create() to instantiate agents without a type-switch.
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from orchestrator.config import AgentRunnerType, is_selectable_agent_runner_type
@@ -101,6 +102,19 @@ def get_registered_agent_runner_types() -> frozenset[AgentRunnerType]:
 def get_graph_capable_agent_runner_types() -> frozenset[AgentRunnerType]:
     """Return an immutable snapshot of runner types declared graph-capable."""
     return frozenset(runner_type for runner_type, capable in _GRAPH_CAPABLE.items() if capable)
+
+
+def is_graph_capable_configuration(
+    agent_runner_type: AgentRunnerType,
+    agent_runner_config: dict[str, Any],
+) -> bool:
+    """Return whether one concrete runner configuration can consume graph tools."""
+    if not _GRAPH_CAPABLE.get(agent_runner_type, False):
+        return False
+    if agent_runner_type == AgentRunnerType.CLI_SUBPROCESS:
+        command = str(agent_runner_config.get("command", "claude"))
+        return Path(command).name == "claude"
+    return True
 
 
 def clear_registry() -> None:

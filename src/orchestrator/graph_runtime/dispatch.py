@@ -25,7 +25,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pydantic import ValidationError
 
 from orchestrator.artifacts import ArtifactIntegrityError, ArtifactNotFoundError, ArtifactStore
-from orchestrator.config import AgentRunnerType, ChecklistStatus, FailureDiagnostic, RunStatus
+from orchestrator.config import (
+    AgentRunnerType,
+    ChecklistStatus,
+    FailureDiagnostic,
+    RunStatus,
+    TaskStatus,
+)
 from orchestrator.db import (
     RunRepository,
     create_engine,
@@ -215,6 +221,8 @@ from orchestrator.runners import (
     is_advisory_submission,
     submission_rejection_requires_stop,
 )
+from orchestrator.state import RunNotFoundError
+from orchestrator.workflow import ClarificationQuestion, decisions_from_config
 
 MAX_GRAPH_PROMPT_CHARS = _prompts.MAX_GRAPH_PROMPT_CHARS
 logger = logging.getLogger(__name__)
@@ -995,6 +1003,8 @@ class GraphDispatchContext:
     graph_events: list[EventEnvelope] = field(default_factory=_empty_event_list)
     graph_position: int = 0
     node_role: str = ""
+    runtime_task_id: str | None = None
+    clarification_decisions: tuple[dict[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         """Keep direct legacy contexts truthful while production supplies the head."""
@@ -1072,8 +1082,51 @@ async def assemble_graph_dispatch_context(
         store = GraphEventStore(session)
         projection, events, graph_position = await store.load_projection_with_tail(item.run_id)
 
+        node_payload = _node_payload(events, node_id, projection=projection)
+        try:
+            run = await RunRepository(session).get(item.run_id)
+        except RunNotFoundError:
+            run = None
+        config_task_id = node_payload.get("task_id")
+        config_step_id = node_payload.get("step_id")
+        task_region_id = node_payload.get("task_region_id")
+        if config_task_id is None and isinstance(task_region_id, str):
+            region_parts = task_region_id.split("/", 1)
+            if len(region_parts) == 2:
+                config_step_id, config_task_id = region_parts
+        runtime_task_id = (
+            next(
+                (
+                    task.id
+                    for step in run.steps
+                    for task in step.tasks
+                    if task.config_id == config_task_id
+                    and (config_step_id is None or step.config_id == config_step_id)
+                ),
+                None,
+            )
+            if run is not None
+            else None
+        )
+        compressed_decisions = (
+            decisions_from_config(run.config, task_id=runtime_task_id)
+            if run is not None and runtime_task_id is not None
+            else None
+        )
+        clarification_decisions = (
+            tuple(
+                {
+                    "question": decision.question,
+                    "decision": decision.decision,
+                    "rationale": decision.rationale,
+                }
+                for decision in compressed_decisions.decisions
+            )
+            if compressed_decisions is not None
+            else ()
+        )
+
     _guard_no_pending_compromised_file_state_bindings(projection, node_id)
-    node_payload = _node_payload(events, node_id, projection=projection)
     binding = cache_authority_binding(projection)
     lease = leases_view(projection).get(str(payload["lease_id"]))
     dispatch_hash = payload.get("cache_authority_hash")
@@ -1115,6 +1168,8 @@ async def assemble_graph_dispatch_context(
         graph_projection=projection,
         graph_events=list(events),
         graph_position=graph_position,
+        runtime_task_id=runtime_task_id,
+        clarification_decisions=clarification_decisions,
     )
 
 
@@ -1220,6 +1275,25 @@ class SelectedRunnerGraphToolCatalog:
             # Build the actual FastMCP server used by the scheduled execution.
             # Its registration path constructs and validates the concrete JSON
             # schemas, so a missing or malformed registration is rejected here.
+            from orchestrator.graph_runtime.graph_mcp_tools import build_graph_mcp_server
+
+            async def receive_patch(_payload: dict[str, Any]) -> str:
+                return "preflight-only"
+
+            build_graph_mcp_server(
+                receive_patch,
+                None,
+                allowed_tools=context.available_tools,
+                required_tools=context.required_tools,
+            )
+            return
+
+        if self._runner_type == AgentRunnerType.OPENHANDS_LOCAL:
+            if not graph_mcp_available:
+                self._reject_delivery(
+                    "the per-execution graph MCP registry is unavailable for OpenHands local"
+                )
+
             from orchestrator.graph_runtime.graph_mcp_tools import build_graph_mcp_server
 
             async def receive_patch(_payload: dict[str, Any]) -> str:
@@ -2403,6 +2477,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             submission_rejection_categories: set[SubmissionRejectionCategory] = set()
             latest_submission_rejection: SubmissionAcknowledgement | None = None
             decision_answer_budget_exhausted = False
+            clarification_requested = asyncio.Event()
 
             async def stop_runner_after_noncorrectable_rejection(
                 acknowledgement: SubmissionAcknowledgement,
@@ -2423,6 +2498,11 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 _note: str | None,
             ) -> None:
                 return None
+
+            async def on_request_clarification(question: str) -> str:
+                receipt = await self._request_graph_clarification(context, runner, question)
+                clarification_requested.set()
+                return receipt
 
             async def on_submit(
                 submit_args: dict[str, Any] | SubmissionInvocation | None = None,
@@ -2812,6 +2892,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             execution_context = self._execution_context(
                 context,
                 graph_patch_callback=(on_submit_graph_patch if can_submit_patch else None),
+                clarification_callback=on_request_clarification,
                 working_dir=runner_worktree_path,
             )
             needs_typed_submit = (
@@ -2819,7 +2900,10 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 and execution_context.submission_contract.requires_arguments
             )
             if self._graph_mcp_registry is not None and (
-                can_submit_patch or is_verifier or needs_typed_submit
+                can_submit_patch
+                or is_verifier
+                or needs_typed_submit
+                or execution_context.clarification_callback is not None
             ):
                 import secrets
 
@@ -2865,6 +2949,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     submission_invocation_factory=(
                         graph_mcp_submission_invocation if decision_submission_execution else None
                     ),
+                    on_request_clarification=execution_context.clarification_callback,
                 )
                 self._graph_mcp_registry.register(
                     graph_mcp_token, graph_mcp_server.sse_app(mount_path="/")
@@ -2874,50 +2959,23 @@ class GraphDispatchExecutor(SideEffectExecutor):
 
             try:
                 started = self._monotonic()
-                if managed:
-                    result = await self._execute_runner_with_health(
-                        context,
-                        runner,
-                        execution_context,
-                        on_checklist_update,
-                        on_submit,
-                        on_output=on_output,
-                        on_grade=on_grade if is_verifier else None,
-                    )
-                else:
-                    # ``_run_agent`` remains a supported direct execution seam
-                    # for callers that intentionally do not install the durable
-                    # graph baseline/session boundary. Runtime observations are
-                    # canonical workflow events, so attempting to emit them
-                    # without that persistence boundary would both change the
-                    # direct runner contract and create unverifiable health
-                    # claims. Production outbox dispatch always enters through
-                    # ``_run_agent_serialized`` with both prerequisites present.
-                    result = await runner.execute(
-                        execution_context,
-                        on_checklist_update,
-                        on_submit,
-                        on_output=on_output,
-                        on_grade=on_grade if is_verifier else None,
-                    )
+                result = await self._execute_runner_for_agent_dispatch(
+                    context,
+                    runner,
+                    execution_context,
+                    on_checklist_update,
+                    on_submit,
+                    on_output=on_output,
+                    on_grade=on_grade if is_verifier else None,
+                    managed=managed,
+                    clarification_requested=clarification_requested,
+                )
             finally:
                 if graph_mcp_token is not None:
                     self._graph_mcp_registry.unregister(graph_mcp_token)  # type: ignore[union-attr]
-            result.metrics.duration_ms = int((self._monotonic() - started) * 1000)
-            from orchestrator.runners import extract_metrics_and_usage
-
-            metrics, usage_by_model = extract_metrics_and_usage(result)
-            if usage_by_model:
-                await self._controller.record_node_usage(
-                    context,
-                    usage_by_model,
-                    num_actions=metrics.num_actions,
-                )
-            if self._on_agent_usage is not None:
-                try:
-                    await self._on_agent_usage(context, result)
-                except Exception:
-                    logger.exception("graph usage observer failed")
+            if result is None:
+                return
+            await self._record_agent_result_usage(context, result, started=started)
             if not managed:
                 if not submitted_callback:
                     await self._agent_died(context, "agent exited without submit")
@@ -3285,10 +3343,142 @@ class GraphDispatchExecutor(SideEffectExecutor):
             worktree_path=self._worktree_path,
         )
 
+    async def _request_graph_clarification(
+        self,
+        context: GraphDispatchContext,
+        runner: AgentRunner,
+        question: str,
+    ) -> str:
+        """Durably park a graph execution on one idempotent free-text question."""
+        from orchestrator.workflow import WorkflowService
+
+        runtime_task_id = context.runtime_task_id
+        if runtime_task_id is None:
+            raise ValueError("request_clarification requires a graph node mapped to a runtime task")
+        async with self._session_factory() as session:
+            service = WorkflowService(session)
+            pending = await service.get_pending_clarification(context.run_id, runtime_task_id)
+            if pending is None:
+                run = await service.get_run(context.run_id)
+                runtime_task = next(
+                    task for step in run.steps for task in step.tasks if task.id == runtime_task_id
+                )
+                if runtime_task.status == TaskStatus.PENDING:
+                    await service.start_task(context.run_id, runtime_task_id)
+                question_id = (
+                    "graph-question-"
+                    + hashlib.sha256(
+                        f"{context.execution_id}\x00{question}".encode("utf-8")
+                    ).hexdigest()[:24]
+                )
+                pending = await service.request_clarification(
+                    context.run_id,
+                    runtime_task_id,
+                    [
+                        ClarificationQuestion(
+                            id=question_id,
+                            question=question,
+                            question_type="free_text",
+                            placeholder="Enter your answer",
+                        )
+                    ],
+                    pause_run=True,
+                )
+        await self._request_runner_recovery(
+            context,
+            "cancelled",
+            error_detail="awaiting_user_input",
+            retry_after_recovery=True,
+            worktree_lock_held=True,
+        )
+        close_phase = getattr(runner, "request_terminal_answer_completion", None)
+        if callable(close_phase):
+            close_result = close_phase()
+            if not inspect.isawaitable(close_result):
+                raise ValueError("runner clarification-stop hook is not awaitable")
+            await cast(Awaitable[object], close_result)
+        return json.dumps(
+            {
+                "status": "awaiting_user_input",
+                "request_id": pending.id,
+                "task_id": runtime_task_id,
+            },
+            sort_keys=True,
+        )
+
+    async def _execute_runner_for_agent_dispatch(
+        self,
+        context: GraphDispatchContext,
+        runner: AgentRunner,
+        execution_context: ExecutionContext,
+        on_checklist_update: Callable[[str, ChecklistStatus, str | None], Awaitable[None]],
+        on_submit: Callable[..., Awaitable[SubmissionAcknowledgement]],
+        *,
+        on_output: Callable[[list[str]], Awaitable[None]],
+        on_grade: Callable[[str, str, str | None], Awaitable[None]] | None,
+        managed: bool,
+        clarification_requested: asyncio.Event,
+    ) -> ExecutionResult | None:
+        """Run one agent while treating a persisted clarification as an owned stop."""
+        try:
+            if managed:
+                result = await self._execute_runner_with_health(
+                    context,
+                    runner,
+                    execution_context,
+                    on_checklist_update,
+                    on_submit,
+                    on_output=on_output,
+                    on_grade=on_grade,
+                )
+                return None if clarification_requested.is_set() else result
+            # Direct callers intentionally lack the durable health boundary.
+            result = await runner.execute(
+                execution_context,
+                on_checklist_update,
+                on_submit,
+                on_output=on_output,
+                on_grade=on_grade,
+            )
+            return None if clarification_requested.is_set() else result
+        except asyncio.CancelledError:
+            if clarification_requested.is_set():
+                return None
+            raise
+        except Exception:
+            if clarification_requested.is_set():
+                return None
+            raise
+
+    async def _record_agent_result_usage(
+        self,
+        context: GraphDispatchContext,
+        result: ExecutionResult,
+        *,
+        started: float,
+    ) -> None:
+        from orchestrator.runners import extract_metrics_and_usage
+
+        result.metrics.duration_ms = int((self._monotonic() - started) * 1000)
+        metrics, usage_by_model = extract_metrics_and_usage(result)
+        if usage_by_model:
+            await self._controller.record_node_usage(
+                context,
+                usage_by_model,
+                num_actions=metrics.num_actions,
+            )
+        if self._on_agent_usage is None:
+            return
+        try:
+            await self._on_agent_usage(context, result)
+        except Exception:
+            logger.exception("graph usage observer failed")
+
     def _execution_context(
         self,
         context: GraphDispatchContext,
         graph_patch_callback: Callable[[dict[str, Any]], Awaitable[str]] | None = None,
+        clarification_callback: Callable[[str], Awaitable[str]] | None = None,
         graph_mcp_url: str | None = None,
         working_dir: str | None = None,
     ) -> ExecutionContext:
@@ -3306,10 +3496,17 @@ class GraphDispatchExecutor(SideEffectExecutor):
             reliable_plan=reliable_plan and not decision_submission,
             decision_submission=decision_submission,
         )
+        if context.runtime_task_id is None:
+            available_tools = tuple(
+                tool for tool in available_tools if tool != "request_clarification"
+            )
         return ExecutionContext(
             run_id=context.run_id,
             execution_id=context.execution_id,
-            task_id=str(node.get("task_id") or node.get("task_region_id") or context.node_id),
+            task_id=(
+                context.runtime_task_id
+                or str(node.get("task_id") or node.get("task_region_id") or context.node_id)
+            ),
             working_dir=working_dir or context.worktree_path,
             prompt=prompt,
             requirements=context.requirements,
@@ -3318,6 +3515,9 @@ class GraphDispatchExecutor(SideEffectExecutor):
             node_kind=context.node_kind,
             node_role=context.node_role,
             graph_patch_callback=graph_patch_callback,
+            clarification_callback=(
+                clarification_callback if context.runtime_task_id is not None else None
+            ),
             graph_mcp_url=graph_mcp_url,
             available_tools=(
                 list(available_tools)

@@ -63,7 +63,7 @@ from orchestrator.workflow import (
     ClarificationRequest,
     ClarificationResponse,
     decisions_from_config,
-    resolve_artifact_path,
+    ClarificationValidationError,
     GateBlockedError,
     InvalidTransitionError,
     TaskContextBuilder,
@@ -72,6 +72,7 @@ from orchestrator.workflow import (
     SummaryCache,
     derive_output_path,
     resolve_template,
+    resolve_worktree_artifact_path,
     SignalTransport,
     WorkflowSignal,
 )
@@ -616,11 +617,17 @@ async def _get_builder_clarification_context(
 ) -> tuple[str | None, tuple[str, int, int] | None, list[str] | None, str | None]:
     """Resolve clarification context for resumed builder prompts."""
     clarifications_path: str | None = None
-    if routine_config.clarifications is not None:
-        relative = resolve_artifact_path(routine_config.clarifications.artifact_path, run_config)
-        clarifications_path = (
-            str(Path(worktree_path) / relative) if worktree_path is not None else relative
-        )
+    if routine_config.clarifications is not None and worktree_path is not None:
+        try:
+            clarifications_path = str(
+                resolve_worktree_artifact_path(
+                    Path(worktree_path),
+                    routine_config.clarifications.artifact_path,
+                    run_config,
+                )
+            )
+        except ClarificationValidationError:
+            clarifications_path = None
 
     history = await repo.get_clarification_history(run_id, task_id)
     latest_with_response: tuple[int, ClarificationRequest, ClarificationResponse] | None = None
@@ -765,7 +772,7 @@ async def get_task_prompt(
             run_config=run.config,
             worktree_path=run.worktree_path,
         )
-        decisions = decisions_from_config(run.config)
+        decisions = decisions_from_config(run.config, task_id=task_id)
         prompt = generate_builder_prompt(
             task_config,
             task_state,

@@ -128,6 +128,9 @@ def _make_script_run(
 
 
 class _FanOutIntegrationAgent:
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+
     async def execute(
         self,
         context: ExecutionContext,
@@ -138,6 +141,7 @@ class _FanOutIntegrationAgent:
         on_agent_metadata: object = None,  # noqa: ARG002
         on_escalation: object = None,  # noqa: ARG002
     ) -> ExecutionResult:
+        self.prompts.append(context.prompt)
         if "Output file:" in context.prompt:
             match = re.search(r"^Output file: (.+)$", context.prompt, re.MULTILINE)
             assert match is not None
@@ -1072,6 +1076,172 @@ class TestChildTaskStateManagement:
 
 
 class TestFanOutRegression:
+    @pytest.mark.asyncio
+    async def test_fan_out_child_prompt_does_not_follow_input_symlink_outside_worktree(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        tmp_path: Path,
+    ) -> None:
+        worktree = tmp_path / "worktree"
+        inputs = worktree / "inputs"
+        inputs.mkdir(parents=True)
+        outside = tmp_path / "outside.md"
+        outside.write_text("TOP SECRET")
+        (inputs / "linked.md").symlink_to(outside)
+
+        routine = RoutineConfig(
+            id="fan-out-symlink-containment",
+            name="Fan-out Symlink Containment",
+            steps=[
+                StepConfig(
+                    id="S-01",
+                    title="Process",
+                    tasks=[
+                        TaskConfig(
+                            id="T-01",
+                            title="Process Each File",
+                            requirements=[RequirementConfig(id="R1", desc="Child completes")],
+                            fan_out={
+                                "input_glob": "inputs/*.md",
+                                "output_pattern": "output/{{item_stem}}.md",
+                                "per_item_prompt": "Content: {{item_content}}",
+                            },
+                        )
+                    ],
+                )
+            ],
+        )
+        run = create_run_from_routine(
+            routine,
+            repo_name="proj-1",
+            source_branch="main",
+            routine_source=RoutineSource.LOCAL,
+            id_generator=iter(["run-symlink", "step-1", "task-1"]).__next__,
+        )
+        run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
+        run.status = RunStatus.ACTIVE
+        run.worktree_path = str(worktree)
+        run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
+        run.agent_runner_config = {"command": "test-agent", "model": "test-model"}
+
+        async with session_factory() as session:
+            repo = RunRepository(session)
+            await save_run(repo.session, run)
+            await session.commit()
+
+        executor = _FanOutExecutor(session_factory)
+        async with session_factory() as session:
+            service = WorkflowService(session)
+            persisted_run = await service.get_run(run.id)
+            parent_task = persisted_run.steps[0].tasks[0]
+            await executor._execute_task(
+                run=persisted_run,
+                task_state=parent_task,
+                service=service,
+                agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+                agent_runner_config=run.agent_runner_config,
+            )
+
+        child_prompt = next(prompt for prompt in executor._agent.prompts if "Input file:" in prompt)
+        assert "TOP SECRET" not in child_prompt
+        assert "Error reading inputs/linked.md" in child_prompt
+
+    @pytest.mark.asyncio
+    async def test_fan_out_child_resolves_item_path_in_prompt_and_auto_verify(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        tmp_path: Path,
+    ) -> None:
+        output_dir = tmp_path / "output"
+        output_dir.mkdir()
+        (output_dir / "step-01.md").write_text("first")
+
+        routine = RoutineConfig(
+            id="fan-out-item-path",
+            name="Fan-out Item Path",
+            steps=[
+                StepConfig(
+                    id="S-01",
+                    title="Process",
+                    tasks=[
+                        TaskConfig(
+                            id="T-01",
+                            title="Process Each File",
+                            requirements=[RequirementConfig(id="R1", desc="Child completes")],
+                            fan_out={
+                                "input_glob": "output/step-*.md",
+                                "output_pattern": "output/processed/{{item_stem}}-result.md",
+                                "per_item_prompt": (
+                                    "Read {{item_path}} and write the result to {{output_path}}"
+                                ),
+                                "auto_verify": {
+                                    "items": [
+                                        {
+                                            "id": "item_path_and_output",
+                                            "cmd": (
+                                                'test "{{item_path}}" = "output/step-01.md" '
+                                                '&& test -f "{{output_path}}"'
+                                            ),
+                                        }
+                                    ]
+                                },
+                            },
+                        )
+                    ],
+                )
+            ],
+        )
+        run = create_run_from_routine(
+            routine,
+            repo_name="proj-1",
+            source_branch="main",
+            routine_source=RoutineSource.LOCAL,
+            id_generator=iter(["run-item-path", "step-1", "task-1"]).__next__,
+        )
+        run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
+        run.status = RunStatus.ACTIVE
+        run.worktree_path = str(tmp_path)
+        run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
+        run.agent_runner_config = {"command": "test-agent", "model": "test-model"}
+
+        async with session_factory() as session:
+            repo = RunRepository(session)
+            await save_run(repo.session, run)
+            await session.commit()
+
+        executor = _FanOutExecutor(session_factory)
+        async with session_factory() as session:
+            service = WorkflowService(session)
+            persisted_run = await service.get_run(run.id)
+            parent_task = persisted_run.steps[0].tasks[0]
+            await executor._execute_task(
+                run=persisted_run,
+                task_state=parent_task,
+                service=service,
+                agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+                agent_runner_config=run.agent_runner_config,
+            )
+
+        child_prompt = next(prompt for prompt in executor._agent.prompts if "Input file:" in prompt)
+        assert "Read output/step-01.md and write the result" in child_prompt
+        assert "{{item_path}}" not in child_prompt
+
+        async with session_factory() as session:
+            service = WorkflowService(session)
+            persisted_run = await service.get_run(run.id)
+            children = [
+                task
+                for step in persisted_run.steps
+                for task in step.tasks
+                if task.parent_task_id == parent_task.id
+            ]
+            assert len(children) == 1
+            assert children[0].status == TaskStatus.COMPLETED
+            assert children[0].attempts[0].auto_verify_results[0]["cmd"] == (
+                'test "output/step-01.md" = "output/step-01.md" '
+                '&& test -f "output/processed/step-01-result.md"'
+            )
+
     @pytest.mark.asyncio
     async def test_fan_out_execution_persists_children_parent_attempt_and_parent_verification(
         self,
