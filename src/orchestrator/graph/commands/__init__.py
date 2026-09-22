@@ -4,26 +4,14 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from orchestrator.graph._commands import (
-    Clock,
-    EventEnvelope,
-    GraphProjection,
-    IdGenerator,
-    NONTERMINAL_RUN_STATES,
-    RUN_LIFECYCLE_TRANSITIONS,
-    TERMINAL_RUN_STATES,
-    command_rejected,
-    reliable_plan_proposal_rejection_limit,
-    authoritative_batch_verification_report_ids,
-    event_factory,
-    serialize_event_payload,
-)
+from orchestrator.graph.command_types import Clock, IdGenerator
 from orchestrator.graph._error_rendering import safe_exception_reason, safe_validation_diagnostics
 from orchestrator.graph.command_models import (
     AcceptRunCommand,
     AcknowledgeStartCommand,
     AgentDiedCommand,
     CancelCommand,
+    CommandInvocation,
     CommandSpec,
     CompleteCommand,
     EvaluateFinalGateCommand,
@@ -71,6 +59,9 @@ from orchestrator.graph.commands.callbacks import (
     handle_record_support_evidence,
     handle_submit_callback,
 )
+from orchestrator.graph.commands.final_gate_policy import (
+    authoritative_batch_verification_report_ids,
+)
 from orchestrator.graph.commands.boundary import (
     handle_complete_runner_recovery,
     handle_complete_validation_environment_blockage_resolution,
@@ -84,6 +75,9 @@ from orchestrator.graph.commands.boundary import (
     handle_witness_runner_completion,
 )
 from orchestrator.graph.commands.lifecycle import (
+    NONTERMINAL_RUN_STATES,
+    RUN_LIFECYCLE_TRANSITIONS,
+    TERMINAL_RUN_STATES,
     handle_accept_run,
     handle_cancel,
     handle_complete,
@@ -93,7 +87,10 @@ from orchestrator.graph.commands.lifecycle import (
     handle_resume,
     handle_start,
 )
-from orchestrator.graph.commands.patches import handle_submit_patch
+from orchestrator.graph.commands.patches import (
+    handle_submit_patch,
+    reliable_plan_proposal_rejection_limit,
+)
 from orchestrator.graph.commands.records import (
     handle_agent_died,
     handle_evaluate_final_gate,
@@ -104,6 +101,13 @@ from orchestrator.graph.commands.schedule import (
     handle_schedule_tick,
     handle_seed_compiled_events,
 )
+from orchestrator.graph.event_emission import (
+    command_rejected,
+    event_factory,
+    serialize_event_payload,
+)
+from orchestrator.graph.models import EventEnvelope
+from orchestrator.graph.projection_models import GraphProjection
 
 
 COMMAND_SPECS: dict[str, CommandSpec] = {
@@ -195,6 +199,15 @@ def apply_command(
                 f"unknown command: {command_type}",
             )
         ]
+    invocation = CommandInvocation(
+        projection=projection,
+        events=events,
+        command_type=command_type,
+        context=context,
+        make_event=make_event,
+        clock=clock,
+        id_gen=id_gen,
+    )
     if command_type == "submit_patch" and not isinstance(context, PatchCommandContext):
         return [
             command_rejected(
@@ -244,20 +257,12 @@ def apply_command(
             if isinstance(raw_patch_id, str):
                 rejection_payload["patch_id"] = raw_patch_id
         return [make_event("command_rejected", rejection_payload)]
-    return spec.handler(
-        projection,
-        events,
-        command_type,
-        validated,
-        context,
-        make_event,
-        clock,
-        id_gen,
-    )
+    return spec.handler(invocation, validated)
 
 
 __all__ = [
     "Clock",
+    "CommandInvocation",
     "EventEnvelope",
     "GraphProjection",
     "IdGenerator",

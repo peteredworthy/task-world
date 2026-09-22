@@ -1,0 +1,677 @@
+"""General and advisory runner-submission orchestration.
+
+This module owns the non-decision submission protocol.  Completion witnessing
+and finalization intentionally remain with dispatch.
+"""
+
+from __future__ import annotations
+
+import inspect
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any, Protocol
+
+from orchestrator.artifacts import ArtifactStore
+from orchestrator.graph import (
+    GraphProjection,
+    boundary_manifest_hash,
+    callback_payload_identity,
+    canonical_callback_payload_bytes,
+    non_gap_planner_completion_contract_satisfied,
+    routine_snapshot_dynamic_feature_view,
+)
+from orchestrator.graph_runtime.decision_submission import (
+    DecisionSubmissionOrchestrator,
+    decision_answer_rejection_is_countable,
+)
+from orchestrator.graph_runtime.errors import (
+    CompromisedFileStateError,
+    DecisionAnswerBudgetExhaustedError,
+    DecisionAnswerDeliveryConflictError,
+    SubmissionQualityGateError,
+    classify_failure,
+)
+from orchestrator.graph_runtime.file_state import (
+    capture_file_state_boundary,
+    file_state_output_record,
+)
+from orchestrator.graph_runtime.submission_gate import (
+    SubmissionGateBaseline,
+    SubmissionGateCommandResult,
+    SubmissionGateReport,
+    bind_submission_gate_witness,
+    enforce_submission_quality_gate,
+    gate_rejection_evidence,
+    submission_gate_commands_from_baseline,
+)
+from orchestrator.runners import (
+    SubmissionAcknowledgement,
+    SubmissionContract,
+    SubmissionInvocation,
+    SubmissionRejectedError,
+    SubmissionRejectionCategory,
+    SubmissionRejectionEvidence,
+    is_advisory_submission,
+)
+
+
+class GeneralSubmissionContext(Protocol):
+    @property
+    def run_id(self) -> str: ...
+    @property
+    def node_id(self) -> str: ...
+    @property
+    def node_kind(self) -> str: ...
+    @property
+    def node_role(self) -> str: ...
+    @property
+    def node_payload(self) -> dict[str, Any]: ...
+    @property
+    def worktree_path(self) -> str: ...
+    @property
+    def lease_id(self) -> str: ...
+    @property
+    def lease_generation(self) -> int: ...
+    @property
+    def execution_id(self) -> str: ...
+    @property
+    def base_snapshot_id(self) -> str: ...
+    @property
+    def dispatch_event_id(self) -> str: ...
+    @property
+    def cache_authority_hash(self) -> str: ...
+    @property
+    def graph_projection(self) -> GraphProjection: ...
+    @property
+    def graph_position(self) -> int: ...
+
+
+class SubmissionState(Protocol):
+    grades: list[tuple[str, str, str | None]]
+    submitted_callback: bool
+    terminal_typed_submission_accepted: bool
+    submission_acknowledgement: SubmissionAcknowledgement | None
+    first_submission_rejection_category: SubmissionRejectionCategory | None
+    first_submission_rejection_detail: str | None
+    submission_rejection_categories: set[SubmissionRejectionCategory]
+    latest_submission_rejection: SubmissionAcknowledgement | None
+    decision_answer_budget_exhausted: bool
+    graph_patch_submitted: bool
+    graph_patch_accepted: bool
+    graph_successor_accepted: bool
+    graph_finalization_accepted: bool
+
+    async def stop_runner_after_noncorrectable_rejection(
+        self, acknowledgement: SubmissionAcknowledgement
+    ) -> None: ...
+
+
+class TerminalSubmissionRunner(Protocol):
+    def request_terminal_answer_completion(self) -> Awaitable[object]: ...
+
+
+class GeneralSubmissionRuntime(Protocol):
+    @property
+    def worktree_execution_lock(self) -> Any: ...
+    @property
+    def file_state_baselines(self) -> Mapping[str, Any]: ...
+    @property
+    def artifact_store(self) -> ArtifactStore: ...
+
+    async def read_submission_acknowledgement(
+        self, context: GeneralSubmissionContext
+    ) -> SubmissionAcknowledgement | None: ...
+    async def current_position(self, run_id: str) -> int: ...
+    async def read_projection(self, run_id: str) -> GraphProjection: ...
+    async def run_worktree_boundary(
+        self, operation: Callable[..., Any], *args: Any, **kwargs: Any
+    ) -> Any: ...
+    async def handle_command_retry_stale(
+        self, run_id: str, observed_position: int, command_name: str, payload: dict[str, Any]
+    ) -> Any: ...
+    async def request_runner_recovery(
+        self, context: GeneralSubmissionContext, reason: str, **kwargs: Any
+    ) -> None: ...
+    async def load_submission_gate_baseline(
+        self, context: GeneralSubmissionContext
+    ) -> SubmissionGateBaseline: ...
+    async def persist_submission_gate_failure(
+        self,
+        context: GeneralSubmissionContext,
+        *,
+        baseline: SubmissionGateBaseline,
+        candidate_tree_sha: str,
+        error: SubmissionQualityGateError,
+    ) -> str | None: ...
+    async def persist_submission_gate_audit(
+        self,
+        context: GeneralSubmissionContext,
+        *,
+        phase: str,
+        base_tree_sha: str,
+        candidate_tree_sha: str | None,
+        status: str,
+        failure_fingerprint: str | None,
+        report: dict[str, Any],
+    ) -> Any: ...
+    async def wait_after_staging(self, context: GeneralSubmissionContext) -> None: ...
+    def submission_contract(
+        self, context: GeneralSubmissionContext
+    ) -> SubmissionContract | None: ...
+    def semantic_output_records(
+        self, context: GeneralSubmissionContext, args: dict[str, Any]
+    ) -> list[dict[str, object]]: ...
+    def output_records_for_submit(
+        self, context: GeneralSubmissionContext, grades: list[Any]
+    ) -> list[dict[str, object]]: ...
+    def declared_output_contract_error(
+        self, context: GeneralSubmissionContext, records: list[dict[str, object]]
+    ) -> str | None: ...
+    async def controller_ready_semantic_records(
+        self, records: list[dict[str, object]], projection: GraphProjection, store: ArtifactStore
+    ) -> list[dict[str, object]]: ...
+    def authority_file_state_policy(self, context: GeneralSubmissionContext) -> Any: ...
+    def authority_cache_policy(self, context: GeneralSubmissionContext) -> Any: ...
+    def capture_runner_boundary(self, *args: Any, **kwargs: Any) -> Any: ...
+    def managed_snapshot_id(self, kind: str, execution_id: str) -> str: ...
+    def callback_conflict_reason(self, events: Any) -> str | None: ...
+    def requires_submission_quality_gate(self, context: GeneralSubmissionContext) -> bool: ...
+    def requires_graph_patch_before_submit(self, context: GeneralSubmissionContext) -> bool: ...
+    async def submit_override(
+        self,
+        context: GeneralSubmissionContext,
+        grades: list[Any],
+        output_records: list[dict[str, object]] | None,
+    ) -> tuple[bool, SubmissionAcknowledgement | None]: ...
+
+
+def _is_decision(context: GeneralSubmissionContext) -> bool:
+    from orchestrator.graph import resolve_decision_applicability
+
+    applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
+    return applicability is not None and applicability.family in {
+        "discovery_brief",
+        "implementation_plan",
+        "batch_decision",
+        "correction_decision",
+        "verification_decision",
+        "work_result",
+    }
+
+
+class GeneralSubmissionOrchestrator:
+    """Stages general and advisory payloads with their distinct decoding policy."""
+
+    def __init__(self, runtime: GeneralSubmissionRuntime) -> None:
+        self.runtime = runtime
+
+    async def submit(
+        self,
+        context: GeneralSubmissionContext,
+        grades: list[Any],
+        output_records: list[dict[str, object]] | None = None,
+        *,
+        worktree_lock_held: bool | None = None,
+    ) -> SubmissionAcknowledgement:
+        overridden, override = await self.runtime.submit_override(context, grades, output_records)
+        if overridden:
+            return override or _staged_ack(context)
+        if worktree_lock_held is None:
+            worktree_lock_held = context.execution_id in self.runtime.file_state_baselines
+        if not worktree_lock_held:
+            async with self.runtime.worktree_execution_lock:
+                return await self.submit(context, grades, output_records, worktree_lock_held=True)
+        existing = await self.runtime.read_submission_acknowledgement(context)
+        if existing is not None:
+            return existing
+        submitted = (
+            list(output_records)
+            if output_records is not None
+            else self.runtime.output_records_for_submit(context, grades)
+        )
+        contract_error = self.runtime.declared_output_contract_error(context, submitted)
+        if contract_error is not None:
+            raise ValueError(contract_error)
+        observed_position = await self.runtime.current_position(context.run_id)
+        submitted = await self.runtime.run_worktree_boundary(
+            self.runtime.controller_ready_semantic_records,
+            submitted,
+            context.graph_projection,
+            self.runtime.artifact_store,
+            lock_held=True,
+            offload=False,
+        )
+        boundary = await self.runtime.run_worktree_boundary(
+            capture_file_state_boundary,
+            worktree_path=context.worktree_path,
+            run_id=context.run_id,
+            node_id=context.node_id,
+            execution_id=context.execution_id,
+            base_snapshot_id=context.base_snapshot_id,
+            policy=self.runtime.authority_file_state_policy(context),
+            baseline=self.runtime.file_state_baselines.get(context.execution_id),
+            lock_held=True,
+        )
+        if boundary.rejection_record is not None:
+            payload: dict[str, object] = {
+                "output_records": [],
+                "file_state_rejected": boundary.rejection_record,
+            }
+            result = await self.runtime.handle_command_retry_stale(
+                context.run_id,
+                observed_position,
+                "stage_runner_submission",
+                {
+                    "node_id": context.node_id,
+                    "execution_id": context.execution_id,
+                    "lease_id": context.lease_id,
+                    "lease_generation": context.lease_generation,
+                    "base_snapshot_id": context.base_snapshot_id,
+                    "observed_graph_position": observed_position,
+                    "idempotency_key": f"{context.dispatch_event_id}:{context.execution_id}:file-state-rejected",
+                    "payload_hash": _payload_hash(payload),
+                    "payload": payload,
+                    "staged_snapshot_id": context.base_snapshot_id,
+                    "staged_snapshot_ref": f"refs/orchestrator/snapshots/{context.base_snapshot_id}",
+                    "staged_commit_sha": "0" * 40,
+                    "staged_tree_sha": "0" * 40,
+                    "boundary_hash": boundary_manifest_hash(
+                        "0" * 40, [], [], context.cache_authority_hash
+                    ),
+                    "boundary_entries": [],
+                    "cache_authority_hash": context.cache_authority_hash,
+                    "cache_roots": [],
+                    "cache_status_evidence": [],
+                    "complete_node": False,
+                },
+            )
+            if any(event.event_type == "file_state_rejected" for event in result.events):
+                await self.runtime.request_runner_recovery(
+                    context, "runner_died", publish_snapshot_ref=False, worktree_lock_held=True
+                )
+                raise CompromisedFileStateError(
+                    "runner file-state boundary rejected; managed recovery requested"
+                )
+            raise ValueError("submit callback rejected: file-state boundary rejected")
+        payload: dict[str, object] = {"output_records": submitted}
+        staged = await self.runtime.run_worktree_boundary(
+            self.runtime.capture_runner_boundary,
+            context.worktree_path,
+            self.runtime.authority_file_state_policy(context),
+            self.runtime.authority_cache_policy(context),
+            "submission",
+            snapshot_id=self.runtime.managed_snapshot_id("staged", context.execution_id),
+            force_include_paths=list(boundary.force_include_paths),
+            lock_held=True,
+        )
+        report: SubmissionGateReport | None = None
+        baseline: SubmissionGateBaseline | None = None
+        if self.runtime.requires_submission_quality_gate(context):
+            baseline = await self.runtime.load_submission_gate_baseline(context)
+            try:
+                report = await enforce_submission_quality_gate(
+                    run_id=context.run_id,
+                    node_id=context.node_id,
+                    execution_id=context.execution_id,
+                    lease_id=context.lease_id,
+                    lease_generation=context.lease_generation,
+                    base_snapshot_id=context.base_snapshot_id,
+                    base_tree_sha=baseline.base_tree_sha,
+                    node_payload=context.node_payload,
+                    dynamic_feature=routine_snapshot_dynamic_feature_view(context.graph_projection),
+                    worktree_path=context.worktree_path,
+                    baseline=baseline,
+                    candidate_tree_sha=staged.snapshot.tree_sha,
+                    snapshot_commit_sha=staged.snapshot.commit_sha,
+                    resolved_commands=submission_gate_commands_from_baseline(baseline),
+                )
+            except SubmissionQualityGateError as exc:
+                setattr(
+                    exc,
+                    "durable_audit_reference",
+                    await self.runtime.persist_submission_gate_failure(
+                        context,
+                        baseline=baseline,
+                        candidate_tree_sha=staged.snapshot.tree_sha,
+                        error=exc,
+                    ),
+                )
+                raise
+            await self.runtime.persist_submission_gate_audit(
+                context,
+                phase="submission",
+                base_tree_sha=baseline.base_tree_sha,
+                candidate_tree_sha=staged.snapshot.tree_sha,
+                status=report.status,
+                failure_fingerprint=None,
+                report=report.model_dump(mode="json"),
+            )
+        submitted.append(
+            file_state_output_record(
+                boundary,
+                staged.snapshot,
+                node_id=context.node_id,
+                execution_id=context.execution_id,
+                base_snapshot_id=context.base_snapshot_id,
+            )
+        )
+        payload_bytes = canonical_callback_payload_bytes(payload)
+        payload_hash, payload_size = callback_payload_identity(payload)
+
+        async def publish_and_stage() -> Any:
+            async with self.runtime.artifact_store.publication():
+                ref = await self.runtime.artifact_store.put(
+                    payload_bytes, media_type="application/json", encoding="utf-8"
+                )
+                data: dict[str, object] = {
+                    "node_id": context.node_id,
+                    "execution_id": context.execution_id,
+                    "lease_id": context.lease_id,
+                    "lease_generation": context.lease_generation,
+                    "base_snapshot_id": context.base_snapshot_id,
+                    "observed_graph_position": observed_position,
+                    "idempotency_key": f"{context.dispatch_event_id}:{context.execution_id}:submit",
+                    "payload_hash": payload_hash,
+                    "payload": payload,
+                    "payload_ref": ref.model_dump(mode="json"),
+                    "staged_snapshot_id": staged.snapshot.id,
+                    "staged_snapshot_ref": staged.snapshot.ref,
+                    "staged_commit_sha": staged.snapshot.commit_sha,
+                    "staged_tree_sha": staged.snapshot.tree_sha,
+                    "boundary_hash": staged.boundary_hash,
+                    "boundary_entries": staged.entries,
+                    "cache_authority_hash": context.cache_authority_hash,
+                    "cache_roots": staged.cache_roots,
+                    "cache_status_evidence": staged.cache_status_evidence,
+                }
+                if report is not None and baseline is not None:
+                    data["validation_witness"] = bind_submission_gate_witness(
+                        report,
+                        snapshot_id=staged.snapshot.id,
+                        snapshot_ref=staged.snapshot.ref,
+                        commit_sha=staged.snapshot.commit_sha,
+                        tree_sha=staged.snapshot.tree_sha,
+                        boundary_hash=staged.boundary_hash,
+                        baseline=baseline,
+                    ).model_dump(mode="json")
+                if ref.size_bytes != payload_size:
+                    raise ValueError("artifact store returned a noncanonical callback size")
+                return await self.runtime.handle_command_retry_stale(
+                    context.run_id, observed_position, "stage_runner_submission", data
+                )
+
+        result = await self.runtime.run_worktree_boundary(
+            publish_and_stage, lock_held=True, offload=False
+        )
+        reason = self.runtime.callback_conflict_reason(result.events)
+        if reason is not None:
+            raise ValueError(f"submit callback rejected: {reason}")
+        from orchestrator.git import publish_snapshot
+
+        await self.runtime.run_worktree_boundary(
+            publish_snapshot, context.worktree_path, staged.snapshot, lock_held=True
+        )
+        await self.runtime.wait_after_staging(context)
+        return SubmissionAcknowledgement(
+            disposition="durably_staged",
+            message="submission is durably staged and pending successful runner return; it is not yet accepted or completed",
+            execution_id=context.execution_id,
+            graph_position=result.projection_position,
+        )
+
+
+class ExecutionSubmissionCoordinator:
+    """Owns runner-facing submission callback policy for both submission families."""
+
+    def __init__(
+        self,
+        runtime: GeneralSubmissionRuntime,
+        decision: DecisionSubmissionOrchestrator,
+        general: GeneralSubmissionOrchestrator,
+    ) -> None:
+        self.runtime, self.decision, self.general = runtime, decision, general
+
+    async def submit(
+        self,
+        context: GeneralSubmissionContext,
+        state: SubmissionState,
+        runner: Any,
+        submission: dict[str, Any] | SubmissionInvocation | None,
+        *,
+        managed: bool,
+    ) -> SubmissionAcknowledgement:
+        decision_submission = _is_decision(context)
+        advisory_submission = is_advisory_submission(self.runtime.submission_contract(context))
+        terminal_typed = decision_submission or (advisory_submission and submission is not None)
+        first_terminal = terminal_typed and not state.submitted_callback
+        if state.submitted_callback and not decision_submission:
+            canonical = (
+                await self.runtime.read_submission_acknowledgement(context) if managed else None
+            )
+            state.submission_acknowledgement = (
+                canonical or state.submission_acknowledgement or _staged_ack(context)
+            )
+            return state.submission_acknowledgement
+        await self._require_planner_patch(context, state, decision_submission, managed)
+        try:
+            if decision_submission:
+                acknowledgement = await self.decision.submit(context, submission)
+            else:
+                authored = (
+                    submission.arguments
+                    if isinstance(submission, SubmissionInvocation)
+                    else submission
+                )
+                contract = self.runtime.submission_contract(context)
+                records = (
+                    self.runtime.semantic_output_records(
+                        context, authored if authored is not None else {"outputs": {}}
+                    )
+                    if contract is not None
+                    and contract.requires_arguments
+                    and submission is not None
+                    else None
+                )
+                acknowledgement = await self.general.submit(context, state.grades, records)
+        except SubmissionRejectedError as exc:
+            await self._reject(state, exc.acknowledgement)
+            raise
+        except (DecisionAnswerBudgetExhaustedError, DecisionAnswerDeliveryConflictError) as exc:
+            acknowledgement = _rejected_ack(context, exc)
+            if isinstance(exc, DecisionAnswerBudgetExhaustedError):
+                state.decision_answer_budget_exhausted = True
+            await self._reject(state, acknowledgement)
+            raise SubmissionRejectedError(acknowledgement) from None
+        except ValueError as exc:
+            acknowledgement = await self._value_error_ack(
+                context, state, submission, decision_submission, exc
+            )
+            await self._reject(state, acknowledgement)
+            raise SubmissionRejectedError(acknowledgement) from None
+        state.submitted_callback = True
+        state.terminal_typed_submission_accepted = terminal_typed
+        state.submission_acknowledgement = acknowledgement or _staged_ack(context)
+        if first_terminal:
+            complete = getattr(runner, "request_terminal_answer_completion", None)
+            if callable(complete):
+                result = complete()
+                if not inspect.isawaitable(result):
+                    raise ValueError("runner terminal completion hook is not awaitable")
+                await result
+        return state.submission_acknowledgement
+
+    async def _require_planner_patch(
+        self,
+        context: GeneralSubmissionContext,
+        state: SubmissionState,
+        decision: bool,
+        managed: bool,
+    ) -> None:
+        if decision or not self.runtime.requires_graph_patch_before_submit(context):
+            return
+        if not state.graph_patch_submitted:
+            raise ValueError(
+                "planner nodes must call submit_graph_patch before submit; submit an accepted graph patch first"
+            )
+        if not state.graph_patch_accepted:
+            raise ValueError(
+                "planner nodes must have an accepted submit_graph_patch before submit; use patch rejection feedback to submit a corrected patch"
+            )
+        remaining = context.node_payload.get("reliable_plan_remaining_horizons")
+        if (
+            not isinstance(context.node_payload.get("reliable_plan_skeleton_id"), str)
+            or context.node_kind != "planner"
+            or context.node_role == "gap_planner"
+        ):
+            return
+        satisfied = (
+            non_gap_planner_completion_contract_satisfied(
+                await self.runtime.read_projection(context.run_id), context.node_id
+            )
+            if managed
+            else state.graph_patch_accepted
+            and (
+                context.node_payload.get("semantic_stage") != "successor_planning"
+                or (
+                    state.graph_successor_accepted
+                    if isinstance(remaining, int) and remaining > 1
+                    else state.graph_finalization_accepted
+                )
+            )
+        )
+        if satisfied:
+            return
+        if (
+            context.node_payload.get("semantic_stage") == "successor_planning"
+            and isinstance(remaining, int)
+            and remaining > 1
+        ):
+            raise ValueError(
+                "nonfinal reliable-plan horizon must create an accepted successor planner, pass-gated by this batch verifier, before submit"
+            )
+        if context.node_payload.get("semantic_stage") == "successor_planning":
+            raise ValueError(
+                "final reliable-plan horizon must atomically create the batch, dynamic acceptance check, final audit, and final gate before submit"
+            )
+        raise ValueError(
+            "initial reliable-plan planner must atomically create discovery, plan verification, and the first successor planner before submit"
+        )
+
+    async def _reject(
+        self, state: SubmissionState, acknowledgement: SubmissionAcknowledgement
+    ) -> None:
+        category = acknowledgement.rejection_category or "submission_format_rejected"
+        if state.first_submission_rejection_category is None:
+            state.first_submission_rejection_category = category
+            state.first_submission_rejection_detail = acknowledgement.message
+        state.submission_rejection_categories.add(category)
+        state.latest_submission_rejection = acknowledgement
+        if (
+            acknowledgement.failure_diagnostic is not None
+            and acknowledgement.failure_diagnostic.category == "budget_exhaustion"
+        ):
+            state.decision_answer_budget_exhausted = True
+        await state.stop_runner_after_noncorrectable_rejection(acknowledgement)
+
+    async def _value_error_ack(
+        self,
+        context: GeneralSubmissionContext,
+        state: SubmissionState,
+        submission: dict[str, Any] | SubmissionInvocation | None,
+        decision: bool,
+        exc: ValueError,
+    ) -> SubmissionAcknowledgement:
+        detail = str(exc).removeprefix("submit callback rejected:").strip()
+        category: SubmissionRejectionCategory = "submission_format_rejected"
+        evidence = SubmissionRejectionEvidence(
+            category=category,
+            final_diagnostic=detail[-2_048:] or "submission rejected",
+            evidence_truncated=len(detail) > 2_048,
+        )
+        if isinstance(exc, SubmissionQualityGateError) and isinstance(
+            exc.report, SubmissionGateCommandResult
+        ):
+            gate = gate_rejection_evidence(exc.report)
+            category = (
+                "validation_environment_blocked"
+                if gate.category == "validation_environment_blockage"
+                else "candidate_check_failed"
+            )
+            evidence = SubmissionRejectionEvidence(
+                category=category,
+                command=gate.command,
+                command_source=gate.command_source,
+                command_sha256=gate.command_sha256,
+                exit_code=gate.exit_code,
+                timed_out=gate.timed_out,
+                failed_test_ids=gate.failed_test_ids,
+                failed_test_ids_truncated=gate.failed_test_ids_truncated,
+                final_diagnostic=gate.final_diagnostic or detail[-2_048:],
+                stdout_sha256=gate.stdout_sha256,
+                stderr_sha256=gate.stderr_sha256,
+                stdout_bytes=gate.stdout_bytes,
+                stderr_bytes=gate.stderr_bytes,
+                stdout_truncated=gate.stdout_truncated,
+                stderr_truncated=gate.stderr_truncated,
+                evidence_truncated=gate.evidence_truncated,
+                failure_identity_status=gate.failure_identity_status,
+                semantic_failure_fingerprint=gate.semantic_failure_fingerprint,
+                durable_audit_reference=getattr(exc, "durable_audit_reference", None),
+            )
+        diagnostic = classify_failure(
+            exc,
+            protected_evidence_refs=(
+                (evidence.durable_audit_reference,) if evidence.durable_audit_reference else ()
+            ),
+        )
+        if (
+            decision
+            and isinstance(submission, SubmissionInvocation)
+            and decision_answer_rejection_is_countable(exc)
+        ):
+            diagnostic = await self.decision.prepare_rejection(
+                context,
+                submission,
+                exc,
+                detail=detail,
+                rejection_category=category,
+                rejection_evidence=evidence,
+            )
+            if diagnostic.category == "budget_exhaustion":
+                state.decision_answer_budget_exhausted = True
+        return SubmissionAcknowledgement(
+            disposition="rejected",
+            message=(f"{category}: {evidence.final_diagnostic}")[-4_096:],
+            execution_id=context.execution_id,
+            rejection_category=category,
+            rejection_evidence=evidence,
+            failure_diagnostic=diagnostic,
+        )
+
+
+def _staged_ack(context: GeneralSubmissionContext) -> SubmissionAcknowledgement:
+    return SubmissionAcknowledgement(
+        disposition="durably_staged",
+        message="submission is durably staged and pending successful runner return; it is not yet accepted or completed",
+        execution_id=context.execution_id,
+    )
+
+
+def _rejected_ack(
+    context: GeneralSubmissionContext,
+    error: DecisionAnswerBudgetExhaustedError | DecisionAnswerDeliveryConflictError,
+) -> SubmissionAcknowledgement:
+    detail = str(error)
+    return SubmissionAcknowledgement(
+        disposition="rejected",
+        message=detail,
+        execution_id=context.execution_id,
+        rejection_category="submission_format_rejected",
+        rejection_evidence=SubmissionRejectionEvidence(
+            category="submission_format_rejected", final_diagnostic=detail
+        ),
+        failure_diagnostic=classify_failure(error),
+    )
+
+
+def _payload_hash(payload: dict[str, object]) -> str:
+    return callback_payload_identity(payload)[0]

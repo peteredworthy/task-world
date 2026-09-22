@@ -19,6 +19,7 @@ from orchestrator.config.enums import (
     StepType,
 )
 from orchestrator.config.json_schema import json_schema_declaration_error
+from orchestrator.config.path_validation import canonical_authority_pattern
 
 logger = logging.getLogger(__name__)
 
@@ -595,8 +596,6 @@ def _empty_file_state_declarations() -> list["FileStateDeclarationConfig"]:
 
 
 def _canonical_file_state_pattern(value: str) -> str:
-    from orchestrator.graph import canonical_authority_pattern
-
     return canonical_authority_pattern(value)
 
 

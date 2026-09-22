@@ -1283,7 +1283,7 @@ async def _recover_orphaned_active_leases(
        e.g. a race already resolved it) is never retried.
     2. Passing ``max_attempts`` (the node's compiled retry budget, when the
        node has one) lets the kernel's own agent_died-retry budget in
-       ``_apply_agent_died`` fail the node terminally — same as the runtime's
+       ``agent_died`` command handler fail the node terminally — same as the runtime's
        normal death path in ``graph_runtime.dispatch._agent_died``. This is
        the primary bound for compiled nodes.
     3. ``node_recovery_counts`` (per node_id, owned by the caller) caps
@@ -1292,7 +1292,7 @@ async def _recover_orphaned_active_leases(
        created nodes (planner patch ops) carry no max_attempts, so the
        kernel's v1 policy requeues them with a FRESH lease_id every time,
        defeating bound 1. Once a node exhausts this budget the driver issues
-       a terminal ``agent_died(recovery_exhausted=True)`` instead of another
+       a terminal ``agent_died(recovery_exhausted=True)`` command instead of another
        recovery attempt: the kernel revokes the lease and fails the node, so
        the run still pauses graph_blocked for an operator, but with the
        lease conclusively resolved rather than left ``active`` with nothing

@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from orchestrator.artifacts import FilesystemArtifactStore
+from orchestrator.config import AgentRunnerType
+from orchestrator.db import create_engine, create_session_factory
+from orchestrator.graph import FakeClock, SequentialIdGenerator
 from orchestrator.runners import (
     ClaudeStreamParser,
     ExecutionContext,
@@ -20,7 +25,12 @@ from orchestrator.runners import (
     extract_turn_finish_reasons,
 )
 from orchestrator.runners import PhaseHandler
-from orchestrator.graph_runtime import GraphDispatchContext, GraphDispatchExecutor
+from orchestrator.graph_runtime import (
+    GraphController,
+    GraphDispatchContext,
+    GraphDispatchExecutor,
+    StaticGraphAgentFactory,
+)
 from orchestrator.state import ActionLog, SubAgentLog
 
 
@@ -43,11 +53,22 @@ class _LatencyAgent:
 
 class _GraphLatencyExecutor(GraphDispatchExecutor):
     def __init__(self, monotonic: _MonotonicSequence) -> None:
-        self._monotonic = monotonic
-        self._on_agent_output = None
-        self._on_agent_usage = None
-        self._graph_mcp_registry = None
-        self._base_url = "http://localhost:8000"
+        self._test_engine = create_engine()
+        sessions = create_session_factory(self._test_engine)
+        super().__init__(
+            sessions,
+            GraphController(
+                sessions,
+                FakeClock(),
+                SequentialIdGenerator(),
+                auto_dispatch=False,
+            ),
+            StaticGraphAgentFactory(AgentRunnerType.CODEX_SERVER),
+            worktree_path="/tmp",
+            artifact_store=FilesystemArtifactStore(Path("/tmp/test-graph-artifacts")),
+            monotonic=monotonic,
+        )
+        self._general_submission_override = self._record_submission_override
         self.death_reasons: list[str] = []
 
     async def _acknowledge_start(self, context: GraphDispatchContext) -> None:
@@ -56,7 +77,13 @@ class _GraphLatencyExecutor(GraphDispatchExecutor):
     async def _record_start_heartbeat(self, context: GraphDispatchContext) -> None:
         return None
 
-    async def _submit_callback(self, context: GraphDispatchContext, grades: list[Any]) -> None:
+    async def _record_submission_override(
+        self,
+        context: GraphDispatchContext,
+        grades: list[Any],
+        output_records: list[dict[str, object]] | None,
+    ) -> None:
+        del context, grades, output_records
         return None
 
     async def _agent_died(self, context: GraphDispatchContext, reason: str) -> None:

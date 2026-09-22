@@ -19,6 +19,7 @@ from orchestrator.graph import (
     build_projection,
     compile_routine,
     compile_discovery_brief,
+    compile_implementation_plan,
     node_kinds_view,
     node_payload_view,
     requirements_for_node_view,
@@ -26,10 +27,28 @@ from orchestrator.graph import (
     resolve_decision_applicability,
     resolve_discovery_brief_context,
     resolve_implementation_plan_context,
+    ResolvedDiscoveryBriefContext,
+    ResolvedImplementationPlanContext,
+    ImplementationPlanCompilation,
 )
 from orchestrator.graph_runtime import GraphDispatchContext
 from orchestrator.graph_runtime.dispatch import _submission_contract
 from orchestrator.graph_runtime.prompts import _prompt_for_node
+
+
+def test_discovery_brief_family_has_one_graph_owner_and_compatibility_exports() -> None:
+    assert ResolvedDiscoveryBriefContext.__module__ == "orchestrator.graph.discovery_brief"
+    assert resolve_discovery_brief_context.__module__ == "orchestrator.graph.discovery_brief"
+    assert compile_discovery_brief.__module__ == "orchestrator.graph.discovery_brief"
+
+
+def test_implementation_plan_family_has_one_graph_owner_and_compatibility_exports() -> None:
+    assert ResolvedImplementationPlanContext.__module__ == "orchestrator.graph.implementation_plan"
+    assert ImplementationPlanCompilation.__module__ == "orchestrator.graph.implementation_plan"
+    assert (
+        resolve_implementation_plan_context.__module__ == "orchestrator.graph.implementation_plan"
+    )
+    assert compile_implementation_plan.__module__ == "orchestrator.graph.implementation_plan"
 
 
 def _decision_routine() -> RoutineConfig:

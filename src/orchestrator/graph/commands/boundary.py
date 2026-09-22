@@ -4,18 +4,14 @@ from __future__ import annotations
 
 from typing import Any, cast
 
-from orchestrator.graph._commands import (
-    apply_callback_command,
-    apply_patch_command,
-    apply_record_managed_snapshot_cleanup_applied,
-    failure_record_payload,
-)
+from orchestrator.graph.commands.patches import apply_patch_command
+from orchestrator.graph.commands.callbacks import apply_callback_command
 from orchestrator.graph.command_models import (
+    CommandInvocation,
     CompleteValidationEnvironmentBlockageResolutionCommand,
     CompleteRunnerRecoveryCommand,
     RecordDecisionAnswerRejectionCommand,
     FinalizeRunnerExecutionCommand,
-    GraphCommandContext,
     RecordRunnerBaselineCommand,
     RecordManagedSnapshotCleanupAppliedCommand,
     RequestRunnerRecoveryCommand,
@@ -39,7 +35,10 @@ from orchestrator.graph.models import EventEnvelope, FileStateRecord, LeaseRevok
 from orchestrator.graph.projection_collections import thaw_json
 from orchestrator.graph.projection_models import GraphProjection
 from orchestrator.graph.projections import reduce_event
+from orchestrator.graph.recovery_policy import failure_record_payload
 from orchestrator.graph.projection_queries import (
+    cleanup_applied_ids_view,
+    cleanup_requested_events_view,
     execution_attempts_view,
     leases_view,
     node_attempts_view,
@@ -61,6 +60,7 @@ from orchestrator.graph.boundary_types import (
     validate_callback_json,
 )
 from orchestrator.graph.callbacks import callback_payload_identity
+from orchestrator.graph.event_emission import command_rejected
 
 
 def _decision_staleness_reason(
@@ -183,15 +183,16 @@ def _authorized_roots(attempt: Any, roots: Any) -> list[RunnerCacheRoot]:
 
 
 def handle_record_runner_baseline(
-    projection: GraphProjection,
-    events: list[EventEnvelope],
-    command_type: str,
+    invocation: CommandInvocation,
     payload: RecordRunnerBaselineCommand,
-    context: GraphCommandContext,
-    make_event: Any,
-    clock: Any,
-    id_gen: Any,
 ) -> list[EventEnvelope]:
+    projection = invocation.projection
+    events = invocation.events
+    command_type = invocation.command_type
+    context = invocation.context
+    make_event = invocation.make_event
+    clock = invocation.clock
+    id_gen = invocation.id_gen
     del events, command_type, context, clock, id_gen
     if reason := _authority_reason(projection, payload):
         return _conflict(make_event, "record_runner_baseline", reason)
@@ -232,16 +233,18 @@ def handle_record_runner_baseline(
 
 
 def handle_record_decision_answer_rejection(
-    projection: GraphProjection,
-    events: list[EventEnvelope],
-    command_type: str,
+    invocation: CommandInvocation,
     payload: RecordDecisionAnswerRejectionCommand,
-    context: GraphCommandContext,
-    make_event: Any,
-    clock: Any,
-    id_gen: Any,
 ) -> list[EventEnvelope]:
     """Persist one received invalid answer without consuming execution budget."""
+
+    projection = invocation.projection
+    events = invocation.events
+    command_type = invocation.command_type
+    context = invocation.context
+    make_event = invocation.make_event
+    clock = invocation.clock
+    id_gen = invocation.id_gen
     del events, command_type, context, clock, id_gen
     attempt = execution_attempts_view(projection).get(payload.execution_id)
     if attempt is None or not _same_identity(attempt, payload):
@@ -285,15 +288,16 @@ def handle_record_decision_answer_rejection(
 
 
 def handle_stage_runner_submission(
-    projection: GraphProjection,
-    events: list[EventEnvelope],
-    command_type: str,
+    invocation: CommandInvocation,
     payload: StageRunnerSubmissionCommand,
-    context: GraphCommandContext,
-    make_event: Any,
-    clock: Any,
-    id_gen: Any,
 ) -> list[EventEnvelope]:
+    projection = invocation.projection
+    events = invocation.events
+    command_type = invocation.command_type
+    context = invocation.context
+    make_event = invocation.make_event
+    clock = invocation.clock
+    id_gen = invocation.id_gen
     del command_type, clock, id_gen
     if (
         payload.validation_witness is not None
@@ -684,15 +688,16 @@ def handle_stage_runner_submission(
 
 
 def handle_finalize_runner_execution(
-    projection: GraphProjection,
-    events: list[EventEnvelope],
-    command_type: str,
+    invocation: CommandInvocation,
     payload: FinalizeRunnerExecutionCommand,
-    context: GraphCommandContext,
-    make_event: Any,
-    clock: Any,
-    id_gen: Any,
 ) -> list[EventEnvelope]:
+    projection = invocation.projection
+    events = invocation.events
+    command_type = invocation.command_type
+    context = invocation.context
+    make_event = invocation.make_event
+    clock = invocation.clock
+    id_gen = invocation.id_gen
     del command_type, clock, id_gen
     if reason := _authority_reason(projection, payload):
         return _conflict(make_event, "finalize_runner_execution", reason)
@@ -1271,16 +1276,17 @@ def handle_finalize_runner_execution(
 
 
 def handle_witness_runner_completion(
-    projection: GraphProjection,
-    events: list[EventEnvelope],
-    command_type: str,
+    invocation: CommandInvocation,
     payload: WitnessRunnerCompletionCommand,
-    context: GraphCommandContext,
-    make_event: Any,
-    clock: Any,
-    id_gen: Any,
 ) -> list[EventEnvelope]:
     """Record runner success and its final boundary before acceptance."""
+
+    projection = invocation.projection
+    command_type = invocation.command_type
+    context = invocation.context
+    make_event = invocation.make_event
+    clock = invocation.clock
+    id_gen = invocation.id_gen
     del command_type, context, clock, id_gen
     if reason := _authority_reason(projection, payload):
         return _conflict(make_event, "witness_runner_completion", reason)
@@ -1473,16 +1479,18 @@ def _recovery_paths(attempt: Any, final: FinalizeRunnerExecutionCommand) -> list
 
 
 def handle_request_runner_recovery(
-    projection: GraphProjection,
-    events: list[EventEnvelope],
-    command_type: str,
+    invocation: CommandInvocation,
     payload: RequestRunnerRecoveryCommand,
-    context: GraphCommandContext,
-    make_event: Any,
-    clock: Any,
-    id_gen: Any,
 ) -> list[EventEnvelope]:
     """Request durable restore after no-submit, failure, exception, or cancellation."""
+
+    projection = invocation.projection
+    events = invocation.events
+    command_type = invocation.command_type
+    context = invocation.context
+    make_event = invocation.make_event
+    clock = invocation.clock
+    id_gen = invocation.id_gen
     del events, command_type, context, clock, id_gen
     if reason := _authority_reason(projection, payload):
         return _conflict(make_event, "request_runner_recovery", reason)
@@ -1585,15 +1593,16 @@ def _request_recovery_paths(attempt: Any, payload: RequestRunnerRecoveryCommand)
 
 
 def handle_complete_runner_recovery(
-    projection: GraphProjection,
-    events: list[EventEnvelope],
-    command_type: str,
+    invocation: CommandInvocation,
     payload: CompleteRunnerRecoveryCommand,
-    context: GraphCommandContext,
-    make_event: Any,
-    clock: Any,
-    id_gen: Any,
 ) -> list[EventEnvelope]:
+    projection = invocation.projection
+    events = invocation.events
+    command_type = invocation.command_type
+    context = invocation.context
+    make_event = invocation.make_event
+    clock = invocation.clock
+    id_gen = invocation.id_gen
     del events, command_type, context, clock, id_gen
     attempt = execution_attempts_view(projection).get(payload.execution_id)
     if attempt is None or attempt.recovery_id != payload.recovery_id:
@@ -2052,16 +2061,18 @@ def _semantic_correction_rejection_reason(
 
 
 def handle_resolve_validation_environment_blockage(
-    projection: GraphProjection,
-    events: list[EventEnvelope],
-    command_type: str,
+    invocation: CommandInvocation,
     payload: ResolveValidationEnvironmentBlockageCommand,
-    context: GraphCommandContext,
-    make_event: Any,
-    clock: Any,
-    id_gen: Any,
 ) -> list[EventEnvelope]:
     """Authorize one exact operator-selected continuation snapshot."""
+
+    projection = invocation.projection
+    events = invocation.events
+    command_type = invocation.command_type
+    context = invocation.context
+    make_event = invocation.make_event
+    clock = invocation.clock
+    id_gen = invocation.id_gen
     del events, command_type, clock, id_gen
     actor = context.actor
     if actor is None or actor.kind.value != "human" or actor.role != "operator":
@@ -2148,16 +2159,18 @@ def handle_resolve_validation_environment_blockage(
 
 
 def handle_complete_validation_environment_blockage_resolution(
-    projection: GraphProjection,
-    events: list[EventEnvelope],
-    command_type: str,
+    invocation: CommandInvocation,
     payload: CompleteValidationEnvironmentBlockageResolutionCommand,
-    context: GraphCommandContext,
-    make_event: Any,
-    clock: Any,
-    id_gen: Any,
 ) -> list[EventEnvelope]:
     """Make a restored, identity-checked continuation ready exactly once."""
+
+    projection = invocation.projection
+    events = invocation.events
+    command_type = invocation.command_type
+    context = invocation.context
+    make_event = invocation.make_event
+    clock = invocation.clock
+    id_gen = invocation.id_gen
     del events, command_type, context, clock, id_gen
     attempt = execution_attempts_view(projection).get(payload.execution_id)
     identity = (
@@ -2319,15 +2332,73 @@ def _snapshot_cleanup_events(
     return events
 
 
-def handle_record_managed_snapshot_cleanup_applied(
+def _cleanup_requested_event(
     projection: GraphProjection,
-    events: list[EventEnvelope],
-    command_type: str,
+    cleanup_id: str,
+) -> Any | None:
+    return cleanup_requested_events_view(projection).get(cleanup_id)
+
+
+def _cleanup_applied_exists(projection: GraphProjection, cleanup_id: str) -> bool:
+    return cleanup_applied_ids_view(projection).get(cleanup_id) is True
+
+
+def handle_record_managed_snapshot_cleanup_applied(
+    invocation: CommandInvocation,
     payload: RecordManagedSnapshotCleanupAppliedCommand,
-    context: GraphCommandContext,
-    make_event: Any,
-    clock: Any,
-    id_gen: Any,
 ) -> list[EventEnvelope]:
+    projection = invocation.projection
+    events = invocation.events
+    command_type = invocation.command_type
+    context = invocation.context
+    make_event = invocation.make_event
+    clock = invocation.clock
+    id_gen = invocation.id_gen
     del events, command_type, context, clock, id_gen
-    return apply_record_managed_snapshot_cleanup_applied(projection, payload, make_event)
+    requested = _cleanup_requested_event(projection, payload.cleanup_id)
+    if requested is None:
+        return [
+            command_rejected(
+                make_event, "record_managed_snapshot_cleanup_applied", "unknown cleanup"
+            )
+        ]
+    expected = {
+        "snapshot_id": payload.snapshot_id,
+        "snapshot_ref": payload.snapshot_ref,
+        "tree_sha": payload.tree_sha,
+        "commit_sha": payload.commit_sha,
+        "node_id": payload.node_id,
+        "lease_id": payload.lease_id,
+        "lease_generation": payload.lease_generation,
+        "snapshot_role": payload.snapshot_role,
+    }
+    request_data = requested.model_dump(mode="json")
+    if any(request_data.get(key) != value for key, value in expected.items()):
+        return [
+            command_rejected(
+                make_event,
+                "record_managed_snapshot_cleanup_applied",
+                "cleanup ownership conflicts",
+            )
+        ]
+    if _cleanup_applied_exists(projection, payload.cleanup_id):
+        return []
+    return [
+        make_event(
+            "cleanup_applied",
+            {
+                "cleanup_id": payload.cleanup_id,
+                "old_snapshot_id": payload.snapshot_id,
+                "snapshot_ref": payload.snapshot_ref,
+                "tree_sha": payload.tree_sha,
+                "commit_sha": payload.commit_sha,
+                "node_id": payload.node_id,
+                "lease_id": payload.lease_id,
+                "lease_generation": payload.lease_generation,
+                "snapshot_role": payload.snapshot_role,
+                "execution_id": request_data.get("execution_id"),
+                "reason": request_data.get("reason"),
+                "deleted_snapshot_ref": payload.deleted_snapshot_ref,
+            },
+        )
+    ]

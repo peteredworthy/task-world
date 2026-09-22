@@ -6,6 +6,8 @@ import yaml
 
 from orchestrator.config import Complexity
 from orchestrator.config import Priority
+from orchestrator.config import canonical_authority_pattern
+from orchestrator.graph import canonical_authority_pattern as graph_canonical_authority_pattern
 from orchestrator.config.models import (
     GateConfig,
     RequirementConfig,
@@ -19,6 +21,13 @@ def test_requirement_defaults() -> None:
     req = RequirementConfig(id="R1", desc="Test requirement")
     assert req.must is True
     assert req.priority == Priority.CRITICAL
+
+
+def test_authority_pattern_validation_is_config_owned_with_graph_compatibility() -> None:
+    assert canonical_authority_pattern("cache/**") == "cache/**"
+    assert graph_canonical_authority_pattern is canonical_authority_pattern
+    with pytest.raises(ValueError, match="authority pattern contains an unsafe path segment"):
+        canonical_authority_pattern("cache/../output")
 
 
 def test_task_with_requirements() -> None:

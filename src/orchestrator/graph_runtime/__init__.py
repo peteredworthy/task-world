@@ -28,16 +28,29 @@ from orchestrator.graph_runtime.dispatch import (
     GraphAgentFactory,
     GraphDispatchContext,
     GraphDispatchExecutor,
-    GraphProcessRegistry,
     GraphRunnerBuilder,
     GraphToolCatalogProvider,
     MANAGED_LEASE_TTL_SECONDS,
-    RunnerOwnedProcessRegistry,
     SelectedRunnerGraphToolCatalog,
     StaticGraphAgentFactory,
     assemble_graph_dispatch_context,
     build_graph_runtime,
     reconcile_runtime,
+)
+from orchestrator.graph_runtime.check_execution import (
+    CheckWorkspaceExecutionRequest,
+    CheckWorkspaceExecutionResult,
+    CheckExecutionWorktree,
+    DependencyProvisionResult,
+    execute_check_workspace,
+)
+from orchestrator.graph_runtime.completion import (
+    CompletionReason,
+    GraphCompletionCoordinator,
+)
+from orchestrator.graph_runtime.process_ownership import (
+    GraphProcessRegistry,
+    RunnerOwnedProcessRegistry,
 )
 from orchestrator.graph_runtime.graph_mcp_tools import build_graph_mcp_server
 from orchestrator.graph_runtime.graph_mcp_registry import GraphMcpExecutionRegistry
@@ -173,6 +186,37 @@ from orchestrator.graph_runtime.store import (
     bound_node_detail_owner,
     graph_aggregate_id,
 )
+from orchestrator.graph_runtime.node_detail_readers import (
+    GraphNodeDetailReader,
+    NodeDetailCollectionPrefix,
+    NodeDetailReader,
+)
+from orchestrator.graph_runtime.health_evidence_readers import (
+    GraphHealthEvidenceReader,
+    HealthEvidenceReader,
+)
+from orchestrator.graph_runtime.archival_readers import (
+    ArchivalReader,
+    GraphArchivalReader,
+)
+from orchestrator.graph_runtime.file_state_readers import (
+    ArtifactReferenceReader,
+    AuthorizedArtifactReference,
+    FileStateReader,
+    GraphArtifactReferenceReader,
+    GraphFileStateReader,
+)
+from orchestrator.graph_runtime.maintained_writers import (
+    GraphMaintainedReadModelWriter,
+    MaintainedReadModelWriter,
+    lease_from_grant_payload,
+)
+from orchestrator.graph_runtime.snapshot_publication import SnapshotPublicationEffect
+from orchestrator.graph_runtime.snapshot_cleanup import SnapshotCleanupEffect
+from orchestrator.graph_runtime.runner_recovery import (
+    RunnerRecoveryEffect,
+    RunnerRecoveryRestorer,
+)
 
 __all__ = [
     "CRASH_BARRIER_AUTHORIZATION",
@@ -198,6 +242,11 @@ __all__ = [
     "BoundedGraphPage",
     "CHECK_OUTPUT_EXTERNALIZE_BYTES",
     "CHECK_OUTPUT_TAIL_CHARS",
+    "CheckWorkspaceExecutionRequest",
+    "CheckWorkspaceExecutionResult",
+    "CheckExecutionWorktree",
+    "DependencyProvisionResult",
+    "execute_check_workspace",
     "GraphAgentFactory",
     "GraphController",
     "GraphDispatchContext",
@@ -214,6 +263,27 @@ __all__ = [
     "GraphReadModelUnavailable",
     "GRAPH_READ_CONTRACTS",
     "GraphPatchAttemptPage",
+    "GraphNodeDetailReader",
+    "NodeDetailCollectionPrefix",
+    "NodeDetailReader",
+    "GraphHealthEvidenceReader",
+    "HealthEvidenceReader",
+    "GraphArchivalReader",
+    "ArchivalReader",
+    "GraphFileStateReader",
+    "GraphMaintainedReadModelWriter",
+    "lease_from_grant_payload",
+    "CompletionReason",
+    "GraphCompletionCoordinator",
+    "MaintainedReadModelWriter",
+    "SnapshotPublicationEffect",
+    "SnapshotCleanupEffect",
+    "RunnerRecoveryEffect",
+    "RunnerRecoveryRestorer",
+    "FileStateReader",
+    "GraphArtifactReferenceReader",
+    "ArtifactReferenceReader",
+    "AuthorizedArtifactReference",
     "bound_graph_json",
     "bound_node_detail_owner",
     "graph_aggregate_id",

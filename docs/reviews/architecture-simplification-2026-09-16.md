@@ -2,9 +2,11 @@
 
 The largest opportunity is to give each behavior one owner. Several earlier extractions created wrappers or parallel representations while leaving the original implementation in place. Splitting those files again without removing the indirection would improve navigation but do little to reduce code.
 
-I recommend starting with shared task-detail UI, a canonical runner tool catalog, and completing the graph command extraction. Next, separate graph persistence, execution, and presentation by responsibility. Consolidating legacy and graph execution offers the largest potential deletion, but requires a product decision and demonstrated feature parity.
+Start with shared task-detail UI, a canonical runner tool catalog, and completing the graph command extraction. Next, separate graph persistence, execution, and presentation by responsibility. Consolidating legacy and graph execution requires a product decision and demonstrated feature parity.
 
-This is a static review of the current checkout. No application code, database, server state, or Git state was changed. Counts include blank lines and comments. Generated coverage, lockfiles, fixtures/data, documentation, and worktrees are excluded from the source inventory. All oversized production files were inspected for structure; key execution and persistence paths were read in detail. The auxiliary inventory is a structural triage, not an assertion-by-assertion test review. No tests or benchmarks were run, and no runtime performance improvement is claimed.
+**Implementation plan revised 19 September 2026 for Luna, working one slice per task.** Use [the execution instructions and slice cards](#implementation-slices-for-luna), which replace the original seven broad sequence entries. The architectural recommendations and size inventories below explain the review; they are not additional work to perform during a slice. Lettered rows such as `08a` and `13b` are separate slices. Never interpret their parent heading as one implementation assignment.
+
+The original review was a static inspection on 16 September. Counts and line-number links describe that checkout, not a fresh size audit; locate current symbols before editing. The 19 September revision checked the command registry, tool adapters, store transaction, execution entry points, UI components, test configuration, and import enforcement to ground the slice plan. No application code, database, server state, or Git state was changed. Counts include blank lines and comments. Generated coverage, lockfiles, fixtures/data, documentation, and worktrees are excluded from the source inventory. The auxiliary inventory is structural triage, not an assertion-by-assertion test review. No tests or benchmarks were run for this document revision, and no runtime performance improvement is claimed.
 
 ## Size and concentration
 
@@ -129,7 +131,7 @@ Examples worth resolving:
 - [ExecutorCallbacks](/Users/peter/code/task-world/src/orchestrator/workflow/signals/runtime.py:101) includes callbacks plus shared task/heartbeat maps. Grouping parameters shortened the constructor but did not remove the ownership coupling. Introduce narrow injected ports where there is an actual cross-owner need, and keep mutable runtime ownership local.
 - The 1,232-line graph facade is a symptom of a broad public surface. Classify exports as supported cross-module contracts versus implementation/test conveniences before pruning. Splitting exports across more barrels would not solve this.
 
-Documentation currently says [nine canonical modules](/Users/peter/code/task-world/docs/ARCHITECTURE.md:811), while AGENTS names ten and the source has twelve top-level packages including `artifacts` and `graph_runtime`. The import hook still lists nine. The guide also says the root executor shim was removed, but [that shim exists](/Users/peter/code/task-world/src/orchestrator/executor.py:1). Reconcile the guide, AGENTS, and enforcement rules before using them as the basis for a major refactor.
+Documentation currently says [nine canonical modules](/Users/peter/code/task-world/docs/ARCHITECTURE.md:811), while AGENTS names ten and the source has twelve top-level packages including `artifacts` and `graph_runtime`. The import hook still lists nine. The guide also says the root executor shim was removed, but [that shim exists](/Users/peter/code/task-world/src/orchestrator/executor.py:1). Record these discrepancies before implementation and follow the stricter AGENTS rule for changed code. Reconcile broader documentation/enforcement policy in a separate migration rather than expanding a mechanical extraction into a repository-wide import rewrite.
 
 **Benefit:** fewer hidden import dependencies and fewer facades that exist solely to work around them. This is supporting architecture work, not the first source of large line-count savings.
 
@@ -184,25 +186,356 @@ The current architecture deliberately permits physical projection storage access
 
 The first pass should move value types and policy/presentation code that can use public queries, leaving storage access in the approved owners. This can materially reduce the file, but may not get the reducer below 1,000 lines. A complete reducer-family split would require an explicit architectural revision to the storage boundary and equivalent enforcement of that narrower package. That is a separate design change, not a reason to disable the checker or scatter direct storage access.
 
-## Suggested sequence and acceptance criteria
+## Implementation slices for Luna
 
-| Order | Change | What demonstrates completion |
+### How to execute one slice
+
+Use the assigned worktree and its current AGENTS.md. Run exactly one numbered card or lettered row, then return a handoff. Follow the order below; a dependency names a required completed slice, not permission to implement it in the same task. All slices depend on `00`; lettered rows run in listed order. If a prerequisite is missing, report it before editing dependent code.
+
+Suggested task prompt: “Implement slice `<ID>` from `docs/reviews/architecture-simplification-2026-09-16.md`. Read its shared instructions through the handoff format, the assigned slice, and the progress file. Complete only that slice, run its checks, update the handoff, and stop. Treat the architectural review and inventories as background.”
+
+Backend paths abbreviated as `graph/...`, `graph_runtime/...`, `runners/...`, or `config/...` are relative to `src/orchestrator/`. Detail component names refer to `ui/src/components/detail/` unless a full path is given. New destination names are internal design choices within the specified owner; existing source paths and test selections must be verified against the current checkout.
+
+1. Read the shared instructions, the assigned card, and the latest handoff. Inspect the named source and tests in the current worktree. Search callers and exports with `rg`, including tests, scripts, examples, and type-only imports. Do not rely on the September line numbers.
+2. Write a short move map before editing: current symbols, destination owner, callers to migrate, checks to run. Choose destinations within the current top-level module unless the card explicitly changes ownership. Confirm there is no dependency cycle. Ordinary file naming does not require approval.
+3. Run the relevant existing tests before moving code. For schemas, event sequences, bounded responses, or asynchronous lifecycle changes, add missing behavior assertions before the extraction and confirm they pass against the old implementation. Use real injected collaborators and disposable Git/SQLite state; do not add mocks or monkeypatching. Expected values must come from reviewed existing behavior, not from the replacement implementation.
+4. Move the implementation, wire production callers to it, and delete the replaced body in the same slice. Keep branch order, await order, error types, payloads, and defaults unchanged. Update the architecture directory map and any AGENTS module entries affected by the move. Avoid renaming unrelated symbols, reformatting whole modules, changing algorithms, or splitting unrelated tests. A discovered behavior bug needs a separate task.
+5. Run the card's checks and the applicable completion gate below. Inspect the resulting changes for duplicate owners and unintended deletions. Record any missing/skipped checks accurately; an unexecuted acceptance case is not a pass.
+6. Update `docs/reviews/architecture-simplification-2026-09-16-progress.md` in the implementation worktree, creating it in slice `00`. Stop after the handoff; do not start the next slice automatically.
+
+If the named owner has already moved, adapt the paths and record the mapping. If the behavior is already consolidated, verify the acceptance criteria and report a verified no-op. If a slice requires an unplanned schema/version change, broader dependency redesign, or changes to a protected boundary, leave it incomplete and describe the smallest prerequisite. Do not leave a half-wired implementation presented as complete, silently expand scope, or revert someone else's work.
+
+### Constraints shared by every card
+
+- Preserve public imports, routes, command names, tool names/order, JSON field names, schema IDs/versions/hashes, and omission/null behavior. New internal files and exports for moved symbols are allowed; new wire contracts or behavior are outside this refactor. Thin re-exports may preserve public import compatibility. A retained facade must delegate to one implementation and have an identified caller; it must not keep a second implementation.
+- Keep `graph` pure, effectful orchestration in `graph_runtime`, provider adaptation in `runners`, and HTTP schemas/presentation in `api`. Read shared graph contracts through `orchestrator.graph`; runtime must not import API response models. Use top-level public imports across modules, even where today's import checker permits more.
+- Keep physical graph projection storage access in the five currently approved files. Schema-14 grouped immutable state, canonical record ownership, checkpoint validation, and relationship acceptance stay unchanged. Do not widen the projection boundary or disable its checker.
+- `GraphController` remains the production command authority. Event rows, journal outbox, dispatch outbox, and append-time read-model writes retain their transaction boundary. Extracted writers receive the caller's session; they do not open sessions or commit. Preserve separately invoked maintenance transaction boundaries rather than routing maintenance through request-time replay.
+- Retain signal-queue lifecycle ownership, authority freshness checks, submission staging/completion witness separation, rejection budgets, and process-external worktree ownership. Cancellation must drain work before ownership is released. Do not substitute an in-memory lock.
+- Preserve UI data-loading conditions and full destructive-action modals. Do not introduce eager attempt/log fetching, inline confirmation pairs, or a new state-management framework.
+- Use `uv run` for Python. Do not start the live server, touch the live database, change runner selection, run paid model probes, or change execution-mode defaults as part of these slices. Validation uses isolated fixtures. Follow worktree-only Git rules and never bypass hooks.
+
+### Checks and evidence
+
+The test files below are starting points, not proof that every required case already exists. Locate the relevant assertions. Add a regression case only for a contract at risk that lacks coverage. Tests of moved internals should prefer the existing public behavior; do not weaken assertions to accommodate the extraction.
+
+Run Python selections as `uv run pytest --run-slow -n 0 <files>`. For a listed file marked `e2e`, use `uv run pytest --run-slow --run-e2e -n 0 <files>` after checking that its fixtures are isolated and scripted. The default `make test` excludes slow and e2e cases: a green default run does **not** exercise the outbox crash matrix, qualification suite, or runner e2e suite. Never enable all live/paid e2e tests indiscriminately.
+
+Use these check groups in the cards, adding the named feature tests:
+
+| Group | Exact selection or command |
+|---|---|
+| UI | `npm --prefix ui run test`; `npm --prefix ui run lint`; `npm --prefix ui run typecheck` |
+| Tools | `tests/unit/test_codex_server_common.py`, `tests/unit/test_graph_mcp_tools.py`, `tests/unit/test_graph_tool_routing.py`, `tests/unit/test_reliable_plan_tool_exposure.py`, `tests/unit/test_advisory_submission.py`; integration: `tests/integration/test_graph_mcp_dispatcher.py`, `tests/integration/test_graph_mcp_second_runner_smoke.py` |
+| Decisions | `tests/unit/test_graph_decisions.py`, `tests/unit/test_decision_schema_consumers.py`, `tests/integration/test_graph_decision_runtime.py`, `tests/integration/test_decision_answer_replay.py` |
+| Commands | `tests/unit/test_graph_commands.py`, `tests/unit/test_graph_runner_boundary_commands.py`, `tests/unit/test_graph_public_exports.py`, `tests/integration/test_graph_controller_transactions.py` |
+| Reads | `tests/integration/test_graph_api.py`, `tests/integration/test_graph_read_contract_matrix.py`, `tests/integration/test_graph_read_models.py`, `tests/integration/test_graph_node_detail_read_models.py` |
+| Writes | `tests/integration/test_graph_event_store.py`, `tests/integration/test_graph_controller_transactions.py`, `tests/integration/test_graph_outbox_durability.py`, `tests/integration/test_graph_outbox_crash_points.py`, `tests/integration/test_graph_runtime_durable_projections.py` |
+| Runtime | `tests/unit/test_graph_dispatch_on_output.py`, `tests/integration/test_graph_runner_recovery_dispatch.py`, `tests/integration/test_graph_submission_quality_gate.py`, `tests/integration/test_graph_outbox_crash_points.py`; additionally run `tests/integration/test_graph_runner_e2e.py` with `--run-e2e` |
+| Joined | `uv run python examples/recovery/deterministic_lifecycle.py`; `uv run pytest --run-slow -n 0 tests/integration/test_reliable_plan_product_path_qualification.py` (contains `run_reliable_plan_joined_cases` coverage) |
+
+For projection/replay changes, run the full ten-file closure suite from AGENTS.md, including its `--run-slow -n 0` flags, and `uv run python scripts/check_graph_projection_boundaries.py`. This applies to command extraction and checkpoint work as well as edits to the five storage files. Scripted lifecycle success proves infrastructure, not model reliability.
+
+At completion of a Python slice, run Ruff on changed Python files, `uv run pyright`, the projection boundary checker, and the module-import/signal-routing checks on the changed Python paths. The latter commands are `uv run python scripts/check_module_imports.py <paths>` and `uv run python scripts/check_signal_routing.py <paths>`. When committing is part of the task, let the normal commit hooks run the full default suite once; do not run a redundant full suite immediately before committing. Without a commit, use `make test` as the default-suite completion gate. UI slices also require the UI group because commit hooks do not run Vitest. A documentation-only slice needs path/command verification, not application tests.
+
+Record test commands, pass/fail/skip counts, and unresolved failures in the handoff. Missing dependencies or unavailable required checks make the slice unverified; fix the environment within authorized scope or report the blocker. Never suppress failures or equate collection with execution.
+
+### Handoff format
+
+Keep the progress file compact: a status table (`pending`, `in progress`, `complete`, `blocked`) plus one entry per finished/blocked slice. Include the following:
+
+```text
+Slice ID and title:
+Status and source revision/worktree:
+Old owner -> new owner (symbols and paths):
+Production callers migrated; old bodies/aliases removed:
+Compatibility exports retained, with callers/reason:
+Evidence: exact commands, result counts, regression assertions:
+Unresolved failures or blocked decisions:
+Next slice ID and any path changes it needs:
+```
+
+Record source identity only through permitted worktree operations. Mark a slice complete only when its production wiring, deletions, acceptance checks, and handoff are finished. Report code movement separately from net deletion; line count is not an acceptance criterion. Preserve all negative/recovery cases when reorganizing tests.
+
+### 00 — Establish the implementation baseline
+
+**Scope:** Read AGENTS.md, `docs/ARCHITECTURE.md`, `.pre-commit-config.yaml`, `pyproject.toml`, and the three boundary/routing scripts. Create the progress file with the slice IDs below, current owner paths, and any already-completed work. Confirm that required tools and UI dependencies are available. Record the supported import rule and current enforcement gaps.
+
+**Done:** A later fresh-context task can locate its source, tests, predecessor, and constraints without reconstructing this review. No application changes or broad baseline test run are required here; each implementation slice establishes its own focused baseline.
+
+**Do not include:** A repository-wide import rewrite. On 19 September, AGENTS requires public top-level imports, while `check_module_imports.py` recognizes nine modules and permits imports from root-level `.py` files. Record this discrepancy; do not weaken AGENTS to match the checker or silently strengthen the checker and inherit a repository-wide migration.
+
+### 01 — Share exact task-display duplicates
+
+**Scope:** In `TaskDetailCard.tsx` and `InspectorPanel.tsx`, extract `formatAgentRunnerType`, `isScriptAttempt`, `getAgentRunnerDisplayName`, `filenameFromPath`, and `AutoVerifyResults` into shared detail helpers/content. Both shells must use them.
+
+**Done/checks:** Remove both old copies; preserve runner labels, script detection, empty results, pass/fail details, and rendered filenames. Run UI checks. Keep attempt loading, expansion, grades, and fan-out unchanged. Reuse existing behavior coverage; do not add tests that merely check the new import location.
+
+### 02 — Share attempt grades and prompt content
+
+**Depends on:** `01`. **Scope:** Consolidate `AttemptGrades` and `PromptBlock`, then the common presentational portion of `AttemptCard`/`InspectorAttemptCard`. Keep shell navigation, disclosure state, action dialogs, and query enablement in their existing owners. Use explicit typed props for meaningful layout differences; avoid a component with many unrelated mode flags.
+
+**Done/checks:** Both shells render the same fixture grades, prompt text, missing-data states, and auto-verify results. Opening/closing a card still controls its attempt/log requests. Run UI checks; use actual QueryClient/real injected data for any new interaction coverage. Defer a shared data hook if its loading contract differs.
+
+### 03 — Share fan-out content
+
+**Depends on:** `02`. **Scope:** Extract common child status/content from the card and inspector fan-out sections. Keep child selection/navigation and loading in each shell. No API or oversight-policy changes.
+
+**Done/checks:** Preserve empty, loading, failed, and populated child displays and parent-oversight labels. Expanding one child must not fetch all child logs. Remove replaced content bodies; run UI checks.
+
+### 04 — Extract trace accounting
+
+**Scope:** Move pure token accounting and `prepareTrace` from `RunTraceExplorer.tsx` into a local typed module. Keep viewport state, selection, hierarchy, and layout in place.
+
+**Done/checks:** Pin totals and labels for each existing accounting mode, missing metrics, tool use/result pairing, and estimates before the move. Preserve input order and avoid double-counting. Run UI checks. Do not combine this with a timeline or token-accounting redesign.
+
+### 05 — Extract the common dialog frame
+
+**Scope:** Start with `ConfirmDialog.tsx` and `InspectorModal` in `InspectorPanel.tsx`. Extract only shared overlay/focus/Escape/backdrop/scroll behavior. Keep initial-focus choice, pending/dismissal policy, sizes, title, body, and action footer at their callers. Migrate the RunCard revert modal only after these two consumers work.
+
+**Done/checks:** Use UI interaction checks for Cancel/confirm, Escape, backdrop versus content clicks, keyboard focus, and scroll-lock cleanup on unmount. Preserve current pending-action behavior and complete overlay confirmations. Document any pre-existing accessibility defect separately instead of silently redesigning behavior during extraction. Do not migrate every modal in the repository.
+
+### 06 — Extract the RunCard board
+
+**Depends on:** `05`. **Scope:** Move the step/task board content out of `ui/src/components/dashboard/RunCard.tsx`. Leave run selection, summary, contextual actions, and data ownership in RunCard. Reuse task-detail content from `01`–`03` where the current board already uses that path.
+
+**Done/checks:** UI checks, including `StepTimeline.test.tsx`; preserve task selection, collapsed loading, step ordering, and graph/legacy display differences. The extraction must remove the old board body without introducing another full run-state owner.
+
+### 07 — Prove the tool catalog with one tool
+
+**Scope:** Introduce a typed, immutable tool specification under `runners`, using public graph argument contracts and the existing routing/authorization functions. Pilot `create_work_region` through both Codex's dynamic catalog in `runners/agents/codex/common.py` and the actual FastMCP server in `graph_runtime/graph_mcp_tools.py`. Keep `submission.py` as the owner of `submit` schemas. Do not invent a generic plugin registry.
+
+**Done/checks:** Tools group. Capture the old advertised schemas and actual invocation results first. Verify required/extra fields, omitted versus null values, unauthorized tool exposure, and error/result envelopes through both adapters. Remove this tool's duplicated schema/argument construction only after the pilot is wired. Macro argument models alone may omit patch metadata; retain the complete current tool envelope.
+
+### 08a–08m — Migrate the remaining graph tools, one per slice
+
+**Depends on:** `07`, then the preceding row. Each row repeats the pilot procedure: replace that tool's metadata and argument plumbing in both adapters, preserve existing authorization/order and normalization, remove its old copies, and run the Tools group. The acceptance target is the existing contract of each transport, including intentional differences; do not force byte-identical provider schemas.
+
+| Slice | Tool | Additional contract to preserve |
 |---|---|---|
-| 1 | Share task-detail content; extract trace accounting and RunCard board/dialog pieces | Duplicate implementations removed; existing UI tests plus focused keyboard, loading, and accounting checks pass. |
-| 2 | Canonical tool catalog and decision-family/schema selection | Both transports advertise equivalent intended contracts; missing/extra/null arguments and output envelopes retain their behavior. No accidental schema-hash drift. |
-| 3 | Move real command implementations and remove forwarding layer | Same deterministic event sequences/rejections and checkpoint-tail results; `_commands.py` no longer owns the extracted behaviors. |
-| 4 | Split store and API presentation | Atomic append/outbox/read-model behavior preserved; bounded reads, stale positions, oversized records, and artifact authorization remain covered. Alternate response paths removed only after caller migration. |
-| 5 | Extract execution session, submission/finalization, and effects | Cancellation, late/duplicate callbacks, restart, boundary mismatch, and every existing outbox crash-point scenario still pass. |
-| 6 | Isolate reliable-plan policy, qualification fixtures, and application dependency wiring | Pure kernel remains effect-free; server-side qualification still runs and binds genuine results; import ownership is documented/enforced consistently. |
-| 7 | Consolidate execution engines if the product direction permits | Feature-parity matrix accepted; new-run routing explicit; historical replay/readback and supported resume cases preserved. Only then delete obsolete execution code. |
+| 08a | `create_corrective_region` | Gap-planner role exposure and corrective inputs |
+| 08b | `attach_verifier` | Optional verifier configuration |
+| 08c | `attach_check` | Check arguments and defaults |
+| 08d | `create_gap_planner` | Role and input bindings |
+| 08e | `create_join` | Join inputs and ordering |
+| 08f | `request_gate` | Gate request payload |
+| 08g | `retire_or_supersede` | Retirement versus supersession fields |
+| 08h | `construct_reliable_plan_region` | Reliable-plan preflight and required schema fields |
+| 08i | `create_discovery_region` | Compatibility authoring surface |
+| 08j | `create_plan_verification` | Compatibility authoring surface |
+| 08k | `create_successor_planner` | Compatibility authoring surface |
+| 08l | `create_effectful_batch` | Compatibility authoring surface |
+| 08m | `submit_graph_patch` | Patch wrapping, raw ops/macros, omitted versus explicit null |
 
-Use existing focused tests during each change. For projection changes, retain the documented ten-file closure suite and boundary/performance checks. For execution changes, use real temporary Git/SQLite state and the deterministic joined lifecycle; scripted success proves infrastructure, not model reliability. Run the normal merge gate and hooks without bypasses. Do not run paid model probes as part of a mechanical refactor.
+For `08h`, also run `tests/unit/test_reliable_plan_region_constructor.py`. Do not expand the exposed tool set while migrating a compatibility tool. The catalog must describe tools; current role/allowlist logic still decides which are available.
 
-Measure both net implementation lines and the number of independent owners of each behavior. Moving 3,000 lines into six files can be a good maintainability change, but should not be reported as code reduction. Avoid a hard 1,000-line gate that encourages wrappers, arbitrary slices, or unreadable compression.
+### 09 — Finish transport catalog integration
+
+**Depends on:** all `08` rows. **Scope:** Connect the existing canonical `submit` schema to the shared catalog, and consolidate graph grade/clarification metadata where both transports support it. Keep provider-only tools in their adapters. Audit CLI/OpenHands consumers of the shared routing and runner exports; migrate only affected callers.
+
+**Done/checks:** Tools group plus `tests/unit/test_codex_server_parity.py`. Preserve decision-v1, advisory, and legacy submit variants, grade aliases, stop/retry acknowledgements, and tool ordering. No model transport is required. Record any deliberately provider-specific metadata and its owner. Prompt wording/consolidation is deferred; do not change schemas and instructions together.
+
+### 10 — Separate authored decision contracts and schema identity
+
+**Scope:** In `graph/decisions.py`, extract authored answer models and schema/hash functions into a graph-owned contract module. Introduce one explicit immutable family catalog for schema identity/capabilities only. Keep context resolution, compilation, and receipt acceptance unchanged.
+
+**Done/checks:** Decisions group. Before editing, capture literal schema IDs, versions, canonical schema JSON, and hashes for all six current families. Assert unchanged values afterward, including titles, `$defs`, defaults, and union ordering. Preserve public graph exports. Do not regenerate expected hashes from changed models or update versions to make a refactor pass.
+
+### 11a–11f — Separate decision family logic
+
+**Depends on:** `10`, then the preceding row. Move the selected family's context resolution and compilation together into a cohesive graph module, retaining typed signatures and public dispatch entry points. Move shared evidence helpers only when multiple migrated families need them; do not make either the contract module or a family module import the dispatch facade.
+
+| Slice | Family |
+|---|---|
+| 11a | Discovery brief |
+| 11b | Implementation plan |
+| 11c | Batch decision |
+| 11d | Correction decision |
+| 11e | Verification decision |
+| 11f | Work result |
+
+**Done/checks for each:** Decisions group and the family's current dedicated tests found by caller search. Preserve evidence resolution, applicability/staleness, rejection order, compiled record identities, and receipt behavior. The facade may dispatch/re-export; it must no longer implement the moved family. Keep explicit typed dispatch where signatures differ; avoid `Callable[..., Any]`. Add Joined checks for `11f` to close the family series.
+
+### 12 — Move command emission primitives
+
+**Scope:** Trace imports of `_commands.py` from `graph/commands/`, `command_models.py`, and the public graph facade. Extract event factory/serialization and shared clock/ID/event types into narrowly named graph modules. Preserve dependency direction: primitive modules must not import the command registry or command-family handlers.
+
+**Done/checks:** Commands group plus projection closure. Preserve serialized events and deterministic ID/clock consumption. Update all callers of moved primitives. Keep handler signatures and command bodies unchanged in this slice; the invocation-context change happens only after bodies have moved.
+
+### 13a–13g — Move real command implementations
+
+**Depends on:** `12`, then the preceding row. Retain `COMMAND_SPECS`, payload models, and `apply_command` validation. For each row, move the actual implementations and their private helper closure to the named family; remove its forwarding functions and obsolete `_commands.py` aliases. Shared helpers get a specific lower-level owner rather than circular calls back to `_commands.py`.
+
+| Slice | Source responsibility | Destination and key cases |
+|---|---|---|
+| 13a | Lifecycle and heartbeat implementations | `commands/lifecycle.py`; legal/illegal transitions, repeated commands |
+| 13b | Seed, schedule, reconcile and repair | `commands/schedule.py`; deterministic ordering, expiry, retries, leases |
+| 13c | Join and final-gate evaluation | `commands/records.py` plus named final-gate policy; blockers, acceptance, replay |
+| 13d | Agent death/recovery policy used by record handlers | `commands/records.py` plus named recovery policy; retry exhaustion and lease revocation |
+| 13e | Callback acknowledgement, submission, appeal, decision and support records | `commands/callbacks.py`; stale/duplicate callbacks and record identity |
+| 13f | Gatekeeper/cleanup record handling | Callback/boundary owners already registered for these commands; cleanup evidence and idempotency |
+| 13g | Patch application and patch event helpers | `commands/patches.py`; authority, invalid patches, rejection budgets and diagnostic order |
+
+**Done/checks for each:** Commands group plus projection closure; add `tests/unit/test_patch_validator.py` for `13g` and `tests/integration/test_graph_fr14_final_gate_acceptance.py` for `13c`. Compare reviewed deterministic event sequences and replay results, including rejection payloads. Large family moves may retain private helpers with the family; do not also redesign scheduler or final-gate policy. If a row cannot be moved without redesign, record the prerequisite instead of inventing a framework.
+
+### 14a — Finish command ownership
+
+**Depends on:** all `13` rows. **Scope:** Audit remaining `_commands.py` imports, including `commands/boundary.py`. Place residual shared helpers with their real owners, then remove the empty legacy implementation module if no callers require it. Keep handler signatures unchanged.
+
+**Done/checks:** Commands group, projection closure, Joined. The registry is exhaustive over the same commands, and no handler delegates behavior back into `_commands.py`. Search tests/examples before removing compatibility exports. Record any retained public compatibility export and its caller; it must resolve to the new owner.
+
+### 14b — Simplify command invocation plumbing
+
+**Depends on:** `14a`. **Scope:** Replace repeated shared handler arguments with a typed invocation model while preserving command-specific Pydantic payloads and explicit registration. Migrate the registry and handlers together; avoid a temporary second dispatch protocol.
+
+**Done/checks:** Commands group and projection closure. Preserve ID/clock consumption, event order, and all rejection details. `GraphCommandContext`/`PatchCommandContext` retain their authority semantics; the invocation model contains inputs, not cached applicability decisions. Keep public `apply_command` callers compatible.
+
+### 15a — Move graph API schemas
+
+**Scope:** Move graph HTTP request/response models from `api/routers/graph.py` into `api/schemas`, retaining exports used by callers. Keep presenters, route registration, and query behavior in place. Do not move HTTP response models into graph/runtime to resolve an import cycle.
+
+**Done/checks:** Reads group plus `tests/unit/test_graph_api_projection.py`. Compare generated API schemas and response fields/defaults, including invalid-request status codes. No new routes, model renames, validation changes, or persistence changes.
+
+### 15b — Unify region presentation
+
+**Depends on:** `15a`. **Scope:** Extract the exact duplicate region-snapshot mapping from `api/routers/graph.py` and `graph_runtime/store.py` into a pure graph-owned representation function using public projection queries. HTTP response wrapping stays in `api`.
+
+**Done/checks:** Reads group plus `tests/unit/test_graph_api_projection.py`. Both region paths call one mapping implementation and preserve fields, ordering, and truncation metadata. No request-time full replay or projection-storage access outside the existing boundary.
+
+### 16a–16d — Extract bounded presenters by view
+
+**Depends on:** `15b`, then the preceding row. Move one view's API presentation into an API-owned presenter and normalize its existing inputs into that presenter. Migrate production bounded callers and tests before deleting alternate event/projection builders. Keep an offline replay adapter only when caller search demonstrates a use; it should normalize into the same presentation logic.
+
+| Slice | View |
+|---|---|
+| 16a | Topology and regions |
+| 16b | Scheduler, leases and decisions |
+| 16c | Node detail and evidence |
+| 16d | Health and patch-attempt diagnostics |
+
+**Done/checks for each:** Reads group and the view's focused tests. Preserve SQL/decode/byte budgets, cursor and expected-position behavior, missing/stale read-model errors, and omission indicators. Full runtime checkpoints must never become bounded API snapshots. Do not merge all views into a generic renderer.
+
+### 17a–17d — Extract bounded store readers
+
+**Depends on:** all `16` rows, then the preceding row. Extract each selected query family from `GraphEventStore` into a runtime reader using the injected session and typed results. Keep existing store entry points as thin compatibility methods while needed. Readers must not receive the entire store and access its private fields.
+
+| Slice | Reader family | Extra tests |
+|---|---|---|
+| 17a | Node-detail summaries and collections | `tests/integration/test_graph_node_detail_read_models.py` |
+| 17b | Health and evidence digest | `tests/integration/test_graph_read_contract_matrix.py` |
+| 17c | Archival and patch-attempt pages | `tests/unit/test_graph_archival_queries.py` |
+| 17d | File-state and authorized artifact references | `tests/integration/test_graph_file_state_report_api.py` |
+
+**Done/checks for each:** Reads group plus the listed tests. Preserve bounded query shape, selected-row/decoded-byte limits, fallback behavior, pagination, run-scoped artifact authorization, and stale-position handling. Verify foreign/unreferenced artifacts remain inaccessible in `17d`. No write/transaction refactor in these rows.
+
+### 18a–18d — Extract maintained read-model writers
+
+**Depends on:** all `17` rows, then the preceding row. Keep `GraphEventStore.append_events` as the explicit transaction coordinator. It must still validate relationships, stage events/outbox, and call writers in the existing order. Extract one family at a time; writer entry points accept the existing session and required typed data. Existing maintenance callers retain their own transaction ownership.
+
+| Slice | Writer family | Additional evidence |
+|---|---|---|
+| 18a | Event summaries and artifact-reference maintenance | Rollback removes both event and derived/reference rows |
+| 18b | Node-detail maintenance | Append and rebuild agree on bounded detail |
+| 18c | Runtime checkpoint and bounded snapshot maintenance | Complete checkpoint/tail replay equals full replay; bounded snapshot stays separate |
+| 18d | Usage and archival maintenance | Rebuild/append equivalence; retry cannot double-count usage |
+
+**Done/checks for each:** Writes and Reads groups; projection closure for `18c`; add `tests/integration/test_graph_usage_persistence.py` for `18d`. Exercise a failure after derived writes are staged but before commit, using real injected failure collaborators, and verify a fresh session sees no partial events/outbox/read models. Keep the full existing crash-point matrix. Do not change tables, schema versions, outbox protocol, or add commits to writers. The remaining store may legitimately coordinate event persistence; another event-repository wrapper is unnecessary unless it removes an actual duplicate owner.
+
+### 19 — Extract process ownership
+
+**Scope:** Move `RunnerOwnedProcessRegistry` and its process-identity/quiescence helpers out of `graph_runtime/dispatch.py` into a runtime module. Inject its existing interface into dispatch; preserve public exports and cleanup order.
+
+**Done/checks:** Runtime group plus `tests/integration/test_graph_liveness_reconciliation.py`. Cover cancellation while work is active, stale process identity, missing process on restart, and repeated cancellation. No process-local state may cross into API lifecycle ownership. Keep session/submission closures unchanged.
+
+### 20 — Extract check workspace execution
+
+**Depends on:** `19`. **Scope:** Move check worktree preparation, dependency provisioning, command execution, output externalization, and cleanup to a check-execution owner. Preserve existing interfaces to dispatch and submission-gate checks; share low-level helpers only when isolation rules agree.
+
+**Done/checks:** Runtime and Joined groups plus `tests/integration/test_graph_submission_gate_nested_regressions.py`. Preserve timeout/result classification, output limits, workspace identity, and cleanup on failure/cancellation. Do not change package-install policy or run checks in the main checkout.
+
+### 21 — Introduce per-execution state
+
+**Depends on:** `20`. **Scope:** Inventory each mutable closure variable and callback in `_run_agent`: initial value, writer, reader, lifetime, and cancellation behavior. Move execution-local state and callbacks into a typed per-execution session, with injected collaborators. Keep phase ordering and submission/finalization implementations intact.
+
+**Done/checks:** Runtime group. Two executions must not share flags, rejection counters, MCP registrations, or acknowledgements. Preserve late callback rejection and cleanup on all exits. The executor retains task/process ownership; the session must not become a second dispatcher. Do not replace booleans with a new state machine during this move.
+
+### 22 — Extract decision submission orchestration
+
+**Depends on:** `21`. **Scope:** Move only the decision-v1 submission path and decision rejection accounting/receipts out of dispatch. Preserve decoding, current-authority reads, gate invocation, staging, and acknowledgement order. Pass narrow typed dependencies rather than the full executor or private-method callbacks.
+
+**Done/checks:** Runtime and Decisions groups plus `tests/integration/test_decision_recovery_crash_matrix.py`. Cover missing/invalid answer, stale contract/lease/snapshot, duplicate delivery, persisted rejection budget, and a runner failure after staging. No staged record becomes accepted completion. Keep advisory/legacy submission paths unchanged.
+
+### 23 — Extract general and advisory submission
+
+**Depends on:** `22`. **Scope:** Move the remaining general/advisory submission coordinator, retaining separate decoding policies. Reuse orchestration from `22` only where tests demonstrate equivalent semantics. Leave completion witnessing and finalization with their current owner.
+
+**Done/checks:** Runtime and Tools groups plus `tests/unit/test_advisory_submission.py`. Preserve output validation, grade/record treatment, gate failures, retry/stop acknowledgements, duplicate and late callbacks. The executor delegates submissions; it no longer contains a second implementation of either protocol.
+
+### 24 — Extract completion and recovery coordination
+
+**Depends on:** `23`. **Scope:** Move completion witnessing, staged-payload resolution, finalization, and recovery request coordination from dispatch into a runtime completion owner. Reuse the existing baseline/boundary types; do not change the completion contract or collapse staging, witnessing, and finalization.
+
+**Done/checks:** Runtime and Joined groups plus `tests/integration/test_decision_recovery_crash_matrix.py`. Preserve exact snapshot/lease identities, mismatch rejection, restart with a durable witness, corrupt staged payload rejection, and unsuccessful runner return after submission. Re-resolve authority at every existing freshness boundary. Cancellation must still drain before releasing ownership.
+
+### 25a–25c — Extract snapshot and recovery effects
+
+**Depends on:** `24`, then the preceding row. Move the indicated effect implementation behind the existing outbox dispatch path. Keep effect order and idempotency keys unchanged; do not add a parallel recovery scheduler.
+
+| Slice | Effect | Extra tests |
+|---|---|---|
+| 25a | Snapshot publication | `tests/integration/test_graph_file_state_boundary.py` |
+| 25b | Snapshot and managed-snapshot cleanup | `tests/integration/test_graph_managed_snapshot_cleanup.py` |
+| 25c | Runner recovery restoration | `tests/integration/test_graph_runner_recovery_dispatch.py` |
+
+**Done/checks for each:** Runtime group plus the listed tests. Exercise retries across side effect versus acknowledgement boundaries. Preserve exact ref identities, compromised-binding guards, ownership, and orphan cleanup. Add Joined checks after `25c`; `_run_agent` should now coordinate named collaborators rather than reimplement their behavior.
+
+### 26 — Extract reliable-plan semantic validation
+
+**Scope:** Move reliable-plan topology and amendment/correction checks from `graph/patch_validator.py` into graph-owned pure policy modules. Keep the patch validator as an explicit ordered coordinator of structural, authority, and semantic validation.
+
+**Done/checks:** `tests/unit/test_patch_validator.py`, `tests/unit/test_reliable_plan_execution_semantics.py`, `tests/unit/test_successor_amendment_decision.py`, and Joined. Pin rejection ordering when several constraints fail. Constructors remain untrusted input producers: retain independent server-side validation and controller authority. No change to accepted topologies or failure diagnostics.
+
+### 27a–27c — Extract reliable-plan constructors
+
+**Depends on:** `26`, then the preceding row. Move constructors from `graph/macros.py` by the family below. Reuse canonical definitions, but keep construction and validation independently exercised. Preserve macro argument models and exported entry points used by the tool catalog.
+
+| Slice | Constructor family |
+|---|---|
+| 27a | Reliable-plan horizon construction |
+| 27b | Amendment and correction construction |
+| 27c | Finalization construction |
+
+**Done/checks for each:** `tests/unit/test_graph_macros.py`, `tests/unit/test_reliable_plan_region_constructor.py`, `tests/unit/test_graph_horizon_templates.py`, `tests/unit/test_patch_validator.py`, and Joined. Compare ordered operations, generated identities, authority bindings, and rejection behavior. Do not change planner policy or prompts as part of these moves.
+
+### 28 — Isolate qualification fixtures without losing the production path
+
+**Depends on:** `27c`. **Scope:** Extract disposable Git/SQLite setup and scripted runner construction from `graph_runtime/reliable_plan_scenarios.py` and `joined_reliable_plan_driver.py`. Keep runtime-needed fixtures under `graph_runtime`, not `tests`. Leave scenario manifests, case outcomes, grant issuance, and API invocation intact.
+
+**Done/checks:** Joined plus `tests/unit/test_reliable_plan_evaluation.py`. Preserve public `run_reliable_plan_joined_cases`, all registered case identities, real GraphRunDriver/controller/dispatcher traversal, qualification identity binding, and one-use grant consumption. Returning cached success or moving qualification out of the server path fails this slice. Further scenario-family splitting is deferred.
+
+### 29 — Remove the config-to-graph path-validation dependency
+
+**Scope:** Trace `canonical_authority_pattern` from `graph/cache_authority.py` and the local import in `config/models.py`. Move the pure pattern validator and only its required pure helpers to a config-owned validation module, export it through `orchestrator.config`, and retain the graph compatibility export. Confirm the config facade can expose it without an eager import cycle before wiring graph callers. Keep cache-authority policy types, hashing, and matching in graph.
+
+**Done/checks:** `tests/unit/test_config_models.py`, `tests/unit/test_cache_authority.py`, `tests/unit/test_cache_authority_chain.py`, and `tests/unit/test_graph_file_state.py`, plus module-import and graph boundary checks. Accepted patterns, rejection messages, and policy hashes remain unchanged. Update the architecture directory map for the actual move. If the config facade requires broader initialization changes, record that prerequisite rather than introducing a new top-level package. DB/workflow registration, envfile wiring, and broad facade pruning are separate designs, outside this slice.
+
+### 30 — Prepare the legacy-engine decision; do not retire it
+
+**Scope:** Produce a sourced parity matrix for conditional/repeated steps, manual gates, scripts, fan-out/oversight, clarifications, recovery, worktree operations, completion/merge actions, and REST/MCP callers. For each, name legacy and graph owners, existing tests, gaps, and supported historical resume/readback behavior. Distinguish demonstrated parity from an assertion based only on similar code.
+
+**Done:** A separate decision document recommends either retaining both engines or a staged retirement contract, with the concrete evidence needed before changing new-run routing. This is a documentation slice. Do not change execution defaults, auto-select a runner, delete legacy execution, or remove historical readback. Implementation of a product decision needs its own approved slices.
+
+### Deferred work and series completion
+
+After these slices, audit the recommendations against the new source and record which goals were met, which compatibility facades remain, and which follow-ups are still useful. Completing this series does not require every file in the inventories to fall below 1,000 lines.
+
+The following need separate scoped plans: consolidating graph/runner prompt wording; splitting projection storage/reducers beyond the current five-file boundary; broad import-enforcement changes and facade pruning; DB/workflow and envfile dependency inversion; legacy-engine consolidation; remaining API/store view families; broad compiler/model or test-suite reorganization. The inventories are candidate boundaries, not automatic assignments. Extract tests alongside a production responsibility only when it improves ownership; preserve collected cases and joined recovery coverage.
+
+Measure net implementation lines and the number of independent behavior owners. A file move can improve navigation without deleting code. The strongest completion evidence is that production callers use one owner, the old body is gone, and the relevant behavior checks still execute and pass.
 
 ## Oversized tests and auxiliary code
 
-The test suite is larger than the implementation and contains a 12,562-line command test file. Split it along the same public command families as the production code. Keep scenario setup explicit and centralize only repeated fixture construction. Do not replace independently understandable cases with a generic scenario DSL.
+The September inventory contains a 12,562-line command test file. When splitting it alongside the associated production work, use the same public command families. Keep scenario setup explicit and centralize only repeated fixture construction. Do not replace independently understandable cases with a generic scenario DSL.
 
 For the larger runtime/API integration files, organize by contract: successful lifecycle, rejection, retries, cancellation/quiescence, restart/replay, bounded reads, and authorization. Retain a few joined end-to-end cases; move detailed pure policy combinations to unit tests. Parameterize cases only when setup and assertions are genuinely identical. Test reduction should remove duplicated coverage, not recovery evidence or negative cases.
 

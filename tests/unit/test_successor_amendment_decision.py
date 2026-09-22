@@ -20,11 +20,18 @@ from orchestrator.graph import (
     node_payload_view,
     node_states_view,
     projection_to_checkpoint,
+    ResolvedBatchDecisionContext,
     reduce_event,
     resolve_batch_decision_context,
 )
 from tests.unit.test_graph_decisions import decision_successor_events
 from tests.unit.graph_test_utils import event as graph_event
+
+
+def test_batch_decision_family_has_one_graph_owner_and_compatibility_exports() -> None:
+    assert ResolvedBatchDecisionContext.__module__ == "orchestrator.graph.batch_decision"
+    assert resolve_batch_decision_context.__module__ == "orchestrator.graph.batch_decision"
+    assert compile_batch_decision.__module__ == "orchestrator.graph.batch_decision"
 
 
 def _two_batch_events(

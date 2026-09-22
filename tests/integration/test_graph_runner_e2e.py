@@ -2739,7 +2739,10 @@ async def _exercise_completion_witness_restart(
             run_id,
             execution_attempts_view(await controller.read_projection(run_id))[execution_id],
         )
-        assert await executor._witness_runner_completion(context, worktree_lock_held=True) is True
+        assert (
+            await executor._completion.witness_runner_completion(context, worktree_lock_held=True)
+            is True
+        )
         witnessed = await _read_events(session_factory, run_id)
         assert sum(event.event_type == "runner_completion_witnessed" for event in witnessed) == 1
         attempt = execution_attempts_view(await controller.read_projection(run_id))[execution_id]

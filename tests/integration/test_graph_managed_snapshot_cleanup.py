@@ -348,6 +348,38 @@ async def test_wrong_named_ref_is_rejected_without_deleting_owned_ref(
 
 
 @pytest.mark.asyncio
+async def test_tampered_managed_cleanup_outbox_intent_is_rejected_before_ref_deletion(
+    managed_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
+) -> None:
+    """The public cleanup route validates its durable intent before Git work."""
+    _, sessions = managed_db
+    fixture = await _managed_fixture(sessions, tmp_path, "tampered-cleanup", mismatch=False)
+    row, foreign, *_ = await _rows(sessions, fixture.run_id, "snapshot_cleanup")
+    foreign_identity = {
+        key: foreign.payload[key]
+        for key in ("snapshot_id", "snapshot_ref", "tree_sha", "commit_sha", "snapshot_role")
+    }
+    item = OutboxItem(
+        row.outbox_id,
+        row.event_id,
+        row.run_id,
+        row.kind,
+        {**row.payload, **foreign_identity},
+        row.status,
+        row.attempts,
+        row.created_at,
+        row.updated_at,
+        row.next_attempt_at,
+        row.last_error,
+    )
+
+    with pytest.raises(ValueError, match="outbox intent conflicts with projection: snapshot_id"):
+        await _executor(sessions, fixture, tmp_path)._dispatch_snapshot_cleanup(item)
+    assert _ref_exists(fixture.repo, str(row.payload["snapshot_ref"]))
+    assert _ref_exists(fixture.repo, str(foreign.payload["snapshot_ref"]))
+
+
+@pytest.mark.asyncio
 async def test_distinct_refs_to_same_commit_are_deleted_independently(
     managed_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
 ) -> None:

@@ -48,6 +48,7 @@ from orchestrator.graph import (
     decision_recovery_uses_legacy_contract,
     decode_submission_payload,
     execution_attempts_view,
+    input_bindings_view,
     leases_view,
     node_payload_view,
     node_states_view,
@@ -56,6 +57,8 @@ from orchestrator.graph import (
     recovery_proof_hash,
     resolve_decision_applicability,
     resolve_batch_decision_context,
+    ResolvedWorkResultContext,
+    ResolvedVerificationDecisionContext,
     resolve_work_result_context,
     resolve_verification_decision_context,
     semantic_schema_declarations_view,
@@ -78,6 +81,22 @@ def test_verification_decision_schema_is_strict_and_requires_one_finding_per_ali
         VerificationDecision.model_validate(
             {"findings": [answer["findings"][0], answer["findings"][0]]}
         )
+
+
+def test_verification_family_runtime_symbols_are_owned_by_family_module() -> None:
+    assert ResolvedVerificationDecisionContext.__module__ == (
+        "orchestrator.graph.verification_decision"
+    )
+    assert compile_verification_decision.__module__ == "orchestrator.graph.verification_decision"
+    assert resolve_verification_decision_context.__module__ == (
+        "orchestrator.graph.verification_decision"
+    )
+
+
+def test_work_result_family_runtime_symbols_are_owned_by_family_module() -> None:
+    assert ResolvedWorkResultContext.__module__ == "orchestrator.graph.work_result"
+    assert compile_work_result.__module__ == "orchestrator.graph.work_result"
+    assert resolve_work_result_context.__module__ == "orchestrator.graph.work_result"
 
 
 def test_verification_decision_rejects_unknown_aliases_and_empty_reasons() -> None:
@@ -1297,6 +1316,35 @@ def test_legacy_descriptive_check_schema_remains_custom_and_is_not_executable_pl
         == legacy_schema
     )
     assert (DECISION_PLAN_SCHEMA_ID, 1) not in declarations
+
+
+@pytest.mark.parametrize("interaction", [None, "decision-v1"])
+def test_canonical_check_is_not_an_agent_decision(interaction: str | None) -> None:
+    payload = _worker_routine(interaction=interaction).model_dump(mode="json")
+    payload["steps"][0]["tasks"][0]["auto_verify"] = {
+        "items": [{"id": "acceptance", "cmd": "true"}]
+    }
+    projection = build_projection(_compile(RoutineConfig.model_validate(payload)))
+    node_id = "check-step-1-task-1-auto_verify-acceptance"
+    assert node_payload_view(projection, node_id)["kind"] == "check"
+    assert "routine_snapshot" in input_bindings_view(projection)[node_id]
+
+    assert resolve_decision_applicability(projection, node_id) is None
+
+
+@pytest.mark.parametrize("role", [None, "planner"])
+def test_non_agent_kind_with_invalid_role_does_not_bypass_decision_validation(
+    role: str | None,
+) -> None:
+    events = [
+        event.model_copy(update={"payload": {**event.payload, "kind": "join", "role": role}})
+        if event.event_type == "node_created" and event.payload.get("node_id") == "planner-plan"
+        else event
+        for event in _compile(_planner_routine(interaction="decision-v1"))
+    ]
+
+    with pytest.raises(DecisionContractResolutionError, match="canonical routine snapshot input"):
+        resolve_decision_applicability(build_projection(events), "planner-plan")
 
 
 def test_resolver_uses_trusted_contract_stage_and_exact_bound_snapshot() -> None:

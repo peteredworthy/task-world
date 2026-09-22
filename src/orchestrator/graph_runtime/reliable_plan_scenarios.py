@@ -13,14 +13,9 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
-from uuid import uuid4
 
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-
-from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.graph import (
     EventEnvelope,
-    FakeClock,
     PatchCommandContext,
     GraphProjection,
     ReliablePlanContractIdentity,
@@ -32,7 +27,6 @@ from orchestrator.graph import (
     ReliablePlanQualificationReceipt,
     ReliablePlanScenarioObservation,
     ReliablePlanSkeletonQualification,
-    SequentialIdGenerator,
     canonical_decision_v1_joined_case_manifest,
     canonical_reliable_plan_scenario_manifest,
     event_factory,
@@ -41,7 +35,7 @@ from orchestrator.graph import (
     reliable_plan_manifest_hash,
     task_region_snapshot_authority_view,
 )
-from orchestrator.graph_runtime.controller import GraphCommandResult, GraphController
+from orchestrator.graph_runtime.controller import GraphCommandResult
 from orchestrator.graph_runtime.dispatch import (
     GraphDispatchContext,
     assemble_graph_dispatch_context,
@@ -52,6 +46,7 @@ from orchestrator.graph_runtime.prompts import (
 )
 from orchestrator.graph_runtime.store import GraphEventStore
 from orchestrator.graph_runtime.joined_reliable_plan_driver import run_joined_driver_case
+from orchestrator.graph_runtime.reliable_plan_qualification_fixtures import SqliteGraphProbe
 
 
 class ReliablePlanScenarioAssertionError(AssertionError):
@@ -81,26 +76,9 @@ class ReliablePlanJoinedCaseRun:
     observations: tuple[ReliablePlanJoinedCaseObservation, ...]
 
 
-class _SqliteProbe:
+class _SqliteProbe(SqliteGraphProbe):
     def __init__(self, root: Path, scenario: ReliablePlanScenarioDefinition) -> None:
-        nonce = uuid4().hex[:8]
-        self.run_id = f"reliable-plan-s{scenario.number}-{nonce}"
-        self.clock = FakeClock()
-        self.ids = SequentialIdGenerator()
-        self.engine: AsyncEngine = create_engine(root / f"{self.run_id}.db")
-        self.sessions: async_sessionmaker[AsyncSession] = create_session_factory(self.engine)
-        self.controller = GraphController(
-            self.sessions,
-            self.clock,
-            self.ids,
-            auto_dispatch=False,
-        )
-
-    async def initialize(self) -> None:
-        await init_db(self.engine)
-
-    async def close(self) -> None:
-        await self.engine.dispose()
+        super().__init__(root, scenario.number)
 
     async def seed(self, facts: list[tuple[str, dict[str, object]]]) -> int:
         make_event = event_factory(self.run_id, "seed_compiled_events", self.clock, self.ids)

@@ -11,9 +11,10 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from orchestrator.api import create_app
+from orchestrator.api import advance_graph_archival_maintenance_once, create_app
 from orchestrator.config import AgentRunnerType, RunStatus, RoutineConfig
 from orchestrator.db import init_db
+from orchestrator.git import dirty_paths, resolve_main_worktree
 from orchestrator.graph_runtime import GraphController, GraphDispatchContext, GraphDispatchExecutor
 from orchestrator.runners import AgentRunner
 from orchestrator.runners.types import (
@@ -209,12 +210,20 @@ def _routine() -> RoutineConfig:
     )
 
 
-def _init_repo(path: Path) -> None:
+def _init_repo(path: Path, worktree: Path) -> None:
     path.mkdir()
     (path / "README.md").write_text("# final gate acceptance\n")
-    subprocess.run(["git", "init"], cwd=path, check=True, capture_output=True, text=True)
+    # The project-owned controller CAS lives in main; runner artifacts must not.
+    (path / ".gitignore").write_text(".orchestrator/\n")
     subprocess.run(
-        ["git", "add", "README.md"], cwd=path, check=True, capture_output=True, text=True
+        ["git", "init", "-b", "main"], cwd=path, check=True, capture_output=True, text=True
+    )
+    subprocess.run(
+        ["git", "add", "README.md", ".gitignore"],
+        cwd=path,
+        check=True,
+        capture_output=True,
+        text=True,
     )
     subprocess.run(
         [
@@ -232,6 +241,13 @@ def _init_repo(path: Path) -> None:
         capture_output=True,
         text=True,
     )
+    subprocess.run(
+        ["git", "worktree", "add", "-b", "fr14-execution", str(worktree)],
+        cwd=path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
 
 
 async def _create_service(session: AsyncSession) -> WorkflowService:
@@ -244,12 +260,13 @@ async def _create_graph_run(
     *,
     run_id: str,
     repo: Path,
+    worktree: Path,
 ) -> None:
     run = create_run_from_routine(routine, repo_name=repo.name, source_branch="main")
     run.id = run_id
     run.execution_mode = "graph"
     run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
-    run.worktree_path = str(repo)
+    run.worktree_path = str(worktree)
     run.agent_runner_type = AgentRunnerType.CODEX_SERVER
     async with session_factory() as session:
         await WorkflowService(session).create_run(run)
@@ -258,7 +275,6 @@ async def _create_graph_run(
 def _driver(
     session_factory: async_sessionmaker[AsyncSession],
     *,
-    repo: Path,
     run_id: str,
 ) -> GraphRunDriver:
     clock = FixedClock()
@@ -287,7 +303,7 @@ def _driver(
                     "verifier": VerifierAgent(),
                 }
             ),
-            worktree_path=repo,
+            worktree_path=worktree_path,
             artifact_store=artifact_store,
         )
         return controller, executor
@@ -303,8 +319,26 @@ def _driver(
 
 async def _get_json(client: AsyncClient, path: str) -> Any:
     response = await client.get(path)
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     return response.json()
+
+
+async def _get_events(client: AsyncClient, run_id: str) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    from_position = 0
+    for _ in range(10):
+        response = await client.get(
+            f"/api/runs/{run_id}/graph/events",
+            params={"payload_mode": "full", "from_position": from_position, "limit": 100},
+        )
+        assert response.status_code == 200, response.text
+        events.extend(response.json())
+        if response.headers["X-Has-More"] == "false":
+            return events
+        next_position = int(response.headers["X-Next-Position"])
+        assert next_position > from_position
+        from_position = next_position
+    pytest.fail("event pagination did not finish")
 
 
 def _run_id() -> str:
@@ -318,17 +352,31 @@ async def test_final_gate_completion_decision_and_region_readbacks(
     client, app = final_gate_app
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
     repo = tmp_path / "fr14-final-gate"
-    _init_repo(repo)
+    worktree = tmp_path / "fr14-execution"
+    _init_repo(repo, worktree)
+    assert resolve_main_worktree(worktree) == repo
+    assert worktree != repo
+    assert dirty_paths(repo) == set()
     run_id = _run_id()
     routine = _routine()
-    await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo)
+    await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo, worktree=worktree)
 
-    outcome = await _driver(session_factory, repo=repo, run_id=run_id).run(run_id)
+    outcome = await _driver(session_factory, run_id=run_id).run(run_id)
 
     assert outcome.completed is True, outcome.blocked_reason
+    assert (worktree / "docs/fr14-final-gate.txt").read_text() == "final gate acceptance\n"
+    assert not (repo / "docs/fr14-final-gate.txt").exists()
+    assert dirty_paths(repo) == set()
+    # ASGITransport does not start the lifespan worker; drain its real archival
+    # maintenance before reading the completed topology/region generation.
+    for _ in range(10):
+        if not await advance_graph_archival_maintenance_once(app):
+            break
+    else:
+        pytest.fail("archival maintenance did not finish")
     run = await _get_json(client, f"/api/runs/{run_id}")
     graph = await _get_json(client, f"/api/runs/{run_id}/graph")
-    events = await _get_json(client, f"/api/runs/{run_id}/graph/events?payload_mode=full")
+    events = await _get_events(client, run_id)
     gate = await _get_json(
         client,
         f"/api/runs/{run_id}/graph/nodes/final-gate-s-01-t-01?payload_mode=full",
@@ -364,6 +412,7 @@ async def test_final_gate_completion_decision_and_region_readbacks(
     assert run["agent_runner_type"] == "codex_server"
     assert graph["run_state"] == "completed"
     assert graph["node_states"]["final-gate-s-01-t-01"] == "completed"
+    assert graph["node_states"]["check-s-01-t-01-auto_verify-acceptance"] == "completed"
     assert scheduler["leases"] == {"active": [], "suspended": []}
     assert blockers["blockers"] == []
     region = next(

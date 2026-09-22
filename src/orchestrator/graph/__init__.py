@@ -1,6 +1,7 @@
 """Pure Pydantic execution graph models."""
 
 from orchestrator.graph.clock import FakeClock, SequentialIdGenerator
+from orchestrator.graph.command_types import Clock, IdGenerator
 from orchestrator.graph._error_rendering import safe_validation_diagnostics, safe_validation_path
 from orchestrator.graph.boundary_types import (
     BoundaryValidationError,
@@ -36,16 +37,13 @@ from orchestrator.graph.command_bindings import (
 )
 from orchestrator.graph.commands import (
     COMMAND_SPECS,
-    Clock,
-    IdGenerator,
     apply_command,
     authoritative_batch_verification_report_ids,
-    event_factory,
-    serialize_event_payload,
 )
 from orchestrator.graph.command_models import (
     AcknowledgeStartCommand,
     AgentDiedCommand,
+    CommandInvocation,
     CompleteCommand,
     EvaluateJoinCommand,
     GatekeeperVerdictCommandRow,
@@ -82,6 +80,7 @@ from orchestrator.graph.event_registry import (
     validate_emitted_event_type,
     validate_event_ownership,
 )
+from orchestrator.graph.event_emission import event_factory, serialize_event_payload
 from orchestrator.graph.compiler import compile_routine
 from orchestrator.graph.decisions import (
     BATCH_DECISION_SCHEMA_ID,
@@ -95,8 +94,11 @@ from orchestrator.graph.decisions import (
     CORRECTION_DECISION_SCHEMA_ID,
     CORRECTION_DECISION_SCHEMA_VERSION,
     DECISION_COMPILER_CONTRACT_VERSION,
+    DECISION_FAMILY_CATALOG,
     DECISION_PLAN_SCHEMA_ID,
     DECISION_PLAN_SCHEMA_VERSION,
+    DecisionFamilyContract,
+    DecisionFamilyName,
     VERIFICATION_DECISION_SCHEMA_ID,
     VERIFICATION_DECISION_SCHEMA_VERSION,
     VERIFICATION_JUDGMENT_SCHEMA_ID,
@@ -208,6 +210,20 @@ from orchestrator.graph.file_state import (
     secret_name_matches,
 )
 from orchestrator.graph.macros import (
+    AttachCheckArgs,
+    AttachVerifierArgs,
+    ConstructReliablePlanRegionArgs,
+    CreateCorrectiveRegionArgs,
+    CreateDiscoveryRegionArgs,
+    CreateEffectfulBatchArgs,
+    CreateGapPlannerArgs,
+    CreateJoinArgs,
+    CreatePlanVerificationArgs,
+    CreateSuccessorPlannerArgs,
+    CreateWorkRegionArgs,
+    RequestGateArgs,
+    RetireOrSupersedeArgs,
+    SubmitGraphPatchArgs,
     compile_reliable_plan_correction_ops,
     compile_reliable_plan_region_ops,
     expand_patch_macros,
@@ -563,6 +579,7 @@ from orchestrator.graph.projection_queries import (
     record_payloads_view,
     verifier_verdicts_view,
 )
+from orchestrator.graph.region_presentation import region_snapshot_representation
 from orchestrator.graph.payload_registry import (
     EVENT_PAYLOAD_SPECS,
     GRAPH_PROJECTION_PAYLOAD_FIELDS,
@@ -645,8 +662,11 @@ __all__ = [
     "CheckChoice",
     "CorrectionDecision",
     "DECISION_COMPILER_CONTRACT_VERSION",
+    "DECISION_FAMILY_CATALOG",
     "DECISION_PLAN_SCHEMA_ID",
     "DECISION_PLAN_SCHEMA_VERSION",
+    "DecisionFamilyContract",
+    "DecisionFamilyName",
     "DISCOVERY_BRIEF_SCHEMA_ID",
     "DISCOVERY_BRIEF_SCHEMA_VERSION",
     "DecisionApplicability",
@@ -701,6 +721,7 @@ __all__ = [
     "CleanupAppliedPayload",
     "CleanupRequestedPayload",
     "CompleteCommand",
+    "CommandInvocation",
     "CommandRejectedPayload",
     "DeadInputDetectedPayload",
     "DuplicateEventError",
@@ -899,6 +920,20 @@ __all__ = [
     "edges_view",
     "evaluate_readiness",
     "expand_patch_macros",
+    "AttachCheckArgs",
+    "AttachVerifierArgs",
+    "ConstructReliablePlanRegionArgs",
+    "CreateCorrectiveRegionArgs",
+    "CreateDiscoveryRegionArgs",
+    "CreateEffectfulBatchArgs",
+    "CreateGapPlannerArgs",
+    "CreateJoinArgs",
+    "CreatePlanVerificationArgs",
+    "CreateSuccessorPlannerArgs",
+    "CreateWorkRegionArgs",
+    "RequestGateArgs",
+    "RetireOrSupersedeArgs",
+    "SubmitGraphPatchArgs",
     "environment_failures_view",
     "failed_verification_candidate_ids_view",
     "failed_verification_results_by_record_id_view",
@@ -1070,6 +1105,7 @@ __all__ = [
     "task_candidates_view",
     "task_states_view",
     "task_region_snapshot_authority_view",
+    "region_snapshot_representation",
     "thaw_json",
     "verifier_verdicts_view",
     "validate_callback",

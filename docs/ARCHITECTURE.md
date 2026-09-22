@@ -153,10 +153,12 @@ task-world/
 │   │   │   ├── envfiles.py
 │   │   │   ├── review.py      # Review & merge workbench (13 endpoints)
 │   │   │   └── graph.py       # Graph projections and authorized artifact reads
+│   │   ├── presenters/         # API-owned bounded response presenters
+│   │   │   ├── graph.py, health_patch.py, evidence_digest.py, node_evidence.py
 │   │   └── schemas/           # Pydantic request/response models
 │   │       ├── runs.py, tasks.py, steps.py, routines.py
 │   │       ├── repos.py, clarifications.py, envfiles.py
-│   │       ├── model_profiles.py, activity.py, review.py, cost_rollup.py, base.py
+│   │       ├── model_profiles.py, activity.py, review.py, cost_rollup.py, graph.py, base.py
 │   │
 │   ├── cli/                   # Click CLI commands
 │   │   ├── main.py            # Entry point (orchestrator command)
@@ -172,6 +174,7 @@ task-world/
 │   │   ├── global_config.py   # config.json loader
 │   │   ├── loader.py          # Config loading helpers
 │   │   ├── models.py          # RoutineConfig, StepConfig, TaskConfig, NudgerConfig, etc.
+│   │   ├── path_validation.py # Pure canonical routine path-pattern validation
 │   │   └── routines/          # YAML routine loading (absorbed from routines/)
 │   │       ├── loader.py      # YAML routine parser
 │   │       ├── discovery.py   # Directory scanning
@@ -228,13 +231,35 @@ task-world/
 │   │       └── test_runner.py # TestRunner with polling and result tracking
 │   │
 │   ├── graph/                 # Pure dynamic execution graph kernel
+│   │   ├── cache_authority.py # Immutable cache policy, hashing, and matching
 │   │   ├── command_bindings.py # Opaque check-command binding resolution
-│   │   ├── commands.py        # Command applier and graph event generation
+│   │   ├── command_types.py    # Shared clock, ID-generator, and event-factory types
+│   │   ├── command_models.py   # Strict command payloads and command contexts
+│   │   ├── region_presentation.py # Shared pure task-region snapshot representation
+│   │   ├── event_emission.py   # Canonical event payload serialization and factory
+│   │   ├── recovery_policy.py   # Agent-death failure/recovery record policy
+│   │   ├── commands/           # Typed command registry and family implementations/adapters
+│   │   │   ├── records.py      # Join and final-gate evaluation plus record handlers
+│   │   │   └── final_gate_policy.py # Cohesive final-gate semantic evidence policy
+│   │   │   └── patches.py      # Patch application, authority, rejection, and event helpers
+│   │   │   └── schedule.py      # Seeding, scheduling, recovery, and repair command handlers
 │   │   ├── compiler.py        # Routine-to-graph compiler
 │   │   ├── contracts.py       # Typed node/port contract registry
-│   │   ├── decisions.py       # Canonical decision-v1 authored contracts and authority resolution
+│   │   ├── decision_contracts.py # Authored decision answer models and immutable schema identity
+│   │   ├── decision_support.py # Shared typed decision authority, evidence binding, and receipt mechanics
+│   │   ├── decisions.py       # Decision-v1 facade, family dispatch, and receipt acceptance
+│   │   ├── batch_decision.py   # Batch-decision context resolution and compilation
+│   │   ├── correction_decision.py # Correction-decision context resolution and compilation
+│   │   ├── discovery_brief.py # Discovery-brief context resolution and compilation
+│   │   ├── implementation_plan.py # Implementation-plan context resolution and compilation
+│   │   ├── verification_decision.py # Verification-decision context resolution and compilation
+│   │   ├── work_result.py       # Work-result context resolution and compilation
 │   │   ├── macros.py          # Planner-facing macro expansion to low-level patch ops
-│   │   ├── patch_validator.py # Pure graph patch validation
+│   │   ├── reliable_plan_horizon.py # Controller-owned reliable-plan horizon construction
+│   │   ├── reliable_plan_amendment.py # Controller-owned amendment and correction construction
+│   │   ├── reliable_plan_finalization.py # Controller-owned final acceptance, audit, and gate construction
+│   │   ├── patch_validator.py # Ordered structural, authority, and semantic patch-validation coordinator
+│   │   ├── reliable_plan_policy.py # Pure reliable-plan topology, amendment, correction, and finalization policy
 │   │   ├── semantic_applicability.py # Fact-backed write-worker semantic classification
 │   │   ├── projection_collections.py # FrozenMap and persistent update primitives
 │   │   ├── projection_models.py # Frozen grouped GraphProjection and canonical record ownership
@@ -243,8 +268,10 @@ task-world/
 │   │   ├── projections.py     # Event reducer and projection policy/read models
 │   │   └── scheduler.py       # Pure readiness and lease scheduling helpers
 │   │
-│   ├── graph_runtime/         # Effectful graph runtime bridge
-│   │   ├── controller.py      # Applies graph commands and appends events/outbox rows
+	│   ├── graph_runtime/         # Effectful graph runtime bridge
+	│   │   ├── check_execution.py # Disposable check workspace, dependencies, output, and cleanup
+	│   │   ├── completion.py      # Completion witness, staged-payload, finalization, and recovery owner
+	│   │   ├── controller.py      # Applies graph commands and appends events/outbox rows
 │   │   ├── dispatch.py        # Outbox-to-runner/controller execution bridge
 │   │   ├── prompts.py         # Bounded prompt packets and explicit artifact excerpts
 │   │   ├── rejection_evidence.py # Private bounded rejected-plan capture and isolated replay
@@ -252,6 +279,15 @@ task-world/
 │   │   ├── reliable_plan_qualification.py # Grant issuance, consumption, runtime binding
 │   │   ├── reliable_plan_scenarios.py # Separate legacy and joined decision-v1 qualification
 │   │   ├── joined_reliable_plan_driver.py # Disposable typed-case fixtures over GraphRunDriver
+│   │   ├── health_evidence_readers.py # Session-owned bounded health/evidence digest reads
+│   │   ├── node_detail_readers.py # Session-owned bounded node-detail summary/collection reads
+│   │   ├── archival_readers.py # Session-owned bounded archival and patch-attempt reads
+│   │   ├── file_state_readers.py # Session-owned bounded file-state and artifact authorization reads
+	│   │   ├── maintained_writers.py # Transaction-scoped event-summary and artifact-reference writers
+│   │   ├── snapshot_publication.py # Outbox-owned exact snapshot-ref publication effect
+│   │   ├── snapshot_cleanup.py # Outbox-owned snapshot and managed-ref cleanup effect
+│   │   ├── runner_recovery.py # Outbox-owned runner baseline restoration and acknowledgement effect
+│   │   ├── process_ownership.py # Process-local runner ownership, exact identity, and quiescence
 │   │   └── store.py           # Graph event store and summary read models
 │   │
 │   ├── runners/               # Agent execution: all runner types, detection, profiles
@@ -260,6 +296,7 @@ task-world/
 │   │   ├── agent_factory.py   # Registry-based agent factory; each package self-registers
 │   │   ├── agent_detector.py  # Registry-based runner detection (preferred over detector.py)
 │   │   ├── errors.py          # Runner-specific error types
+│   │   ├── graph_tool_catalog.py # Typed immutable graph-tool specifications shared by adapters
 │   │   ├── planner_tools.py   # Authorized planner-tool ordering and reliable-plan preflight
 │   │   ├── agents/            # Concrete agent implementations
 │   │   │   ├── claude_cli/    # CLIAgent + ClaudeCliQuotaAgent (subprocess)
@@ -343,8 +380,11 @@ task-world/
 │   │   │   ├── client.ts      # Core API client (runs, tasks, routines, etc.)
 │   │   │   └── reviewClient.ts # Review API client (diff, prune, conflicts, tests, merge)
 │   │   ├── components/        # React components
-│   │   │   ├── dashboard/     # Run list, filters, create modal, timeline
+│   │   │   ├── dashboard/     # Run list, filters, create modal, timeline, run board
 │   │   │   ├── detail/        # Run detail, task cards, inspector, logs
+│   │   │   │   ├── AttemptContent.tsx          # Shared attempt grades, prompts, feedback, and body content
+│   │   │   │   ├── FanOutContent.tsx            # Shared fan-out progress, child headers, and metadata
+│   │   │   │   ├── traceAccounting.ts           # Pure trace token accounting and prepared trace rows
 │   │   │   ├── guidance/      # Agent guidance panel
 │   │   │   ├── routines/      # Routine cards
 │   │   │   ├── run/           # Run control (resume dialog)
@@ -808,11 +848,16 @@ not an active agent-runner backend.
 
 ## Module Import Discipline
 
-The codebase is organized into exactly **9 canonical modules**:
+The supported application surface is organized into **10 public modules**:
 
-`api`, `cli`, `config`, `db`, `envfiles`, `git`, `runners`, `state`, `workflow`
+`api`, `cli`, `config`, `db`, `envfiles`, `git`, `graph`, `runners`, `state`, `workflow`
 
-Each canonical module exposes its public surface via its `__init__.py`. **Never reach into a module's sub-packages from outside that module.** If a symbol you need isn't exported yet, add it to the relevant `__init__.py` rather than importing from the internal sub-path.
+Each public module exposes its supported surface via its `__init__.py`. **Never
+reach into a module's sub-packages from outside that module.** If a symbol you
+need isn't exported yet, add it to the relevant `__init__.py` rather than
+importing from the internal sub-path. Direct imports from a public module's
+root implementation files are also unsupported; callers should use the public
+facade.
 
 ```python
 # ✓ correct — import from module top-level
@@ -822,9 +867,19 @@ from orchestrator.runners import CLIAgent, CodexServerAgent
 from orchestrator.runners.agents.claude_cli.agent import CLIAgent
 ```
 
-Note: importing from a root-level `.py` file within a module (e.g., `from orchestrator.config.models import NudgerConfig`) is fine — the rule only applies to sub-package directories (directories with their own `__init__.py`).
+`artifacts` and `graph_runtime` are immediate source packages with
+`__init__.py`, but they are lower-level implementation surfaces rather than
+additional public application modules. Existing callers still import some of
+their root files directly. Migrating those callers and pruning the exposed
+surface requires a separate caller inventory; they are not silently treated as
+new public facades.
 
-A pre-commit hook (`scripts/check_module_imports.py`) enforces this rule and will fail if any file imports directly from a sub-package of a module it doesn't own.
+The pre-commit hook (`scripts/check_module_imports.py`) currently enforces only
+cross-module imports that enter a sub-package directory for nine of the ten
+public modules. It does not yet cover `graph`, direct imports from root
+implementation files, or the `artifacts` and `graph_runtime` implementation
+packages. Expanding that enforcement requires the explicit caller migration
+above; new code must still follow the public-facade rule.
 
 ---
 
@@ -832,7 +887,14 @@ A pre-commit hook (`scripts/check_module_imports.py`) enforces this rule and wil
 
 ### ~~TD-01: Backward-compat Shims After Module Consolidation~~ — RESOLVED
 
-All backward-compat shim files have been removed as part of module consolidation phase 3 (commit `38102b4`). Removed: `runners/openhands.py`, `runners/openhands_docker.py`, `runners/openhands_common.py`, `runners/codex_server.py`, `runners/codex_server_common.py`, and the root-level `orchestrator/executor.py`. The parser shims (`runners/parsers/claude_parser.py`, `codex_parser.py`, `openhands_parser.py`) were also removed — parsers now live in their respective agent sub-packages (`agents/*/parser.py`) and are lazy-loaded via `runners/parsers/__init__.py`. Note: `runners/executor.py` is the real executor implementation (1600+ LOC), not a shim.
+Most backward-compat runner shim files were removed as part of module
+consolidation phase 3 (commit `38102b4`): `runners/openhands.py`,
+`runners/openhands_docker.py`, `runners/openhands_common.py`,
+`runners/codex_server.py`, and `runners/codex_server_common.py`. The root-level
+`orchestrator/executor.py` compatibility shim still exists and re-exports
+`AgentRunnerExecutor` and `SignalConsumer`; `runners/executor.py` remains the
+real executor implementation. Parser shims were removed and parsers now live
+in their respective runner packages behind the runners facade.
 
 ---
 
@@ -1137,7 +1199,7 @@ Both Codex Server agent variants (`codex_server.py` and `codex_server_remote.py`
 | Purpose | File(s) |
 |---------|---------|
 | Understand the domain | `docs/intent/03-PRD.md`, `docs/intent/10-SLICES-OVERVIEW.md` |
-| API structure | `src/orchestrator/api/app.py`, `api/routers/*.py` |
+| API structure | `src/orchestrator/api/app.py`, `api/routers/*.py`, `api/presenters/*.py` |
 | Core workflow logic | `src/orchestrator/workflow/engine.py`, `workflow/service.py` |
 | Data models | `src/orchestrator/state/models.py`, `config/models.py` |
 | Database schema | `src/orchestrator/db/models.py` |

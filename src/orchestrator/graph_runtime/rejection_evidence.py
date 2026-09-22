@@ -48,7 +48,7 @@ from orchestrator.runners import SubmissionRejectionCategory, SubmissionRejectio
 REJECTION_EVIDENCE_MEDIA_TYPE = "application/vnd.orchestrator.rejection-evidence+json"
 MAX_REJECTION_EVIDENCE_BYTES = 512 * 1024
 MAX_REJECTION_PREFIX_EVENTS = 4_096
-MAX_SOURCE_BOUNDARY_BYTES = 2 * 1024 * 1024
+MAX_SOURCE_BOUNDARY_BYTES = 4 * 1024 * 1024
 _GRAPH_PREFIX_BYTES = 384 * 1024
 _REQUEST_RESPONSE_BYTES = 96 * 1024
 _GRAPH_READ_BATCH = 32

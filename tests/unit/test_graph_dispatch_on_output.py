@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
 import sqlite3
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.config.enums import AgentRunnerType
+from orchestrator.db import create_engine, create_session_factory
 from orchestrator.graph import (
     apply_command,
     Actor,
@@ -32,9 +34,12 @@ from orchestrator.graph import (
 )
 from orchestrator.git import snapshot
 from orchestrator.graph_runtime import (
+    CheckWorkspaceExecutionRequest,
     GraphDispatchContext,
     GraphDispatchExecutor,
+    GraphController,
     StaticGraphAgentFactory,
+    execute_check_workspace,
 )
 from orchestrator.graph_runtime.dispatch import (
     DEFAULT_GAP_PLANNER_RUNTIME_DEATH_MAX_ATTEMPTS,
@@ -67,6 +72,8 @@ from orchestrator.runners import (
     build_codex_server_prompt,
     build_dynamic_tool_specs,
     CodexServerAgent,
+    SubmissionAcknowledgement,
+    SubmissionRejectedError,
     validate_reliable_plan_tool_specs,
 )
 from orchestrator.runners.graph_tool_routing import normalize_patch_payload
@@ -108,6 +115,31 @@ def _context(
         graph_projection=graph_projection or _project(graph_events or []),
         graph_events=graph_events or [],
     )
+
+
+def _real_dispatch_executor(
+    executor_type: type[GraphDispatchExecutor] = GraphDispatchExecutor,
+    *,
+    running_executions: dict[str, asyncio.Task[None]] | None = None,
+) -> GraphDispatchExecutor:
+    engine = create_engine()
+    session_factory = create_session_factory(engine)
+    controller = GraphController(
+        session_factory,
+        FakeClock(),
+        SequentialIdGenerator(),
+        auto_dispatch=False,
+    )
+    executor = executor_type(
+        session_factory,
+        controller,
+        StaticGraphAgentFactory(AgentRunnerType.CODEX_SERVER),
+        worktree_path="/tmp/worktree",
+        artifact_store=FilesystemArtifactStore(Path("/tmp/test-graph-artifacts")),
+        running_executions=running_executions,
+    )
+    executor._test_engine = engine
+    return executor
 
 
 def _event(event_type: str, payload: dict[str, Any], position: int = -1) -> EventEnvelope:
@@ -1041,14 +1073,26 @@ class RecordingExecutor(GraphDispatchExecutor):
         on_agent_output: Any = None,
         graph_patch_feedback: str = "graph patch accepted",
         agent_factory: Any = None,
+        running_executions: dict[str, asyncio.Task[None]] | None = None,
     ) -> None:
+        self._test_engine = create_engine()
+        session_factory = create_session_factory(self._test_engine)
+        controller = GraphController(
+            session_factory,
+            FakeClock(),
+            SequentialIdGenerator(),
+            auto_dispatch=False,
+        )
         super().__init__(
-            cast(async_sessionmaker[AsyncSession], object()),
-            cast(Any, object()),
-            cast(Any, agent_factory if agent_factory is not None else object()),
+            session_factory,
+            controller,
+            agent_factory
+            if agent_factory is not None
+            else StaticGraphAgentFactory(AgentRunnerType.CODEX_SERVER),
             worktree_path="/tmp/worktree",
             artifact_store=FilesystemArtifactStore(Path("/tmp/test-graph-artifacts")),
             on_agent_output=on_agent_output,
+            running_executions=running_executions,
         )
         self.started: list[GraphDispatchContext] = []
         self.submitted: list[GraphDispatchContext] = []
@@ -1060,6 +1104,8 @@ class RecordingExecutor(GraphDispatchExecutor):
         self.failures: list[str] = []
         self.graph_patch_feedback = graph_patch_feedback
         self.dispatch_context: GraphDispatchContext | None = None
+        self._general_submission_override = self._record_submission_override
+        self._managed_execution_override = False
 
     async def _build_dispatch_context(self, item: Any) -> GraphDispatchContext:
         if self.dispatch_context is None:
@@ -1072,11 +1118,21 @@ class RecordingExecutor(GraphDispatchExecutor):
     async def _record_start_heartbeat(self, context: GraphDispatchContext) -> None:
         self.heartbeats.append(context)
 
-    async def _submit_callback(
+    async def _record_runner_baseline(self, context: GraphDispatchContext, baseline: Any) -> None:
+        del context, baseline
+
+    async def _ensure_submission_gate_baseline(
+        self, context: GraphDispatchContext, boundary: Any
+    ) -> None:
+        del context, boundary
+
+    async def _record_submission_override(
         self,
         context: GraphDispatchContext,
         grades: list[tuple[str, str, str | None]],
+        output_records: list[dict[str, object]] | None,
     ) -> None:
+        del grades, output_records
         self.submitted.append(context)
 
     async def _submit_graph_patch_callback(
@@ -1116,6 +1172,7 @@ class GraphMcpUrlCapturingAgent(OutputAgent):
         super().__init__([])
         self._registry = registry
         self._captured_tokens = captured_tokens
+        self.submit_callback: SubmitCallback | None = None
 
     async def execute(
         self,
@@ -1146,11 +1203,104 @@ class GraphMcpUrlCapturingAgent(OutputAgent):
         return ExecutionResult(success=True)
 
 
+class CallbackCapturingGraphMcpAgent(GraphMcpUrlCapturingAgent):
+    """Keeps runner callbacks long enough to exercise late-delivery guards."""
+
+    def __init__(
+        self,
+        registry: GraphMcpExecutionRegistry,
+        captured_tokens: list[str],
+        *,
+        submit_patch: bool,
+    ) -> None:
+        super().__init__(registry, captured_tokens)
+        self._submit_patch = submit_patch
+        self.submit_callback: SubmitCallback | None = None
+        self.patch_callback: Callable[[dict[str, Any]], Awaitable[str]] | None = None
+        self.acknowledgements: list[Any] = []
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        assert context.graph_mcp_url is not None
+        token = context.graph_mcp_url.removeprefix("http://test-base:9000/mcp-graph/").removesuffix(
+            "/sse"
+        )
+        self._captured_tokens.append(token)
+        assert self._registry.get(token) is not None
+        self.submit_callback = on_submit
+        self.patch_callback = context.graph_patch_callback
+        if self._submit_patch:
+            assert self.patch_callback is not None
+            await self.patch_callback(
+                {"patch_id": f"patch-{context.execution_id}", "base_graph_position": 3, "ops": []}
+            )
+        self.acknowledgements.append(await on_submit())
+        return ExecutionResult(success=True)
+
+
+class CancellingGraphMcpAgent(OutputAgent):
+    def __init__(self, registry: GraphMcpExecutionRegistry, started: asyncio.Event) -> None:
+        super().__init__([])
+        self._registry = registry
+        self._started = started
+        self.submit_callback: SubmitCallback | None = None
+        self.token: str | None = None
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        assert context.graph_mcp_url is not None
+        token = context.graph_mcp_url.removeprefix("http://test-base:9000/mcp-graph/").removesuffix(
+            "/sse"
+        )
+        assert self._registry.get(token) is not None
+        self.token = token
+        self.submit_callback = on_submit
+        self._started.set()
+        await asyncio.Event().wait()
+        raise AssertionError("cancelled runner unexpectedly returned")
+
+
 class RecordingExecutorWithGraphMcp(RecordingExecutor):
     def __init__(self, registry: GraphMcpExecutionRegistry) -> None:
         super().__init__()
         self._graph_mcp_registry = registry
         self._base_url = "http://test-base:9000"
+
+
+class RejectionIsolatingExecutor(RecordingExecutorWithGraphMcp):
+    async def _record_submission_override(
+        self,
+        context: GraphDispatchContext,
+        grades: list[tuple[str, str, str | None]],
+        output_records: list[dict[str, object]] | None,
+    ) -> None:
+        del grades, output_records
+        if context.execution_id == "exec-rejected":
+            raise SubmissionRejectedError(
+                SubmissionAcknowledgement(
+                    disposition="rejected",
+                    message="rejected only for this execution",
+                    execution_id=context.execution_id,
+                    rejection_category="submission_format_rejected",
+                )
+            )
+        self.submitted.append(context)
 
 
 class _NeverFinishingCodexTransport:
@@ -1263,6 +1413,108 @@ async def test_graph_mcp_route_mounted_during_execute_and_unmounted_after() -> N
 
 
 @pytest.mark.asyncio
+async def test_per_execution_sessions_isolate_flags_mcp_routes_and_acknowledgements() -> None:
+    registry = GraphMcpExecutionRegistry()
+    executor = RecordingExecutorWithGraphMcp(registry)
+    first_context = _context(node_id="planner-first", node_kind="planner", node_role="planner")
+    rejected_context = replace(
+        _context(node_id="planner-rejected", node_kind="planner", node_role="planner"),
+        execution_id="exec-rejected",
+    )
+    second_context = replace(
+        _context(node_id="planner-second", node_kind="planner", node_role="planner"),
+        execution_id="exec-second",
+    )
+    tokens: list[str] = []
+    first = CallbackCapturingGraphMcpAgent(registry, tokens, submit_patch=True)
+    rejected = CallbackCapturingGraphMcpAgent(registry, tokens, submit_patch=False)
+    second = CallbackCapturingGraphMcpAgent(registry, tokens, submit_patch=True)
+
+    await executor._run_agent(first_context, first)
+    await executor._run_agent(rejected_context, rejected)
+    await executor._run_agent(second_context, second)
+
+    assert executor.submitted == [first_context, second_context]
+    assert executor.failures == [
+        "planner nodes must call submit_graph_patch before submit; "
+        "submit an accepted graph patch first"
+    ]
+    assert [ack.execution_id for ack in [*first.acknowledgements, *second.acknowledgements]] == [
+        "exec-1",
+        "exec-second",
+    ]
+    assert len(tokens) == 3
+    assert len(set(tokens)) == 3
+    assert all(registry.get(token) is None for token in tokens)
+
+
+@pytest.mark.asyncio
+async def test_per_execution_sessions_do_not_share_submission_rejection_state() -> None:
+    registry = GraphMcpExecutionRegistry()
+    executor = RejectionIsolatingExecutor(registry)
+    rejected_context = replace(
+        _context(node_id="planner-rejection", node_kind="planner", node_role="planner"),
+        execution_id="exec-rejected",
+    )
+    accepted_context = replace(
+        _context(node_id="planner-accepted", node_kind="planner", node_role="planner"),
+        execution_id="exec-accepted",
+    )
+    tokens: list[str] = []
+    rejected = CallbackCapturingGraphMcpAgent(registry, tokens, submit_patch=True)
+    accepted = CallbackCapturingGraphMcpAgent(registry, tokens, submit_patch=True)
+
+    await executor._run_agent(rejected_context, rejected)
+    await executor._run_agent(accepted_context, accepted)
+
+    assert executor.submitted == [accepted_context]
+    assert accepted.acknowledgements[0].execution_id == "exec-accepted"
+    assert len(tokens) == 2
+    assert all(registry.get(token) is None for token in tokens)
+
+
+@pytest.mark.asyncio
+async def test_late_callbacks_are_rejected_and_mcp_is_cleaned_after_normal_exit() -> None:
+    registry = GraphMcpExecutionRegistry()
+    executor = RecordingExecutorWithGraphMcp(registry)
+    tokens: list[str] = []
+    agent = CallbackCapturingGraphMcpAgent(registry, tokens, submit_patch=True)
+
+    await executor._run_agent(
+        _context(node_id="planner-late", node_kind="planner", node_role="planner"), agent
+    )
+
+    assert agent.submit_callback is not None
+    assert agent.patch_callback is not None
+    with pytest.raises(ValueError, match="execution callback rejected"):
+        await agent.submit_callback()
+    with pytest.raises(ValueError, match="execution callback rejected"):
+        await agent.patch_callback({"patch_id": "late", "base_graph_position": 3, "ops": []})
+    assert registry.get(tokens[0]) is None
+
+
+@pytest.mark.asyncio
+async def test_late_callbacks_are_rejected_and_mcp_is_cleaned_after_cancellation() -> None:
+    registry = GraphMcpExecutionRegistry()
+    executor = RecordingExecutorWithGraphMcp(registry)
+    started = asyncio.Event()
+    agent = CancellingGraphMcpAgent(registry, started)
+    context = _context(node_id="planner-cancel", node_kind="planner", node_role="planner")
+
+    task = asyncio.create_task(executor._run_agent(context, agent))
+    await asyncio.wait_for(started.wait(), timeout=1)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert agent.submit_callback is not None
+    with pytest.raises(ValueError, match="execution callback rejected"):
+        await agent.submit_callback()
+    assert agent.token is not None
+    assert registry.get(agent.token) is None
+
+
+@pytest.mark.asyncio
 async def test_verifier_node_gets_graph_mcp_route_too() -> None:
     registry = GraphMcpExecutionRegistry()
     context = _context(node_id="verifier-1", node_kind="verifier", node_role="verifier")
@@ -1319,6 +1571,7 @@ class GraphMcpRaisingAgent(OutputAgent):
         )
         self._captured_tokens.append(token)
         assert self._registry.get(token) is not None, "route must be mounted during execute()"
+        self.submit_callback = on_submit
         raise RuntimeError("simulated runner crash")
 
 
@@ -1334,6 +1587,9 @@ async def test_graph_mcp_route_unmounted_when_runner_execute_raises() -> None:
 
     assert len(captured_tokens) == 1
     assert registry.get(captured_tokens[0]) is None, "route must be unmounted after a crash"
+    assert agent.submit_callback is not None
+    with pytest.raises(ValueError, match="execution callback rejected"):
+        await agent.submit_callback()
     assert executor.failures == ["simulated runner crash"]
 
 
@@ -1394,14 +1650,7 @@ async def test_wait_for_all_timeout_returns_without_cancelling_active_task() -> 
 
     task = asyncio.create_task(_blocked())
     running = {"exec-active": task}
-    executor = GraphDispatchExecutor(
-        cast(async_sessionmaker[AsyncSession], object()),
-        cast(Any, object()),
-        cast(Any, object()),
-        worktree_path="/tmp/worktree",
-        artifact_store=FilesystemArtifactStore(Path("/tmp/test-graph-artifacts")),
-        running_executions=running,
-    )
+    executor = _real_dispatch_executor(running_executions=running)
 
     await executor.wait_for_all(timeout_seconds=0.0, active_execution_ids={"exec-active"})
 
@@ -1489,6 +1738,8 @@ async def test_serialized_worktree_execution_prevents_concurrent_baseline_overla
         executor._run_agent_serialized(first, BlockingSubmitAgent(started, release))
     )
     while started != ["worker-1"]:
+        if first_task.done():
+            await first_task
         await asyncio.sleep(0)
     second_task = asyncio.create_task(
         executor._run_agent_serialized(second, RecordingSubmitAgent(started))
@@ -1497,7 +1748,9 @@ async def test_serialized_worktree_execution_prevents_concurrent_baseline_overla
 
     assert started == ["worker-1"]
     release.set()
-    await asyncio.gather(first_task, second_task)
+    done, pending = await asyncio.wait({first_task, second_task}, timeout=5)
+    assert not pending
+    await asyncio.gather(*done)
 
     assert started == ["worker-1", "worker-2"]
 
@@ -1732,13 +1985,7 @@ async def test_gap_planner_no_op_graph_patch_callback_allows_submit() -> None:
 
 @pytest.mark.asyncio
 async def test_graph_patch_callback_rejects_unauthorized_node_contracts() -> None:
-    executor = GraphDispatchExecutor(
-        cast(async_sessionmaker[AsyncSession], object()),
-        cast(Any, object()),
-        cast(Any, object()),
-        worktree_path="/tmp/worktree",
-        artifact_store=FilesystemArtifactStore(Path("/tmp/test-graph-artifacts")),
-    )
+    executor = _real_dispatch_executor()
 
     for context in (
         _context(node_id="worker-1", node_kind="worker", node_role="builder"),
@@ -1993,13 +2240,7 @@ async def test_graph_patch_callback_returns_all_safe_diagnostics_beyond_durable_
                 ]
             )
 
-    executor = _FeedbackExecutor(
-        cast(async_sessionmaker[AsyncSession], object()),
-        cast(Any, object()),
-        cast(Any, object()),
-        worktree_path="/tmp/worktree",
-        artifact_store=FilesystemArtifactStore(Path("/tmp/test-graph-artifacts")),
-    )
+    executor = _real_dispatch_executor(_FeedbackExecutor)
     feedback = await executor._submit_graph_patch_callback(
         _context(node_id="planner-1", node_kind="planner", node_role="planner"),
         {
@@ -2054,13 +2295,7 @@ async def test_graph_patch_callback_surfaces_same_durable_typed_edge_diagnostics
                 ]
             )
 
-    executor = _FeedbackExecutor(
-        cast(async_sessionmaker[AsyncSession], object()),
-        cast(Any, object()),
-        cast(Any, object()),
-        worktree_path="/tmp/worktree",
-        artifact_store=FilesystemArtifactStore(Path("/tmp/test-graph-artifacts")),
-    )
+    executor = _real_dispatch_executor(_FeedbackExecutor)
     feedback = await executor._submit_graph_patch_callback(
         _context(node_id="planner-1", node_kind="planner", node_role="planner"),
         {
@@ -3308,6 +3543,60 @@ async def test_execute_check_command_provisions_node_dependencies_for_snapshot(
 
 
 @pytest.mark.asyncio
+async def test_check_workspace_cancellation_drains_process_and_cleans_snapshot(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init"], cwd=repo, capture_output=True, text=True, check=True)
+    (repo / "candidate.txt").write_text("snapshot-value", encoding="utf-8")
+    subprocess.run(["git", "add", "candidate.txt"], cwd=repo, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "user.name=Test User",
+            "commit",
+            "-m",
+            "candidate",
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    captured = snapshot(repo, "candidate snapshot")
+    request = CheckWorkspaceExecutionRequest(
+        source_worktree_path=str(repo),
+        invocation="sleep 60",
+        command_text="sleep 60",
+        shell=True,
+        timeout_seconds=120,
+        snapshot_id=captured.id,
+        snapshot_ref=captured.ref,
+    )
+
+    task = asyncio.create_task(
+        execute_check_workspace(request, FilesystemArtifactStore(tmp_path / "artifacts"))
+    )
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    worktrees = subprocess.run(
+        ["git", "worktree", "list", "--porcelain"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert "orchestrator-check-snapshot-" not in worktrees
+
+
+@pytest.mark.asyncio
 async def test_execute_check_command_records_real_process_failure(tmp_path: Path) -> None:
     context = _context(
         node_id="check-1",
@@ -4140,6 +4429,9 @@ class LockedOnceController:
         self.calls = 0
         self._fail_times = fail_times
 
+    async def read_projection(self, _run_id: str) -> GraphProjection:
+        return initial_projection()
+
     async def handle_command(
         self,
         run_id: str,
@@ -4161,6 +4453,9 @@ class AlwaysNonLockedErrorController:
 
     def __init__(self) -> None:
         self.calls = 0
+
+    async def read_projection(self, _run_id: str) -> GraphProjection:
+        return initial_projection()
 
     async def handle_command(
         self,

@@ -311,6 +311,7 @@ async def test_shared_graph_mcp_registers_and_routes_reliable_macros() -> None:
                 }
             ],
             "rubric": ["REQ-3 is satisfied"],
+            "rationale_record_id": None,
         },
     )
     assert calls == [

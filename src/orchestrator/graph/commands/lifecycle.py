@@ -1,19 +1,13 @@
-"""Lifecycle and run-state command handlers."""
+"""Lifecycle and run-state command implementations."""
 
-from collections.abc import Callable
+from datetime import timedelta
 from typing import Any
 
-from orchestrator.graph._commands import (
-    Clock,
-    EventEnvelope,
-    GraphProjection,
-    IdGenerator,
-    apply_lifecycle_command,
-    apply_record_heartbeat,
-)
+from orchestrator.graph.command_types import Clock, EventFactory, IdGenerator
 from orchestrator.graph.command_models import (
     AcceptRunCommand,
     CancelCommand,
+    CommandInvocation,
     CompleteCommand,
     FailCommand,
     GraphCommandContext,
@@ -22,8 +16,282 @@ from orchestrator.graph.command_models import (
     ResumeCommand,
     StartCommand,
 )
+from orchestrator.graph.event_emission import command_rejected, typed_lease_event_payload
+from orchestrator.graph.models import CompletionDecisionRecord, EventEnvelope
+from orchestrator.graph.projection_models import GraphProjection
+from orchestrator.graph.projections import final_invariant_blockers_for_events
+from orchestrator.graph.projection_queries import (
+    completion_decision_passed,
+    execution_attempts_view,
+    leases_view,
+    node_states_view,
+    run_state as query_run_state,
+)
 
-EventFactory = Callable[[str, dict[str, Any]], EventEnvelope]
+
+RUN_LIFECYCLE_TRANSITIONS: dict[str, dict[str, str]] = {
+    "accept_run": {"draft": "queued"},
+    "start": {"queued": "active"},
+    "pause": {"active": "pausing", "pausing": "paused"},
+    # failed -> resuming is the operator reopen edge: it is only legal for a
+    # human/operator actor (enforced in _apply_lifecycle_command), so a driver
+    # or agent cannot silently un-fail a run. Added after the W2/W4
+    # recovery_planner_no_successor false positives (2026-07-04) left runs
+    # terminally failed with no kernel-legal recovery path.
+    "resume": {"paused": "resuming", "resuming": "active", "failed": "resuming"},
+    "cancel": {"active": "cancelling", "paused": "cancelling", "cancelling": "cancelled"},
+    "complete": {"active": "completed"},
+}
+REOPEN_ACTOR_ROLES = {"human", "operator"}
+TERMINAL_RUN_STATES = {"cancelled", "completed", "failed"}
+DEFAULT_OVERSIGHT_MAX_ATTEMPTS = 3
+NONTERMINAL_RUN_STATES = {
+    "draft",
+    "queued",
+    "active",
+    "pausing",
+    "paused",
+    "resuming",
+    "cancelling",
+}
+
+
+def _lifecycle_event(
+    make_event: EventFactory,
+    command_type: str,
+    from_state: str,
+    to_state: str,
+    trigger: Any,
+) -> EventEnvelope:
+    return make_event(
+        "run_lifecycle_changed",
+        {
+            "command_type": command_type,
+            "from_state": from_state,
+            "to_state": to_state,
+            "trigger": trigger,
+        },
+    )
+
+
+def _apply_lifecycle_command(
+    projection: GraphProjection,
+    events: list[EventEnvelope],
+    command_type: str,
+    payload: AcceptRunCommand
+    | StartCommand
+    | PauseCommand
+    | ResumeCommand
+    | CancelCommand
+    | CompleteCommand
+    | FailCommand,
+    context: GraphCommandContext,
+    make_event: EventFactory,
+    id_gen: IdGenerator,
+) -> list[EventEnvelope]:
+    current_state = query_run_state(projection) or "draft"
+    if command_type == "fail":
+        if current_state in NONTERMINAL_RUN_STATES:
+            return [
+                _lifecycle_event(
+                    make_event,
+                    command_type,
+                    current_state,
+                    "failed",
+                    payload.reason
+                    if isinstance(payload, FailCommand)
+                    else "unrecoverable_controller_error",
+                )
+            ]
+        return [command_rejected(make_event, command_type, f"terminal run: {current_state}")]
+
+    next_state = RUN_LIFECYCLE_TRANSITIONS[command_type].get(current_state)
+    if next_state is None:
+        reason = (
+            f"terminal run: {current_state}"
+            if current_state in TERMINAL_RUN_STATES
+            else f"illegal transition from {current_state}"
+        )
+        return [command_rejected(make_event, command_type, reason)]
+    if command_type == "resume" and current_state == "failed":
+        actor_role = context.actor.role if context.actor is not None else None
+        if actor_role not in REOPEN_ACTOR_ROLES:
+            return [
+                command_rejected(
+                    make_event,
+                    command_type,
+                    "reopen from failed requires an operator: "
+                    f"actor_role must be one of {sorted(REOPEN_ACTOR_ROLES)}",
+                )
+            ]
+    if command_type == "complete":
+        if any(
+            attempt.state == "recovery_requested"
+            for attempt in execution_attempts_view(projection).values()
+        ):
+            return [command_rejected(make_event, command_type, "runner recovery remains pending")]
+        blockers = final_invariant_blockers_for_events(events, projection)
+        if blockers:
+            return [
+                make_event(
+                    "command_rejected",
+                    {
+                        "command_type": command_type,
+                        "reason": "final invariant blockers remain",
+                        "blockers": blockers,
+                    },
+                )
+            ]
+    trigger = (
+        payload.trigger
+        if not isinstance(payload, FailCommand) and payload.trigger is not None
+        else f"{command_type}_command_accepted"
+    )
+    output: list[EventEnvelope] = []
+    if command_type == "complete" and not _has_passed_completion_decision(projection):
+        if not isinstance(payload, CompleteCommand):
+            raise TypeError("complete command requires CompleteCommand")
+        output.append(_lifecycle_completion_decision_event(payload, make_event, id_gen))
+    output.append(
+        _lifecycle_event(
+            make_event,
+            command_type,
+            current_state,
+            next_state,
+            trigger,
+        )
+    )
+    if command_type == "cancel":
+        output.extend(_cancel_active_lease_events(projection, make_event, trigger))
+    return output
+
+
+def _has_passed_completion_decision(projection: GraphProjection) -> bool:
+    return completion_decision_passed(projection)
+
+
+def _lifecycle_completion_decision_event(
+    payload: CompleteCommand,
+    make_event: EventFactory,
+    id_gen: IdGenerator,
+) -> EventEnvelope:
+    record_id = payload.completion_decision_record_id or id_gen.next_id("completion-decision")
+    producer_node_id = payload.node_id or "run_lifecycle"
+    record = CompletionDecisionRecord.model_validate(
+        {
+            "record_id": record_id,
+            "record_kind": "output",
+            "record_type": "completion_decision",
+            "producer_node_id": producer_node_id,
+            "port": "completion_decision",
+            "schema": "CompletionDecision",
+            "value": {"status": "passed", "blockers": []},
+            "provenance": {"source": "lifecycle_complete"},
+        }
+    )
+    return make_event(
+        "output_record_accepted",
+        record.model_dump(mode="json"),
+    )
+
+
+def _apply_record_heartbeat(
+    projection: GraphProjection,
+    payload: RecordHeartbeatCommand,
+    clock: Clock,
+    make_event: EventFactory,
+) -> list[EventEnvelope]:
+    lease_id = payload.lease_id
+    lease = leases_view(projection).get(lease_id)
+    if lease is None:
+        return [command_rejected(make_event, "record_heartbeat", f"unknown lease: {lease_id}")]
+    if query_run_state(projection) != "active":
+        return [command_rejected(make_event, "record_heartbeat", "run_not_active")]
+    if lease.state != "active":
+        return [
+            command_rejected(
+                make_event,
+                "record_heartbeat",
+                f"lease_not_active:{lease.state}",
+            )
+        ]
+
+    node_id = lease.node_id
+    if payload.node_id is not None and payload.node_id != node_id:
+        return [command_rejected(make_event, "record_heartbeat", "node_id_mismatch")]
+    if not isinstance(node_id, str):
+        return [command_rejected(make_event, "record_heartbeat", "lease_missing_node_id")]
+
+    expected_generation = payload.generation
+    lease_generation = lease.generation
+    if (
+        expected_generation is not None
+        and isinstance(lease_generation, int)
+        and expected_generation != lease_generation
+    ):
+        return [command_rejected(make_event, "record_heartbeat", "lease_generation_mismatch")]
+
+    ttl_seconds = payload.ttl_seconds
+    expires_at = (clock.now() + timedelta(seconds=ttl_seconds)).isoformat()
+    heartbeat_payload: dict[str, Any] = {
+        "lease_id": lease_id,
+        "node_id": node_id,
+        "observed_at": clock.now().isoformat(),
+        "expires_at": expires_at,
+    }
+    if isinstance(lease_generation, int) and not isinstance(lease_generation, bool):
+        heartbeat_payload["generation"] = lease_generation
+    execution_id = lease.execution_id
+    if isinstance(execution_id, str):
+        heartbeat_payload["execution_id"] = execution_id
+    return [
+        make_event("heartbeat_recorded", heartbeat_payload),
+        make_event("lease_renewed", typed_lease_event_payload("lease_renewed", heartbeat_payload)),
+    ]
+
+
+def _cancel_active_lease_events(
+    projection: GraphProjection,
+    make_event: EventFactory,
+    trigger: Any,
+) -> list[EventEnvelope]:
+    output: list[EventEnvelope] = []
+    for lease_id, lease in sorted(leases_view(projection).items()):
+        if lease.state not in {"active", "suspended"}:
+            continue
+        node_id = lease.node_id
+        if not isinstance(node_id, str):
+            continue
+        revoke_payload: dict[str, Any] = {
+            "node_id": node_id,
+            "lease_id": lease_id,
+            "trigger": trigger,
+            "reason": "run_cancelled",
+        }
+        generation = lease.generation
+        if isinstance(generation, int) and not isinstance(generation, bool):
+            revoke_payload["generation"] = generation
+        execution_id = lease.execution_id
+        if isinstance(execution_id, str):
+            revoke_payload["execution_id"] = execution_id
+        output.append(
+            make_event("lease_revoked", typed_lease_event_payload("lease_revoked", revoke_payload))
+        )
+
+        node_state = node_states_view(projection).get(node_id)
+        if node_state not in {"completed", "failed", "cancelled", "retired"}:
+            output.append(
+                make_event(
+                    "node_state_changed",
+                    {
+                        "node_id": node_id,
+                        "new_state": "cancelled",
+                        "trigger": "run_cancelled",
+                        "reason": "run_cancelled",
+                    },
+                )
+            )
+    return output
 
 
 def _handle_lifecycle(
@@ -41,124 +309,134 @@ def _handle_lifecycle(
     make_event: EventFactory,
     id_gen: IdGenerator,
 ) -> list[EventEnvelope]:
-    return apply_lifecycle_command(
+    return _apply_lifecycle_command(
         projection, events, command_type, payload, context, make_event, id_gen
     )
 
 
 def handle_accept_run(
-    projection: GraphProjection,
-    events: list[EventEnvelope],
-    command_type: str,
+    invocation: CommandInvocation,
     payload: AcceptRunCommand,
-    context: GraphCommandContext,
-    make_event: EventFactory,
-    clock: Clock,
-    id_gen: IdGenerator,
 ) -> list[EventEnvelope]:
-    del clock
-    return _handle_lifecycle(projection, events, command_type, payload, context, make_event, id_gen)
+    return _handle_lifecycle(
+        invocation.projection,
+        invocation.events,
+        invocation.command_type,
+        payload,
+        invocation.context,
+        invocation.make_event,
+        invocation.id_gen,
+    )
 
 
 def handle_start(
-    projection: GraphProjection,
-    events: list[EventEnvelope],
-    command_type: str,
+    invocation: CommandInvocation,
     payload: StartCommand,
-    context: GraphCommandContext,
-    make_event: EventFactory,
-    clock: Clock,
-    id_gen: IdGenerator,
 ) -> list[EventEnvelope]:
-    del clock
-    return _handle_lifecycle(projection, events, command_type, payload, context, make_event, id_gen)
+    return _handle_lifecycle(
+        invocation.projection,
+        invocation.events,
+        invocation.command_type,
+        payload,
+        invocation.context,
+        invocation.make_event,
+        invocation.id_gen,
+    )
 
 
 def handle_pause(
-    projection: GraphProjection,
-    events: list[EventEnvelope],
-    command_type: str,
+    invocation: CommandInvocation,
     payload: PauseCommand,
-    context: GraphCommandContext,
-    make_event: EventFactory,
-    clock: Clock,
-    id_gen: IdGenerator,
 ) -> list[EventEnvelope]:
-    del clock
-    return _handle_lifecycle(projection, events, command_type, payload, context, make_event, id_gen)
+    return _handle_lifecycle(
+        invocation.projection,
+        invocation.events,
+        invocation.command_type,
+        payload,
+        invocation.context,
+        invocation.make_event,
+        invocation.id_gen,
+    )
 
 
 def handle_resume(
-    projection: GraphProjection,
-    events: list[EventEnvelope],
-    command_type: str,
+    invocation: CommandInvocation,
     payload: ResumeCommand,
-    context: GraphCommandContext,
-    make_event: EventFactory,
-    clock: Clock,
-    id_gen: IdGenerator,
 ) -> list[EventEnvelope]:
-    del clock
-    return _handle_lifecycle(projection, events, command_type, payload, context, make_event, id_gen)
+    return _handle_lifecycle(
+        invocation.projection,
+        invocation.events,
+        invocation.command_type,
+        payload,
+        invocation.context,
+        invocation.make_event,
+        invocation.id_gen,
+    )
 
 
 def handle_cancel(
-    projection: GraphProjection,
-    events: list[EventEnvelope],
-    command_type: str,
+    invocation: CommandInvocation,
     payload: CancelCommand,
-    context: GraphCommandContext,
-    make_event: EventFactory,
-    clock: Clock,
-    id_gen: IdGenerator,
 ) -> list[EventEnvelope]:
-    del clock
-    return _handle_lifecycle(projection, events, command_type, payload, context, make_event, id_gen)
+    return _handle_lifecycle(
+        invocation.projection,
+        invocation.events,
+        invocation.command_type,
+        payload,
+        invocation.context,
+        invocation.make_event,
+        invocation.id_gen,
+    )
 
 
 def handle_complete(
-    projection: GraphProjection,
-    events: list[EventEnvelope],
-    command_type: str,
+    invocation: CommandInvocation,
     payload: CompleteCommand,
-    context: GraphCommandContext,
-    make_event: EventFactory,
-    clock: Clock,
-    id_gen: IdGenerator,
 ) -> list[EventEnvelope]:
-    del clock
-    return _handle_lifecycle(projection, events, command_type, payload, context, make_event, id_gen)
+    return _handle_lifecycle(
+        invocation.projection,
+        invocation.events,
+        invocation.command_type,
+        payload,
+        invocation.context,
+        invocation.make_event,
+        invocation.id_gen,
+    )
 
 
 def handle_fail(
-    projection: GraphProjection,
-    events: list[EventEnvelope],
-    command_type: str,
+    invocation: CommandInvocation,
     payload: FailCommand,
-    context: GraphCommandContext,
-    make_event: EventFactory,
-    clock: Clock,
-    id_gen: IdGenerator,
 ) -> list[EventEnvelope]:
-    del clock
-    return _handle_lifecycle(projection, events, command_type, payload, context, make_event, id_gen)
+    return _handle_lifecycle(
+        invocation.projection,
+        invocation.events,
+        invocation.command_type,
+        payload,
+        invocation.context,
+        invocation.make_event,
+        invocation.id_gen,
+    )
 
 
 def handle_record_heartbeat(
-    projection: GraphProjection,
-    events: list[EventEnvelope],
-    command_type: str,
+    invocation: CommandInvocation,
     payload: RecordHeartbeatCommand,
-    context: GraphCommandContext,
-    make_event: EventFactory,
-    clock: Clock,
-    id_gen: IdGenerator,
 ) -> list[EventEnvelope]:
-    del events, command_type, context, id_gen
-    return apply_record_heartbeat(projection, payload, clock, make_event)
+    return _apply_record_heartbeat(
+        invocation.projection,
+        payload,
+        invocation.clock,
+        invocation.make_event,
+    )
 
 
 __all__ = [
+    "DEFAULT_OVERSIGHT_MAX_ATTEMPTS",
+    "NONTERMINAL_RUN_STATES",
+    "REOPEN_ACTOR_ROLES",
+    "RUN_LIFECYCLE_TRANSITIONS",
+    "TERMINAL_RUN_STATES",
     "handle_accept_run",
     "handle_cancel",
     "handle_complete",

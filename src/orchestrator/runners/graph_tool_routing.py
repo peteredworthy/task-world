@@ -14,6 +14,11 @@ from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 from orchestrator.config.enums import ChecklistStatus
+from orchestrator.runners.graph_tool_catalog import (
+    GRADE_TOOL,
+    REQUEST_CLARIFICATION_TOOL,
+    SUBMIT_TOOL,
+)
 from orchestrator.runners.types import (
     ChecklistUpdateCallback,
     ClarificationCallback,
@@ -100,7 +105,7 @@ async def route_tool_call(
         await on_checklist_update(req_id, status, note)
         return ""
 
-    if tool_name == "submit":
+    if tool_name == SUBMIT_TOOL.name:
         if args:
             typed_submit = cast(
                 Callable[[dict[str, Any] | None], Awaitable[SubmissionAcknowledgement | None]],
@@ -126,7 +131,7 @@ async def route_tool_call(
         payload = normalize_macro_tool_payload(tool_name, args)
         return await on_submit_graph_patch(payload)
 
-    if tool_name == "grade":
+    if tool_name == GRADE_TOOL.name:
         if on_grade is None:
             raise ValueError("grade is not registered for this session")
         req_id = str(args.get("req_id", "")).strip()
@@ -139,7 +144,7 @@ async def route_tool_call(
         await on_grade(req_id, grade, grade_reason)
         return ""
 
-    if tool_name == "request_clarification":
+    if tool_name == REQUEST_CLARIFICATION_TOOL.name:
         raw_question = args.get("question")
         question = raw_question.strip() if isinstance(raw_question, str) else ""
         if not question:

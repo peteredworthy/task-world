@@ -340,7 +340,12 @@ def _callback_payload(**overrides: Any) -> dict[str, Any]:
 
 def test_command_raw_event_scan_count_is_bounded() -> None:
     commands_source = (
-        Path(__file__).resolve().parents[2] / "src" / "orchestrator" / "graph" / "_commands.py"
+        Path(__file__).resolve().parents[2]
+        / "src"
+        / "orchestrator"
+        / "graph"
+        / "commands"
+        / "schedule.py"
     ).read_text()
 
     assert commands_source.count("for event in events") <= 2

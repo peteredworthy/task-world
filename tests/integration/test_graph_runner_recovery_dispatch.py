@@ -794,8 +794,8 @@ async def test_concurrent_witnessed_finalize_and_recovery_has_one_durable_winner
     fixture = await _witnessed_fixture(session_factory, tmp_path)
 
     results = await asyncio.gather(
-        fixture.executor._finalize_runner_execution(fixture.context),
-        fixture.executor._request_runner_recovery(
+        fixture.executor._completion.finalize_runner_execution(fixture.context),
+        fixture.executor._completion.request_runner_recovery(
             fixture.context,
             "runner_died",
             error_detail="concurrent restart observed no process owner",
@@ -856,7 +856,7 @@ async def test_restart_after_finalization_before_outbox_ack_does_not_refinalize(
     """A crash after the atomic append may redeliver effects, never acceptance."""
     _, session_factory = recovery_db
     fixture = await _witnessed_fixture(session_factory, tmp_path)
-    await fixture.executor._finalize_runner_execution(fixture.context)
+    await fixture.executor._completion.finalize_runner_execution(fixture.context)
     before = await _events(session_factory, "recovery-finalize-race")
     assert _event_types(before).count("runner_execution_finalized") == 1
     assert _event_types(before).count("callback_accepted") == 1

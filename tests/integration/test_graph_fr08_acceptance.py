@@ -201,6 +201,21 @@ def _exact_fr18_closed_repair(events: list[EventEnvelope]) -> dict[str, Any]:
         "state": "planned",
         "patch_id": patch_id,
         "effect_contract": "effectful_write",
+        "max_attempts": old_node.get("max_attempts", 3),
+        "outputs": [
+            {
+                "port": "candidate",
+                "direction": "output",
+                "schema": "ImplementationCandidate",
+                "required": True,
+            },
+            {
+                "port": "semantic_artifact",
+                "direction": "output",
+                "schema": "SemanticArtifact",
+                "required": True,
+            },
+        ],
     }
     return {
         "patch_id": patch_id,
@@ -1234,6 +1249,21 @@ async def test_file_sqlite_public_api_repairs_synthetic_position_455_semantic_pl
                 "state": "planned",
                 "patch_id": "repair-live-blocked-worker-v2",
                 "effect_contract": "effectful_write",
+                "max_attempts": old_node.get("max_attempts", 3),
+                "outputs": [
+                    {
+                        "port": "candidate",
+                        "direction": "output",
+                        "schema": "ImplementationCandidate",
+                        "required": True,
+                    },
+                    {
+                        "port": "semantic_artifact",
+                        "direction": "output",
+                        "schema": "SemanticArtifact",
+                        "required": True,
+                    },
+                ],
             }
             replacement_edges = []
             for edge in edge_specs:

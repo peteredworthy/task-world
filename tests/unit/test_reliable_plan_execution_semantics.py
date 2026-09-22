@@ -1005,6 +1005,47 @@ def test_discovery_and_plan_verification_macros_preserve_read_only_typed_handoff
     assert result.accepted is True
 
 
+def test_controller_revalidates_tampered_macro_output() -> None:
+    discovery = _macro_patch(
+        "create_discovery_region",
+        {
+            "region_id": "discovery",
+            "semantic_schema_id": "ordered-batch-plan",
+            "semantic_schema_version": 1,
+            "objective": "Discover the ordered implementation batches.",
+            "acceptance": ["inventory and batches are complete"],
+        },
+    )
+    worker = discovery.ops[0].node
+    assert worker is not None
+    tampered = discovery.model_copy(
+        update={
+            "ops": [
+                discovery.ops[0].model_copy(
+                    update={
+                        "node": {
+                            **worker,
+                            "access_mode": "write",
+                            "effect_contract": "effectful_write",
+                        }
+                    }
+                )
+            ]
+        }
+    )
+    projection = build_projection(
+        [event("output_record_accepted", _declaration().model_dump(mode="json"))]
+    )
+
+    result = validate_patch(tampered, 0, [], projection, "planner")
+
+    assert result.accepted is False
+    assert result.rejection_reason == (
+        "discovery worker cannot declare access_mode write; use a separate "
+        "effectful artifact-writer region: worker-discovery-discovery"
+    )
+
+
 def test_reliable_plan_initial_skeleton_is_one_atomic_pass_gated_topology() -> None:
     projection = build_projection(
         [

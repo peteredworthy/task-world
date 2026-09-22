@@ -1,12 +1,16 @@
 """Keep the graph package's explicit public surface complete and exact."""
 
 import ast
+from dataclasses import fields
 from importlib import import_module
+import inspect
 from pathlib import Path
 
 import pytest
 
 from orchestrator.graph import (
+    COMMAND_SPECS,
+    CommandInvocation,
     ProjectionCheckpointCodecError,
     ProjectionIntegrityDiagnostic,
     accepted_output_records_by_node_port_view,
@@ -129,3 +133,41 @@ def test_projection_queries_are_available_only_from_the_graph_public_api() -> No
     assert graph.node_states_view is node_states_view
     assert graph.run_state is run_state
     assert graph.task_states_view is task_states_view
+
+
+def test_command_primitives_have_lower_level_owners_and_compatibility_exports() -> None:
+    graph = import_module("orchestrator.graph")
+    command_types = import_module("orchestrator.graph.command_types")
+    event_emission = import_module("orchestrator.graph.event_emission")
+    commands = import_module("orchestrator.graph.commands")
+
+    assert graph.Clock is command_types.Clock
+    assert graph.IdGenerator is command_types.IdGenerator
+    assert graph.event_factory is event_emission.event_factory
+    assert graph.serialize_event_payload is event_emission.serialize_event_payload
+    assert commands.event_factory is event_emission.event_factory
+    assert commands.serialize_event_payload is event_emission.serialize_event_payload
+
+
+def test_command_registry_uses_one_input_only_invocation_protocol() -> None:
+    assert {field.name for field in fields(CommandInvocation)} == {
+        "projection",
+        "events",
+        "command_type",
+        "context",
+        "make_event",
+        "clock",
+        "id_gen",
+    }
+    assert all(
+        tuple(inspect.signature(spec.handler).parameters) == ("invocation", "payload")
+        for spec in COMMAND_SPECS.values()
+    )
+
+
+def test_command_primitive_modules_do_not_depend_on_dispatch_or_handlers() -> None:
+    for module_name in ("command_types", "event_emission"):
+        module_path = _ROOT / "src" / "orchestrator" / "graph" / f"{module_name}.py"
+        source = module_path.read_text()
+        assert "orchestrator.graph.commands" not in source
+        assert "orchestrator.graph._commands" not in source

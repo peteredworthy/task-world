@@ -50,6 +50,13 @@ from orchestrator.graph_runtime.dispatch import (
 )
 from orchestrator.graph_runtime.seeding import seed_run
 from orchestrator.graph_runtime.store import GraphEventStore
+from orchestrator.graph_runtime.reliable_plan_qualification_fixtures import (
+    BatchSpec,
+    JoinedCaseId,
+    JoinedScriptedAgentFactory,
+    create_joined_git_fixture,
+    create_oracle,
+)
 from orchestrator.runners import (
     AgentMetadataCallback,
     AgentRunner,
@@ -62,22 +69,10 @@ from orchestrator.runners import (
     LogLineCallback,
     SubmissionInvocation,
     SubmitCallback,
-    ensure_gitignore,
 )
 from orchestrator.state import create_run_from_routine
 
 
-JoinedCaseId = Literal[
-    "single-batch",
-    "dependent-batches",
-    "plan-amendment",
-    "smoke",
-    "correction",
-    "blocked",
-    "cancellation-restart",
-    "defective-candidate",
-    "defective-verifier",
-]
 _RUN_STATE_ADAPTER: TypeAdapter[RunLifecycleState | None] = TypeAdapter(RunLifecycleState | None)
 
 
@@ -106,19 +101,11 @@ class JoinedDriverEvidence(BaseModel):
     evidence: tuple[str, ...]
 
 
-class _BatchSpec(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    key: str
-    path: str
-    expected: bytes
-    depends_on: tuple[str, ...] = ()
-
-
-def _case_batches(case_id: JoinedCaseId) -> tuple[_BatchSpec, ...]:
+def _case_batches(case_id: JoinedCaseId) -> tuple[BatchSpec, ...]:
     if case_id == "dependent-batches":
         return (
-            _BatchSpec(key="base", path="base.txt", expected=b"base-ok\n"),
-            _BatchSpec(
+            BatchSpec(key="base", path="base.txt", expected=b"base-ok\n"),
+            BatchSpec(
                 key="dependent",
                 path="dependent.txt",
                 expected=b"dependent-ok\n",
@@ -136,7 +123,7 @@ def _case_batches(case_id: JoinedCaseId) -> tuple[_BatchSpec, ...]:
         "defective-verifier": "verified.txt",
     }[case_id]
     expected = b"stage3-smoke-ok\n" if case_id == "smoke" else f"{path[:-4]}-ok\n".encode()
-    return (_BatchSpec(key=path[:-4], path=path, expected=expected),)
+    return (BatchSpec(key=path[:-4], path=path, expected=expected),)
 
 
 def _git(path: Path, *args: str) -> str:
@@ -144,46 +131,6 @@ def _git(path: Path, *args: str) -> str:
     if result.returncode != 0:
         raise JoinedQualificationError(result.stderr.strip() or f"git {' '.join(args)} failed")
     return result.stdout.strip()
-
-
-def _create_fixture(root: Path, case_id: JoinedCaseId) -> tuple[Path, Path, str]:
-    repository = root / "repository"
-    worktree = root / "worktree"
-    repository.mkdir(parents=True)
-    (repository / "CASE_SPEC.md").write_text(
-        f"Execute the deterministic decision-v1 case {case_id}.\n", encoding="utf-8"
-    )
-    _git(repository, "init", "-q", "-b", "main")
-    _git(repository, "config", "user.name", "Joined Qualification")
-    _git(repository, "config", "user.email", "joined@example.invalid")
-    _git(repository, "add", "CASE_SPEC.md")
-    _git(repository, "commit", "-q", "-m", "Create joined qualification fixture")
-    baseline = _git(repository, "rev-parse", "HEAD")
-    _git(
-        repository,
-        "worktree",
-        "add",
-        "-q",
-        "-b",
-        f"orchestrator/joined-{case_id}-{uuid4().hex[:8]}",
-        str(worktree),
-    )
-    ensure_gitignore(worktree, ".orchestrator/")
-    return repository, worktree, baseline
-
-
-def _oracle(root: Path, batches: tuple[_BatchSpec, ...], *, upto: int | None = None) -> Path:
-    selected = batches if upto is None else batches[:upto]
-    token = "final" if upto is None else str(upto)
-    path = root / f"oracle-{token}.sh"
-    lines = ["#!/bin/sh", "set -eu"]
-    for batch in selected:
-        expected = root / f"expected-{batch.key}.txt"
-        expected.write_bytes(batch.expected)
-        lines.extend([f"test -f {batch.path}", f"cmp -s {batch.path} {expected}"])
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    path.chmod(0o755)
-    return path
 
 
 def _decision_routine() -> RoutineConfig:
@@ -428,7 +375,7 @@ def _write_bytes(path: Path, content: bytes) -> None:
 
 def _candidate_matches(
     worktree: Path,
-    batches: tuple[_BatchSpec, ...],
+    batches: tuple[BatchSpec, ...],
     name_status: str,
     tree_entries: str,
 ) -> bool:
@@ -637,7 +584,7 @@ class _JoinedFactory:
     def __init__(
         self,
         case_id: JoinedCaseId,
-        batches: tuple[_BatchSpec, ...],
+        batches: tuple[BatchSpec, ...],
         batch_oracles: tuple[Path, ...],
     ) -> None:
         self.case_id = case_id
@@ -722,20 +669,24 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
 
     case_root = root / f"{case_id}-{uuid4().hex[:8]}"
     case_root.mkdir(parents=True)
-    _repository, worktree, baseline = await asyncio.to_thread(_create_fixture, case_root, case_id)
+    git_fixture = await asyncio.to_thread(create_joined_git_fixture, case_root, case_id)
+    worktree = git_fixture.worktree
+    baseline = git_fixture.baseline
     batches = _case_batches(case_id)
     batch_oracles_list: list[Path] = []
     for index in range(1, len(batches) + 1):
-        batch_oracles_list.append(await asyncio.to_thread(_oracle, case_root, batches, upto=index))
+        batch_oracles_list.append(
+            await asyncio.to_thread(create_oracle, case_root, batches, upto=index)
+        )
     batch_oracles = tuple(batch_oracles_list)
-    final_oracle = await asyncio.to_thread(_oracle, case_root, batches)
+    final_oracle = await asyncio.to_thread(create_oracle, case_root, batches)
     engine = create_engine(case_root / "joined.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
     clock = FakeClock()
     ids = SequentialIdGenerator()
     registry = RunnerOwnedProcessRegistry()
-    factory = _JoinedFactory(case_id, batches, batch_oracles)
+    factory = JoinedScriptedAgentFactory(case_id, batches, batch_oracles)
     run_id = f"joined-{case_id}-{uuid4().hex[:10]}"
     controller = GraphController(sessions, clock, ids, auto_dispatch=False)
     artifacts = FilesystemArtifactStore(case_root / "artifacts")

@@ -20,9 +20,33 @@ from orchestrator.api.deps import (
 from orchestrator.api.metrics import PRICING, CostEstimate, estimate_cost
 from orchestrator.api.mcp.clarification_tools import validate_clarification_question_payloads
 from orchestrator.api.presenters import (
+    build_expired_lease_rows as _present_expired_lease_rows,
+    build_graph_health_response as _present_graph_health_response,
+    build_graph_patch_attempts_response as _present_graph_patch_attempts_response,
     build_run_evidence_digest_response,
     compute_cost_rollup,
     compute_run_totals_from_attempts,
+    present_graph_regions,
+    present_graph_regions_from_events,
+    present_graph_regions_from_projection,
+    present_graph_regions_from_view,
+    present_graph_decisions,
+    present_graph_decisions_from_events,
+    present_graph_decisions_from_snapshot,
+    present_graph_scheduler,
+    present_graph_scheduler_from_events,
+    present_graph_scheduler_from_snapshot,
+    present_graph_topology,
+    present_graph_topology_from_events,
+    present_graph_topology_from_projection,
+    present_graph_topology_from_view,
+    present_graph_file_state_report,
+    present_graph_health,
+    present_graph_health_from_events,
+    present_graph_node_detail,
+    present_graph_node_detail_from_summary,
+    present_graph_patch_attempts,
+    present_graph_patch_attempts_from_events,
     run_to_trace_response,
     token_usage_to_schema,
 )
@@ -108,6 +132,27 @@ __all__ = [
     "run_graph_archival_maintenance",
     "compute_run_totals_from_attempts",
     "compute_cost_rollup",
+    "present_graph_regions",
+    "present_graph_regions_from_events",
+    "present_graph_regions_from_projection",
+    "present_graph_regions_from_view",
+    "present_graph_decisions",
+    "present_graph_decisions_from_events",
+    "present_graph_decisions_from_snapshot",
+    "present_graph_scheduler",
+    "present_graph_scheduler_from_events",
+    "present_graph_scheduler_from_snapshot",
+    "present_graph_topology",
+    "present_graph_topology_from_events",
+    "present_graph_topology_from_projection",
+    "present_graph_topology_from_view",
+    "present_graph_file_state_report",
+    "present_graph_health",
+    "present_graph_health_from_events",
+    "present_graph_node_detail",
+    "present_graph_node_detail_from_summary",
+    "present_graph_patch_attempts",
+    "present_graph_patch_attempts_from_events",
     "estimate_cost",
     "build_graph_patch_attempts_response",
     "graph_event_payload",
@@ -117,6 +162,9 @@ __all__ = [
     "build_graph_regions_response",
     "build_graph_topology_response",
     "build_scheduler_view_response",
+    "build_scheduler_view_response_from_snapshot",
+    "build_decision_view_response",
+    "build_decision_view_response_from_snapshot",
     "get_codex_models_fn",
     "get_artifact_store_resolver",
     "get_artifact_garbage_collector",
@@ -168,9 +216,7 @@ _CLARIFICATION_ROUTER_SYMBOLS = {"is_clarification_pause_reason"}
 
 
 def build_graph_patch_attempts_response(*args: Any, **kwargs: Any) -> Any:
-    import orchestrator.api.routers.graph as _graph_router  # noqa: PLC0415
-
-    return _graph_router.build_graph_patch_attempts_response(*args, **kwargs)
+    return _present_graph_patch_attempts_response(*args, **kwargs)
 
 
 def graph_event_payload(*args: Any, **kwargs: Any) -> Any:
@@ -186,15 +232,11 @@ def activity_payload_for_mode(*args: Any, **kwargs: Any) -> Any:
 
 
 def build_graph_health_response(*args: Any, **kwargs: Any) -> Any:
-    import orchestrator.api.routers.graph as _graph_router  # noqa: PLC0415
-
-    return _graph_router.build_graph_health_response(*args, **kwargs)
+    return _present_graph_health_response(*args, **kwargs)
 
 
 def build_expired_lease_rows(*args: Any, **kwargs: Any) -> Any:
-    import orchestrator.api.routers.graph as _graph_router  # noqa: PLC0415
-
-    return _graph_router.build_expired_lease_rows(*args, **kwargs)
+    return _present_expired_lease_rows(*args, **kwargs)
 
 
 def build_final_invariant_blockers_response(*args: Any, **kwargs: Any) -> Any:
@@ -204,21 +246,27 @@ def build_final_invariant_blockers_response(*args: Any, **kwargs: Any) -> Any:
 
 
 def build_graph_regions_response(*args: Any, **kwargs: Any) -> Any:
-    import orchestrator.api.routers.graph as _graph_router  # noqa: PLC0415
-
-    return _graph_router.build_graph_regions_response(*args, **kwargs)
+    return present_graph_regions_from_events(*args, **kwargs)
 
 
 def build_graph_topology_response(*args: Any, **kwargs: Any) -> Any:
-    import orchestrator.api.routers.graph as _graph_router  # noqa: PLC0415
-
-    return _graph_router.build_graph_topology_response(*args, **kwargs)
+    return present_graph_topology_from_events(*args, **kwargs)
 
 
 def build_scheduler_view_response(*args: Any, **kwargs: Any) -> Any:
-    import orchestrator.api.routers.graph as _graph_router  # noqa: PLC0415
+    return present_graph_scheduler_from_events(*args, **kwargs)
 
-    return _graph_router.build_scheduler_view_response(*args, **kwargs)
+
+def build_scheduler_view_response_from_snapshot(*args: Any, **kwargs: Any) -> Any:
+    return present_graph_scheduler_from_snapshot(*args, **kwargs)
+
+
+def build_decision_view_response(*args: Any, **kwargs: Any) -> Any:
+    return present_graph_decisions_from_events(*args, **kwargs)
+
+
+def build_decision_view_response_from_snapshot(*args: Any, **kwargs: Any) -> Any:
+    return present_graph_decisions_from_snapshot(*args, **kwargs)
 
 
 def is_clarification_pause_reason(*args: Any, **kwargs: Any) -> Any:

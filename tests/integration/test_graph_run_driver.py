@@ -1840,7 +1840,7 @@ def _routine_with_retry_budget(max_attempts: int) -> RoutineConfig:
     (decision D9's sanctioned fallback). Without this, the kernel's own
     default ``RetryConfig.max_attempts`` (3, ``config/models.py:187``) equals
     the driver's recovery budget (also 3), and — per branch precedence
-    (D5, ``_commands.py:4240`` before ``:4283``) — the run would terminate via
+    (D5, the schedule command's recovery-terminalization branch) — the run would terminate via
     ``max_attempts_exhausted`` before the driver's ``recovery_exhausted``
     branch (chunk 3) ever fires. Bounding this node's compiled budget at 10
     guarantees the driver's smaller budget is what concludes it.

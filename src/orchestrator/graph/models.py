@@ -2966,7 +2966,7 @@ RetryBasis: TypeAlias = Literal[
   (``retry_backoff_seconds > 0``). Honest for transient rate/resource
   pressure, and honestly weak.
 - ``worktree_restored_to_baseline`` -- a real filesystem action was taken.
-  No producer yet on the kernel `_apply_agent_died` path; the managed
+  No producer yet on the kernel `agent_died` command path; the managed
   boundary recovery path (`handle_complete_runner_recovery`) is the
   intended producer, added separately.
 """

@@ -9,15 +9,29 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.api import (
     _graph_backed_run_ids_from_rows,
+    build_decision_view_response,
     build_final_invariant_blockers_response,
-    build_graph_patch_attempts_response,
     build_graph_projection_response,
-    build_graph_regions_response,
-    build_graph_topology_response,
-    build_node_detail_response,
-    build_node_detail_response_from_summary,
+    build_scheduler_view_response,
+    present_graph_decisions_from_events,
+    present_graph_patch_attempts_from_events,
+    present_graph_node_detail,
+    present_graph_node_detail_from_summary,
+    present_graph_regions,
+    present_graph_regions_from_events,
+    present_graph_scheduler_from_events,
+    present_graph_topology,
+    present_graph_topology_from_events,
 )
-from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock
+from orchestrator.graph import (
+    Actor,
+    ActorKind,
+    EventEnvelope,
+    FakeClock,
+    RegionSnapshotProjection,
+    TaskRegionSnapshotAuthorityProjection,
+    region_snapshot_representation,
+)
 from orchestrator.graph_runtime.store import GraphEventStore, GraphNodeDetailSummary
 from orchestrator.db import create_engine, create_session_factory, init_db
 from tests.unit.graph_test_utils import canonical_event_payload
@@ -96,6 +110,47 @@ def test_build_graph_projection_response_empty() -> None:
     assert projection.ready_nodes == []
 
 
+def test_scheduler_presenter_owns_event_and_compatibility_paths() -> None:
+    events = [
+        _event(
+            "node_created",
+            {"node_id": "ready-1", "kind": "worker", "state": "ready"},
+            position=1,
+        )
+    ]
+
+    presented = present_graph_scheduler_from_events("run-scheduler", events)
+
+    assert presented == build_scheduler_view_response("run-scheduler", events)
+    assert presented.event_count == 1
+    assert presented.scheduler.ready == ["ready-1"]
+    assert presented.leases.active == []
+    assert presented.leases.suspended == []
+
+
+def test_decision_presenter_owns_event_and_compatibility_paths() -> None:
+    events = [
+        _event(
+            "node_created",
+            {
+                "node_id": "gate-1",
+                "kind": "gate",
+                "state": "ready",
+                "gate_type": "human_approval",
+                "prompt": "Approve this change.",
+            },
+            position=1,
+        )
+    ]
+
+    presented = present_graph_decisions_from_events("run-decisions", events)
+
+    assert presented == build_decision_view_response("run-decisions", events)
+    assert presented.event_count == 1
+    assert presented.pending_gates[0].node_id == "gate-1"
+    assert presented.review.ready is False
+
+
 def test_build_node_detail_filters_by_node_id() -> None:
     events = [
         _event(
@@ -169,7 +224,7 @@ def test_build_node_detail_filters_by_node_id() -> None:
         ),
     ]
 
-    detail = build_node_detail_response("run-node", "node-a", events)
+    detail = present_graph_node_detail("run-node", "node-a", events)
 
     assert detail is not None
     assert detail.node_id == "node-a"
@@ -211,7 +266,7 @@ def test_build_node_detail_exposes_contract_and_runtime_controls_separately() ->
         )
     ]
 
-    detail = build_node_detail_response("run-node", "check-1", events)
+    detail = present_graph_node_detail("run-node", "check-1", events)
 
     assert detail is not None
     assert detail.contract is not None
@@ -238,7 +293,7 @@ def test_build_node_detail_falls_back_to_nested_authority_when_direct_controls_o
         }
     )
 
-    detail = build_node_detail_response_from_summary(summary)
+    detail = present_graph_node_detail_from_summary(summary)
 
     assert detail.resource_claims == [{"mode": "write", "scope": "repo", "paths": ["nested"]}]
     assert detail.allowed_actions == ["nested_action"]
@@ -260,7 +315,7 @@ def test_build_node_detail_preserves_explicit_empty_direct_authority_controls() 
         leases=[{"resource_claims": [{"mode": "write", "scope": "repo", "paths": ["lease"]}]}],
     )
 
-    detail = build_node_detail_response_from_summary(summary)
+    detail = present_graph_node_detail_from_summary(summary)
 
     assert detail.resource_claims == []
     assert detail.allowed_actions == []
@@ -331,7 +386,7 @@ def test_full_node_detail_from_summary_hydrates_compact_positions_only() -> None
         ),
     ]
 
-    detail = build_node_detail_response_from_summary(summary, full_events=full_events)
+    detail = present_graph_node_detail_from_summary(summary, full_events=full_events)
 
     assert [event.position for event in detail.events] == [2]
     assert detail.events[0].payload["record_id"] == "out-a"
@@ -425,7 +480,7 @@ def test_build_graph_topology_response_exposes_edge_contracts_and_bindings() -> 
         ),
     ]
 
-    topology = build_graph_topology_response("run-topology", events)
+    topology = present_graph_topology_from_events("run-topology", events)
 
     assert topology.event_count == 5
     assert {node.node_id for node in topology.nodes} == {"worker-1", "verifier-1"}
@@ -533,7 +588,7 @@ def test_build_graph_topology_response_exposes_accumulated_many_bindings() -> No
         ),
     ]
 
-    topology = build_graph_topology_response("run-topology", events)
+    topology = present_graph_topology_from_events("run-topology", events)
 
     edge = topology.edges[0]
     assert edge.metadata["prompt_hydration_policy"] == "structured_json"
@@ -687,7 +742,7 @@ def test_build_graph_regions_response_groups_states_and_blockers() -> None:
         ),
     ]
 
-    response = build_graph_regions_response("run-regions", events)
+    response = present_graph_regions_from_events("run-regions", events)
 
     assert response.run_id == "run-regions"
     assert response.event_count == 2
@@ -701,6 +756,146 @@ def test_build_graph_regions_response_groups_states_and_blockers() -> None:
     assert region.blockers[0].task_region_id == "task-1"
     assert region.blockers[1].kind == "task_not_accepted"
     assert region.blockers[1].task_region_id == "task-1"
+
+
+def test_bounded_topology_presenter_preserves_page_contract() -> None:
+    metadata = {
+        "node-1": {
+            "owner": "topology",
+            "truncated": True,
+            "total_known": 3,
+            "next_cursor": 2,
+        }
+    }
+    response = present_graph_topology(
+        "run-topology",
+        [
+            ("node", {"node_id": "node-1", "state": "planned"}),
+            (
+                "edge",
+                {
+                    "edge_id": "edge-1",
+                    "from_node_id": "node-1",
+                    "from_port": "out",
+                    "to_node_id": "node-2",
+                    "to_port": "in",
+                    "required": True,
+                    "dependency_type": "data",
+                    "metadata": {},
+                    "record_types": [],
+                    "bound_records": [],
+                },
+            ),
+        ],
+        event_count=9,
+        truncated=True,
+        total_known=4,
+        next_cursor=2,
+        partial=True,
+        collection_meta=metadata,
+    )
+
+    assert [node.node_id for node in response.nodes] == ["node-1"]
+    assert [edge.edge_id for edge in response.edges] == ["edge-1"]
+    assert response.event_count == 9
+    assert response.truncated is True
+    assert response.total_known == 4
+    assert response.next_cursor == 2
+    assert response.partial is True
+    assert response.collection_meta["node-1"].next_cursor == 2
+
+
+def test_bounded_region_presenter_preserves_omissions_and_order() -> None:
+    response = present_graph_regions(
+        "run-regions",
+        [
+            {
+                "task_region_id": "region-a",
+                "state": "pending",
+                "blockers": [],
+            },
+            {
+                "task_region_id": "region-b",
+                "state": "blocked",
+                "blockers": [],
+                "accepted_snapshot": None,
+                "current_candidate_snapshot": None,
+                "rejected_snapshots": [],
+            },
+        ],
+        event_count=11,
+        truncated=False,
+        total_known=2,
+    )
+
+    assert [region.task_region_id for region in response.regions] == ["region-a", "region-b"]
+    assert response.regions[0].accepted_snapshot is None
+    assert response.regions[1].rejected_snapshots == []
+    assert response.event_count == 11
+
+
+def test_region_snapshot_representation_preserves_authority_fields_and_order() -> None:
+    authority = TaskRegionSnapshotAuthorityProjection(
+        task_region_id="task-1",
+        accepted_snapshot=RegionSnapshotProjection(
+            candidate_id="candidate-accepted",
+            snapshot_id="snapshot-accepted",
+            file_state_record_id="file-state-accepted",
+            position=4,
+        ),
+        current_candidate_snapshot=RegionSnapshotProjection(
+            candidate_id="candidate-current",
+            snapshot_id="snapshot-current",
+            base_snapshot_id="snapshot-accepted",
+            file_state_record_id="file-state-current",
+            verification_record_id="verification-current",
+            verification_outcome="passed",
+            position=7,
+        ),
+        rejected_snapshots=[
+            RegionSnapshotProjection(
+                candidate_id="candidate-rejected-1",
+                snapshot_id="snapshot-rejected-1",
+                file_state_record_id="file-state-rejected-1",
+                verification_outcome="failed",
+                position=5,
+            ),
+            RegionSnapshotProjection(
+                candidate_id="candidate-rejected-2",
+                snapshot_id="snapshot-rejected-2",
+                file_state_record_id="file-state-rejected-2",
+                verification_outcome="failed",
+                position=6,
+            ),
+        ],
+    )
+
+    representation = region_snapshot_representation(authority)
+
+    assert list(representation) == [
+        "accepted_snapshot",
+        "current_candidate_snapshot",
+        "rejected_snapshots",
+    ]
+    assert representation["accepted_snapshot"] == {
+        "candidate_id": "candidate-accepted",
+        "snapshot_id": "snapshot-accepted",
+        "file_state_record_id": "file-state-accepted",
+        "position": 4,
+    }
+    assert representation["current_candidate_snapshot"]["snapshot_id"] == "snapshot-current"
+    assert [item["snapshot_id"] for item in representation["rejected_snapshots"]] == [
+        "snapshot-rejected-1",
+        "snapshot-rejected-2",
+    ]
+
+
+def test_region_snapshot_representation_uses_explicit_omissions_for_missing_authority() -> None:
+    assert region_snapshot_representation(None) == {
+        "accepted_snapshot": None,
+        "current_candidate_snapshot": None,
+        "rejected_snapshots": [],
+    }
 
 
 def test_batch_graph_backed_detection() -> None:
@@ -720,7 +915,7 @@ def test_batch_graph_backed_detection_ignores_legacy_aggregates() -> None:
 
 
 @pytest.mark.asyncio
-async def test_build_graph_patch_attempts_response_reads_accepted_and_rejected_patches(
+async def test_present_graph_patch_attempts_reads_accepted_and_rejected_patches(
     session: AsyncSession,
 ) -> None:
     store = GraphEventStore(session)
@@ -804,7 +999,7 @@ async def test_build_graph_patch_attempts_response_reads_accepted_and_rejected_p
         ],
     )
 
-    response = build_graph_patch_attempts_response(
+    response = present_graph_patch_attempts_from_events(
         "run-patches",
         await store.read_run("run-patches"),
         current_graph_position=await store.current_position("run-patches"),

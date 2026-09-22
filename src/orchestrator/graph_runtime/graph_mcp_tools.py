@@ -18,14 +18,28 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.fastmcp.tools import Tool
 from mcp.types import ContentBlock, TextContent, Tool as MCPTool
-from pydantic import Field, WithJsonSchema
+from pydantic import WithJsonSchema
 
-from orchestrator.graph import (
-    reliable_plan_check_decision_tool_schema,
-    reliable_plan_dependencies_tool_schema,
-)
 from orchestrator.runners import (
+    ATTACH_CHECK_TOOL,
+    ATTACH_VERIFIER_TOOL,
+    CONSTRUCT_RELIABLE_PLAN_REGION_TOOL,
+    CREATE_CORRECTIVE_REGION_TOOL,
+    CREATE_DISCOVERY_REGION_TOOL,
+    CREATE_EFFECTFUL_BATCH_TOOL,
+    CREATE_GAP_PLANNER_TOOL,
+    CREATE_JOIN_TOOL,
+    CREATE_PLAN_VERIFICATION_TOOL,
+    CREATE_SUCCESSOR_PLANNER_TOOL,
+    CREATE_WORK_REGION_TOOL,
+    GRADE_TOOL,
+    REQUEST_CLARIFICATION_TOOL,
+    REQUEST_GATE_TOOL,
+    RETIRE_OR_SUPERSEDE_TOOL,
+    SUBMIT_TOOL,
+    SUBMIT_GRAPH_PATCH_TOOL,
     ClarificationCallback,
+    GraphToolSpec,
     GradeCallback,
     GraphPatchCallback,
     SubmissionAcknowledgement,
@@ -36,7 +50,6 @@ from orchestrator.runners import (
     is_advisory_submission,
     is_decision_submission,
     route_graph_tool_call,
-    submission_tool_input_schema,
     submission_rejection_requires_stop,
     validate_reliable_plan_tool_specs,
 )
@@ -57,23 +70,10 @@ _GRAPH_MCP_ALLOWLIST = frozenset(
         "create_plan_verification",
         "create_successor_planner",
         "create_effectful_batch",
-        "graph_grade",
-        "request_clarification",
+        GRADE_TOOL.aliases[0],
+        REQUEST_CLARIFICATION_TOOL.name,
     }
 )
-
-
-_OMITTED = object()
-
-_GRAPH_PATCH_OPS_SCHEMA = {
-    "type": "array",
-    "items": {"type": "object"},
-}
-_GRAPH_PATCH_MACROS_SCHEMA = {
-    "type": "array",
-    "items": {"type": "object"},
-}
-_STRING_SCHEMA = {"type": "string"}
 
 
 async def _noop_checklist(*_args: Any, **_kwargs: Any) -> None:
@@ -95,7 +95,7 @@ class _DecisionSubmissionFastMCP(FastMCP):
         instructions: str,
     ) -> None:
         self._submission_contract = submission_contract
-        self._submission_input_schema = submission_tool_input_schema(submission_contract)
+        self._submission_input_schema = SUBMIT_TOOL.input_schema(submission_contract)
         self._decision_submit_ingress: Callable[[dict[str, Any]], Awaitable[str]] | None = None
         self._decision_submission_closed_reason: str | None = None
         super().__init__(name=name, instructions=instructions)
@@ -148,6 +148,56 @@ class _DecisionSubmissionFastMCP(FastMCP):
         return [TextContent(type="text", text=rendered)]
 
 
+class _CatalogFastMCP(FastMCP):
+    """FastMCP adapter that advertises schemas from the runner catalog."""
+
+    def __init__(self, *, name: str, instructions: str) -> None:
+        self._catalog_tools: dict[
+            str, tuple[GraphToolSpec, Callable[[dict[str, Any]], Awaitable[str]]]
+        ] = {}
+        super().__init__(name=name, instructions=instructions)
+
+    def register_catalog_tool(
+        self,
+        spec: GraphToolSpec,
+        handler: Callable[[dict[str, Any]], Awaitable[str]],
+    ) -> None:
+        self._catalog_tools[spec.name] = (spec, handler)
+
+        async def catalog_placeholder(**arguments: Any) -> str:
+            del arguments
+            return ""
+
+        self.add_tool(catalog_placeholder, name=spec.name, description=spec.description)
+
+    async def list_tools(self) -> list[MCPTool]:
+        tools = await super().list_tools()
+        return [
+            tool.model_copy(
+                update={"inputSchema": self._catalog_tools[tool.name][0].input_schema()}
+            )
+            if tool.name in self._catalog_tools
+            else tool
+            for tool in tools
+        ]
+
+    async def call_tool(
+        self,
+        name: str,
+        arguments: dict[str, Any],
+    ) -> Sequence[ContentBlock] | dict[str, Any]:
+        catalog_entry = self._catalog_tools.get(name)
+        if catalog_entry is None:
+            return await super().call_tool(name, arguments)
+        spec, handler = catalog_entry
+        try:
+            spec.validate_transport_envelope(arguments)
+            result = await handler(arguments)
+        except (ToolError, ValueError) as exc:
+            raise ToolError(f"Error executing tool {name}: {exc}") from exc
+        return cast(Any, ([TextContent(type="text", text=result)], {"result": result}))
+
+
 def build_graph_mcp_server(
     on_submit_graph_patch: GraphPatchCallback,
     on_grade: GradeCallback | None,
@@ -188,7 +238,7 @@ def build_graph_mcp_server(
             instructions=instructions,
         )
     else:
-        mcp = FastMCP(name="orchestrator-graph-exec", instructions=instructions)
+        mcp = _CatalogFastMCP(name="orchestrator-graph-exec", instructions=instructions)
     enabled_tools: frozenset[str] = (
         frozenset(allowed_tools) if allowed_tools is not None else _GRAPH_MCP_ALLOWLIST
     )
@@ -206,7 +256,7 @@ def build_graph_mcp_server(
 
     def _add_tool(function: Any, *, name: str, description: str) -> None:
         if name in enabled_tools or (
-            name == "graph_grade" and not decision_submission and not advisory_submission
+            name == GRADE_TOOL.aliases[0] and not decision_submission and not advisory_submission
         ):
             mcp.add_tool(function, name=name, description=description)
             concrete_specs.append(
@@ -227,7 +277,7 @@ def build_graph_mcp_server(
             on_submit_graph_patch=on_submit_graph_patch,
             on_grade=on_grade,
             on_request_clarification=on_request_clarification,
-            allowlist=_GRAPH_MCP_ALLOWLIST | {"grade"},
+            allowlist=_GRAPH_MCP_ALLOWLIST | {GRADE_TOOL.name},
             agent_label="claude_cli-graph-exec",
         )
 
@@ -264,7 +314,7 @@ def build_graph_mcp_server(
             """Submit model-authored content keyed by the required output port."""
             return await submit_raw({"outputs": outputs})
 
-        input_schema = submission_tool_input_schema(submission_contract)
+        input_schema = SUBMIT_TOOL.input_schema(submission_contract)
         outputs_schema = cast(
             dict[str, Any],
             cast(dict[str, Any], input_schema["properties"])["outputs"],
@@ -285,551 +335,151 @@ def build_graph_mcp_server(
         if decision_submission and isinstance(mcp, _DecisionSubmissionFastMCP):
             mcp.bind_decision_submit_ingress(submit_raw)
 
-    async def submit_graph_patch(
-        patch_id: str,
-        base_graph_position: int,
-        ops: Annotated[Any, WithJsonSchema(_GRAPH_PATCH_OPS_SCHEMA)] = Field(
-            default_factory=lambda: _OMITTED
-        ),
-        macro_invocations: Annotated[Any, WithJsonSchema(_GRAPH_PATCH_MACROS_SCHEMA)] = Field(
-            default_factory=lambda: _OMITTED
-        ),
-        rationale_record_id: Annotated[Any, WithJsonSchema(_STRING_SCHEMA)] = Field(
-            default_factory=lambda: _OMITTED
-        ),
-    ) -> str:
-        """Submit one atomic graph patch envelope of raw ops and/or macros."""
-        values = {
-            "patch_id": patch_id,
-            "base_graph_position": base_graph_position,
-            "ops": ops,
-            "macro_invocations": macro_invocations,
-            "rationale_record_id": rationale_record_id,
-        }
-        args = {key: value for key, value in values.items() if value is not _OMITTED}
-        return await _route("submit_graph_patch", args)
+    async def route_submit_graph_patch(arguments: dict[str, Any]) -> str:
+        return await _route(SUBMIT_GRAPH_PATCH_TOOL.name, arguments)
 
-    _add_tool(
-        submit_graph_patch,
-        name="submit_graph_patch",
-        description=(
-            "Submit one atomic graph patch envelope of validated low-level ops and/or "
-            "macro_invocations. Use macro_invocations when several reliable-plan regions "
-            "must be accepted transactionally."
-        ),
-    )
+    if SUBMIT_GRAPH_PATCH_TOOL.name in enabled_tools:
+        if not isinstance(mcp, _CatalogFastMCP):
+            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
+        mcp.register_catalog_tool(SUBMIT_GRAPH_PATCH_TOOL, route_submit_graph_patch)
+        concrete_specs.append(SUBMIT_GRAPH_PATCH_TOOL.codex_spec())
 
-    async def create_work_region(
-        patch_id: str,
-        base_graph_position: int,
-        region_id: str,
-        worker_id: str | None = None,
-        verifier_id: str | None = None,
-        candidate_id: str | None = None,
-        rationale_record_id: str | None = None,
-        objective: str | None = None,
-        access_mode: str | None = None,
-        acceptance: list[str] | None = None,
-        access_mode_override_justification: str | None = None,
-    ) -> str:
-        """Create a work region in the graph."""
-        args: dict[str, Any] = {
-            "patch_id": patch_id,
-            "base_graph_position": base_graph_position,
-            "region_id": region_id,
-        }
-        if worker_id is not None:
-            args["worker_id"] = worker_id
-        if verifier_id is not None:
-            args["verifier_id"] = verifier_id
-        if candidate_id is not None:
-            args["candidate_id"] = candidate_id
-        if rationale_record_id is not None:
-            args["rationale_record_id"] = rationale_record_id
-        if objective is not None:
-            args["objective"] = objective
-        if access_mode is not None:
-            args["access_mode"] = access_mode
-        if acceptance is not None:
-            args["acceptance"] = acceptance
-        if access_mode_override_justification is not None:
-            args["access_mode_override_justification"] = access_mode_override_justification
-        return await _route("create_work_region", args)
+    async def route_create_work_region(arguments: dict[str, Any]) -> str:
+        return await _route(CREATE_WORK_REGION_TOOL.name, arguments)
 
-    _add_tool(
-        create_work_region,
-        name="create_work_region",
-        description="Create a work region in the graph.",
-    )
+    if CREATE_WORK_REGION_TOOL.name in enabled_tools:
+        if not isinstance(mcp, _CatalogFastMCP):
+            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
+        mcp.register_catalog_tool(CREATE_WORK_REGION_TOOL, route_create_work_region)
+        concrete_specs.append(CREATE_WORK_REGION_TOOL.codex_spec())
 
-    async def create_corrective_region(
-        patch_id: str,
-        base_graph_position: int,
-        region_id: str,
-        worker_id: str | None = None,
-        verifier_id: str | None = None,
-        candidate_id: str | None = None,
-        classified_gap_source_node_id: str | None = None,
-        rationale_record_id: str | None = None,
-        objective: str | None = None,
-        access_mode: str | None = None,
-        acceptance: list[str] | None = None,
-        access_mode_override_justification: str | None = None,
-    ) -> str:
-        """Create a corrective region in the graph."""
-        args: dict[str, Any] = {
-            "patch_id": patch_id,
-            "base_graph_position": base_graph_position,
-            "region_id": region_id,
-        }
-        if worker_id is not None:
-            args["worker_id"] = worker_id
-        if verifier_id is not None:
-            args["verifier_id"] = verifier_id
-        if candidate_id is not None:
-            args["candidate_id"] = candidate_id
-        if classified_gap_source_node_id is not None:
-            args["classified_gap_source_node_id"] = classified_gap_source_node_id
-        if rationale_record_id is not None:
-            args["rationale_record_id"] = rationale_record_id
-        if objective is not None:
-            args["objective"] = objective
-        if access_mode is not None:
-            args["access_mode"] = access_mode
-        if acceptance is not None:
-            args["acceptance"] = acceptance
-        if access_mode_override_justification is not None:
-            args["access_mode_override_justification"] = access_mode_override_justification
-        return await _route("create_corrective_region", args)
+    async def route_create_corrective_region(arguments: dict[str, Any]) -> str:
+        return await _route(CREATE_CORRECTIVE_REGION_TOOL.name, arguments)
 
-    _add_tool(
-        create_corrective_region,
-        name="create_corrective_region",
-        description="Create a corrective region in the graph.",
-    )
+    if CREATE_CORRECTIVE_REGION_TOOL.name in enabled_tools:
+        if not isinstance(mcp, _CatalogFastMCP):
+            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
+        mcp.register_catalog_tool(CREATE_CORRECTIVE_REGION_TOOL, route_create_corrective_region)
+        concrete_specs.append(CREATE_CORRECTIVE_REGION_TOOL.codex_spec())
 
-    async def attach_verifier(
-        patch_id: str,
-        base_graph_position: int,
-        region_id: str,
-        verifier_id: str,
-        candidate_source_node_id: str | None = None,
-        candidate_id: str | None = None,
-        rationale_record_id: str | None = None,
-    ) -> str:
-        """Attach a verifier to the current graph region."""
-        args: dict[str, Any] = {
-            "patch_id": patch_id,
-            "base_graph_position": base_graph_position,
-            "region_id": region_id,
-            "verifier_id": verifier_id,
-        }
-        if candidate_source_node_id is not None:
-            args["candidate_source_node_id"] = candidate_source_node_id
-        if candidate_id is not None:
-            args["candidate_id"] = candidate_id
-        if rationale_record_id is not None:
-            args["rationale_record_id"] = rationale_record_id
-        return await _route("attach_verifier", args)
+    async def route_attach_verifier(arguments: dict[str, Any]) -> str:
+        return await _route(ATTACH_VERIFIER_TOOL.name, arguments)
 
-    _add_tool(
-        attach_verifier,
-        name="attach_verifier",
-        description="Attach a verifier to the current graph region.",
-    )
+    if ATTACH_VERIFIER_TOOL.name in enabled_tools:
+        if not isinstance(mcp, _CatalogFastMCP):
+            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
+        mcp.register_catalog_tool(ATTACH_VERIFIER_TOOL, route_attach_verifier)
+        concrete_specs.append(ATTACH_VERIFIER_TOOL.codex_spec())
 
-    async def attach_check(
-        patch_id: str,
-        base_graph_position: int,
-        region_id: str,
-        check_id: str,
-        evidence_source_node_id: str | None = None,
-        command_binding: str | None = None,
-        hidden_oracle_command: str | None = None,
-        command_definition: dict[str, Any] | None = None,
-        rationale_record_id: str | None = None,
-    ) -> str:
-        """Attach a check to the current graph region."""
-        args: dict[str, Any] = {
-            "patch_id": patch_id,
-            "base_graph_position": base_graph_position,
-            "region_id": region_id,
-            "check_id": check_id,
-        }
-        if evidence_source_node_id is not None:
-            args["evidence_source_node_id"] = evidence_source_node_id
-        if command_binding is not None:
-            args["command_binding"] = command_binding
-        if hidden_oracle_command is not None:
-            args["hidden_oracle_command"] = hidden_oracle_command
-        if command_definition is not None:
-            args["command_definition"] = command_definition
-        if rationale_record_id is not None:
-            args["rationale_record_id"] = rationale_record_id
-        return await _route("attach_check", args)
+    async def route_attach_check(arguments: dict[str, Any]) -> str:
+        return await _route(ATTACH_CHECK_TOOL.name, arguments)
 
-    _add_tool(
-        attach_check,
-        name="attach_check",
-        description="Attach a check to the current graph region.",
-    )
+    if ATTACH_CHECK_TOOL.name in enabled_tools:
+        if not isinstance(mcp, _CatalogFastMCP):
+            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
+        mcp.register_catalog_tool(ATTACH_CHECK_TOOL, route_attach_check)
+        concrete_specs.append(ATTACH_CHECK_TOOL.codex_spec())
 
-    async def create_gap_planner(
-        patch_id: str,
-        base_graph_position: int,
-        node_id: str,
-        region_id: str,
-        evidence_source_node_id: str | None = None,
-        rationale_record_id: str | None = None,
-    ) -> str:
-        """Create a gap planner node for the graph."""
-        args: dict[str, Any] = {
-            "patch_id": patch_id,
-            "base_graph_position": base_graph_position,
-            "node_id": node_id,
-            "region_id": region_id,
-        }
-        if evidence_source_node_id is not None:
-            args["evidence_source_node_id"] = evidence_source_node_id
-        if rationale_record_id is not None:
-            args["rationale_record_id"] = rationale_record_id
-        return await _route("create_gap_planner", args)
+    async def route_create_gap_planner(arguments: dict[str, Any]) -> str:
+        return await _route(CREATE_GAP_PLANNER_TOOL.name, arguments)
 
-    _add_tool(
-        create_gap_planner,
-        name="create_gap_planner",
-        description="Create a gap planner node for the graph.",
-    )
+    if CREATE_GAP_PLANNER_TOOL.name in enabled_tools:
+        if not isinstance(mcp, _CatalogFastMCP):
+            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
+        mcp.register_catalog_tool(CREATE_GAP_PLANNER_TOOL, route_create_gap_planner)
+        concrete_specs.append(CREATE_GAP_PLANNER_TOOL.codex_spec())
 
-    async def create_join(
-        patch_id: str,
-        base_graph_position: int,
-        join_id: str,
-        source_ids: list[str] | None = None,
-        sources: list[dict[str, Any]] | None = None,
-        rationale_record_id: str | None = None,
-    ) -> str:
-        """Create a join node in the graph."""
-        args: dict[str, Any] = {
-            "patch_id": patch_id,
-            "base_graph_position": base_graph_position,
-            "join_id": join_id,
-        }
-        if source_ids is not None:
-            args["source_ids"] = source_ids
-        if sources is not None:
-            args["sources"] = sources
-        if rationale_record_id is not None:
-            args["rationale_record_id"] = rationale_record_id
-        return await _route("create_join", args)
+    async def route_create_join(arguments: dict[str, Any]) -> str:
+        return await _route(CREATE_JOIN_TOOL.name, arguments)
 
-    _add_tool(
-        create_join,
-        name="create_join",
-        description="Create a join node in the graph.",
-    )
+    if CREATE_JOIN_TOOL.name in enabled_tools:
+        if not isinstance(mcp, _CatalogFastMCP):
+            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
+        mcp.register_catalog_tool(CREATE_JOIN_TOOL, route_create_join)
+        concrete_specs.append(CREATE_JOIN_TOOL.codex_spec())
 
-    async def request_gate(
-        patch_id: str,
-        base_graph_position: int,
-        node_id: str,
-        kind: str | None = None,
-        reason: str | None = None,
-        requested_authority: list[str] | None = None,
-        target_node_id: str | None = None,
-        target_region_id: str | None = None,
-        expires_at: str | None = None,
-        rationale_record_id: str | None = None,
-    ) -> str:
-        """Request a human gate or authority decision for the current graph node."""
-        args: dict[str, Any] = {
-            "patch_id": patch_id,
-            "base_graph_position": base_graph_position,
-            "node_id": node_id,
-        }
-        if kind is not None:
-            args["kind"] = kind
-        if reason is not None:
-            args["reason"] = reason
-        if requested_authority is not None:
-            args["requested_authority"] = requested_authority
-        if target_node_id is not None:
-            args["target_node_id"] = target_node_id
-        if target_region_id is not None:
-            args["target_region_id"] = target_region_id
-        if expires_at is not None:
-            args["expires_at"] = expires_at
-        if rationale_record_id is not None:
-            args["rationale_record_id"] = rationale_record_id
-        return await _route("request_gate", args)
+    async def route_request_gate(arguments: dict[str, Any]) -> str:
+        return await _route(REQUEST_GATE_TOOL.name, arguments)
 
-    _add_tool(
-        request_gate,
-        name="request_gate",
-        description="Request a human gate or authority decision for the current graph node.",
-    )
+    if REQUEST_GATE_TOOL.name in enabled_tools:
+        if not isinstance(mcp, _CatalogFastMCP):
+            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
+        mcp.register_catalog_tool(REQUEST_GATE_TOOL, route_request_gate)
+        concrete_specs.append(REQUEST_GATE_TOOL.codex_spec())
 
-    async def retire_or_supersede(
-        patch_id: str,
-        base_graph_position: int,
-        target_id: str,
-        action: str,
-        replacement_ops: list[dict[str, Any]] | None = None,
-        rationale_record_id: str | None = None,
-    ) -> str:
-        """Retire or supersede an existing graph node."""
-        args: dict[str, Any] = {
-            "patch_id": patch_id,
-            "base_graph_position": base_graph_position,
-            "target_id": target_id,
-            "action": action,
-        }
-        if replacement_ops is not None:
-            args["replacement_ops"] = replacement_ops
-        if rationale_record_id is not None:
-            args["rationale_record_id"] = rationale_record_id
-        return await _route("retire_or_supersede", args)
+    async def route_retire_or_supersede(arguments: dict[str, Any]) -> str:
+        return await _route(RETIRE_OR_SUPERSEDE_TOOL.name, arguments)
 
-    _add_tool(
-        retire_or_supersede,
-        name="retire_or_supersede",
-        description="Retire or supersede an existing graph node.",
-    )
+    if RETIRE_OR_SUPERSEDE_TOOL.name in enabled_tools:
+        if not isinstance(mcp, _CatalogFastMCP):
+            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
+        mcp.register_catalog_tool(RETIRE_OR_SUPERSEDE_TOOL, route_retire_or_supersede)
+        concrete_specs.append(RETIRE_OR_SUPERSEDE_TOOL.codex_spec())
 
-    async def construct_reliable_plan_region(
-        patch_id: str,
-        base_graph_position: int,
-        operation_key: str,
-        scope: str,
-        objective: str,
-        requirement_ids: list[str],
-        acceptance: list[str],
-        checks: list[dict[str, Any]],
-        rubric: list[str],
-        dependencies: list[str] | None = None,
-        rationale_record_id: str | None = None,
-    ) -> str:
-        """Construct one complete reliable-plan region from semantic work decisions."""
-        args: dict[str, Any] = {
-            "patch_id": patch_id,
-            "base_graph_position": base_graph_position,
-            "operation_key": operation_key,
-            "scope": scope,
-            "objective": objective,
-            "requirement_ids": requirement_ids,
-            "acceptance": acceptance,
-            "checks": checks,
-            "rubric": rubric,
-        }
-        if dependencies is not None:
-            args["dependencies"] = dependencies
-        if rationale_record_id is not None:
-            args["rationale_record_id"] = rationale_record_id
-        return await _route("construct_reliable_plan_region", args)
+    async def route_construct_reliable_plan_region(arguments: dict[str, Any]) -> str:
+        return await _route(CONSTRUCT_RELIABLE_PLAN_REGION_TOOL.name, arguments)
 
-    check_decision_schema = reliable_plan_check_decision_tool_schema()
-    construct_reliable_plan_region.__annotations__["checks"] = Annotated[
-        list[dict[str, Any]],
-        WithJsonSchema(
-            {
-                "type": "array",
-                "description": (
-                    "May be empty for initial discovery; effectful horizons require "
-                    "at least one mechanical check."
-                ),
-                "items": check_decision_schema,
-            }
-        ),
-    ]
-    construct_reliable_plan_region.__annotations__["dependencies"] = Annotated[
-        list[str] | None,
-        WithJsonSchema(reliable_plan_dependencies_tool_schema()),
-    ]
+    if CONSTRUCT_RELIABLE_PLAN_REGION_TOOL.name in enabled_tools:
+        if not isinstance(mcp, _CatalogFastMCP):
+            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
+        mcp.register_catalog_tool(
+            CONSTRUCT_RELIABLE_PLAN_REGION_TOOL,
+            route_construct_reliable_plan_region,
+        )
+        concrete_specs.append(CONSTRUCT_RELIABLE_PLAN_REGION_TOOL.codex_spec())
 
-    _add_tool(
-        construct_reliable_plan_region,
-        name="construct_reliable_plan_region",
-        description=(
-            "Construct the complete reliable-plan horizon from semantic work decisions; "
-            "the controller derives graph identities and all execution mechanics."
-        ),
-    )
+    async def route_create_discovery_region(arguments: dict[str, Any]) -> str:
+        return await _route(CREATE_DISCOVERY_REGION_TOOL.name, arguments)
 
-    async def create_discovery_region(
-        patch_id: str,
-        base_graph_position: int,
-        region_id: str,
-        semantic_schema_id: str,
-        semantic_schema_version: int,
-        objective: str,
-        acceptance: list[str],
-        worker_id: str | None = None,
-        requirement_source_node_ids: list[str] | None = None,
-        rationale_record_id: str | None = None,
-    ) -> str:
-        """Create a read-only discovery region with a declared semantic output."""
-        args: dict[str, Any] = {
-            "patch_id": patch_id,
-            "base_graph_position": base_graph_position,
-            "region_id": region_id,
-            "semantic_schema_id": semantic_schema_id,
-            "semantic_schema_version": semantic_schema_version,
-            "objective": objective,
-            "acceptance": acceptance,
-        }
-        if worker_id is not None:
-            args["worker_id"] = worker_id
-        if requirement_source_node_ids is not None:
-            args["requirement_source_node_ids"] = requirement_source_node_ids
-        if rationale_record_id is not None:
-            args["rationale_record_id"] = rationale_record_id
-        return await _route("create_discovery_region", args)
+    if CREATE_DISCOVERY_REGION_TOOL.name in enabled_tools:
+        if not isinstance(mcp, _CatalogFastMCP):
+            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
+        mcp.register_catalog_tool(CREATE_DISCOVERY_REGION_TOOL, route_create_discovery_region)
+        concrete_specs.append(CREATE_DISCOVERY_REGION_TOOL.codex_spec())
 
-    _add_tool(
-        create_discovery_region,
-        name="create_discovery_region",
-        description="Create a read-only discovery region with a declared semantic output.",
-    )
+    async def route_create_plan_verification(arguments: dict[str, Any]) -> str:
+        return await _route(CREATE_PLAN_VERIFICATION_TOOL.name, arguments)
 
-    async def create_plan_verification(
-        patch_id: str,
-        base_graph_position: int,
-        region_id: str,
-        artifact_source_node_id: str,
-        semantic_schema_id: str,
-        semantic_schema_version: int,
-        objective: str,
-        acceptance: list[str],
-        rubric: list[str],
-        verifier_id: str | None = None,
-        requirement_source_node_ids: list[str] | None = None,
-        rationale_record_id: str | None = None,
-    ) -> str:
-        """Create independent verification for a declared semantic plan artifact."""
-        args: dict[str, Any] = {
-            "patch_id": patch_id,
-            "base_graph_position": base_graph_position,
-            "region_id": region_id,
-            "artifact_source_node_id": artifact_source_node_id,
-            "semantic_schema_id": semantic_schema_id,
-            "semantic_schema_version": semantic_schema_version,
-            "objective": objective,
-            "acceptance": acceptance,
-            "rubric": rubric,
-        }
-        if verifier_id is not None:
-            args["verifier_id"] = verifier_id
-        if requirement_source_node_ids is not None:
-            args["requirement_source_node_ids"] = requirement_source_node_ids
-        if rationale_record_id is not None:
-            args["rationale_record_id"] = rationale_record_id
-        return await _route("create_plan_verification", args)
+    if CREATE_PLAN_VERIFICATION_TOOL.name in enabled_tools:
+        if not isinstance(mcp, _CatalogFastMCP):
+            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
+        mcp.register_catalog_tool(
+            CREATE_PLAN_VERIFICATION_TOOL,
+            route_create_plan_verification,
+        )
+        concrete_specs.append(CREATE_PLAN_VERIFICATION_TOOL.codex_spec())
 
-    _add_tool(
-        create_plan_verification,
-        name="create_plan_verification",
-        description="Create independent verification for a declared semantic plan artifact.",
-    )
+    async def route_create_successor_planner(arguments: dict[str, Any]) -> str:
+        return await _route(CREATE_SUCCESSOR_PLANNER_TOOL.name, arguments)
 
-    async def create_successor_planner(
-        patch_id: str,
-        base_graph_position: int,
-        region_id: str,
-        evidence_source_node_id: str,
-        evidence_source_port: str,
-        planning_horizon: int,
-        node_id: str | None = None,
-        semantic_schema_id: str | None = None,
-        semantic_schema_version: int | None = None,
-        rationale_record_id: str | None = None,
-    ) -> str:
-        """Create one successor planning horizon from accepted semantic evidence."""
-        args: dict[str, Any] = {
-            "patch_id": patch_id,
-            "base_graph_position": base_graph_position,
-            "region_id": region_id,
-            "evidence_source_node_id": evidence_source_node_id,
-            "evidence_source_port": evidence_source_port,
-            "planning_horizon": planning_horizon,
-        }
-        if node_id is not None:
-            args["node_id"] = node_id
-        if semantic_schema_id is not None:
-            args["semantic_schema_id"] = semantic_schema_id
-        if semantic_schema_version is not None:
-            args["semantic_schema_version"] = semantic_schema_version
-        if rationale_record_id is not None:
-            args["rationale_record_id"] = rationale_record_id
-        return await _route("create_successor_planner", args)
+    if CREATE_SUCCESSOR_PLANNER_TOOL.name in enabled_tools:
+        if not isinstance(mcp, _CatalogFastMCP):
+            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
+        mcp.register_catalog_tool(CREATE_SUCCESSOR_PLANNER_TOOL, route_create_successor_planner)
+        concrete_specs.append(CREATE_SUCCESSOR_PLANNER_TOOL.codex_spec())
 
-    _add_tool(
-        create_successor_planner,
-        name="create_successor_planner",
-        description="Create one successor planning horizon from accepted semantic evidence.",
-    )
+    async def route_create_effectful_batch(arguments: dict[str, Any]) -> str:
+        normalized_arguments = {key: value for key, value in arguments.items() if value is not None}
+        return await _route(CREATE_EFFECTFUL_BATCH_TOOL.name, normalized_arguments)
 
-    async def create_effectful_batch(
-        patch_id: str,
-        base_graph_position: int,
-        region_id: str,
-        batch_id: str,
-        plan_source_node_id: str,
-        plan_verification_source_node_id: str,
-        semantic_schema_id: str,
-        semantic_schema_version: int,
-        objective: str,
-        acceptance: list[str],
-        checks: list[dict[str, Any]],
-        rubric: list[str],
-        planning_horizon: int,
-        worker_id: str | None = None,
-        verifier_id: str | None = None,
-        requirement_source_node_ids: list[str] | None = None,
-        accepted_plan_amendment_record_id: str | None = None,
-        rationale_record_id: str | None = None,
-    ) -> str:
-        """Create one declared implementation batch with checks and verification."""
-        args: dict[str, Any] = {
-            "patch_id": patch_id,
-            "base_graph_position": base_graph_position,
-            "region_id": region_id,
-            "batch_id": batch_id,
-            "plan_source_node_id": plan_source_node_id,
-            "plan_verification_source_node_id": plan_verification_source_node_id,
-            "semantic_schema_id": semantic_schema_id,
-            "semantic_schema_version": semantic_schema_version,
-            "objective": objective,
-            "acceptance": acceptance,
-            "checks": checks,
-            "rubric": rubric,
-            "planning_horizon": planning_horizon,
-        }
-        for key, value in (
-            ("worker_id", worker_id),
-            ("verifier_id", verifier_id),
-            ("requirement_source_node_ids", requirement_source_node_ids),
-            ("accepted_plan_amendment_record_id", accepted_plan_amendment_record_id),
-            ("rationale_record_id", rationale_record_id),
-        ):
-            if value is not None:
-                args[key] = value
-        return await _route("create_effectful_batch", args)
-
-    _add_tool(
-        create_effectful_batch,
-        name="create_effectful_batch",
-        description="Create one declared implementation batch with checks and verification.",
-    )
+    if CREATE_EFFECTFUL_BATCH_TOOL.name in enabled_tools:
+        if not isinstance(mcp, _CatalogFastMCP):
+            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
+        mcp.register_catalog_tool(CREATE_EFFECTFUL_BATCH_TOOL, route_create_effectful_batch)
+        concrete_specs.append(CREATE_EFFECTFUL_BATCH_TOOL.codex_spec())
 
     if on_request_clarification is not None:
 
         async def request_clarification(question: str) -> str:
             """Pause this execution and ask the user one free-text question."""
-            return await _route("request_clarification", {"question": question})
+            return await _route(
+                REQUEST_CLARIFICATION_TOOL.name,
+                {"question": question},
+            )
 
         _add_tool(
             request_clarification,
-            name="request_clarification",
+            name=REQUEST_CLARIFICATION_TOOL.name,
             description="Pause this execution and ask the user one clarification question.",
         )
 
@@ -838,13 +488,14 @@ def build_graph_mcp_server(
         async def graph_grade(req_id: str, grade: str, grade_reason: str | None = None) -> str:
             """Set a grade on a requirement (verifier phase only)."""
             return await _route(
-                "grade", {"req_id": req_id, "grade": grade, "grade_reason": grade_reason}
+                GRADE_TOOL.name,
+                {"req_id": req_id, "grade": grade, "grade_reason": grade_reason},
             )
 
         _add_tool(
             graph_grade,
-            name="graph_grade",
-            description="Set a grade on a requirement (verifier phase only).",
+            name=GRADE_TOOL.aliases[0],
+            description=GRADE_TOOL.description,
         )
 
     if required_tools and not decision_submission:

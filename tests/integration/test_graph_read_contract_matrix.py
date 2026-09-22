@@ -33,7 +33,12 @@ from orchestrator.graph import (
     project_scheduler_view,
     projection_to_checkpoint,
 )
-from orchestrator.graph_runtime import GraphController, GraphEventStore, seed_run
+from orchestrator.graph_runtime import (
+    GraphController,
+    GraphEventStore,
+    GraphMaintainedReadModelWriter,
+    seed_run,
+)
 from orchestrator.graph_runtime import GraphReadModelUnavailable
 from orchestrator.graph_runtime import store
 from orchestrator.graph_runtime.store import graph_aggregate_id
@@ -516,7 +521,7 @@ async def test_node_detail_packs_large_prompt_summary_after_event_lists_empty(
             callback_history=[],
             prompt_summary=prompt_summary,
         )
-        store._assign_node_detail_summary(row, oversized_summary)
+        GraphMaintainedReadModelWriter(session).assign_node_detail_summary(row, oversized_summary)
         live = (await _compact_bytes(session, run_id))["node_detail"][0]
         contract = row.prompt_summary["_graph_read_contract"]
         metadata = contract["collections"]["prompt_summary"]

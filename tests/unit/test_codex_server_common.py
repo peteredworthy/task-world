@@ -9,6 +9,11 @@ import pytest
 
 from orchestrator.runners import (
     CODEX_SERVER_TOOL_ALLOWLIST,
+    GRADE_TOOL,
+    REQUEST_CLARIFICATION_TOOL,
+    SUBMIT_TOOL,
+    SubmissionContract,
+    SubmissionOutputContract,
     build_codex_server_prompt,
     build_dynamic_tool_specs,
     build_execution_result,
@@ -26,6 +31,7 @@ from orchestrator.runners import (
     select_preferred_codex_model,
 )
 from orchestrator.config.enums import ChecklistStatus
+from orchestrator.runners import SUBMIT_GRAPH_PATCH_TOOL
 from orchestrator.runners.types import ClarificationCallback, ExecutionContext
 
 
@@ -547,6 +553,43 @@ def test_builder_no_grade_tool() -> None:
     assert "grade" not in names
 
 
+def test_submit_catalog_delegates_to_the_canonical_contract_schema() -> None:
+    contract = SubmissionContract(
+        interaction_contract="decision-v1",
+        outputs=(
+            SubmissionOutputContract(
+                port="answer",
+                schema_name="Answer",
+                content_json_schema={
+                    "type": "object",
+                    "required": ["choice"],
+                    "properties": {"choice": {"type": "string"}},
+                },
+            ),
+        ),
+    )
+
+    dynamic = next(
+        spec for spec in build_dynamic_tool_specs(context=_ctx()) if spec["name"] == "submit"
+    )
+
+    assert dynamic == SUBMIT_TOOL.codex_spec(None)
+    assert SUBMIT_TOOL.codex_spec(contract)["inputSchema"]["required"] == ["outputs"]
+    assert SUBMIT_TOOL.codex_spec(contract)["inputSchema"]["properties"]["outputs"]["required"] == [
+        "answer"
+    ]
+
+
+def test_shared_callback_metadata_preserves_aliases_and_dynamic_tool_order() -> None:
+    assert GRADE_TOOL.name == "grade"
+    assert GRADE_TOOL.aliases == ("graph_grade",)
+    assert REQUEST_CLARIFICATION_TOOL.name == "request_clarification"
+    assert [spec["name"] for spec in build_dynamic_tool_specs(is_verifier=True)][:2] == [
+        SUBMIT_TOOL.name,
+        GRADE_TOOL.name,
+    ]
+
+
 def test_verifier_has_grade_tool() -> None:
     """Verifier phase (is_verifier=True) includes the grade tool."""
     specs = build_dynamic_tool_specs(is_verifier=True)
@@ -605,6 +648,7 @@ def test_submit_graph_patch_exposed_only_to_graph_planner() -> None:
     assert "submit_graph_patch" in gap_planner
     assert "submit_graph_patch" not in verifier
     spec = next(s for s in planner_specs if s["name"] == "submit_graph_patch")
+    assert spec == SUBMIT_GRAPH_PATCH_TOOL.codex_spec()
     schema = spec["inputSchema"]
     assert schema["additionalProperties"] is False
     assert schema["anyOf"] == [
@@ -653,15 +697,304 @@ def test_planner_macros_are_exposed_with_typed_schemas() -> None:
     join_schema = create_join["inputSchema"]
     assert join_schema["additionalProperties"] is False
     assert join_schema["required"] == ["patch_id", "base_graph_position", "join_id"]
-    assert join_schema["properties"]["source_ids"]["type"] == "array"
-    assert join_schema["properties"]["source_ids"]["items"]["type"] == "string"
+    assert join_schema["properties"]["source_ids"] == {
+        "anyOf": [
+            {"items": {"type": "string"}, "type": "array"},
+            {"type": "null"},
+        ]
+    }
+    assert join_schema["properties"]["role"] == {"anyOf": [{"type": "string"}, {"type": "null"}]}
+    assert join_schema["properties"]["sources"] == {
+        "anyOf": [
+            {
+                "items": {
+                    "additionalProperties": False,
+                    "properties": {
+                        "node_id": {"minLength": 1, "type": "string"},
+                        "port": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                    },
+                    "required": ["node_id"],
+                    "type": "object",
+                },
+                "type": "array",
+            },
+            {"type": "null"},
+        ]
+    }
 
     request_gate = next(s for s in specs if s["name"] == "request_gate")
     gate_schema = request_gate["inputSchema"]
     assert gate_schema["additionalProperties"] is False
-    assert gate_schema["properties"]["kind"]["enum"] == ["human_gate", "authority_request"]
-    assert gate_schema["properties"]["requested_authority"]["minItems"] == 1
-    assert gate_schema["properties"]["target_node_id"]["type"] == "string"
+    assert gate_schema["required"] == ["patch_id", "base_graph_position"]
+    assert gate_schema["properties"]["kind"] == {
+        "anyOf": [
+            {"enum": ["human_gate", "authority_request"], "type": "string"},
+            {"type": "null"},
+        ]
+    }
+
+    retire_or_supersede = next(s for s in specs if s["name"] == "retire_or_supersede")
+    retire_schema = retire_or_supersede["inputSchema"]
+    assert retire_schema["additionalProperties"] is False
+    assert retire_schema["required"] == ["patch_id", "base_graph_position", "target_id"]
+    assert retire_schema["properties"]["target_id"] == {
+        "minLength": 1,
+        "type": "string",
+    }
+    assert retire_schema["properties"]["action"] == {
+        "anyOf": [{"type": "string"}, {"type": "null"}]
+    }
+    assert retire_schema["properties"]["replacement_ops"] == {
+        "anyOf": [
+            {"items": {"additionalProperties": True, "type": "object"}, "type": "array"},
+            {"type": "null"},
+        ]
+    }
+    assert gate_schema["properties"]["requested_authority"] == {
+        "anyOf": [
+            {"items": {"type": "string"}, "minItems": 1, "type": "array"},
+            {"type": "null"},
+        ]
+    }
+    assert gate_schema["properties"]["gate_id"] == {"anyOf": [{"type": "string"}, {"type": "null"}]}
+    assert gate_schema["properties"]["target_node_id"] == {
+        "anyOf": [{"type": "string"}, {"type": "null"}]
+    }
+
+
+def test_create_work_region_uses_the_public_macro_contract() -> None:
+    specs = build_dynamic_tool_specs(
+        is_verifier=False,
+        context=_ctx(node_kind="planner", node_role="planner"),
+    )
+    spec = next(spec for spec in specs if spec["name"] == "create_work_region")
+    schema = spec["inputSchema"]
+
+    assert schema["required"] == ["patch_id", "base_graph_position", "region_id"]
+    assert schema["additionalProperties"] is False
+    assert {
+        "failed_verification_source_node_id",
+        "failed_check_source_node_ids",
+        "failed_verification_record_id",
+        "failed_check_record_ids",
+        "classified_gap_record_id",
+        "planning_horizon",
+    }.issubset(schema["properties"])
+    assert schema["properties"]["worker_id"] == {"anyOf": [{"type": "string"}, {"type": "null"}]}
+
+
+def test_create_corrective_region_uses_the_public_macro_contract() -> None:
+    specs = build_dynamic_tool_specs(
+        is_verifier=False,
+        context=_ctx(node_kind="planner", node_role="gap_planner"),
+    )
+    spec = next(spec for spec in specs if spec["name"] == "create_corrective_region")
+    schema = spec["inputSchema"]
+
+    assert schema["required"] == ["patch_id", "base_graph_position", "region_id"]
+    assert schema["additionalProperties"] is False
+    assert {
+        "failed_verification_source_node_id",
+        "failed_check_source_node_ids",
+        "failed_verification_record_id",
+        "failed_check_record_ids",
+        "classified_gap_record_id",
+        "base_snapshot_selection",
+        "base_snapshot_region_id",
+        "base_snapshot_candidate_id",
+    }.issubset(schema["properties"])
+    assert schema["properties"]["failed_check_source_node_ids"]["anyOf"][0] == {
+        "items": {"type": "string"},
+        "type": "array",
+    }
+    assert schema["properties"]["base_snapshot_selection"]["anyOf"][0]["enum"] == [
+        "run_baseline",
+        "latest_accepted",
+        "accepted_region",
+        "rejected_candidate",
+    ]
+
+
+def test_create_discovery_region_uses_the_public_macro_contract() -> None:
+    specs = build_dynamic_tool_specs(
+        is_verifier=False,
+        context=_ctx(node_kind="planner", node_role="planner"),
+    )
+    spec = next(spec for spec in specs if spec["name"] == "create_discovery_region")
+    schema = spec["inputSchema"]
+
+    assert schema["additionalProperties"] is False
+    assert schema["required"] == [
+        "patch_id",
+        "base_graph_position",
+        "region_id",
+        "semantic_schema_id",
+        "semantic_schema_version",
+        "objective",
+        "acceptance",
+    ]
+    assert {
+        "region_id",
+        "worker_id",
+        "semantic_schema_id",
+        "semantic_schema_version",
+        "objective",
+        "acceptance",
+        "requirement_source_node_ids",
+    }.issubset(schema["properties"])
+    assert schema["properties"]["worker_id"] == {"anyOf": [{"type": "string"}, {"type": "null"}]}
+    assert schema["properties"]["requirement_source_node_ids"] == {
+        "items": {"type": "string"},
+        "type": "array",
+    }
+
+
+def test_create_plan_verification_uses_the_public_macro_contract() -> None:
+    specs = build_dynamic_tool_specs(
+        is_verifier=False,
+        context=_ctx(node_kind="planner", node_role="planner"),
+    )
+    spec = next(spec for spec in specs if spec["name"] == "create_plan_verification")
+    schema = spec["inputSchema"]
+
+    assert schema["additionalProperties"] is False
+    assert schema["required"] == [
+        "patch_id",
+        "base_graph_position",
+        "region_id",
+        "semantic_schema_id",
+        "semantic_schema_version",
+        "objective",
+        "acceptance",
+        "artifact_source_node_id",
+        "rubric",
+    ]
+    assert {
+        "region_id",
+        "artifact_source_node_id",
+        "verifier_id",
+        "semantic_schema_id",
+        "semantic_schema_version",
+        "objective",
+        "acceptance",
+        "rubric",
+        "requirement_source_node_ids",
+    }.issubset(schema["properties"])
+    assert schema["properties"]["verifier_id"] == {"anyOf": [{"type": "string"}, {"type": "null"}]}
+    assert schema["properties"]["requirement_source_node_ids"] == {
+        "items": {"type": "string"},
+        "type": "array",
+    }
+
+
+def test_create_successor_planner_uses_the_public_macro_contract() -> None:
+    specs = build_dynamic_tool_specs(
+        is_verifier=False,
+        context=_ctx(node_kind="planner", node_role="planner"),
+    )
+    spec = next(spec for spec in specs if spec["name"] == "create_successor_planner")
+    schema = spec["inputSchema"]
+
+    assert schema["additionalProperties"] is False
+    assert schema["required"] == [
+        "patch_id",
+        "base_graph_position",
+        "region_id",
+        "evidence_source_node_id",
+        "evidence_source_port",
+        "planning_horizon",
+    ]
+    assert {
+        "region_id",
+        "node_id",
+        "evidence_source_node_id",
+        "evidence_source_port",
+        "planning_horizon",
+        "semantic_schema_id",
+        "semantic_schema_version",
+        "plan_source_node_id",
+        "plan_verification_source_node_id",
+        "requirement_source_node_ids",
+    }.issubset(schema["properties"])
+    assert schema["properties"]["evidence_source_port"] == {
+        "enum": ["semantic_artifact", "verification_report"],
+        "type": "string",
+    }
+    assert schema["properties"]["requirement_source_node_ids"] == {
+        "items": {"type": "string"},
+        "type": "array",
+    }
+
+
+def test_attach_verifier_uses_the_public_macro_contract() -> None:
+    specs = build_dynamic_tool_specs(
+        is_verifier=False,
+        context=_ctx(node_kind="planner", node_role="planner"),
+    )
+    spec = next(spec for spec in specs if spec["name"] == "attach_verifier")
+    schema = spec["inputSchema"]
+
+    assert schema["required"] == ["patch_id", "base_graph_position", "region_id"]
+    assert schema["additionalProperties"] is False
+    assert "candidate_id" not in schema["properties"]
+    assert schema["properties"]["verifier_id"] == {"anyOf": [{"type": "string"}, {"type": "null"}]}
+    assert schema["properties"]["rubric"] == {
+        "anyOf": [
+            {"items": {"type": "string"}, "type": "array"},
+            {"type": "null"},
+        ]
+    }
+
+
+def test_attach_check_uses_the_public_macro_contract() -> None:
+    specs = build_dynamic_tool_specs(
+        is_verifier=False,
+        context=_ctx(node_kind="planner", node_role="planner"),
+    )
+    spec = next(spec for spec in specs if spec["name"] == "attach_check")
+    schema = spec["inputSchema"]
+
+    assert schema["required"] == ["patch_id", "base_graph_position", "region_id"]
+    assert schema["additionalProperties"] is False
+    assert {
+        "check_id",
+        "node_id",
+        "evidence_source_node_id",
+        "verifier_id",
+        "edge_id",
+        "role",
+        "evidence_source_port",
+        "command_definition",
+        "command_binding",
+        "hidden_oracle_command",
+    }.issubset(schema["properties"])
+    assert schema["properties"]["check_id"] == {"anyOf": [{"type": "string"}, {"type": "null"}]}
+    assert schema["properties"]["command_definition"] == {
+        "anyOf": [{"type": "object", "additionalProperties": True}, {"type": "null"}]
+    }
+
+
+def test_create_gap_planner_uses_the_public_macro_contract() -> None:
+    specs = build_dynamic_tool_specs(
+        is_verifier=False,
+        context=_ctx(node_kind="planner", node_role="planner"),
+    )
+    spec = next(spec for spec in specs if spec["name"] == "create_gap_planner")
+    schema = spec["inputSchema"]
+
+    assert schema["required"] == ["patch_id", "base_graph_position", "region_id"]
+    assert schema["additionalProperties"] is False
+    assert {
+        "node_id",
+        "evidence_source_node_id",
+        "verifier_id",
+        "edge_id",
+        "evidence_source_port",
+    }.issubset(schema["properties"])
+    assert schema["properties"]["node_id"] == {"anyOf": [{"type": "string"}, {"type": "null"}]}
+    assert schema["properties"]["evidence_source_port"] == {
+        "anyOf": [{"type": "string"}, {"type": "null"}]
+    }
 
 
 def test_gap_planner_macros_are_exposed_with_typed_schemas() -> None:
@@ -753,6 +1086,112 @@ async def test_macro_tool_routes_as_graph_patch_invocation() -> None:
                 {
                     "macro": "create_work_region",
                     "args": {"region_id": "feature-region", "worker_id": "worker-feature"},
+                }
+            ],
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_codex_macro_routes_domain_invalid_values_to_controller() -> None:
+    received: list[dict[str, object]] = []
+
+    async def on_checklist_update(
+        _req_id: str,
+        _status: ChecklistStatus,
+        _note: str | None,
+    ) -> None:
+        return None
+
+    async def on_submit() -> None:
+        return None
+
+    async def on_submit_graph_patch(payload: dict[str, object]) -> str:
+        received.append(payload)
+        return "controller rejection"
+
+    result = await route_tool_call(
+        "construct_reliable_plan_region",
+        {
+            "patch_id": "macro-invalid-check",
+            "base_graph_position": 42,
+            "operation_key": "invalid-check-operation",
+            "scope": "bounded feature",
+            "objective": "Construct the initial plan region.",
+            "requirement_ids": ["R1"],
+            "dependencies": [],
+            "acceptance": ["complete"],
+            "checks": [{"name": "null-check", "command_binding": None}],
+            "rubric": ["complete"],
+        },
+        on_checklist_update,
+        on_submit,
+        on_submit_graph_patch=on_submit_graph_patch,
+    )
+
+    assert result == "controller rejection"
+    assert received[0]["macro_invocations"] == [
+        {
+            "macro": "construct_reliable_plan_region",
+            "args": {
+                "operation_key": "invalid-check-operation",
+                "scope": "bounded feature",
+                "objective": "Construct the initial plan region.",
+                "requirement_ids": ["R1"],
+                "dependencies": [],
+                "acceptance": ["complete"],
+                "checks": [{"name": "null-check", "command_binding": None}],
+                "rubric": ["complete"],
+            },
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_attach_verifier_routes_optional_configuration_without_rewriting() -> None:
+    received: list[dict[str, object]] = []
+
+    async def on_checklist_update(
+        _req_id: str,
+        _status: ChecklistStatus,
+        _note: str | None,
+    ) -> None:
+        return None
+
+    async def on_submit() -> None:
+        return None
+
+    async def on_submit_graph_patch(payload: dict[str, object]) -> str:
+        received.append(payload)
+        return "verifier accepted"
+
+    result = await route_tool_call(
+        "attach_verifier",
+        {
+            "patch_id": "macro-verifier",
+            "base_graph_position": 42,
+            "region_id": "feature-region",
+            "verifier_id": None,
+            "rubric": None,
+        },
+        on_checklist_update,
+        on_submit,
+        on_submit_graph_patch=on_submit_graph_patch,
+    )
+
+    assert result == "verifier accepted"
+    assert received == [
+        {
+            "patch_id": "macro-verifier",
+            "base_graph_position": 42,
+            "macro_invocations": [
+                {
+                    "macro": "attach_verifier",
+                    "args": {
+                        "region_id": "feature-region",
+                        "verifier_id": None,
+                        "rubric": None,
+                    },
                 }
             ],
         }

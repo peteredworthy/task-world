@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.artifacts import FilesystemArtifactStore
-from orchestrator.api import create_app
+from orchestrator.api import advance_graph_archival_maintenance_once, create_app
 from orchestrator.config import AgentRunnerType
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import GraphOutboxModel, init_db
@@ -277,6 +277,10 @@ async def test_fr15_rejected_file_state_revokes_write_lease_and_retries_cleanly(
         run_id=run_id,
         agents={"worker": SecretThenCleanWorker(), "verifier": PassingVerifier()},
     ).run(run_id)
+    # ASGITransport does not run the application's lifespan task in this
+    # fixture. Exercise the same production maintenance slice explicitly so
+    # archival routes are read only after their generation is published.
+    assert await advance_graph_archival_maintenance_once(app) is True
 
     run = await _get_json(client, f"/api/runs/{run_id}")
     graph = await _get_json(client, f"/api/runs/{run_id}/graph")
@@ -290,7 +294,18 @@ async def test_fr15_rejected_file_state_revokes_write_lease_and_retries_cleanly(
     blockers = await _get_json(client, f"/api/runs/{run_id}/graph/final-blockers")
 
     event_types = [event["event_type"] for event in events]
-    rejection = next(event for event in events if event["event_type"] == "file_state_rejected")
+    rejection = next(
+        (event for event in events if event["event_type"] == "file_state_rejected"),
+        None,
+    )
+    assert rejection is not None, str(
+        [
+            (event["event_type"], event["payload"])
+            for event in events
+            if event["event_type"]
+            in {"command_rejected", "runner_recovery_requested", "node_deferred"}
+        ]
+    )
     callback = next(
         event
         for event in events
@@ -329,8 +344,11 @@ async def test_fr15_rejected_file_state_revokes_write_lease_and_retries_cleanly(
     )
     assert len(revoked) == 1
     assert revoked[0]["payload"]["lease_id"] == granted["payload"]["lease_id"]
-    assert rejection["payload"]["rejected_paths"][0]["path"] == "fake_key.pem"
-    assert rejection["payload"]["rejected_paths"][0]["classification"] == "secret"
+    rejected_paths = [
+        path for path in rejection["payload"]["paths"] if path.get("rejected") is True
+    ]
+    assert rejected_paths[0]["path"] == "fake_key.pem"
+    assert rejected_paths[0]["classification"] == "secret"
     assert not any(
         event["event_type"] == "file_state_accepted"
         and any(
@@ -488,7 +506,7 @@ async def _outbox_statuses(
 
 async def _get_json(client: AsyncClient, path: str) -> Any:
     response = await client.get(path)
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     return response.json()
 
 

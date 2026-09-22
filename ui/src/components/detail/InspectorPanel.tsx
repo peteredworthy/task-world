@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback } from 'react';
 import { useActivity, useRun, useTask, useTaskPrompt, useRecoverRun, useResumeRun } from '../../hooks/useApi';
 import { useForceAcceptTask } from '../../hooks/useApproval';
 import { useClarificationHistory } from '../../hooks/useClarifications';
-import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { TaskStatusBadge } from '../StatusBadge';
-import { GradeBadge } from '../GradeBadge';
 import { Spinner } from '../Spinner';
 import { LogsViewer } from './LogsViewer';
 import { ChecklistTable } from './ChecklistTable';
@@ -13,15 +11,20 @@ import { formatDuration, formatRelativeTime, formatTokens } from '../../lib/form
 import { groupEventsByTask, type TaskEventGroup } from '../../lib/activity';
 import { outcomeColor, outcomeLabel } from '../../lib/outcome';
 import {
-  PRIORITY_ORDER,
-  PRIORITY_LABELS,
   getMetric,
   getLatestAttemptContext,
-  isGradeFailing,
   COLLAPSIBLE_BORDER_CLASS,
   COLLAPSIBLE_DIVIDER_CLASS,
 } from './sharedUtils';
-import type { AttemptSchema, ChecklistItemSchema, FanOutChildSummary, GradeSnapshotItem, TaskSummary } from '../../types';
+import { AutoVerifyResults } from './AutoVerifyResults';
+import { AttemptBody, AttemptVerifierFeedback, PromptBlock } from './AttemptContent';
+import {
+  getAgentRunnerDisplayName,
+  isScriptAttempt,
+} from './taskDisplayShared';
+import { FanOutChildHeader, FanOutChildMetadata, FanOutProgressSummary } from './FanOutContent';
+import { DialogFrame } from '../DialogFrame';
+import type { AttemptSchema, ChecklistItemSchema, FanOutChildSummary, TaskSummary } from '../../types';
 
 interface InspectorPanelProps {
   task: TaskSummary;
@@ -38,22 +41,6 @@ interface InspectorModalProps {
 }
 
 function InspectorModal({ open, title, onClose, children, size = 'lg' }: InspectorModalProps) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(dialogRef, open);
-
-  useEffect(() => {
-    if (!open) return;
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('keydown', handleKeyDown);
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = '';
-    };
-  }, [open, onClose]);
-
   if (!open) return null;
 
   const maxWidth =
@@ -63,20 +50,18 @@ function InspectorModal({ open, title, onClose, children, size = 'lg' }: Inspect
         ? 'max-w-4xl'
         : 'max-w-2xl';
 
+  const titleId = 'inspector-modal-title';
+
   return (
-    <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
-      role="dialog"
-      aria-modal="true"
-      onClick={onClose}
+    <DialogFrame
+      open={open}
+      onClose={onClose}
+      ariaLabelledBy={titleId}
+      backdropClassName="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
+      dialogClassName={`w-full ${maxWidth} max-h-[85vh] overflow-hidden rounded-lg border border-border bg-bg-card shadow-xl`}
     >
-      <div
-        ref={dialogRef}
-        className={`w-full ${maxWidth} max-h-[85vh] overflow-hidden rounded-lg border border-border bg-bg-card shadow-xl`}
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
-          <h3 className="text-sm font-semibold text-text-primary">{title}</h3>
+          <h3 id={titleId} className="text-sm font-semibold text-text-primary">{title}</h3>
           <button
             onClick={onClose}
             className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors"
@@ -90,31 +75,8 @@ function InspectorModal({ open, title, onClose, children, size = 'lg' }: Inspect
         <div className="max-h-[calc(85vh-56px)] overflow-y-auto px-4 py-3">
           {children}
         </div>
-      </div>
-    </div>
+    </DialogFrame>
   );
-}
-
-function formatAgentRunnerType(agentRunnerType: string | null): string {
-  if (!agentRunnerType) return 'Unknown';
-  return agentRunnerType
-    .split('_')
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
-}
-
-function isScriptAttempt(att: AttemptSchema): boolean {
-  return att.agent_settings?.execution_kind === 'script' || att.agent_runner_type === 'script';
-}
-
-function getAgentRunnerDisplayName(att: AttemptSchema): string {
-  if (att.agent_runner_type === 'cli_subprocess') {
-    const command = att.agent_settings?.command;
-    if (typeof command === 'string' && command.trim().length > 0) {
-      return command.trim();
-    }
-  }
-  return formatAgentRunnerType(att.agent_runner_type);
 }
 
 function eventLabel(eventType: string, payload: Record<string, unknown>): string {
@@ -144,69 +106,6 @@ function eventLabel(eventType: string, payload: Record<string, unknown>): string
   }
 }
 
-function PromptBlock({ label, text }: { label: string; text: string }) {
-  const copyToClipboard = () => { navigator.clipboard.writeText(text); };
-
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-1">
-        <span className="text-[10px] font-semibold text-text-muted uppercase">{label}</span>
-        <button
-          onClick={copyToClipboard}
-          className="text-[10px] text-text-muted hover:text-text-primary transition-colors"
-        >
-          Copy
-        </button>
-      </div>
-      <pre className="text-[11px] text-text-secondary bg-bg-card border border-border rounded-md p-2 max-h-64 overflow-y-auto font-mono whitespace-pre-wrap">
-        {text}
-      </pre>
-    </div>
-  );
-}
-
-function AutoVerifyResults({ results }: { results: Record<string, unknown>[] }) {
-  return (
-    <div className="rounded-md border border-border bg-bg-card/40 p-2">
-      <h5 className="text-[11px] font-semibold text-text-secondary uppercase tracking-wide mb-1.5">
-        Auto-Verify Checks
-      </h5>
-      <div className="space-y-1">
-        {results.map((r, i) => {
-          const passed = r.passed as boolean;
-          const itemId = (r.item_id as string) ?? `check-${i}`;
-          const cmd = r.cmd as string | undefined;
-          const exitCode = r.exit_code as number | undefined;
-          const output = r.output as string | undefined;
-
-          return (
-            <div key={itemId} className={'rounded border px-2 py-1.5 text-xs ' + (passed ? 'bg-bg-card border-border' : 'bg-status-failed/5 border-status-failed/20')}>
-              <div className="flex items-center gap-2">
-                <span className="font-medium text-text-primary truncate">{itemId}</span>
-                <span className={'ml-auto inline-flex min-w-12 items-center justify-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ' + (passed ? 'bg-status-completed/15 text-status-completed' : 'bg-status-failed/15 text-status-failed')}>
-                  {passed ? 'Pass' : 'Fail'}
-                </span>
-              </div>
-              {cmd && <code className="text-text-muted text-[10px] block mt-0.5 truncate">{cmd}</code>}
-              {!passed && exitCode !== undefined && (
-                <div className="text-[10px] text-text-muted mt-0.5">exit code {exitCode}</div>
-              )}
-              {!passed && output && (
-                <pre className="text-[10px] text-text-muted mt-1 whitespace-pre-wrap max-h-24 overflow-y-auto font-mono">{output}</pre>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function filenameFromPath(path: string): string {
-  const parts = path.split('/');
-  return parts[parts.length - 1] || path;
-}
-
 function InspectorFanOutChildrenSection({
   childTasks,
   runId,
@@ -215,16 +114,13 @@ function InspectorFanOutChildrenSection({
   runId: string;
 }) {
   const [expandedChildId, setExpandedChildId] = useState<string | null>(null);
-  const completedCount = childTasks.filter(t => t.status === 'completed').length;
-  const failedCount = childTasks.filter(t => t.status === 'failed').length;
 
   return (
     <div>
       <h3 className="text-[11px] font-semibold text-text-secondary uppercase tracking-wide mb-1.5">
         Fan-out Progress
         <span className="ml-2 text-text-muted font-mono normal-case">
-          {completedCount}/{childTasks.length} complete
-          {failedCount > 0 && <span className="text-status-failed ml-1">({failedCount} failed)</span>}
+          <FanOutProgressSummary childTasks={childTasks} />
         </span>
       </h3>
       <div className="space-y-1">
@@ -261,54 +157,17 @@ function InspectorFanOutChildRow({
 
   return (
     <div className={`rounded-md border ${COLLAPSIBLE_BORDER_CLASS} overflow-hidden`}>
-      <button
-        onClick={onToggle}
-        className="w-full text-left px-2 py-1.5 hover:bg-bg-hover/30 transition-colors"
-        aria-expanded={isExpanded}
-      >
-        <div className="flex items-center gap-2">
-          <TaskStatusBadge status={child.status} />
-          <span className="text-xs text-text-primary truncate flex-1 min-w-0" title={child.title}>
-            {detail?.fan_out_input ? filenameFromPath(detail.fan_out_input) : child.fan_out_input ? filenameFromPath(child.fan_out_input) : child.title}
-          </span>
-          {child.current_attempt > 1 && (
-            <span className="text-[10px] text-status-paused font-mono shrink-0">
-              x{child.current_attempt}
-            </span>
-          )}
-          <svg
-            className={'h-3 w-3 text-text-muted shrink-0 transition-transform ' + (isExpanded ? 'rotate-90' : '')}
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2}
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-          </svg>
-        </div>
-      </button>
+      <FanOutChildHeader
+        child={child}
+        detailInput={detail?.fan_out_input}
+        density="inspector"
+        isExpanded={isExpanded}
+        onToggle={onToggle}
+        statusIndicator={<TaskStatusBadge status={child.status} />}
+      />
       {isExpanded && (
         <div className={`border-t ${COLLAPSIBLE_DIVIDER_CLASS} p-2 space-y-2`}>
-          {child.fan_out_input && (
-            <div className="rounded border border-border bg-bg-card/40 px-2 py-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">Input</div>
-              <div className="mt-0.5 break-all font-mono text-[11px] text-text-secondary">{child.fan_out_input}</div>
-            </div>
-          )}
-          {child.fan_out_output && (
-            <div className="rounded border border-border bg-bg-card/40 px-2 py-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">Output</div>
-              <div className="mt-0.5 break-all font-mono text-[11px] text-text-secondary">{child.fan_out_output}</div>
-            </div>
-          )}
-          {child.is_synthetic && !child.id ? (
-            <div className="rounded border border-border bg-bg-card/40 px-2 py-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">History</div>
-              <p className="mt-0.5 text-xs text-text-muted italic">
-                Historical fan-out child reconstructed from routine inputs. Agent output and per-child grades were not persisted for this run.
-              </p>
-            </div>
-          ) : null}
+          <FanOutChildMetadata child={child} />
           {isLoading ? (
             <div className="flex justify-center py-3">
               <Spinner className="h-4 w-4" />
@@ -343,90 +202,6 @@ function InspectorFanOutChildRow({
           ) : null}
         </div>
       )}
-    </div>
-  );
-}
-
-function AttemptGrades({
-  snapshot,
-  checklist,
-}: {
-  snapshot: GradeSnapshotItem[];
-  checklist: ChecklistItemSchema[];
-}) {
-  if (snapshot.length === 0) return null;
-
-  const checklistMap = new Map(checklist.map(c => [c.req_id, c]));
-
-  const enriched = snapshot.map(gs => ({
-    ...gs,
-    desc: checklistMap.get(gs.req_id)?.desc ?? gs.req_id,
-    priority: (checklistMap.get(gs.req_id)?.priority ?? 'expected').toLowerCase(),
-  }));
-
-  const grouped = new Map<string, typeof enriched>();
-  for (const item of enriched) {
-    const existing = grouped.get(item.priority);
-    if (existing) existing.push(item);
-    else grouped.set(item.priority, [item]);
-  }
-
-  const activePriorities = PRIORITY_ORDER.filter(p => grouped.has(p));
-  if (activePriorities.length === 0) return null;
-
-  return (
-    <div className="space-y-2">
-      {activePriorities.map(priority => {
-        const items = grouped.get(priority) ?? [];
-        const label = PRIORITY_LABELS[priority] ?? priority;
-        const withGrade = items.filter(i => i.grade);
-
-        return (
-          <div key={priority} className="rounded-md border border-border bg-bg-card/40 p-2">
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-[11px] font-semibold text-text-secondary uppercase tracking-wide">
-                {label}
-              </span>
-              <span className="text-[10px] text-text-muted">
-                ({withGrade.length}/{items.length})
-              </span>
-            </div>
-            <div className="space-y-1">
-              {items.map(item => {
-                const failing = isGradeFailing(item.grade, item.priority);
-                return (
-                  <div key={item.req_id} className={`rounded border px-2 py-1.5 ${failing ? 'bg-status-failed/5 border-status-failed/40' : 'bg-bg-card border-border'}`}>
-                    <div className="flex items-center gap-2">
-                      <span className="flex-1 text-xs text-text-secondary truncate">
-                        {item.desc}
-                      </span>
-                      <div className="w-10 shrink-0 flex justify-end">
-                        {item.grade ? (
-                          <GradeBadge grade={item.grade} />
-                        ) : (
-                          <span className="text-text-muted text-[10px]">--</span>
-                        )}
-                      </div>
-                    </div>
-                    {(item.grade_reason || item.note) && (
-                      <p className="text-[11px] text-text-muted mt-1 pl-0.5">
-                        {item.grade_reason}
-                        {item.grade_reason && item.note && <span className="mx-1">·</span>}
-                        {item.note}
-                      </p>
-                    )}
-                    {failing && (
-                      <div className="flex justify-end mt-0.5">
-                        <span className="text-[10px] font-semibold text-status-failed uppercase tracking-wide">Failed</span>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })}
     </div>
   );
 }
@@ -525,33 +300,10 @@ function InspectorAttemptCard({
 
       {open && hasBodyContent && (
         <div className={`border-t ${COLLAPSIBLE_DIVIDER_CLASS} p-2 space-y-2`}>
-          {att.error && (
-            <div className="rounded bg-status-failed/10 border border-status-failed/30 px-2 py-1.5">
-              <span className="text-[10px] font-semibold text-status-failed uppercase block mb-1">
-                Error
-              </span>
-              <p className="text-xs text-status-failed whitespace-pre-wrap break-words">{att.error}</p>
-            </div>
-          )}
-
-          {att.grade_snapshot.length > 0 && (
-            <AttemptGrades snapshot={att.grade_snapshot} checklist={checklist} />
-          )}
-
-          {att.auto_verify_results && att.auto_verify_results.length > 0 && (
-            <AutoVerifyResults results={att.auto_verify_results} />
-          )}
-
-          {att.verifier_comment && (
-            <div className="rounded bg-bg-card border border-border-hover px-2 py-1.5">
-              <span className="text-[10px] font-semibold text-text-muted uppercase block mb-1">
-                Verifier Feedback
-              </span>
-              <p className="text-xs text-text-secondary whitespace-pre-wrap break-words">
-                {att.verifier_comment}
-              </p>
-            </div>
-          )}
+          <AttemptBody att={att} checklist={checklist} density="inspector">
+            {att.verifier_comment && (
+              <AttemptVerifierFeedback comment={att.verifier_comment} density="inspector" />
+            )}
 
           {(hasAgentLogs || hasPrompts) && (
             <div className="flex flex-wrap gap-2">
@@ -575,6 +327,7 @@ function InspectorAttemptCard({
               )}
             </div>
           )}
+          </AttemptBody>
         </div>
       )}
     </div>
@@ -1024,8 +777,8 @@ export function InspectorPanel({ task, runId, onClose }: InspectorPanelProps) {
               </div>
             ) : (
               <>
-                {builderPrompt && <PromptBlock label="Builder Prompt" text={builderPrompt} />}
-                {verifierPrompt && <PromptBlock label="Verifier Prompt" text={verifierPrompt} />}
+                {builderPrompt && <PromptBlock label="Builder Prompt" text={builderPrompt} density="inspector" />}
+                {verifierPrompt && <PromptBlock label="Verifier Prompt" text={verifierPrompt} density="inspector" />}
                 {!builderPrompt && !verifierPrompt && (
                   <p className="text-xs text-text-muted italic text-center py-2">
                     {promptError

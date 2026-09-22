@@ -6,13 +6,8 @@ import asyncio
 import hashlib
 import inspect
 import json
-import os
-import re
-import shutil
-import subprocess
 import tempfile
 import logging
-import psutil
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from collections.abc import Awaitable, Callable, Mapping
@@ -28,7 +23,6 @@ from orchestrator.artifacts import ArtifactIntegrityError, ArtifactNotFoundError
 from orchestrator.config import (
     AgentRunnerType,
     ChecklistStatus,
-    FailureDiagnostic,
     RunStatus,
     TaskStatus,
 )
@@ -41,11 +35,9 @@ from orchestrator.db import (
 )
 from orchestrator.git import (
     GitError,
-    SelectiveRestoreResult,
     PreparedSnapshot,
     WorktreeError,
     SnapshotPathLimitError,
-    delete_snapshot_ref,
     ensure_snapshot_ref,
     verify_snapshot_ref,
     restore_baseline_worktree,
@@ -56,15 +48,12 @@ from orchestrator.git import (
 )
 from orchestrator.graph import (
     authoritative_batch_verification_report_ids,
-    cleanup_applied_ids_view,
-    cleanup_requested_events_view,
     file_state_records_view,
     execution_attempts_view,
     input_bindings_view,
     leases_view,
     node_kinds_view,
     node_payload_view,
-    non_gap_planner_completion_contract_satisfied,
     node_roles_view,
     requirements_for_node_view,
     routine_snapshot_dynamic_feature_view,
@@ -73,14 +62,12 @@ from orchestrator.graph import (
     CheckResultRecord,
     CheckCommandBindingError,
     BoundaryValidationError,
-    DECISION_COMPILER_CONTRACT_VERSION,
     check_command_invocation,
     CandidateRecord,
     EventEnvelope,
     FileStatePolicy,
     GraphCommandContext,
     GraphProjection,
-    RunnerRecoveryRequestedPayload,
     RunnerBoundaryEntry,
     PatchCommandContext,
     PatchEnvelope,
@@ -95,7 +82,6 @@ from orchestrator.graph import (
     StoredArtifactRef,
     initial_projection,
     validate_check_command_binding,
-    recovery_proof_hash,
     boundary_manifest_hash,
     cache_authority_binding,
     cache_authority_is_new_format,
@@ -103,10 +89,7 @@ from orchestrator.graph import (
     derive_cache_roots,
     first_authorized_cache_root,
     cache_authority_hash,
-    callback_payload_identity,
-    canonical_callback_payload_bytes,
     classify_file_state,
-    CleanupRequestedPayload,
     run_state,
     thaw_json,
     safe_validation_diagnostics,
@@ -114,23 +97,18 @@ from orchestrator.graph import (
     semantic_schema_declarations_view,
     validate_semantic_artifact_content,
     effective_node_max_attempts,
-    apply_command,
     FakeClock,
     SequentialIdGenerator,
-    DecisionSubmissionEnvelope,
-    DecisionSubmissionRequest,
-    canonical_decision_answer,
-    canonical_decision_answer_hash,
     compile_decision,
     compile_implementation_plan,
     decision_answer_schema,
-    decode_submission_payload,
     decision_recovery_uses_legacy_contract,
     resolve_decision_context,
     resolve_decision_applicability,
 )
 from orchestrator.graph_runtime import prompts as _prompts
 from orchestrator.graph_runtime.controller import (
+    GraphCommandResult,
     GraphController,
     RuntimeBoundaryCapability,
     rebuild_projection,
@@ -142,16 +120,20 @@ from orchestrator.graph_runtime.crash_barrier import (
     CrashBarrierRecoveryProof,
     DisabledCrashBarrier,
 )
+from orchestrator.graph_runtime.check_execution import (
+    CHECK_OUTPUT_EXTERNALIZE_BYTES as _CHECK_OUTPUT_EXTERNALIZE_BYTES,
+    CHECK_OUTPUT_TAIL_CHARS as _CHECK_OUTPUT_TAIL_CHARS,
+    CheckWorkspaceExecutionRequest,
+    execute_check_workspace,
+)
+from orchestrator.graph_runtime.completion import (
+    CompletionContext,
+    GraphCompletionCoordinator,
+)
 from orchestrator.graph_runtime.errors import (
     CacheScanBudgetExceededError,
     CompromisedFileStateError,
-    DecisionAnswerBudgetExhaustedError,
-    DecisionAnswerDeliveryConflictError,
-    DecisionBindingConflictError,
     InvalidExecutionContractError,
-    RecoveryCompletionRejectedError,
-    RecoveryEventError,
-    ProcessQuiescenceError,
     RunnerProcessMissingError,
     RecoveryRestoreError,
     StaleProjectionError,
@@ -159,12 +141,11 @@ from orchestrator.graph_runtime.errors import (
     classify_failure,
 )
 from orchestrator.graph_runtime.file_state import (
+    FileStateBoundaryResult,
     WorktreeFileStateBaseline,
-    apply_cleanup_requested,
     capture_worktree_file_state_baseline,
     capture_file_state_boundary,
     collect_worktree_status,
-    file_state_output_record,
 )
 from orchestrator.graph_runtime.gatekeeper import (
     ResidueClassifier,
@@ -173,29 +154,45 @@ from orchestrator.graph_runtime.gatekeeper import (
 )
 from orchestrator.graph_runtime.graph_mcp_registry import GraphMcpExecutionRegistry
 from orchestrator.graph_runtime.outbox import OutboxDispatcher, OutboxItem, SideEffectExecutor
+from orchestrator.graph_runtime.process_ownership import (
+    ExecutionCancellation,
+    GraphProcessRegistry,
+    RunnerProcessIdentity,
+    RunnerOwnedProcessRegistry,
+    RunnerProcessOwner,
+    read_runner_process_identity,
+    runner_process_identity_is_alive,
+)
+from orchestrator.graph_runtime.snapshot_publication import SnapshotPublicationEffect
+from orchestrator.graph_runtime.snapshot_cleanup import SnapshotCleanupEffect
+from orchestrator.graph_runtime.runner_recovery import (
+    RunnerRecoveryEffect,
+    RunnerRecoveryRestorer,
+)
 from orchestrator.graph_runtime.rejection_evidence import (
-    DecisionAnswerRejectionOutcome,
-    DecisionAnswerReceiptPublicRef,
     ReliablePlanRejectionRecorder,
-    capture_decision_answer_receipt,
     render_rejected_graph_patch_response,
     require_replayed_decision_receipt_before_retry,
     resolve_orchestrator_source_root,
 )
 from orchestrator.graph_runtime.store import GraphEventStore
+from orchestrator.graph_runtime.decision_submission import (
+    DecisionSubmissionOrchestrator,
+    DecisionSubmissionRuntime,
+)
+from orchestrator.graph_runtime.general_submission import (
+    ExecutionSubmissionCoordinator,
+    GeneralSubmissionContext,
+    GeneralSubmissionOrchestrator,
+)
 from orchestrator.graph_runtime.submission_gate import (
     SubmissionGateBaseline,
     SubmissionGateCommandResult,
-    SubmissionGateReport,
-    bind_submission_gate_witness,
     capture_submission_gate_baseline,
     cleanup_read_only_execution_workspace,
-    enforce_submission_quality_gate,
-    gate_rejection_evidence,
     prepare_read_only_execution_workspace,
     resolve_submission_gate_applicability,
     resolve_submission_gate_commands,
-    submission_gate_commands_from_baseline,
     submission_gate_failure_fingerprint,
 )
 from orchestrator.runners import (
@@ -214,7 +211,6 @@ from orchestrator.runners import (
     SubmissionAcknowledgement,
     SubmissionOutputContract,
     SubmissionRejectionCategory,
-    SubmissionRejectionEvidence,
     SubmissionRejectedError,
     SubmissionRepairExhaustedError,
     SubmissionInvocation,
@@ -236,60 +232,7 @@ MAX_GRAPH_JSON_SECTION_CHARS = _prompts.MAX_GRAPH_JSON_SECTION_CHARS
 # share this finite default through ``effective_node_max_attempts``.
 DEFAULT_GAP_PLANNER_RUNTIME_DEATH_MAX_ATTEMPTS = 3
 MAX_GRAPH_PROMPT_FIELD_CHARS = _prompts.MAX_GRAPH_PROMPT_FIELD_CHARS
-MAX_CHECK_OUTPUT_CHARS = 20_000
 DECISION_ANSWER_REJECTION_BUDGET = 2
-
-
-def _decision_delivery_id(submission: SubmissionInvocation) -> str:
-    """Derive the trusted idempotency identity for one transport delivery."""
-    return hashlib.sha256(
-        "\x00".join(
-            (
-                submission.execution_id,
-                submission.answer_attempt_id,
-                submission.transport_channel,
-                submission.transport_session_id,
-                submission.transport_request_id,
-            )
-        ).encode("utf-8")
-    ).hexdigest()
-
-
-def _decision_answer_payload_hash(arguments: dict[str, Any] | None) -> str:
-    """Hash received arguments without requiring them to normalize successfully."""
-    return hashlib.sha256(canonical_callback_payload_bytes(arguments)).hexdigest()
-
-
-def _decision_answer_rejection_is_countable(error: BaseException) -> bool:
-    """Return whether an ingress error is a semantic answer rejection."""
-    if isinstance(error, SubmissionQualityGateError):
-        report = error.report
-        return (
-            isinstance(report, SubmissionGateCommandResult)
-            and report.failure_category == "candidate_check_failure"
-        )
-    if isinstance(
-        error,
-        CompromisedFileStateError
-        | StaleProjectionError
-        | DecisionBindingConflictError
-        | DecisionAnswerBudgetExhaustedError
-        | DecisionAnswerDeliveryConflictError,
-    ):
-        return False
-    detail = str(error).casefold()
-    return not any(
-        marker in detail
-        for marker in (
-            "stale",
-            "authority changed",
-            "projection conflict",
-            "execution conflicts",
-            "execution submission conflicts",
-            "expected graph position",
-            "does not match frozen authority",
-        )
-    )
 
 
 def _requires_submission_quality_gate(context: GraphDispatchContext) -> bool:
@@ -357,11 +300,10 @@ async def _controller_ready_semantic_artifact_records(
     return output
 
 
-CHECK_OUTPUT_EXTERNALIZE_BYTES = 16_384
-CHECK_OUTPUT_TAIL_CHARS = 4_000
 DEFAULT_CHECK_TIMEOUT_SECONDS = 300
 MAX_STALE_COMMAND_RETRIES = 5
-SNAPSHOT_REF_PATTERN = re.compile(r"^refs/orchestrator/snapshots/(?!.*\.\.)[A-Za-z0-9._-]+$")
+CHECK_OUTPUT_EXTERNALIZE_BYTES = _CHECK_OUTPUT_EXTERNALIZE_BYTES
+CHECK_OUTPUT_TAIL_CHARS = _CHECK_OUTPUT_TAIL_CHARS
 
 
 def _full_raw_patch_validation_diagnostics(
@@ -1174,22 +1116,6 @@ async def assemble_graph_dispatch_context(
 
 
 @dataclass(frozen=True)
-class CheckExecutionWorktree:
-    path: str
-    snapshot_id: str | None = None
-    snapshot_ref: str | None = None
-    temporary_path: str | None = None
-
-
-@dataclass(frozen=True)
-class DependencyProvisionResult:
-    package_dir: str
-    strategy: str
-    status: Literal["provisioned", "skipped", "failed"]
-    detail: str
-
-
-@dataclass(frozen=True)
 class RunnerBoundaryCapture:
     """One durable snapshot plus the typed manifest for its filesystem boundary."""
 
@@ -1210,6 +1136,174 @@ class GraphAgentFactory(Protocol):
     ) -> None: ...
 
     def create_runner(self, context: GraphDispatchContext) -> AgentRunner: ...
+
+
+@dataclass
+class _AgentExecutionSession:
+    """Execution-local callback state for one ``_run_agent`` invocation.
+
+    The dispatch executor still owns the task, runner process, submission, and
+    finalization protocols.  This object deliberately owns only mutable facts
+    that a runner-facing callback may observe or change.  It is never retained
+    by the executor after the execution closes.
+    """
+
+    context: GraphDispatchContext
+    runner: AgentRunner
+    managed: bool
+    execution_task: asyncio.Task[Any] | None
+    request_clarification: Callable[[GraphDispatchContext, AgentRunner, str], Awaitable[str]]
+    on_agent_output: Callable[[GraphDispatchContext, list[str]], Awaitable[None]] | None
+    submit_handler: (
+        Callable[
+            [dict[str, Any] | SubmissionInvocation | None], Awaitable[SubmissionAcknowledgement]
+        ]
+        | None
+    ) = None
+    submit_graph_patch_handler: Callable[[dict[str, Any]], Awaitable[str]] | None = None
+    rejection_limit_reached: Callable[[GraphDispatchContext], Awaitable[bool]] | None = None
+    grades: list[tuple[str, str, str | None]] = field(default_factory=lambda: [])
+    graph_patch_submitted: bool = False
+    graph_patch_accepted: bool = False
+    graph_successor_accepted: bool = False
+    graph_finalization_accepted: bool = False
+    submitted_callback: bool = False
+    terminal_typed_submission_accepted: bool = False
+    submission_acknowledgement: SubmissionAcknowledgement | None = None
+    first_submission_rejection_category: SubmissionRejectionCategory | None = None
+    first_submission_rejection_detail: str | None = None
+    submission_rejection_categories: set[SubmissionRejectionCategory] = field(
+        default_factory=lambda: set()
+    )
+    latest_submission_rejection: SubmissionAcknowledgement | None = None
+    decision_answer_budget_exhausted: bool = False
+    planner_rejection_limit_exhausted: bool = False
+    clarification_requested: asyncio.Event = field(default_factory=asyncio.Event)
+    graph_mcp_token: str | None = None
+    graph_mcp_registry: GraphMcpExecutionRegistry | None = None
+    submission_request_index: int = 0
+    _closed: bool = False
+
+    def ensure_open(self) -> None:
+        """Reject delayed runner callbacks once their execution has exited."""
+        if self._closed:
+            raise ValueError("execution callback rejected after execution closed")
+
+    def close(self) -> None:
+        """Unmount the exact per-execution MCP route and close callbacks."""
+        if self._closed:
+            return
+        self._closed = True
+        if self.graph_mcp_token is not None and self.graph_mcp_registry is not None:
+            self.graph_mcp_registry.unregister(self.graph_mcp_token)
+
+    def next_submission_invocation(self, arguments: dict[str, Any]) -> SubmissionInvocation:
+        """Build a transport identity scoped to this MCP registration."""
+        self.ensure_open()
+        if self.graph_mcp_token is None:
+            raise ValueError("graph MCP submission callback is not registered")
+        self.submission_request_index += 1
+        request_id = str(self.submission_request_index)
+        attempt_id = (
+            "answer-attempt-"
+            + hashlib.sha256(
+                "\x00".join(
+                    (
+                        self.context.execution_id,
+                        self.graph_mcp_token,
+                        request_id,
+                    )
+                ).encode("utf-8")
+            ).hexdigest()[:24]
+        )
+        return SubmissionInvocation(
+            execution_id=self.context.execution_id,
+            answer_attempt_id=attempt_id,
+            transport_channel="claude_graph_mcp",
+            transport_session_id=self.graph_mcp_token,
+            transport_request_id=request_id,
+            arguments=arguments,
+        )
+
+    async def on_checklist_update(
+        self,
+        _req_id: str,
+        _status: ChecklistStatus,
+        _note: str | None,
+    ) -> None:
+        self.ensure_open()
+
+    async def stop_runner_after_noncorrectable_rejection(
+        self,
+        acknowledgement: SubmissionAcknowledgement,
+    ) -> None:
+        self.ensure_open()
+        if not submission_rejection_requires_stop(acknowledgement):
+            return
+        stop = getattr(self.runner, "request_submission_rejection_stop", None)
+        if not callable(stop):
+            return
+        stop_result = stop()
+        if not inspect.isawaitable(stop_result):
+            raise ValueError("runner rejection-stop hook is not awaitable")
+        await cast(Awaitable[object], stop_result)
+
+    async def on_request_clarification(self, question: str) -> str:
+        self.ensure_open()
+        receipt = await self.request_clarification(self.context, self.runner, question)
+        self.clarification_requested.set()
+        return receipt
+
+    async def on_submit(
+        self,
+        submit_args: dict[str, Any] | SubmissionInvocation | None = None,
+    ) -> SubmissionAcknowledgement:
+        # A managed runner can redeliver a previously staged callback after
+        # reconnect.  Its handler re-reads the canonical acknowledgement; do
+        # not turn that idempotent readback into a synthetic late-callback
+        # rejection.  Direct/test executions have no durable attempt and must
+        # reject after their owner exits.
+        if self._closed and not self.managed:
+            self.ensure_open()
+        if self.submit_handler is None:
+            raise ValueError("execution submission callback is not configured")
+        return await self.submit_handler(submit_args)
+
+    async def on_submit_graph_patch(self, patch_payload: dict[str, Any]) -> str:
+        self.ensure_open()
+        if self.submit_graph_patch_handler is None:
+            raise ValueError("graph patch callback is not configured")
+        self.graph_patch_submitted = True
+        feedback = await self.submit_graph_patch_handler(patch_payload)
+        if _graph_patch_feedback_accepted(feedback):
+            self.graph_patch_accepted = True
+            if _patch_payload_creates_successor_planner(patch_payload):
+                self.graph_successor_accepted = True
+            if _patch_payload_creates_finalization(patch_payload):
+                self.graph_finalization_accepted = True
+            patch_has_ops = _patch_payload_has_ops(patch_payload)
+            if self.context.node_role == "gap_planner":
+                self.context.node_payload["_accepted_gap_planner_patch_had_ops"] = patch_has_ops
+            if patch_has_ops:
+                self.context.node_payload["_accepted_graph_patch_had_ops"] = True
+        elif self.rejection_limit_reached is not None and await self.rejection_limit_reached(
+            self.context
+        ):
+            self.planner_rejection_limit_exhausted = True
+            # Queue cancellation after returning rejection feedback so the
+            # adapter can deliver it and drain through its normal cleanup.
+            if self.execution_task is not None:
+                asyncio.get_running_loop().call_soon(self.execution_task.cancel)
+        return feedback
+
+    async def on_grade(self, req_id: str, grade: str, grade_reason: str | None) -> None:
+        self.ensure_open()
+        self.grades.append((req_id, grade, grade_reason))
+
+    async def on_output(self, lines: list[str]) -> None:
+        self.ensure_open()
+        if self.on_agent_output is not None:
+            await self.on_agent_output(self.context, lines)
 
 
 class GraphToolCatalogProvider(Protocol):
@@ -1316,216 +1410,6 @@ class SelectedRunnerGraphToolCatalog:
         raise ReliablePlanToolPreflightError(
             invalid_tools={name: reason for name in RELIABLE_PLAN_REQUIRED_TOOL_NAMES}
         )
-
-
-class GraphProcessRegistry(Protocol):
-    def is_running(self, execution_id: str) -> bool: ...
-
-    async def try_reattach(
-        self,
-        execution_id: str,
-        callback: Callable[[list[dict[str, object]]], Awaitable[None]],
-        worktree_execution_lock: asyncio.Lock,
-    ) -> bool: ...
-
-
-@dataclass
-class _ExecutionCancellation:
-    runner_loss: bool = False
-    retry_after_recovery: bool = False
-    runner_cancel: Callable[[], Awaitable[None]] | None = None
-
-
-@dataclass(frozen=True)
-class _RunnerProcessIdentity:
-    """Exact child identity captured at the runner metadata boundary."""
-
-    pid: int
-    create_time: float
-    command_sha256: str
-
-
-def _read_runner_process_identity(pid: int) -> _RunnerProcessIdentity | None:
-    """Return a reusable-PID-safe identity for a live non-zombie process."""
-    try:
-        process = psutil.Process(pid)
-        if process.status() == psutil.STATUS_ZOMBIE:
-            return None
-        command = "\0".join(process.cmdline())
-        return _RunnerProcessIdentity(
-            pid=pid,
-            create_time=process.create_time(),
-            command_sha256=hashlib.sha256(command.encode()).hexdigest(),
-        )
-    except (psutil.NoSuchProcess, psutil.ZombieProcess, psutil.AccessDenied, OSError):
-        return None
-
-
-def _runner_process_identity_is_alive(identity: _RunnerProcessIdentity) -> bool:
-    observed = _read_runner_process_identity(identity.pid)
-    return observed == identity
-
-
-class RunnerOwnedProcessRegistry:
-    """Owns only tasks created by this executor process.
-
-    Current AgentRunner implementations expose neither a stable execution id nor
-    an API to pause mutations and replace their callback closure.  Therefore a
-    task from a prior runtime can never safely be reattached: reporting it live
-    would let it mutate the shared worktree outside the new executor lock.  The
-    registry is nevertheless the production ownership boundary: it records
-    locally-created tasks and explicitly refuses cross-runtime reattachment so
-    reconciliation enters durable recovery instead of making an unsafe claim.
-    """
-
-    def __init__(self) -> None:
-        self._tasks: dict[str, tuple[str, asyncio.Task[None] | None, _ExecutionCancellation]] = {}
-
-    def reserve(
-        self,
-        run_id: str,
-        execution_id: str,
-        cancellation: "_ExecutionCancellation",
-    ) -> None:
-        existing = self._tasks.get(execution_id)
-        if existing is not None:
-            raise ProcessQuiescenceError(
-                f"execution {execution_id} already has a live process owner"
-            )
-        self._tasks[execution_id] = (run_id, None, cancellation)
-
-    def register(
-        self,
-        execution_id: str,
-        task: asyncio.Task[None],
-        cancellation: "_ExecutionCancellation",
-    ) -> None:
-        reserved = self._tasks.get(execution_id)
-        if reserved is None or reserved[1:] != (None, cancellation):
-            raise ProcessQuiescenceError(
-                f"execution {execution_id} lost its reserved process owner"
-            )
-        self._tasks[execution_id] = (reserved[0], task, cancellation)
-
-    def release_reservation(
-        self, execution_id: str, cancellation: "_ExecutionCancellation"
-    ) -> None:
-        reserved = self._tasks.get(execution_id)
-        if reserved is not None and reserved[1:] == (None, cancellation):
-            self._tasks.pop(execution_id, None)
-
-    def unregister(self, execution_id: str, task: asyncio.Task[None]) -> None:
-        existing = self._tasks.get(execution_id)
-        if existing is not None and existing[1] is task and task.done():
-            self._tasks.pop(execution_id, None)
-
-    def is_running(self, execution_id: str) -> bool:
-        owner = self._tasks.get(execution_id)
-        return owner is not None and (owner[1] is None or not owner[1].done())
-
-    def has_run_owners(self, run_id: str) -> bool:
-        """Return whether any reserved or running execution remains owned by a run."""
-        return self.run_owner_count(run_id) > 0
-
-    def run_owner_count(self, run_id: str) -> int:
-        """Return the bounded number of exact execution owners for one run."""
-        return sum(owner[0] == run_id for owner in self._tasks.values())
-
-    def prepare_run_quiescence(
-        self,
-        run_id: str,
-        runner_loss: bool,
-        retry_after_recovery: bool,
-    ) -> None:
-        """Bind the lifecycle cause before outer-driver cancellation can observe it."""
-        for owner_run_id, _task, cancellation in self._tasks.values():
-            if owner_run_id == run_id:
-                cancellation.runner_loss = runner_loss
-                cancellation.retry_after_recovery = retry_after_recovery
-
-    async def quiesce_run(
-        self,
-        run_id: str,
-        runner_loss: bool = True,
-        retry_after_recovery: bool = False,
-    ) -> None:
-        """Cancel each exact runner owned for ``run_id`` before driver transfer."""
-        self.prepare_run_quiescence(run_id, runner_loss, retry_after_recovery)
-        execution_ids = [
-            execution_id for execution_id, owner in self._tasks.items() if owner[0] == run_id
-        ]
-        for execution_id in execution_ids:
-            await self._quiesce_execution(
-                execution_id,
-                runner_loss=runner_loss,
-                retry_after_recovery=retry_after_recovery,
-            )
-
-    async def try_reattach(
-        self,
-        execution_id: str,
-        callback: Callable[[list[dict[str, object]]], Awaitable[None]],
-        worktree_execution_lock: asyncio.Lock,
-    ) -> bool:
-        del callback, worktree_execution_lock
-        await self._quiesce_execution(
-            execution_id,
-            runner_loss=True,
-            retry_after_recovery=False,
-        )
-        return False
-
-    async def _quiesce_execution(
-        self,
-        execution_id: str,
-        *,
-        runner_loss: bool,
-        retry_after_recovery: bool,
-    ) -> None:
-        owner = self._tasks.get(execution_id)
-        if owner is None:
-            return
-        _, task, cancellation = owner
-        if task is None:
-            raise ProcessQuiescenceError(f"execution {execution_id} has no task for quiescence")
-        if task.done():
-            if self._tasks.get(execution_id) == owner:
-                self._tasks.pop(execution_id, None)
-            return
-        if task is asyncio.current_task():
-            raise ProcessQuiescenceError(
-                f"execution {execution_id} cannot quiesce from its own task"
-            )
-        cancellation.runner_loss = runner_loss
-        cancellation.retry_after_recovery = retry_after_recovery
-        if cancellation.runner_cancel is not None:
-            await cancellation.runner_cancel()
-        task.cancel()
-        # Do not time out this wait. A runner that catches cancellation remains
-        # a worktree owner, so recovery must stay blocked rather than restore
-        # concurrently with its mutations.
-        waiter = asyncio.ensure_future(asyncio.gather(task, return_exceptions=True))
-        try:
-            await asyncio.shield(waiter)
-        except asyncio.CancelledError:
-            await asyncio.shield(waiter)
-            raise
-        finally:
-            if task.done() and self._tasks.get(execution_id) == owner:
-                self._tasks.pop(execution_id, None)
-
-
-class RunnerRecoveryRestorer(Protocol):
-    """Restores one durable recovery request into its shared worktree."""
-
-    def __call__(
-        self,
-        worktree_path: str | Path,
-        snapshot_id: str,
-        paths: list[str],
-        *,
-        expected_tree_sha: str | None = None,
-    ) -> SelectiveRestoreResult: ...
 
 
 class StaticGraphAgentFactory:
@@ -1717,8 +1601,562 @@ def _authority_cache_policy(context: GraphDispatchContext) -> Any:
     return binding.policy
 
 
+class _DecisionSubmissionRuntimeAdapter:
+    """Narrow decision-submission port backed by the dispatch infrastructure."""
+
+    def __init__(self, executor: Any) -> None:
+        self._executor = executor
+
+    @property
+    def worktree_execution_lock(self) -> asyncio.Lock:
+        return self._executor._worktree_execution_lock
+
+    @property
+    def file_state_baselines(self) -> dict[str, WorktreeFileStateBaseline]:
+        return self._executor._file_state_baselines
+
+    @property
+    def controller(self) -> GraphController:
+        return self._executor._controller
+
+    @property
+    def artifact_store(self) -> ArtifactStore:
+        return self._executor._artifact_store
+
+    @property
+    def session_factory(self) -> async_sessionmaker[AsyncSession]:
+        return self._executor._session_factory
+
+    @property
+    def crash_barrier(self) -> CrashBarrier:
+        return self._executor._crash_barrier
+
+    async def read_submission_acknowledgement(
+        self, context: GraphDispatchContext
+    ) -> SubmissionAcknowledgement | None:
+        return await self._executor._read_submission_acknowledgement(context)
+
+    async def resolve_staged_callback_payload(
+        self, run_id: str, execution_id: str, *, worktree_lock_held: bool
+    ) -> dict[str, Any]:
+        return await self._executor._completion.resolve_staged_payload(
+            run_id, execution_id, worktree_lock_held=worktree_lock_held
+        )
+
+    async def run_worktree_boundary(
+        self, operation: Callable[..., Any], *args: Any, **kwargs: Any
+    ) -> Any:
+        return await self._executor._run_worktree_boundary(operation, *args, **kwargs)
+
+    async def load_submission_gate_baseline(
+        self, context: GraphDispatchContext
+    ) -> SubmissionGateBaseline:
+        return await self._executor._load_submission_gate_baseline(context)
+
+    async def persist_submission_gate_failure(
+        self,
+        context: GraphDispatchContext,
+        *,
+        baseline: SubmissionGateBaseline,
+        candidate_tree_sha: str,
+        error: SubmissionQualityGateError,
+    ) -> str | None:
+        return await self._executor._persist_submission_gate_failure(
+            context,
+            baseline=baseline,
+            candidate_tree_sha=candidate_tree_sha,
+            error=error,
+        )
+
+    async def persist_submission_gate_audit(
+        self,
+        context: GraphDispatchContext,
+        *,
+        phase: str,
+        base_tree_sha: str,
+        candidate_tree_sha: str,
+        status: str,
+        failure_fingerprint: str | None,
+        report: dict[str, Any],
+    ) -> None:
+        await self._executor._persist_submission_gate_audit(
+            context,
+            phase=phase,
+            base_tree_sha=base_tree_sha,
+            candidate_tree_sha=candidate_tree_sha,
+            status=status,
+            failure_fingerprint=failure_fingerprint,
+            report=report,
+        )
+
+    async def handle_command_retry_stale(
+        self,
+        run_id: str,
+        observed_position: int,
+        command_name: str,
+        payload: dict[str, Any],
+        *,
+        preserve_observed_graph_position: bool = False,
+    ) -> Any:
+        return await self._executor._handle_command_retry_stale(
+            run_id,
+            observed_position,
+            command_name,
+            payload,
+            preserve_observed_graph_position=preserve_observed_graph_position,
+        )
+
+    async def current_position(self, run_id: str) -> int:
+        return await self._executor._current_position(run_id)
+
+    async def read_projection(self, run_id: str) -> GraphProjection:
+        return await self._executor._controller.read_projection(run_id)
+
+    def submission_contract(self, context: GraphDispatchContext) -> SubmissionContract | None:
+        return _submission_contract(context)
+
+    def semantic_output_records(
+        self, context: GraphDispatchContext, args: dict[str, Any]
+    ) -> list[dict[str, object]]:
+        return _semantic_output_records_from_submit_args(context, args)
+
+    def output_records_for_submit(
+        self, context: GraphDispatchContext, grades: list[Any]
+    ) -> list[dict[str, Any]]:
+        return _output_records_for_submit(context, grades)
+
+    def requires_submission_quality_gate(self, context: GraphDispatchContext) -> bool:
+        return _requires_submission_quality_gate(context)
+
+    def requires_graph_patch_before_submit(self, context: GraphDispatchContext) -> bool:
+        return _requires_graph_patch_before_submit(context)
+
+    def authority_file_state_policy(self, context: GraphDispatchContext) -> FileStatePolicy:
+        return _authority_file_state_policy(context)
+
+    def authority_cache_policy(self, context: GraphDispatchContext) -> Any:
+        return _authority_cache_policy(context)
+
+    def capture_runner_boundary(self, *args: Any, **kwargs: Any) -> Any:
+        return _capture_runner_boundary(*args, **kwargs)
+
+    def managed_snapshot_id(self, kind: str, execution_id: str) -> str:
+        return _managed_snapshot_id(kind, execution_id)
+
+    def callback_conflict_reason(self, events: Any) -> str | None:
+        return _callback_conflict_reason(events)
+
+    def callback_has_stale_rejection(self, events: Any) -> bool:
+        return _callback_has_stale_rejection(events)
+
+    def publish_snapshot(self, *args: Any, **kwargs: Any) -> Any:
+        return publish_snapshot(*args, **kwargs)
+
+    def crash_barrier_observation(
+        self, context: GraphDispatchContext, *, point: str, attempt_state: str
+    ) -> CrashBarrierObservation:
+        return _crash_barrier_observation(
+            context, point=cast(CrashBarrierPoint, point), attempt_state=cast(Any, attempt_state)
+        )
+
+
+class _GeneralSubmissionRuntimeAdapter:
+    """Narrow general/advisory submission port backed by dispatch services."""
+
+    def __init__(
+        self,
+        *,
+        worktree_execution_lock: asyncio.Lock,
+        file_state_baselines: dict[str, WorktreeFileStateBaseline],
+        artifact_store: ArtifactStore,
+        read_submission_acknowledgement: Callable[
+            [GraphDispatchContext], Awaitable[SubmissionAcknowledgement | None]
+        ],
+        current_position: Callable[[str], Awaitable[int]],
+        read_projection: Callable[[str], Awaitable[GraphProjection]],
+        run_worktree_boundary: Callable[..., Awaitable[Any]],
+        handle_command_retry_stale: Callable[..., Awaitable[Any]],
+        request_runner_recovery: Callable[..., Awaitable[None]],
+        load_submission_gate_baseline: Callable[
+            [GraphDispatchContext], Awaitable[SubmissionGateBaseline]
+        ],
+        persist_submission_gate_failure: Callable[..., Awaitable[str | None]],
+        persist_submission_gate_audit: Callable[..., Awaitable[str]],
+        crash_barrier: CrashBarrier,
+        submit_override: Callable[
+            [GraphDispatchContext, list[Any], list[dict[str, object]] | None],
+            Awaitable[SubmissionAcknowledgement | None],
+        ]
+        | None = None,
+    ) -> None:
+        self._worktree_execution_lock = worktree_execution_lock
+        self._file_state_baselines = file_state_baselines
+        self._artifact_store = artifact_store
+        self._read_acknowledgement = read_submission_acknowledgement
+        self._current_position_reader = current_position
+        self._projection_reader = read_projection
+        self._worktree_boundary = run_worktree_boundary
+        self._command_handler = handle_command_retry_stale
+        self._recovery_requester = request_runner_recovery
+        self._gate_baseline_loader = load_submission_gate_baseline
+        self._gate_failure_persister = persist_submission_gate_failure
+        self._gate_audit_persister = persist_submission_gate_audit
+        self._crash_barrier = crash_barrier
+        self._submit_override = submit_override
+
+    @staticmethod
+    def _dispatch_context(context: GeneralSubmissionContext) -> GraphDispatchContext:
+        if not isinstance(context, GraphDispatchContext):
+            raise TypeError("general submission requires a graph dispatch context")
+        return context
+
+    @property
+    def worktree_execution_lock(self) -> asyncio.Lock:
+        return self._worktree_execution_lock
+
+    @property
+    def file_state_baselines(self) -> dict[str, WorktreeFileStateBaseline]:
+        return self._file_state_baselines
+
+    @property
+    def artifact_store(self) -> ArtifactStore:
+        return self._artifact_store
+
+    async def read_submission_acknowledgement(
+        self, context: GeneralSubmissionContext
+    ) -> SubmissionAcknowledgement | None:
+        return await self._read_acknowledgement(self._dispatch_context(context))
+
+    async def current_position(self, run_id: str) -> int:
+        return await self._current_position_reader(run_id)
+
+    async def read_projection(self, run_id: str) -> GraphProjection:
+        return await self._projection_reader(run_id)
+
+    async def run_worktree_boundary(
+        self, operation: Callable[..., Any], *args: Any, **kwargs: Any
+    ) -> Any:
+        return await self._worktree_boundary(operation, *args, **kwargs)
+
+    async def handle_command_retry_stale(
+        self, run_id: str, observed_position: int, command_name: str, payload: dict[str, Any]
+    ) -> Any:
+        return await self._command_handler(run_id, observed_position, command_name, payload)
+
+    async def request_runner_recovery(
+        self, context: GeneralSubmissionContext, reason: str, **kwargs: Any
+    ) -> None:
+        await self._recovery_requester(self._dispatch_context(context), reason, **kwargs)
+
+    async def load_submission_gate_baseline(
+        self, context: GeneralSubmissionContext
+    ) -> SubmissionGateBaseline:
+        return await self._gate_baseline_loader(self._dispatch_context(context))
+
+    async def persist_submission_gate_failure(
+        self,
+        context: GeneralSubmissionContext,
+        *,
+        baseline: SubmissionGateBaseline,
+        candidate_tree_sha: str,
+        error: SubmissionQualityGateError,
+    ) -> str | None:
+        return await self._gate_failure_persister(
+            self._dispatch_context(context),
+            baseline=baseline,
+            candidate_tree_sha=candidate_tree_sha,
+            error=error,
+        )
+
+    async def persist_submission_gate_audit(
+        self,
+        context: GeneralSubmissionContext,
+        *,
+        phase: str,
+        base_tree_sha: str,
+        candidate_tree_sha: str | None,
+        status: str,
+        failure_fingerprint: str | None,
+        report: dict[str, Any],
+    ) -> Any:
+        return await self._gate_audit_persister(
+            self._dispatch_context(context),
+            phase=phase,
+            base_tree_sha=base_tree_sha,
+            candidate_tree_sha=candidate_tree_sha,
+            status=status,
+            failure_fingerprint=failure_fingerprint,
+            report=report,
+        )
+
+    async def wait_after_staging(self, context: GeneralSubmissionContext) -> None:
+        dispatch_context = self._dispatch_context(context)
+        await self._crash_barrier.wait_if_armed(
+            run_id=context.run_id,
+            execution_id=context.execution_id,
+            point="after_staging_pre_witness",
+            observation=_crash_barrier_observation(
+                dispatch_context,
+                point="after_staging_pre_witness",
+                attempt_state="submission_staged",
+            ),
+        )
+
+    def submission_contract(self, context: GeneralSubmissionContext) -> SubmissionContract | None:
+        return _submission_contract(self._dispatch_context(context))
+
+    def semantic_output_records(
+        self, context: GeneralSubmissionContext, args: dict[str, Any]
+    ) -> list[dict[str, object]]:
+        return _semantic_output_records_from_submit_args(self._dispatch_context(context), args)
+
+    def output_records_for_submit(
+        self, context: GeneralSubmissionContext, grades: list[Any]
+    ) -> list[dict[str, object]]:
+        return _output_records_for_submit(self._dispatch_context(context), grades)
+
+    def declared_output_contract_error(
+        self, context: GeneralSubmissionContext, records: list[dict[str, object]]
+    ) -> str | None:
+        return _declared_output_contract_error(self._dispatch_context(context), records)
+
+    async def controller_ready_semantic_records(
+        self,
+        records: list[dict[str, object]],
+        projection: GraphProjection,
+        store: ArtifactStore,
+    ) -> list[dict[str, object]]:
+        return await _controller_ready_semantic_artifact_records(records, projection, store)
+
+    def authority_file_state_policy(self, context: GeneralSubmissionContext) -> FileStatePolicy:
+        return _authority_file_state_policy(self._dispatch_context(context))
+
+    def authority_cache_policy(self, context: GeneralSubmissionContext) -> Any:
+        return _authority_cache_policy(self._dispatch_context(context))
+
+    def capture_runner_boundary(self, *args: Any, **kwargs: Any) -> Any:
+        return _capture_runner_boundary(*args, **kwargs)
+
+    def managed_snapshot_id(self, kind: str, execution_id: str) -> str:
+        return _managed_snapshot_id(kind, execution_id)
+
+    def callback_conflict_reason(self, events: Any) -> str | None:
+        return _callback_conflict_reason(events)
+
+    def requires_submission_quality_gate(self, context: GeneralSubmissionContext) -> bool:
+        return _requires_submission_quality_gate(self._dispatch_context(context))
+
+    def requires_graph_patch_before_submit(self, context: GeneralSubmissionContext) -> bool:
+        return _requires_graph_patch_before_submit(self._dispatch_context(context))
+
+    async def submit_override(
+        self,
+        context: GeneralSubmissionContext,
+        grades: list[Any],
+        output_records: list[dict[str, object]] | None,
+    ) -> tuple[bool, SubmissionAcknowledgement | None]:
+        if self._submit_override is None:
+            return False, None
+        return True, await self._submit_override(
+            self._dispatch_context(context), grades, output_records
+        )
+
+
+class _CompletionRuntimeAdapter:
+    """Lower-level runtime effects used by the completion owner."""
+
+    def __init__(
+        self,
+        *,
+        worktree_execution_lock: asyncio.Lock,
+        read_projection: Callable[[str], Awaitable[GraphProjection]],
+        current_position: Callable[[str], Awaitable[int]],
+        handle_command_retry_stale: Callable[..., Awaitable[GraphCommandResult]],
+        file_state_baselines: Mapping[str, WorktreeFileStateBaseline],
+        run_worktree_boundary: Callable[..., Awaitable[Any]],
+        artifact_store: ArtifactStore,
+        record_gatekeeper_verdicts: Callable[
+            [GraphDispatchContext, int, list[EventEnvelope]], Awaitable[None]
+        ],
+    ) -> None:
+        self._lock = worktree_execution_lock
+        self._read_projection = read_projection
+        self._read_current_position = current_position
+        self._handle_command = handle_command_retry_stale
+        self._file_state_baselines = file_state_baselines
+        self._run_boundary = run_worktree_boundary
+        self._artifact_store = artifact_store
+        self._record_verdicts = record_gatekeeper_verdicts
+
+    @property
+    def worktree_execution_lock(self) -> asyncio.Lock:
+        return self._lock
+
+    async def read_projection(self, run_id: str) -> GraphProjection:
+        return await self._read_projection(run_id)
+
+    async def current_position(self, run_id: str) -> int:
+        return await self._read_current_position(run_id)
+
+    async def handle_command_retry_stale(
+        self,
+        run_id: str,
+        expected_position: int,
+        command_type: str,
+        payload: dict[str, object],
+    ) -> GraphCommandResult:
+        return await self._handle_command(run_id, expected_position, command_type, payload)
+
+    def file_state_baseline(self, execution_id: str) -> WorktreeFileStateBaseline | None:
+        return self._file_state_baselines.get(execution_id)
+
+    def authority_file_state_policy(self, context: CompletionContext) -> FileStatePolicy:
+        return _authority_file_state_policy(cast(GraphDispatchContext, context))
+
+    async def capture_file_state(
+        self,
+        context: CompletionContext,
+        *,
+        policy: FileStatePolicy,
+        baseline: WorktreeFileStateBaseline | None,
+    ) -> FileStateBoundaryResult:
+        return await self._run_boundary(
+            capture_file_state_boundary,
+            worktree_path=context.worktree_path,
+            run_id=context.run_id,
+            node_id=context.node_id,
+            execution_id=context.execution_id,
+            base_snapshot_id=context.base_snapshot_id,
+            policy=policy,
+            baseline=baseline,
+            lock_held=True,
+        )
+
+    async def capture_runner_boundary(
+        self,
+        context: CompletionContext,
+        *,
+        label: Literal["final", "recovery"],
+        force_include_paths: list[str] | None = None,
+    ) -> RunnerBoundaryCapture:
+        return await self._run_boundary(
+            _capture_runner_boundary,
+            context.worktree_path,
+            _authority_file_state_policy(cast(GraphDispatchContext, context)),
+            _authority_cache_policy(cast(GraphDispatchContext, context)),
+            label,
+            snapshot_id=_managed_snapshot_id(label, context.execution_id),
+            force_include_paths=force_include_paths,
+            lock_held=True,
+        )
+
+    async def publish_snapshot(self, worktree_path: str, snapshot: PreparedSnapshot) -> None:
+        await self._run_boundary(publish_snapshot, worktree_path, snapshot, lock_held=True)
+
+    async def verify_snapshot(
+        self,
+        worktree_path: str,
+        snapshot_id: str,
+        *,
+        expected_ref: str,
+        expected_commit_sha: str,
+        expected_tree_sha: str,
+    ) -> None:
+        await self._run_boundary(
+            verify_snapshot_ref,
+            worktree_path,
+            snapshot_id,
+            expected_ref=expected_ref,
+            expected_commit_sha=expected_commit_sha,
+            expected_tree_sha=expected_tree_sha,
+            lock_held=True,
+        )
+
+    async def read_artifact(self, ref: StoredArtifactRef, *, worktree_lock_held: bool) -> bytes:
+        return await self._run_boundary(
+            self._artifact_store.read,
+            ref,
+            lock_held=worktree_lock_held,
+            offload=False,
+        )
+
+    def callback_conflict_reason(self, events: list[EventEnvelope]) -> str | None:
+        return _callback_conflict_reason(events)
+
+    def callback_has_stale_rejection(self, events: list[EventEnvelope]) -> bool:
+        return _callback_has_stale_rejection(events)
+
+    def work_result_controller_records(
+        self,
+        context: CompletionContext,
+        *,
+        answer: dict[str, Any],
+        decision_request_id: str,
+        snapshot_id: str,
+        snapshot_ref: str | None,
+        commit_sha: str | None,
+        tree_sha: str,
+        boundary_entries: list[RunnerBoundaryEntry] | tuple[RunnerBoundaryEntry, ...],
+    ) -> list[dict[str, Any]]:
+        return _work_result_controller_records(
+            cast(GraphDispatchContext, context),
+            answer=answer,
+            decision_request_id=decision_request_id,
+            snapshot_id=snapshot_id,
+            snapshot_ref=snapshot_ref,
+            commit_sha=commit_sha,
+            tree_sha=tree_sha,
+            boundary_entries=boundary_entries,
+        )
+
+    async def record_gatekeeper_verdicts(
+        self,
+        context: CompletionContext,
+        projection_position: int,
+        accepted_events: list[EventEnvelope],
+    ) -> None:
+        await self._record_verdicts(
+            cast(GraphDispatchContext, context), projection_position, accepted_events
+        )
+
+
 class GraphDispatchExecutor(SideEffectExecutor):
     """Start graph-leased agent executions from durable outbox items."""
+
+    _general_submission_override: (
+        Callable[
+            [GraphDispatchContext, list[Any], list[dict[str, object]] | None],
+            Awaitable[SubmissionAcknowledgement | None],
+        ]
+        | None
+    ) = None
+    _managed_execution_override: bool | None = None
+
+    def _general_submission_runtime(
+        self,
+        *,
+        submit_override: Callable[
+            [GraphDispatchContext, list[Any], list[dict[str, object]] | None],
+            Awaitable[SubmissionAcknowledgement | None],
+        ]
+        | None = None,
+    ) -> _GeneralSubmissionRuntimeAdapter:
+        return _GeneralSubmissionRuntimeAdapter(
+            worktree_execution_lock=self._worktree_execution_lock,
+            file_state_baselines=self._file_state_baselines,
+            artifact_store=self._artifact_store,
+            read_submission_acknowledgement=self._read_submission_acknowledgement,
+            current_position=self._current_position,
+            read_projection=self._controller.read_projection,
+            run_worktree_boundary=self._run_worktree_boundary,
+            handle_command_retry_stale=self._handle_command_retry_stale,
+            request_runner_recovery=self._completion.request_runner_recovery,
+            load_submission_gate_baseline=self._load_submission_gate_baseline,
+            persist_submission_gate_failure=self._persist_submission_gate_failure,
+            persist_submission_gate_audit=self._persist_submission_gate_audit,
+            crash_barrier=self._crash_barrier,
+            submit_override=submit_override,
+        )
 
     def __init__(
         self,
@@ -1759,6 +2197,9 @@ class GraphDispatchExecutor(SideEffectExecutor):
         self._artifact_store = artifact_store
         self._running = running_executions if running_executions is not None else {}
         self._process_registry = process_registry
+        self._process_owner = (
+            process_registry if isinstance(process_registry, RunnerProcessOwner) else None
+        )
         self._residue_classifier = residue_classifier
         self._max_gatekeeper_items_per_boundary = max_gatekeeper_items_per_boundary
         self._on_agent_output = on_agent_output
@@ -1772,7 +2213,6 @@ class GraphDispatchExecutor(SideEffectExecutor):
         self._worktree_execution_lock = (
             worktree_execution_lock if worktree_execution_lock is not None else asyncio.Lock()
         )
-        self._runner_recovery_restorer = runner_recovery_restorer
         self._utcnow = utcnow or (lambda: datetime.now(UTC))
         self._crash_barrier = crash_barrier or DisabledCrashBarrier()
         self._agent_dispatch_admission = agent_dispatch_admission
@@ -1782,7 +2222,41 @@ class GraphDispatchExecutor(SideEffectExecutor):
         if runner_metadata_start_deadline <= 0:
             raise ValueError("runner_metadata_start_deadline must be positive")
         self._runner_metadata_start_deadline = runner_metadata_start_deadline
-        self._verified_runner_identities: dict[str, _RunnerProcessIdentity] = {}
+        self._verified_runner_identities: dict[str, RunnerProcessIdentity] = {}
+        self._snapshot_publication = SnapshotPublicationEffect(
+            worktree_path=self._worktree_path,
+            worktree_execution_lock=self._worktree_execution_lock,
+            run_worktree_boundary=self._run_worktree_boundary,
+        )
+        self._snapshot_cleanup = SnapshotCleanupEffect(
+            worktree_path=self._worktree_path,
+            worktree_execution_lock=self._worktree_execution_lock,
+            read_projection=self._controller.read_projection,
+            run_worktree_boundary=self._run_worktree_boundary,
+            current_position=self._current_position,
+            handle_command_retry_stale=self._handle_command_retry_stale,
+        )
+        self._runner_recovery = RunnerRecoveryEffect(
+            worktree_path=self._worktree_path,
+            worktree_execution_lock=self._worktree_execution_lock,
+            read_projection=self._controller.read_projection,
+            run_worktree_boundary=self._run_worktree_boundary,
+            current_position=self._current_position,
+            handle_command_retry_stale=self._handle_command_retry_stale,
+            restorer=runner_recovery_restorer,
+        )
+        self._completion = GraphCompletionCoordinator(
+            _CompletionRuntimeAdapter(
+                worktree_execution_lock=self._worktree_execution_lock,
+                read_projection=self._controller.read_projection,
+                current_position=self._current_position,
+                handle_command_retry_stale=self._handle_command_retry_stale,
+                file_state_baselines=self._file_state_baselines,
+                run_worktree_boundary=self._run_worktree_boundary,
+                artifact_store=self._artifact_store,
+                record_gatekeeper_verdicts=self._record_gatekeeper_verdicts,
+            )
+        )
 
     async def _run_worktree_boundary(
         self,
@@ -1908,12 +2382,8 @@ class GraphDispatchExecutor(SideEffectExecutor):
             # execution that already has a terminal outcome.
             return
 
-        registry = (
-            self._process_registry
-            if isinstance(self._process_registry, RunnerOwnedProcessRegistry)
-            else None
-        )
-        cancellation = _ExecutionCancellation()
+        registry = self._process_owner
+        cancellation = ExecutionCancellation()
         if not await self._agent_dispatch_is_allowed(context.run_id):
             return
         if registry is not None:
@@ -2014,7 +2484,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
     def can_heartbeat(self, execution_id: str) -> bool:
         """Return true only while the exact observed child identity still exists."""
         identity = self._verified_runner_identities.get(execution_id)
-        return identity is not None and _runner_process_identity_is_alive(identity)
+        return identity is not None and runner_process_identity_is_alive(identity)
 
     async def wait_for_all(
         self,
@@ -2082,7 +2552,9 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 if attempt.state == "completion_witnessed":
                     context = await self._reattached_execution_context(run_id, attempt)
                     try:
-                        await self._finalize_runner_execution(context, worktree_lock_held=True)
+                        await self._completion.finalize_runner_execution(
+                            context, worktree_lock_held=True
+                        )
                     except (
                         ArtifactIntegrityError,
                         ArtifactNotFoundError,
@@ -2090,7 +2562,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         WorktreeError,
                         ValueError,
                     ) as exc:
-                        await self._request_runner_recovery(
+                        await self._completion.request_runner_recovery(
                             context,
                             _recovery_reason_for_finalization_error(exc),
                             error_detail=f"witnessed finalization validation failed: {exc}",
@@ -2152,7 +2624,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     projection,
                     attempt.node_id,
                 )
-                await self._request_runner_recovery(
+                await self._completion.request_runner_recovery(
                     context,
                     "cancelled" if terminal else "runner_died",
                     retry_after_recovery=not terminal and not decision_v1_recovery,
@@ -2191,7 +2663,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             }:
                 continue
             context = await self._reattached_execution_context(run_id, attempt)
-            await self._request_runner_recovery(
+            await self._completion.request_runner_recovery(
                 context,
                 "cancelled",
                 error_detail=f"manual lifecycle quiescence: {reason}"[:1_000],
@@ -2270,22 +2742,27 @@ class GraphDispatchExecutor(SideEffectExecutor):
             if attempt.state == "finalized":
                 return
             if attempt.state == "completion_witnessed":
-                await self._finalize_runner_execution(context, worktree_lock_held=True)
+                await self._completion.finalize_runner_execution(context, worktree_lock_held=True)
                 return
             if attempt.state == "submission_staged":
-                if await self._witness_runner_completion(context, worktree_lock_held=True):
-                    await self._finalize_runner_execution(context, worktree_lock_held=True)
+                if await self._completion.witness_runner_completion(
+                    context, worktree_lock_held=True
+                ):
+                    await self._completion.finalize_runner_execution(
+                        context, worktree_lock_held=True
+                    )
                 return
             if attempt.state != "baseline_captured":
                 raise ValueError("reattached runner execution is not ready for submission")
-            await self._submit_callback(
+            runtime = self._general_submission_runtime()
+            await GeneralSubmissionOrchestrator(runtime).submit(
                 context,
                 [],
-                output_records=output_records,
+                output_records,
                 worktree_lock_held=True,
             )
-            if await self._witness_runner_completion(context, worktree_lock_held=True):
-                await self._finalize_runner_execution(context, worktree_lock_held=True)
+            if await self._completion.witness_runner_completion(context, worktree_lock_held=True):
+                await self._completion.finalize_runner_execution(context, worktree_lock_held=True)
 
     def cancel_all(self) -> None:
         for task in self._running.values():
@@ -2300,7 +2777,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         self,
         context: GraphDispatchContext,
         runner: AgentRunner,
-        cancellation: _ExecutionCancellation | None = None,
+        cancellation: ExecutionCancellation | None = None,
     ) -> None:
         """Serialize a shared-worktree execution from baseline through submit.
 
@@ -2341,7 +2818,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 await self._agent_died(context, str(exc))
                 return
             read_only_workspace = None
-            if callable(self._session_factory):
+            if self._managed_execution_override is not False and callable(self._session_factory):
                 await self._record_runner_baseline(context, baseline)
                 await self._run_worktree_boundary(
                     publish_snapshot,
@@ -2409,17 +2886,30 @@ class GraphDispatchExecutor(SideEffectExecutor):
         self,
         context: GraphDispatchContext,
         runner: AgentRunner,
-        cancellation: _ExecutionCancellation | None = None,
+        cancellation: ExecutionCancellation | None = None,
         *,
         runner_worktree_path: str | None = None,
     ) -> None:
         # Direct callers retain the synchronous, non-managed callback contract.
         # Production dispatch always installs the baseline before entering here.
-        managed = callable(
-            getattr(self, "_session_factory", None)
-        ) and context.execution_id in getattr(self, "_file_state_baselines", {})
-        planner_rejection_limit_exhausted = False
-        execution_task = asyncio.current_task()
+        managed = (
+            callable(getattr(self, "_session_factory", None))
+            and context.execution_id in getattr(self, "_file_state_baselines", {})
+            if self._managed_execution_override is None
+            else self._managed_execution_override
+        )
+        session = _AgentExecutionSession(
+            context=context,
+            runner=runner,
+            managed=managed,
+            execution_task=asyncio.current_task(),
+            request_clarification=self._request_graph_clarification,
+            on_agent_output=self._on_agent_output,
+            submit_graph_patch_handler=lambda patch: self._submit_graph_patch_callback(
+                context, patch
+            ),
+            rejection_limit_reached=self._reliable_plan_rejection_limit_reached,
+        )
         reliable_plan_planner = is_reliable_plan_planner(
             node_kind=context.node_kind, node_payload=context.node_payload
         )
@@ -2451,12 +2941,24 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 "work_result",
             }
         )
+        decision_submission_orchestrator = DecisionSubmissionOrchestrator(
+            cast(DecisionSubmissionRuntime, _DecisionSubmissionRuntimeAdapter(self))
+        )
+        general_submission_runtime = self._general_submission_runtime(
+            submit_override=self._general_submission_override,
+        )
+        general_submission_orchestrator = GeneralSubmissionOrchestrator(general_submission_runtime)
+        execution_submission_coordinator = ExecutionSubmissionCoordinator(
+            general_submission_runtime,
+            decision_submission_orchestrator,
+            general_submission_orchestrator,
+        )
         try:
             await self._acknowledge_start(context)
             await self._record_start_heartbeat(context)
             if managed and await self._reliable_plan_rejection_limit_reached(context):
-                planner_rejection_limit_exhausted = True
-                await self._request_runner_recovery(
+                session.planner_rejection_limit_exhausted = True
+                await self._completion.request_runner_recovery(
                     context,
                     "invalid_planner_proposal",
                     error_detail="proposal_rejection_limit_exhausted",
@@ -2464,435 +2966,23 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     worktree_lock_held=True,
                 )
                 return
-            grades: list[tuple[str, str, str | None]] = []
-            graph_patch_submitted = False
-            graph_patch_accepted = False
-            graph_successor_accepted = False
-            graph_finalization_accepted = False
-            submitted_callback = False
-            terminal_typed_submission_accepted = False
-            submission_acknowledgement: SubmissionAcknowledgement | None = None
-            first_submission_rejection_category: SubmissionRejectionCategory | None = None
-            first_submission_rejection_detail: str | None = None
-            submission_rejection_categories: set[SubmissionRejectionCategory] = set()
-            latest_submission_rejection: SubmissionAcknowledgement | None = None
-            decision_answer_budget_exhausted = False
-            clarification_requested = asyncio.Event()
 
-            async def stop_runner_after_noncorrectable_rejection(
-                acknowledgement: SubmissionAcknowledgement,
-            ) -> None:
-                if not submission_rejection_requires_stop(acknowledgement):
-                    return
-                stop = getattr(runner, "request_submission_rejection_stop", None)
-                if not callable(stop):
-                    return
-                stop_result = stop()
-                if not inspect.isawaitable(stop_result):
-                    raise ValueError("runner rejection-stop hook is not awaitable")
-                await cast(Awaitable[object], stop_result)
-
-            async def on_checklist_update(
-                _req_id: str,
-                _status: ChecklistStatus,
-                _note: str | None,
-            ) -> None:
-                return None
-
-            async def on_request_clarification(question: str) -> str:
-                receipt = await self._request_graph_clarification(context, runner, question)
-                clarification_requested.set()
-                return receipt
-
-            async def on_submit(
+            async def submit_handler(
                 submit_args: dict[str, Any] | SubmissionInvocation | None = None,
             ) -> SubmissionAcknowledgement:
-                nonlocal submitted_callback, submission_acknowledgement
-                nonlocal terminal_typed_submission_accepted
-                nonlocal first_submission_rejection_category, latest_submission_rejection
-                nonlocal first_submission_rejection_detail
-                nonlocal decision_answer_budget_exhausted
-                decision_applicability = resolve_decision_applicability(
-                    context.graph_projection, context.node_id
+                return await execution_submission_coordinator.submit(
+                    context, session, runner, submit_args, managed=managed
                 )
-                decision_submission = (
-                    decision_applicability is not None
-                    and decision_applicability.family
-                    in {
-                        "discovery_brief",
-                        "implementation_plan",
-                        "batch_decision",
-                        "correction_decision",
-                        "verification_decision",
-                        "work_result",
-                    }
-                )
-                advisory_submission = is_advisory_submission(_submission_contract(context))
-                terminal_typed_submission = decision_submission or (
-                    advisory_submission and submit_args is not None
-                )
-                first_terminal_typed_submission = (
-                    terminal_typed_submission and not submitted_callback
-                )
-                if submitted_callback and not decision_submission:
-                    # Managed callbacks must re-read canonical attempt state so
-                    # reconnect delivery can observe later finalization or
-                    # recovery. Direct/non-managed callers have no canonical
-                    # attempt and retain their cached idempotent acknowledgement.
-                    canonical_acknowledgement = (
-                        await self._read_submission_acknowledgement(context) if managed else None
-                    )
-                    submission_acknowledgement = canonical_acknowledgement or (
-                        submission_acknowledgement
-                        or SubmissionAcknowledgement(
-                            disposition="durably_staged",
-                            message=(
-                                "submission is durably staged and pending successful runner "
-                                "return; it is not yet accepted or completed"
-                            ),
-                            execution_id=context.execution_id,
-                        )
-                    )
-                    return submission_acknowledgement
-                if (
-                    not decision_submission
-                    and _requires_graph_patch_before_submit(context)
-                    and not graph_patch_submitted
-                ):
-                    msg = (
-                        "planner nodes must call submit_graph_patch before submit; "
-                        "submit an accepted graph patch first"
-                    )
-                    raise ValueError(msg)
-                if (
-                    not decision_submission
-                    and _requires_graph_patch_before_submit(context)
-                    and not graph_patch_accepted
-                ):
-                    msg = (
-                        "planner nodes must have an accepted submit_graph_patch before submit; "
-                        "use patch rejection feedback to submit a corrected patch"
-                    )
-                    raise ValueError(msg)
-                remaining_horizons = context.node_payload.get("reliable_plan_remaining_horizons")
-                if (
-                    not decision_submission
-                    and isinstance(context.node_payload.get("reliable_plan_skeleton_id"), str)
-                    and context.node_kind == "planner"
-                    and context.node_role != "gap_planner"
-                ):
-                    completion_satisfied = (
-                        non_gap_planner_completion_contract_satisfied(
-                            await self._controller.read_projection(context.run_id),
-                            context.node_id,
-                        )
-                        if managed
-                        else graph_patch_accepted
-                        and (
-                            context.node_payload.get("semantic_stage") != "successor_planning"
-                            or (
-                                graph_successor_accepted
-                                if isinstance(remaining_horizons, int) and remaining_horizons > 1
-                                else graph_finalization_accepted
-                            )
-                        )
-                    )
-                    if not completion_satisfied:
-                        if (
-                            context.node_payload.get("semantic_stage") == "successor_planning"
-                            and isinstance(remaining_horizons, int)
-                            and remaining_horizons > 1
-                        ):
-                            raise ValueError(
-                                "nonfinal reliable-plan horizon must create an accepted "
-                                "successor planner, pass-gated by this batch verifier, "
-                                "before submit"
-                            )
-                        if context.node_payload.get("semantic_stage") == "successor_planning":
-                            raise ValueError(
-                                "final reliable-plan horizon must atomically create the batch, "
-                                "dynamic acceptance check, final audit, and final gate before submit"
-                            )
-                        raise ValueError(
-                            "initial reliable-plan planner must atomically create discovery, "
-                            "plan verification, and the first successor planner before submit"
-                        )
-                try:
-                    if decision_submission:
-                        acknowledgement = await self._submit_decision_callback(context, submit_args)
-                    else:
-                        authored_args = (
-                            submit_args.arguments
-                            if isinstance(submit_args, SubmissionInvocation)
-                            else submit_args
-                        )
-                        contract = _submission_contract(context)
-                        output_records = (
-                            _semantic_output_records_from_submit_args(
-                                context,
-                                authored_args if authored_args is not None else {"outputs": {}},
-                            )
-                            if contract is not None
-                            and contract.requires_arguments
-                            and submit_args is not None
-                            else None
-                        )
-                        if output_records is None:
-                            acknowledgement = await self._submit_callback(context, grades)
-                        else:
-                            acknowledgement = await self._submit_callback(
-                                context,
-                                grades,
-                                output_records=output_records,
-                            )
-                except SubmissionRejectedError as exc:
-                    acknowledgement = exc.acknowledgement
-                    if first_submission_rejection_category is None:
-                        first_submission_rejection_category = (
-                            acknowledgement.rejection_category or "submission_format_rejected"
-                        )
-                        first_submission_rejection_detail = acknowledgement.message
-                    submission_rejection_categories.add(
-                        acknowledgement.rejection_category or "submission_format_rejected"
-                    )
-                    latest_submission_rejection = acknowledgement
-                    if (
-                        acknowledgement.failure_diagnostic is not None
-                        and acknowledgement.failure_diagnostic.category == "budget_exhaustion"
-                    ):
-                        decision_answer_budget_exhausted = True
-                    await stop_runner_after_noncorrectable_rejection(acknowledgement)
-                    raise
-                except DecisionAnswerBudgetExhaustedError as exc:
-                    diagnostic = classify_failure(exc)
-                    acknowledgement = SubmissionAcknowledgement(
-                        disposition="rejected",
-                        message=str(exc),
-                        execution_id=context.execution_id,
-                        rejection_category="submission_format_rejected",
-                        rejection_evidence=SubmissionRejectionEvidence(
-                            category="submission_format_rejected",
-                            final_diagnostic=str(exc),
-                        ),
-                        failure_diagnostic=diagnostic,
-                    )
-                    decision_answer_budget_exhausted = True
-                    if first_submission_rejection_category is None:
-                        first_submission_rejection_category = "submission_format_rejected"
-                        first_submission_rejection_detail = str(exc)
-                    submission_rejection_categories.add("submission_format_rejected")
-                    latest_submission_rejection = acknowledgement
-                    await stop_runner_after_noncorrectable_rejection(acknowledgement)
-                    raise SubmissionRejectedError(acknowledgement) from None
-                except DecisionAnswerDeliveryConflictError as exc:
-                    diagnostic = classify_failure(exc)
-                    acknowledgement = SubmissionAcknowledgement(
-                        disposition="rejected",
-                        message=str(exc),
-                        execution_id=context.execution_id,
-                        rejection_category="submission_format_rejected",
-                        rejection_evidence=SubmissionRejectionEvidence(
-                            category="submission_format_rejected",
-                            final_diagnostic=str(exc),
-                        ),
-                        failure_diagnostic=diagnostic,
-                    )
-                    if first_submission_rejection_category is None:
-                        first_submission_rejection_category = "submission_format_rejected"
-                        first_submission_rejection_detail = str(exc)
-                    submission_rejection_categories.add("submission_format_rejected")
-                    latest_submission_rejection = acknowledgement
-                    await stop_runner_after_noncorrectable_rejection(acknowledgement)
-                    raise SubmissionRejectedError(acknowledgement) from None
-                except ValueError as exc:
-                    detail = str(exc)
-                    if detail.startswith("submit callback rejected:"):
-                        detail = detail.removeprefix("submit callback rejected:").strip()
-                    rejection_category: SubmissionRejectionCategory = "submission_format_rejected"
-                    rejection_evidence = SubmissionRejectionEvidence(
-                        category=rejection_category,
-                        final_diagnostic=detail[-2_048:] or "submission rejected",
-                        evidence_truncated=len(detail) > 2_048,
-                    )
-                    if isinstance(exc, SubmissionQualityGateError) and isinstance(
-                        exc.report, SubmissionGateCommandResult
-                    ):
-                        gate_evidence = gate_rejection_evidence(exc.report)
-                        rejection_category = (
-                            "validation_environment_blocked"
-                            if gate_evidence.category == "validation_environment_blockage"
-                            else "candidate_check_failed"
-                        )
-                        rejection_evidence = SubmissionRejectionEvidence(
-                            category=rejection_category,
-                            command=gate_evidence.command,
-                            command_source=gate_evidence.command_source,
-                            command_sha256=gate_evidence.command_sha256,
-                            exit_code=gate_evidence.exit_code,
-                            timed_out=gate_evidence.timed_out,
-                            failed_test_ids=gate_evidence.failed_test_ids,
-                            failed_test_ids_truncated=gate_evidence.failed_test_ids_truncated,
-                            final_diagnostic=(gate_evidence.final_diagnostic or detail[-2_048:]),
-                            stdout_sha256=gate_evidence.stdout_sha256,
-                            stderr_sha256=gate_evidence.stderr_sha256,
-                            stdout_bytes=gate_evidence.stdout_bytes,
-                            stderr_bytes=gate_evidence.stderr_bytes,
-                            stdout_truncated=gate_evidence.stdout_truncated,
-                            stderr_truncated=gate_evidence.stderr_truncated,
-                            evidence_truncated=gate_evidence.evidence_truncated,
-                            failure_identity_status=gate_evidence.failure_identity_status,
-                            semantic_failure_fingerprint=(
-                                gate_evidence.semantic_failure_fingerprint
-                            ),
-                            durable_audit_reference=getattr(exc, "durable_audit_reference", None),
-                        )
-                    protected_evidence_refs = (
-                        (rejection_evidence.durable_audit_reference,)
-                        if rejection_evidence.durable_audit_reference is not None
-                        else ()
-                    )
-                    failure_diagnostic = classify_failure(
-                        exc,
-                        protected_evidence_refs=protected_evidence_refs,
-                    )
-                    receipt_ref: DecisionAnswerReceiptPublicRef | None = None
-                    if (
-                        decision_submission
-                        and isinstance(submit_args, SubmissionInvocation)
-                        and _decision_answer_rejection_is_countable(exc)
-                    ):
-                        current_projection = await self._controller.read_projection(context.run_id)
-                        current_attempt = execution_attempts_view(current_projection).get(
-                            context.execution_id
-                        )
-                        if current_attempt is None or current_attempt.state == "baseline_captured":
-                            observed_rejections = (
-                                len(current_attempt.decision_answer_rejections)
-                                if current_attempt is not None
-                                else 0
-                            )
-                            if observed_rejections + 1 >= DECISION_ANSWER_REJECTION_BUDGET:
-                                failure_diagnostic = classify_failure(
-                                    DecisionAnswerBudgetExhaustedError(
-                                        execution_id=context.execution_id,
-                                        budget=DECISION_ANSWER_REJECTION_BUDGET,
-                                        observed=observed_rejections + 1,
-                                    ),
-                                    protected_evidence_refs=protected_evidence_refs,
-                                )
-                                decision_answer_budget_exhausted = True
-                            (
-                                receipt_ref,
-                                incomplete_reason,
-                            ) = await self._capture_decision_answer_rejection_receipt(
-                                context,
-                                submit_args,
-                                detail,
-                                rejection_category=rejection_category,
-                                rejection_evidence=rejection_evidence,
-                                failure_diagnostic=failure_diagnostic,
-                                candidate_tree_sha=cast(
-                                    str | None,
-                                    getattr(exc, "candidate_tree_sha", None),
-                                ),
-                            )
-                            if receipt_ref is not None:
-                                protected_evidence_refs = (
-                                    *protected_evidence_refs,
-                                    f"artifact:{receipt_ref.content_hash}",
-                                )
-                            elif incomplete_reason is not None:
-                                protected_evidence_refs = (
-                                    *protected_evidence_refs,
-                                    f"evidence:decision-answer-receipt-{incomplete_reason}",
-                                )
-                            failure_diagnostic = failure_diagnostic.model_copy(
-                                update={"protected_evidence_refs": protected_evidence_refs}
-                            )
-                            await self._record_decision_answer_rejection(
-                                context,
-                                submit_args,
-                                _decision_answer_payload_hash(submit_args.arguments),
-                                failure_diagnostic,
-                                receipt_ref=receipt_ref,
-                            )
-                    acknowledgement = SubmissionAcknowledgement(
-                        disposition="rejected",
-                        message=(f"{rejection_category}: {rejection_evidence.final_diagnostic}")[
-                            -4_096:
-                        ],
-                        execution_id=context.execution_id,
-                        rejection_category=rejection_category,
-                        rejection_evidence=rejection_evidence,
-                        failure_diagnostic=failure_diagnostic,
-                    )
-                    if first_submission_rejection_category is None:
-                        first_submission_rejection_category = rejection_category
-                        first_submission_rejection_detail = rejection_evidence.final_diagnostic
-                    submission_rejection_categories.add(rejection_category)
-                    latest_submission_rejection = acknowledgement
-                    await stop_runner_after_noncorrectable_rejection(acknowledgement)
-                    raise SubmissionRejectedError(acknowledgement) from None
-                submitted_callback = True
-                terminal_typed_submission_accepted = terminal_typed_submission
-                submission_acknowledgement = acknowledgement or SubmissionAcknowledgement(
-                    disposition="durably_staged",
-                    message=(
-                        "submission is durably staged and pending successful runner return; "
-                        "it is not yet accepted or completed"
-                    ),
-                    execution_id=context.execution_id,
-                )
-                if first_terminal_typed_submission:
-                    close_phase = getattr(runner, "request_terminal_answer_completion", None)
-                    if callable(close_phase):
-                        close_result = close_phase()
-                        if not inspect.isawaitable(close_result):
-                            raise ValueError("runner terminal completion hook is not awaitable")
-                        await cast(Awaitable[object], close_result)
-                return submission_acknowledgement
 
-            async def on_submit_graph_patch(patch_payload: dict[str, Any]) -> str:
-                nonlocal graph_patch_submitted, graph_patch_accepted, graph_successor_accepted
-                nonlocal graph_finalization_accepted, planner_rejection_limit_exhausted
-                graph_patch_submitted = True
-                feedback = await self._submit_graph_patch_callback(context, patch_payload)
-                if _graph_patch_feedback_accepted(feedback):
-                    graph_patch_accepted = True
-                    if _patch_payload_creates_successor_planner(patch_payload):
-                        graph_successor_accepted = True
-                    if _patch_payload_creates_finalization(patch_payload):
-                        graph_finalization_accepted = True
-                    patch_has_ops = _patch_payload_has_ops(patch_payload)
-                    if context.node_role == "gap_planner":
-                        context.node_payload["_accepted_gap_planner_patch_had_ops"] = patch_has_ops
-                    if patch_has_ops:
-                        context.node_payload["_accepted_graph_patch_had_ops"] = True
-                elif await self._reliable_plan_rejection_limit_reached(context):
-                    planner_rejection_limit_exhausted = True
-                    # Cancelling inside the tool callback would prevent delivery of
-                    # its rejection. Queue cancellation of the owning execution task;
-                    # it runs after the callback returns and propagates through the
-                    # runner's normal cancellation-safe transport cleanup.
-                    if execution_task is not None:
-                        asyncio.get_running_loop().call_soon(execution_task.cancel)
-                return feedback
+            session.submit_handler = submit_handler
 
-            async def on_grade(req_id: str, grade: str, grade_reason: str | None) -> None:
-                grades.append((req_id, grade, grade_reason))
-
-            async def on_output(lines: list[str]) -> None:
-                if self._on_agent_output is not None:
-                    await self._on_agent_output(context, lines)
-
-            graph_mcp_token: str | None = None
             graph_mcp_url: str | None = None
             can_submit_patch = _can_submit_graph_patch(context)
             is_verifier = context.node_kind == "verifier"
             execution_context = self._execution_context(
                 context,
-                graph_patch_callback=(on_submit_graph_patch if can_submit_patch else None),
-                clarification_callback=on_request_clarification,
+                graph_patch_callback=(session.on_submit_graph_patch if can_submit_patch else None),
+                clarification_callback=session.on_request_clarification,
                 working_dir=runner_worktree_path,
             )
             needs_typed_submit = (
@@ -2909,52 +2999,27 @@ class GraphDispatchExecutor(SideEffectExecutor):
 
                 from orchestrator.graph_runtime.graph_mcp_tools import build_graph_mcp_server
 
-                graph_mcp_token = secrets.token_urlsafe(24)
-                submission_request_index = 0
-
-                def graph_mcp_submission_invocation(
-                    arguments: dict[str, Any],
-                ) -> SubmissionInvocation:
-                    nonlocal submission_request_index
-                    submission_request_index += 1
-                    request_id = str(submission_request_index)
-                    attempt_id = (
-                        "answer-attempt-"
-                        + hashlib.sha256(
-                            "\x00".join(
-                                (
-                                    context.execution_id,
-                                    graph_mcp_token or "",
-                                    request_id,
-                                )
-                            ).encode("utf-8")
-                        ).hexdigest()[:24]
-                    )
-                    return SubmissionInvocation(
-                        execution_id=context.execution_id,
-                        answer_attempt_id=attempt_id,
-                        transport_channel="claude_graph_mcp",
-                        transport_session_id=graph_mcp_token or "",
-                        transport_request_id=request_id,
-                        arguments=arguments,
-                    )
+                session.graph_mcp_token = secrets.token_urlsafe(24)
+                session.graph_mcp_registry = self._graph_mcp_registry
 
                 graph_mcp_server = build_graph_mcp_server(
-                    on_submit_graph_patch,
-                    on_grade if is_verifier else None,
+                    session.on_submit_graph_patch,
+                    session.on_grade if is_verifier else None,
                     allowed_tools=execution_context.available_tools,
                     required_tools=execution_context.required_tools,
-                    on_submit=on_submit,
+                    on_submit=session.on_submit,
                     submission_contract=execution_context.submission_contract,
                     submission_invocation_factory=(
-                        graph_mcp_submission_invocation if decision_submission_execution else None
+                        session.next_submission_invocation
+                        if decision_submission_execution
+                        else None
                     ),
                     on_request_clarification=execution_context.clarification_callback,
                 )
                 self._graph_mcp_registry.register(
-                    graph_mcp_token, graph_mcp_server.sse_app(mount_path="/")
+                    session.graph_mcp_token, graph_mcp_server.sse_app(mount_path="/")
                 )
-                graph_mcp_url = f"{self._base_url}/mcp-graph/{graph_mcp_token}/sse"
+                graph_mcp_url = f"{self._base_url}/mcp-graph/{session.graph_mcp_token}/sse"
                 execution_context.graph_mcp_url = graph_mcp_url
 
             try:
@@ -2963,56 +3028,60 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     context,
                     runner,
                     execution_context,
-                    on_checklist_update,
-                    on_submit,
-                    on_output=on_output,
-                    on_grade=on_grade if is_verifier else None,
+                    session.on_checklist_update,
+                    session.on_submit,
+                    on_output=session.on_output,
+                    on_grade=session.on_grade if is_verifier else None,
                     managed=managed,
-                    clarification_requested=clarification_requested,
+                    clarification_requested=session.clarification_requested,
                 )
             finally:
-                if graph_mcp_token is not None:
-                    self._graph_mcp_registry.unregister(graph_mcp_token)  # type: ignore[union-attr]
+                session.close()
             if result is None:
                 return
             await self._record_agent_result_usage(context, result, started=started)
             if not managed:
-                if not submitted_callback:
+                if not session.submitted_callback:
                     await self._agent_died(context, "agent exited without submit")
-            elif planner_rejection_limit_exhausted:
-                await self._request_runner_recovery(
+            elif session.planner_rejection_limit_exhausted:
+                await self._completion.request_runner_recovery(
                     context,
                     "invalid_planner_proposal",
                     error_detail="proposal_rejection_limit_exhausted",
                     retry_after_recovery=False,
                     worktree_lock_held=True,
                 )
-            elif not submitted_callback and latest_submission_rejection is not None:
-                rejection_reason = next(
+            elif not session.submitted_callback and session.latest_submission_rejection is not None:
+                rejection_reason: Literal[
+                    "validation_environment_blocked",
+                    "candidate_check_failed",
+                    "submission_format_rejected",
+                    "submission_repair_exhausted",
+                ] = next(
                     category
                     for category in (
                         "validation_environment_blocked",
                         "candidate_check_failed",
                         "submission_format_rejected",
                     )
-                    if category in submission_rejection_categories
+                    if category in session.submission_rejection_categories
                 )
-                if decision_answer_budget_exhausted:
+                if session.decision_answer_budget_exhausted:
                     rejection_reason = "submission_repair_exhausted"
                 diagnostic = (
-                    latest_submission_rejection.rejection_evidence.final_diagnostic
-                    if latest_submission_rejection.rejection_evidence is not None
-                    else latest_submission_rejection.message
+                    session.latest_submission_rejection.rejection_evidence.final_diagnostic
+                    if session.latest_submission_rejection.rejection_evidence is not None
+                    else session.latest_submission_rejection.message
                 )
-                await self._request_runner_recovery(
+                await self._completion.request_runner_recovery(
                     context,
                     rejection_reason,
                     error_detail=diagnostic,
                     first_error_detail=(
-                        f"{first_submission_rejection_category}: "
-                        f"{first_submission_rejection_detail}"
-                        if first_submission_rejection_category is not None
-                        and first_submission_rejection_detail is not None
+                        f"{session.first_submission_rejection_category}: "
+                        f"{session.first_submission_rejection_detail}"
+                        if session.first_submission_rejection_category is not None
+                        and session.first_submission_rejection_detail is not None
                         else None
                     ),
                     # A decision-v1 answer may be corrected only inside this
@@ -3020,52 +3089,56 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     # contract forbids an automatic redispatch; legacy
                     # submission repair keeps its existing bounded retry path.
                     retry_after_recovery=(
-                        not decision_answer_budget_exhausted
+                        not session.decision_answer_budget_exhausted
                         and not decision_v1_submission_execution
                     ),
                     worktree_lock_held=True,
                 )
             elif not result.success:
-                await self._request_runner_recovery(
+                await self._completion.request_runner_recovery(
                     context,
                     (
                         "invalid_planner_proposal"
                         if reliable_plan_planner
-                        and graph_patch_submitted
-                        and not graph_patch_accepted
+                        and session.graph_patch_submitted
+                        and not session.graph_patch_accepted
                         else "runner_died"
                     ),
                     error_detail=(
                         "invalid_planner_proposal"
                         if reliable_plan_planner
-                        and graph_patch_submitted
-                        and not graph_patch_accepted
+                        and session.graph_patch_submitted
+                        and not session.graph_patch_accepted
                         else result.error or "runner returned an unsuccessful result"
                     ),
                     retry_after_recovery=(
-                        reliable_plan_planner and graph_patch_submitted and not graph_patch_accepted
+                        reliable_plan_planner
+                        and session.graph_patch_submitted
+                        and not session.graph_patch_accepted
                     ),
                     worktree_lock_held=True,
                 )
-            elif not submitted_callback:
-                await self._request_runner_recovery(
+            elif not session.submitted_callback:
+                await self._completion.request_runner_recovery(
                     context,
                     (
                         "invalid_planner_proposal"
                         if reliable_plan_planner
-                        and graph_patch_submitted
-                        and not graph_patch_accepted
+                        and session.graph_patch_submitted
+                        and not session.graph_patch_accepted
                         else "runner_died"
                     ),
                     error_detail=(
                         "invalid_planner_proposal"
                         if reliable_plan_planner
-                        and graph_patch_submitted
-                        and not graph_patch_accepted
+                        and session.graph_patch_submitted
+                        and not session.graph_patch_accepted
                         else "agent exited without a successful submit"
                     ),
                     retry_after_recovery=(
-                        reliable_plan_planner and graph_patch_submitted and not graph_patch_accepted
+                        reliable_plan_planner
+                        and session.graph_patch_submitted
+                        and not session.graph_patch_accepted
                     ),
                     worktree_lock_held=True,
                 )
@@ -3084,17 +3157,17 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         "verification_decision",
                         "work_result",
                     }
-                    or terminal_typed_submission_accepted
+                    or session.terminal_typed_submission_accepted
                 )
                 if expected_terminal and result.completion_cause != "terminal_answer_completed":
-                    await self._request_runner_recovery(
+                    await self._completion.request_runner_recovery(
                         context,
                         "runner_died",
                         error_detail="decision runner returned without trusted terminal closure",
                         worktree_lock_held=True,
                     )
                     return
-                witnessed = await self._witness_runner_completion(
+                witnessed = await self._completion.witness_runner_completion(
                     context,
                     runner_return_kind=(
                         "terminal_answer_completed" if expected_terminal else "successful_return"
@@ -3112,7 +3185,9 @@ class GraphDispatchExecutor(SideEffectExecutor):
                             attempt_state="completion_witnessed",
                         ),
                     )
-                    await self._finalize_runner_execution(context, worktree_lock_held=True)
+                    await self._completion.finalize_runner_execution(
+                        context, worktree_lock_held=True
+                    )
                     await self._crash_barrier.wait_if_armed(
                         run_id=context.run_id,
                         execution_id=context.execution_id,
@@ -3130,33 +3205,33 @@ class GraphDispatchExecutor(SideEffectExecutor):
             if managed:
                 reason: Literal["runner_died", "cancelled", "invalid_planner_proposal"] = (
                     "invalid_planner_proposal"
-                    if planner_rejection_limit_exhausted
+                    if session.planner_rejection_limit_exhausted
                     else (
                         "runner_died"
                         if cancellation is not None and cancellation.runner_loss
                         else "cancelled"
                     )
                 )
-                if decision_v1_submission_execution or planner_rejection_limit_exhausted:
+                if decision_v1_submission_execution or session.planner_rejection_limit_exhausted:
                     retry_after_recovery = False
                 else:
                     retry_after_recovery = (
                         cancellation.retry_after_recovery if cancellation is not None else False
                     ) or await self._run_is_stopping_for_pause(context.run_id)
                 await asyncio.shield(
-                    self._request_runner_recovery(
+                    self._completion.request_runner_recovery(
                         context,
                         reason,
                         error_detail=(
                             "proposal_rejection_limit_exhausted"
-                            if planner_rejection_limit_exhausted
+                            if session.planner_rejection_limit_exhausted
                             else None
                         ),
                         retry_after_recovery=retry_after_recovery,
                         worktree_lock_held=True,
                     )
                 )
-            if planner_rejection_limit_exhausted:
+            if session.planner_rejection_limit_exhausted:
                 # This is an executor-owned stop after a terminal budget
                 # decision. The durable recovery above owns the outcome; do
                 # not propagate cancellation into the graph driver draining
@@ -3183,7 +3258,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     if rejection_category == "candidate_check_failed"
                     else "submission_format_rejected"
                 )
-                await self._request_runner_recovery(
+                await self._completion.request_runner_recovery(
                     context,
                     recovery_reason,
                     error_detail=str(exc),
@@ -3202,7 +3277,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         "for execution %s",
                         context.execution_id,
                     )
-                await self._request_runner_recovery(
+                await self._completion.request_runner_recovery(
                     context,
                     "submission_repair_exhausted",
                     error_detail=str(exc),
@@ -3218,8 +3293,8 @@ class GraphDispatchExecutor(SideEffectExecutor):
             await self._invalid_execution_contract(context, str(exc))
         except Exception as exc:
             if managed:
-                if planner_rejection_limit_exhausted:
-                    await self._request_runner_recovery(
+                if session.planner_rejection_limit_exhausted:
+                    await self._completion.request_runner_recovery(
                         context,
                         "invalid_planner_proposal",
                         error_detail="proposal_rejection_limit_exhausted",
@@ -3242,7 +3317,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     )
                 logger.info("managed graph runner failed before finalization: %s", exc)
                 if not isinstance(exc, CompromisedFileStateError):
-                    await self._request_runner_recovery(
+                    await self._completion.request_runner_recovery(
                         context,
                         _recovery_reason_for_finalization_error(exc),
                         error_detail=str(exc),
@@ -3384,7 +3459,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     ],
                     pause_run=True,
                 )
-        await self._request_runner_recovery(
+        await self._completion.request_runner_recovery(
             context,
             "cancelled",
             error_detail="awaiting_user_input",
@@ -3631,7 +3706,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             )
             raise RunnerProcessMissingError(reason)
 
-        identity: _RunnerProcessIdentity | None = None
+        identity: RunnerProcessIdentity | None = None
         metadata_received = asyncio.Event()
         metadata_error: RunnerProcessMissingError | None = None
 
@@ -3665,7 +3740,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 )
                 metadata_received.set()
                 return
-            identity = _read_runner_process_identity(raw_pid)
+            identity = read_runner_process_identity(raw_pid)
             reason = (
                 "exact PID, process create time, and command hash captured"
                 if identity is not None
@@ -3726,7 +3801,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 await asyncio.sleep(self._runner_health_interval)
                 if runner_task.done():
                     return
-                if not _runner_process_identity_is_alive(current):
+                if not runner_process_identity_is_alive(current):
                     self._verified_runner_identities.pop(context.execution_id, None)
                     detail = (
                         "runner process identity disappeared or changed "
@@ -3795,7 +3870,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         context: GraphDispatchContext,
         *,
         runner_type: str,
-        identity: _RunnerProcessIdentity | None,
+        identity: RunnerProcessIdentity | None,
         state: Literal[
             "not_yet_reported",
             "exact_identity_available",
@@ -3832,415 +3907,6 @@ class GraphDispatchExecutor(SideEffectExecutor):
             await create_wired_event_store_v2(session).append(event)
             await commit_with_event_outbox(session)
 
-    async def _submit_decision_callback(
-        self,
-        context: GraphDispatchContext,
-        submission: dict[str, Any] | SubmissionInvocation | None,
-        *,
-        worktree_lock_held: bool | None = None,
-    ) -> SubmissionAcknowledgement:
-        """Validate, dry-run, and stage one decision answer without publishing effects."""
-        if worktree_lock_held is None:
-            worktree_lock_held = context.execution_id in self._file_state_baselines
-        if not worktree_lock_held:
-            async with self._worktree_execution_lock:
-                return await self._submit_decision_callback(
-                    context, submission, worktree_lock_held=True
-                )
-        if not isinstance(submission, SubmissionInvocation):
-            raise ValueError("decision-v1 submit requires trusted transport delivery identity")
-        if submission.execution_id != context.execution_id:
-            raise ValueError("submission invocation execution does not match dispatch")
-        args = submission.arguments
-        answer_sha256 = _decision_answer_payload_hash(args)
-        delivery_id = _decision_delivery_id(submission)
-        current_projection = await self._controller.read_projection(context.run_id)
-        current_attempt = execution_attempts_view(current_projection).get(context.execution_id)
-        if current_attempt is not None:
-            existing_rejection = next(
-                (
-                    item
-                    for item in current_attempt.decision_answer_rejections
-                    if item.delivery_id == delivery_id
-                ),
-                None,
-            )
-            if existing_rejection is not None:
-                if existing_rejection.answer_sha256 != answer_sha256:
-                    raise DecisionAnswerDeliveryConflictError(
-                        "a trusted decision delivery identity carried different answer content"
-                    )
-                raise SubmissionRejectedError(
-                    SubmissionAcknowledgement(
-                        disposition="rejected",
-                        message=existing_rejection.failure_diagnostic.message,
-                        execution_id=context.execution_id,
-                        rejection_category="submission_format_rejected",
-                        rejection_evidence=SubmissionRejectionEvidence(
-                            category="submission_format_rejected",
-                            final_diagnostic=existing_rejection.failure_diagnostic.message,
-                        ),
-                        failure_diagnostic=existing_rejection.failure_diagnostic,
-                    )
-                )
-            if len(current_attempt.decision_answer_rejections) >= DECISION_ANSWER_REJECTION_BUDGET:
-                raise DecisionAnswerBudgetExhaustedError(
-                    execution_id=context.execution_id,
-                    budget=DECISION_ANSWER_REJECTION_BUDGET,
-                    observed=len(current_attempt.decision_answer_rejections),
-                )
-        if not isinstance(args, dict) or set(args) != {"outputs"}:
-            raise ValueError("decision submit requires exactly the outputs object")
-        raw_outputs = args.get("outputs")
-        if not isinstance(raw_outputs, dict):
-            raise ValueError("decision submit requires exactly one typed output")
-        typed_outputs = cast(dict[str, Any], raw_outputs)
-        semantic_records: list[dict[str, object]] = []
-        applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
-        if applicability is None or applicability.family not in {
-            "discovery_brief",
-            "implementation_plan",
-            "batch_decision",
-            "correction_decision",
-            "verification_decision",
-            "work_result",
-        }:
-            raise ValueError("decision submit family is not activated")
-        output_port = applicability.output_port
-        if applicability.family == "work_result":
-            contract = _submission_contract(context)
-            if contract is None:
-                raise ValueError("worker result has no typed submission contract")
-            declared = {item.port for item in contract.outputs if item.content_json_schema}
-            unknown = sorted(set(typed_outputs) - declared)
-            missing = sorted(
-                item.port
-                for item in contract.outputs
-                if item.required and item.content_json_schema and item.port not in typed_outputs
-            )
-            if unknown:
-                raise ValueError(f"decision submit has unknown output ports={unknown}")
-            if missing:
-                raise ValueError(f"decision submit missing required output ports={missing}")
-        elif set(typed_outputs) != {output_port}:
-            raise ValueError(f"decision submit requires exactly outputs.{output_port}")
-        raw_decision = typed_outputs[output_port]
-        if not isinstance(raw_decision, dict):
-            raise ValueError(f"outputs.{output_port} must be an object")
-        canonical = canonical_decision_answer(
-            cast(Any, applicability.family), cast(dict[str, Any], raw_decision)
-        )
-        answer = {output_port: canonical}
-        if applicability.family == "work_result":
-            answer.update(
-                {port: value for port, value in typed_outputs.items() if port != output_port}
-            )
-        if applicability.family == "implementation_plan":
-            _semantic_output_records_from_submit_args(context, {"outputs": answer})
-        elif applicability.family == "work_result":
-            semantic_records = _semantic_output_records_from_submit_args(
-                context, {"outputs": answer}
-            )
-        answer_hash = canonical_decision_answer_hash(answer)
-
-        existing_ack = await self._read_submission_acknowledgement(context)
-        if existing_ack is not None:
-            existing_payload = await self._resolve_staged_callback_payload(
-                context.run_id,
-                context.execution_id,
-                worktree_lock_held=True,
-            )
-            existing = DecisionSubmissionEnvelope.model_validate(existing_payload)
-            if existing.answer_sha256 != answer_hash:
-                raise ValueError("a different decision answer is already durably staged")
-            return existing_ack
-
-        # The model answered the request rendered from the dispatch snapshot.
-        # Keep that exact request and its read boundary frozen through staging;
-        # the authoritative boundary command below compares it with the current
-        # projection and rejects changed inputs/authority while permitting an
-        # unrelated tail.
-        projection = context.graph_projection
-        observed_position = context.graph_position
-        resolved = resolve_decision_context(projection, context.node_id)
-        schema_id, schema_version, schema_sha256, _schema = decision_answer_schema(
-            cast(Any, applicability.family)
-        )
-        decision_request_id = (
-            "decision-request-"
-            + hashlib.sha256(
-                f"{context.dispatch_event_id}\x00{context.execution_id}".encode("utf-8")
-            ).hexdigest()[:24]
-        )
-        if applicability.family == "implementation_plan":
-            compile_implementation_plan(
-                projection,
-                node_id=context.node_id,
-                execution_id=context.execution_id,
-                answer=canonical,
-            )
-        else:
-            compilation = compile_decision(
-                projection,
-                node_id=context.node_id,
-                decision_request_id=decision_request_id,
-                base_graph_position=observed_position,
-                answer=canonical,
-            )
-            if applicability.family not in {"verification_decision", "work_result"}:
-                dry_run = apply_command(
-                    projection,
-                    [],
-                    "submit_patch",
-                    {
-                        "patch_id": compilation.patch_id,
-                        "base_graph_position": compilation.base_graph_position,
-                        "ops": list(compilation.ops),
-                    },
-                    PatchCommandContext(
-                        run_id=context.run_id,
-                        current_graph_position=observed_position,
-                        proposed_by_node_id=context.node_id,
-                        actor_role="planner",
-                    ),
-                    FakeClock(),
-                    SequentialIdGenerator(),
-                )
-                if not dry_run or dry_run[0].event_type != "graph_patch_accepted":
-                    reason = dry_run[0].payload.get("reason") if dry_run else "empty patch plan"
-                    raise ValueError(f"decision consequence validation failed: {reason}")
-
-        context_payload = resolved.protected_question_context()
-        context_bytes = canonical_callback_payload_bytes(context_payload)
-        context_hash, _ = callback_payload_identity(context_payload)
-        boundary = await self._run_worktree_boundary(
-            capture_file_state_boundary,
-            worktree_path=context.worktree_path,
-            run_id=context.run_id,
-            node_id=context.node_id,
-            execution_id=context.execution_id,
-            base_snapshot_id=context.base_snapshot_id,
-            policy=_authority_file_state_policy(context),
-            baseline=self._file_state_baselines.get(context.execution_id),
-            lock_held=True,
-        )
-        if boundary.rejection_record is not None:
-            raise CompromisedFileStateError("decision answer changed protected workspace state")
-        staged = await self._run_worktree_boundary(
-            _capture_runner_boundary,
-            context.worktree_path,
-            _authority_file_state_policy(context),
-            _authority_cache_policy(context),
-            "submission",
-            snapshot_id=_managed_snapshot_id("staged", context.execution_id),
-            force_include_paths=list(boundary.force_include_paths),
-            lock_held=True,
-        )
-
-        controller_output_records: list[dict[str, Any]] | None = None
-        validation_witness: dict[str, Any] | None = None
-        if applicability.family == "work_result":
-            compilation = compile_decision(
-                projection,
-                node_id=context.node_id,
-                decision_request_id=decision_request_id,
-                base_graph_position=observed_position,
-                answer=canonical,
-            )
-            controller_output_records = [
-                record.model_dump(mode="json", by_alias=True)
-                for record in compilation.output_records
-            ]
-            controller_output_records.extend(semantic_records)
-            if canonical.get("status") == "ready":
-                candidate_records = _output_records_for_submit(context, [])
-                for record in candidate_records:
-                    if record.get("record_type") == "candidate":
-                        value = record.get("value")
-                        if isinstance(value, dict):
-                            value["summary"] = canonical["summary"]
-                controller_output_records.extend(candidate_records)
-                submission_gate_report: SubmissionGateReport | None = None
-                submission_gate_baseline: SubmissionGateBaseline | None = None
-                if _requires_submission_quality_gate(context):
-                    submission_gate_baseline = await self._load_submission_gate_baseline(context)
-                    try:
-                        submission_gate_report = await enforce_submission_quality_gate(
-                            run_id=context.run_id,
-                            node_id=context.node_id,
-                            execution_id=context.execution_id,
-                            lease_id=context.lease_id,
-                            lease_generation=context.lease_generation,
-                            base_snapshot_id=context.base_snapshot_id,
-                            base_tree_sha=submission_gate_baseline.base_tree_sha,
-                            node_payload=context.node_payload,
-                            dynamic_feature=routine_snapshot_dynamic_feature_view(
-                                context.graph_projection
-                            ),
-                            worktree_path=context.worktree_path,
-                            baseline=submission_gate_baseline,
-                            candidate_tree_sha=staged.snapshot.tree_sha,
-                            snapshot_commit_sha=staged.snapshot.commit_sha,
-                            resolved_commands=submission_gate_commands_from_baseline(
-                                submission_gate_baseline
-                            ),
-                        )
-                    except SubmissionQualityGateError as exc:
-                        durable_audit_reference = await self._persist_submission_gate_failure(
-                            context,
-                            baseline=submission_gate_baseline,
-                            candidate_tree_sha=staged.snapshot.tree_sha,
-                            error=exc,
-                        )
-                        setattr(exc, "durable_audit_reference", durable_audit_reference)
-                        setattr(exc, "candidate_tree_sha", staged.snapshot.tree_sha)
-                        raise
-                    await self._persist_submission_gate_audit(
-                        context,
-                        phase="submission",
-                        base_tree_sha=submission_gate_baseline.base_tree_sha,
-                        candidate_tree_sha=staged.snapshot.tree_sha,
-                        status=submission_gate_report.status,
-                        failure_fingerprint=None,
-                        report=submission_gate_report.model_dump(mode="json"),
-                    )
-                    validation_witness = bind_submission_gate_witness(
-                        submission_gate_report,
-                        snapshot_id=staged.snapshot.id,
-                        snapshot_ref=staged.snapshot.ref,
-                        commit_sha=staged.snapshot.commit_sha,
-                        tree_sha=staged.snapshot.tree_sha,
-                        boundary_hash=staged.boundary_hash,
-                        baseline=submission_gate_baseline,
-                    ).model_dump(mode="json")
-                controller_output_records.append(
-                    file_state_output_record(
-                        boundary,
-                        staged.snapshot,
-                        node_id=context.node_id,
-                        execution_id=context.execution_id,
-                        base_snapshot_id=context.base_snapshot_id,
-                    )
-                )
-
-        async def publish_decision_artifacts_and_stage() -> Any:
-            async with self._artifact_store.publication():
-                context_ref = await self._artifact_store.put(
-                    context_bytes, media_type="application/json", encoding="utf-8"
-                )
-                if context_ref.content_hash != context_hash:
-                    raise ValueError("question context store returned a noncanonical hash")
-                request = DecisionSubmissionRequest(
-                    decision_request_id=decision_request_id,
-                    execution_id=context.execution_id,
-                    routine_snapshot_record_id=resolved.routine_snapshot_record_id,
-                    interaction_contract="decision-v1",
-                    answer_schema_id=schema_id,
-                    answer_schema_version=schema_version,
-                    answer_schema_sha256=schema_sha256,
-                    compiler_contract_version=DECISION_COMPILER_CONTRACT_VERSION,
-                    question_context_ref=context_ref,
-                    question_context_sha256=context_hash,
-                    bound_inputs=resolved.bound_inputs,
-                )
-                envelope = DecisionSubmissionEnvelope.model_validate(
-                    {
-                        "format": "decision-submission-v1",
-                        "request": request,
-                        "answer_attempt_id": submission.answer_attempt_id,
-                        "answer": answer,
-                        "answer_sha256": answer_hash,
-                    }
-                )
-                receipt = await capture_decision_answer_receipt(
-                    artifact_store=self._artifact_store,
-                    session_factory=self._session_factory,
-                    run_id=context.run_id,
-                    worktree_path=resolve_orchestrator_source_root(),
-                    status="accepted",
-                    answer_family=cast(Any, applicability.family),
-                    request=submission.arguments,
-                    response={"disposition": "durably_staged"},
-                    answer=answer,
-                    question_context=context_payload,
-                    request_model=request,
-                    answer_attempt_id=submission.answer_attempt_id,
-                    delivery_id=delivery_id,
-                    graph_position=observed_position,
-                    node_id=context.node_id,
-                    publication_held=True,
-                )
-                payload = envelope.model_dump(mode="json", by_alias=True)
-                payload_bytes = canonical_callback_payload_bytes(payload)
-                payload_hash, payload_size = callback_payload_identity(payload)
-                payload_ref = await self._artifact_store.put(
-                    payload_bytes, media_type="application/json", encoding="utf-8"
-                )
-                if payload_ref.size_bytes != payload_size:
-                    raise ValueError("artifact store returned a noncanonical decision size")
-                return await self._handle_command_retry_stale(
-                    context.run_id,
-                    await self._current_position(context.run_id),
-                    "stage_runner_submission",
-                    {
-                        "node_id": context.node_id,
-                        "execution_id": context.execution_id,
-                        "lease_id": context.lease_id,
-                        "lease_generation": context.lease_generation,
-                        "base_snapshot_id": context.base_snapshot_id,
-                        "observed_graph_position": observed_position,
-                        "idempotency_key": f"{decision_request_id}:submit",
-                        "payload_hash": payload_hash,
-                        "payload": payload,
-                        "payload_ref": payload_ref.model_dump(mode="json"),
-                        "decision_answer_receipt_ref": receipt.artifact_ref.model_dump(mode="json"),
-                        "staged_snapshot_id": staged.snapshot.id,
-                        "staged_snapshot_ref": staged.snapshot.ref,
-                        "staged_commit_sha": staged.snapshot.commit_sha,
-                        "staged_tree_sha": staged.snapshot.tree_sha,
-                        "boundary_hash": staged.boundary_hash,
-                        "boundary_entries": staged.entries,
-                        "cache_authority_hash": context.cache_authority_hash,
-                        "cache_roots": staged.cache_roots,
-                        "cache_status_evidence": staged.cache_status_evidence,
-                        "controller_output_records": controller_output_records,
-                        "validation_witness": validation_witness,
-                        "complete_node": True,
-                        "new_state": (
-                            "failed" if canonical.get("status") == "blocked" else "completed"
-                        ),
-                    },
-                    preserve_observed_graph_position=True,
-                )
-
-        result = await self._run_worktree_boundary(
-            publish_decision_artifacts_and_stage, lock_held=True, offload=False
-        )
-        reason = _callback_conflict_reason(result.events)
-        if reason is not None:
-            if _callback_has_stale_rejection(result.events):
-                raise DecisionBindingConflictError(f"submit callback rejected: {reason}")
-            raise ValueError(f"submit callback rejected: {reason}")
-        await self._run_worktree_boundary(
-            publish_snapshot, context.worktree_path, staged.snapshot, lock_held=True
-        )
-        await self._crash_barrier.wait_if_armed(
-            run_id=context.run_id,
-            execution_id=context.execution_id,
-            point="after_staging_pre_witness",
-            observation=_crash_barrier_observation(
-                context,
-                point="after_staging_pre_witness",
-                attempt_state="submission_staged",
-            ),
-        )
-        return SubmissionAcknowledgement(
-            disposition="durably_staged",
-            message="decision answer is durably staged pending trusted terminal closure",
-            execution_id=context.execution_id,
-            graph_position=result.projection_position,
-        )
-
     async def _submit_callback(
         self,
         context: GraphDispatchContext,
@@ -4249,259 +3915,13 @@ class GraphDispatchExecutor(SideEffectExecutor):
         output_records: list[dict[str, object]] | None = None,
         worktree_lock_held: bool | None = None,
     ) -> SubmissionAcknowledgement:
-        if worktree_lock_held is None:
-            # Runner tool callbacks can arrive on an MCP request task while the
-            # serialized runner task owns the lock.  The durable in-memory
-            # baseline is the executor-local proof that this callback belongs
-            # to that already-locked mutation boundary.
-            worktree_lock_held = context.execution_id in self._file_state_baselines
-        if not worktree_lock_held:
-            async with self._worktree_execution_lock:
-                return await self._submit_callback(
-                    context,
-                    grades,
-                    output_records=output_records,
-                    worktree_lock_held=True,
-                )
-        # A duplicate callback may be delivered after a lost tool response or
-        # after the runner transport reconnects. Resolve an already-conclusive
-        # attempt before capturing any new boundary. This makes all three
-        # acknowledgements reachable through the production callback while the
-        # first successful in-turn callback remains strictly staged.
-        existing_acknowledgement = await self._read_submission_acknowledgement(context)
-        if existing_acknowledgement is not None:
-            return existing_acknowledgement
-        submitted_records = (
-            list(output_records)
-            if output_records is not None
-            else _output_records_for_submit(context, grades)
-        )
-        output_contract_error = _declared_output_contract_error(context, submitted_records)
-        if output_contract_error is not None:
-            raise ValueError(output_contract_error)
-        observed_position = await self._current_position(context.run_id)
-        submitted_records = await self._run_worktree_boundary(
-            _controller_ready_semantic_artifact_records,
-            submitted_records,
-            context.graph_projection,
-            self._artifact_store,
-            lock_held=True,
-            offload=False,
-        )
-        boundary = await self._run_worktree_boundary(
-            capture_file_state_boundary,
-            worktree_path=context.worktree_path,
-            run_id=context.run_id,
-            node_id=context.node_id,
-            execution_id=context.execution_id,
-            base_snapshot_id=context.base_snapshot_id,
-            policy=_authority_file_state_policy(context),
-            baseline=self._file_state_baselines.get(context.execution_id),
-            lock_held=True,
-        )
-        if boundary.rejection_record is not None:
-            payload: dict[str, object] = {
-                "output_records": [],
-                "file_state_rejected": boundary.rejection_record,
-            }
-            result = await self._handle_command_retry_stale(
-                context.run_id,
-                observed_position,
-                "stage_runner_submission",
-                {
-                    "node_id": context.node_id,
-                    "execution_id": context.execution_id,
-                    "lease_id": context.lease_id,
-                    "lease_generation": context.lease_generation,
-                    "base_snapshot_id": context.base_snapshot_id,
-                    "observed_graph_position": observed_position,
-                    "idempotency_key": (
-                        f"{context.dispatch_event_id}:{context.execution_id}:file-state-rejected"
-                    ),
-                    "payload_hash": _payload_hash(payload),
-                    "payload": payload,
-                    # A rejected file-state boundary has no accepted snapshot
-                    # to stage.  Supply a valid, empty protocol envelope so
-                    # the managed command can durably emit the rejection
-                    # before recovery restores the worktree.
-                    "staged_snapshot_id": context.base_snapshot_id,
-                    "staged_snapshot_ref": (
-                        f"refs/orchestrator/snapshots/{context.base_snapshot_id}"
-                    ),
-                    "staged_commit_sha": "0" * 40,
-                    "staged_tree_sha": "0" * 40,
-                    "boundary_hash": boundary_manifest_hash(
-                        "0" * 40, [], [], context.cache_authority_hash
-                    ),
-                    "boundary_entries": [],
-                    "cache_authority_hash": context.cache_authority_hash,
-                    "cache_roots": [],
-                    "cache_status_evidence": [],
-                    "complete_node": False,
-                },
-            )
-            if any(event.event_type == "file_state_rejected" for event in result.events):
-                await self._request_runner_recovery(
-                    context,
-                    "runner_died",
-                    publish_snapshot_ref=False,
-                    worktree_lock_held=True,
-                )
-                raise CompromisedFileStateError(
-                    "runner file-state boundary rejected; managed recovery requested"
-                )
-            raise ValueError("submit callback rejected: file-state boundary rejected")
-        payload = {
-            "output_records": submitted_records,
-        }
-        staged = await self._run_worktree_boundary(
-            _capture_runner_boundary,
-            context.worktree_path,
-            _authority_file_state_policy(context),
-            _authority_cache_policy(context),
-            "submission",
-            snapshot_id=_managed_snapshot_id("staged", context.execution_id),
-            force_include_paths=list(boundary.force_include_paths),
-            lock_held=True,
-        )
-        submission_gate_report: SubmissionGateReport | None = None
-        submission_gate_baseline: SubmissionGateBaseline | None = None
-        if _requires_submission_quality_gate(context):
-            submission_gate_baseline = await self._load_submission_gate_baseline(context)
-            resolved_commands = submission_gate_commands_from_baseline(submission_gate_baseline)
-            try:
-                submission_gate_report = await enforce_submission_quality_gate(
-                    run_id=context.run_id,
-                    node_id=context.node_id,
-                    execution_id=context.execution_id,
-                    lease_id=context.lease_id,
-                    lease_generation=context.lease_generation,
-                    base_snapshot_id=context.base_snapshot_id,
-                    base_tree_sha=submission_gate_baseline.base_tree_sha,
-                    node_payload=context.node_payload,
-                    dynamic_feature=routine_snapshot_dynamic_feature_view(context.graph_projection),
-                    worktree_path=context.worktree_path,
-                    baseline=submission_gate_baseline,
-                    candidate_tree_sha=staged.snapshot.tree_sha,
-                    snapshot_commit_sha=staged.snapshot.commit_sha,
-                    resolved_commands=resolved_commands,
-                )
-            except SubmissionQualityGateError as exc:
-                durable_audit_reference = await self._persist_submission_gate_failure(
-                    context,
-                    baseline=submission_gate_baseline,
-                    candidate_tree_sha=staged.snapshot.tree_sha,
-                    error=exc,
-                )
-                setattr(exc, "durable_audit_reference", durable_audit_reference)
-                raise
-            await self._persist_submission_gate_audit(
-                context,
-                phase="submission",
-                base_tree_sha=submission_gate_baseline.base_tree_sha,
-                candidate_tree_sha=staged.snapshot.tree_sha,
-                status=submission_gate_report.status,
-                failure_fingerprint=None,
-                report=submission_gate_report.model_dump(mode="json"),
-            )
-        submitted_records.append(
-            file_state_output_record(
-                boundary,
-                staged.snapshot,
-                node_id=context.node_id,
-                execution_id=context.execution_id,
-                base_snapshot_id=context.base_snapshot_id,
-            )
-        )
-        payload_bytes = canonical_callback_payload_bytes(payload)
-        payload_hash, payload_size_bytes = callback_payload_identity(payload)
-
-        async def publish_callback_artifact_and_stage() -> Any:
-            # Keep the cross-process CAS lock through the canonical graph append.
-            # The outer worktree boundary helper shields this complete async
-            # transaction, including its internally offloaded filesystem work.
-            async with self._artifact_store.publication():
-                payload_ref = await self._artifact_store.put(
-                    payload_bytes,
-                    media_type="application/json",
-                    encoding="utf-8",
-                )
-                payload_data: dict[str, object] = {
-                    "node_id": context.node_id,
-                    "execution_id": context.execution_id,
-                    "lease_id": context.lease_id,
-                    "lease_generation": context.lease_generation,
-                    "base_snapshot_id": context.base_snapshot_id,
-                    "observed_graph_position": observed_position,
-                    "idempotency_key": (
-                        f"{context.dispatch_event_id}:{context.execution_id}:submit"
-                    ),
-                    "payload_hash": payload_hash,
-                    "payload": payload,
-                    "payload_ref": payload_ref.model_dump(mode="json"),
-                    "staged_snapshot_id": staged.snapshot.id,
-                    "staged_snapshot_ref": staged.snapshot.ref,
-                    "staged_commit_sha": staged.snapshot.commit_sha,
-                    "staged_tree_sha": staged.snapshot.tree_sha,
-                    "boundary_hash": staged.boundary_hash,
-                    "boundary_entries": staged.entries,
-                    "cache_authority_hash": context.cache_authority_hash,
-                    "cache_roots": staged.cache_roots,
-                    "cache_status_evidence": staged.cache_status_evidence,
-                }
-                if submission_gate_report is not None:
-                    payload_data["validation_witness"] = bind_submission_gate_witness(
-                        submission_gate_report,
-                        snapshot_id=staged.snapshot.id,
-                        snapshot_ref=staged.snapshot.ref,
-                        commit_sha=staged.snapshot.commit_sha,
-                        tree_sha=staged.snapshot.tree_sha,
-                        boundary_hash=staged.boundary_hash,
-                        baseline=submission_gate_baseline,
-                    ).model_dump(mode="json")
-                if payload_ref.size_bytes != payload_size_bytes:
-                    raise ValueError("artifact store returned a noncanonical callback size")
-                return await self._handle_command_retry_stale(
-                    context.run_id,
-                    observed_position,
-                    "stage_runner_submission",
-                    payload_data,
-                )
-
-        result = await self._run_worktree_boundary(
-            publish_callback_artifact_and_stage,
-            lock_held=True,
-            offload=False,
-        )
-        conflict_reason = _callback_conflict_reason(result.events)
-        if conflict_reason is not None:
-            raise ValueError(f"submit callback rejected: {conflict_reason}")
-        await self._run_worktree_boundary(
-            publish_snapshot,
-            context.worktree_path,
-            staged.snapshot,
-            lock_held=True,
-        )
-        await self._crash_barrier.wait_if_armed(
-            run_id=context.run_id,
-            execution_id=context.execution_id,
-            point="after_staging_pre_witness",
-            observation=_crash_barrier_observation(
-                context,
-                point="after_staging_pre_witness",
-                attempt_state="submission_staged",
-            ),
-        )
-        # Stage is deliberately non-terminal.  Gatekeeper classification and
-        # downstream binding may only observe accepted records after finalization.
-        return SubmissionAcknowledgement(
-            disposition="durably_staged",
-            message=(
-                "submission is durably staged and pending successful runner return; "
-                "it is not yet accepted or completed"
-            ),
-            execution_id=context.execution_id,
-            graph_position=result.projection_position,
+        """Compatibility entry point delegating to the canonical staging owner."""
+        runtime = self._general_submission_runtime()
+        return await GeneralSubmissionOrchestrator(runtime).submit(
+            context,
+            grades,
+            output_records,
+            worktree_lock_held=worktree_lock_held,
         )
 
     async def _read_submission_acknowledgement(
@@ -4760,423 +4180,6 @@ class GraphDispatchExecutor(SideEffectExecutor):
         if reason is not None:
             raise ValueError(f"runner baseline rejected: {reason}")
 
-    async def _witness_runner_completion(
-        self,
-        context: GraphDispatchContext,
-        *,
-        runner_return_kind: Literal[
-            "successful_return", "terminal_answer_completed"
-        ] = "successful_return",
-        worktree_lock_held: bool = False,
-    ) -> bool:
-        """Capture and persist runner success before any callback is accepted."""
-        if not worktree_lock_held:
-            async with self._worktree_execution_lock:
-                return await self._witness_runner_completion(
-                    context,
-                    runner_return_kind=runner_return_kind,
-                    worktree_lock_held=True,
-                )
-        projection = await self._controller.read_projection(context.run_id)
-        attempt = execution_attempts_view(projection).get(context.execution_id)
-        if attempt is None or attempt.state != "submission_staged":
-            raise ValueError("runner execution has no staged callback to witness")
-        file_state = await self._run_worktree_boundary(
-            capture_file_state_boundary,
-            worktree_path=context.worktree_path,
-            run_id=context.run_id,
-            node_id=context.node_id,
-            execution_id=context.execution_id,
-            base_snapshot_id=context.base_snapshot_id,
-            policy=_authority_file_state_policy(context),
-            baseline=self._file_state_baselines.get(context.execution_id),
-            lock_held=True,
-        )
-        capture = await self._run_worktree_boundary(
-            _capture_runner_boundary,
-            context.worktree_path,
-            _authority_file_state_policy(context),
-            _authority_cache_policy(context),
-            "final",
-            snapshot_id=_managed_snapshot_id("final", context.execution_id),
-            force_include_paths=list(file_state.force_include_paths),
-            lock_held=True,
-        )
-        result = await self._handle_command_retry_stale(
-            context.run_id,
-            await self._current_position(context.run_id),
-            "witness_runner_completion",
-            {
-                "execution_id": context.execution_id,
-                "node_id": context.node_id,
-                "lease_id": context.lease_id,
-                "lease_generation": context.lease_generation,
-                "staged_payload_hash": attempt.payload_hash,
-                "staged_payload_size_bytes": attempt.payload_size_bytes,
-                "staged_snapshot_id": attempt.staged_snapshot_id,
-                "staged_snapshot_ref": attempt.staged_snapshot_ref,
-                "staged_commit_sha": attempt.staged_commit_sha,
-                "staged_tree_sha": attempt.staged_tree_sha,
-                "staged_boundary_hash": attempt.staged_boundary_hash,
-                "runner_return_kind": runner_return_kind,
-                "final_snapshot_id": capture.snapshot.id,
-                "final_snapshot_ref": capture.snapshot.ref,
-                "final_commit_sha": capture.snapshot.commit_sha,
-                "final_tree_sha": capture.snapshot.tree_sha,
-                "boundary_hash": capture.boundary_hash,
-                "boundary_entries": capture.entries,
-                "cache_authority_hash": context.cache_authority_hash,
-                "cache_roots": capture.cache_roots,
-                "cache_status_evidence": capture.cache_status_evidence,
-            },
-        )
-        reason = _callback_conflict_reason(result.events)
-        if reason is not None:
-            if _callback_has_stale_rejection(result.events):
-                raise DecisionBindingConflictError(f"runner completion witness rejected: {reason}")
-            raise ValueError(f"runner completion witness rejected: {reason}")
-        await self._run_worktree_boundary(
-            publish_snapshot,
-            context.worktree_path,
-            capture.snapshot,
-            lock_held=True,
-        )
-        return any(
-            event.event_type == "runner_completion_witnessed" for event in result.events
-        ) and not any(
-            event.event_type in {"runner_boundary_mismatch", "runner_recovery_requested"}
-            for event in result.events
-        )
-
-    async def _finalize_runner_execution(
-        self,
-        context: GraphDispatchContext,
-        *,
-        worktree_lock_held: bool = False,
-    ) -> None:
-        if not worktree_lock_held:
-            async with self._worktree_execution_lock:
-                await self._finalize_runner_execution(context, worktree_lock_held=True)
-            return
-        callback_payload = await self._resolve_staged_callback_payload(
-            context.run_id,
-            context.execution_id,
-            worktree_lock_held=True,
-        )
-        projection = await self._controller.read_projection(context.run_id)
-        attempt = execution_attempts_view(projection).get(context.execution_id)
-        if attempt is None or attempt.state != "completion_witnessed":
-            raise ValueError("runner completion and final boundary are not durably witnessed")
-        applicability = resolve_decision_applicability(projection, context.node_id)
-        interaction_contract = "decision-v1" if applicability is not None else "legacy"
-        decoded_submission = decode_submission_payload(
-            callback_payload,
-            interaction_contract=interaction_contract,
-        )
-        decision_question_context: dict[str, Any] | None = None
-        if isinstance(decoded_submission, DecisionSubmissionEnvelope):
-            question_ref = decoded_submission.request.question_context_ref
-            content = await self._run_worktree_boundary(
-                self._artifact_store.read,
-                question_ref,
-                lock_held=True,
-                offload=False,
-            )
-            try:
-                raw_question = json.loads(content.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                raise ArtifactIntegrityError(
-                    "protected decision question context is not canonical JSON"
-                ) from exc
-            if not isinstance(raw_question, dict):
-                raise ArtifactIntegrityError(
-                    "protected decision question context must contain an object"
-                )
-            decision_question_context = cast(dict[str, Any], raw_question)
-            context_hash, context_size = callback_payload_identity(decision_question_context)
-            if (
-                canonical_callback_payload_bytes(decision_question_context) != content
-                or context_hash != decoded_submission.request.question_context_sha256
-                or context_hash != question_ref.content_hash
-                or context_hash != question_ref.artifact_id
-                or context_size != question_ref.size_bytes
-            ):
-                raise ArtifactIntegrityError(
-                    "protected decision question context does not match durable identity"
-                )
-        exact_identity = (
-            attempt.final_snapshot_id,
-            attempt.final_snapshot_ref,
-            attempt.final_commit_sha,
-            attempt.final_tree_sha,
-            attempt.final_boundary_hash,
-        )
-        if not all(isinstance(value, str) and value for value in exact_identity):
-            raise ValueError("durable completion witness has incomplete snapshot identity")
-        controller_output_records: list[dict[str, Any]] | None = None
-        if (
-            isinstance(decoded_submission, DecisionSubmissionEnvelope)
-            and applicability is not None
-            and applicability.family == "work_result"
-        ):
-            thawed_answer = thaw_json(decoded_submission.answer)
-            if not isinstance(thawed_answer, dict) or "decision" not in thawed_answer:
-                raise ValueError("staged worker result answer is malformed")
-            controller_output_records = _work_result_controller_records(
-                context,
-                answer=thawed_answer,
-                decision_request_id=decoded_submission.request.decision_request_id,
-                snapshot_id=cast(str, attempt.staged_snapshot_id),
-                snapshot_ref=attempt.staged_snapshot_ref,
-                commit_sha=attempt.staged_commit_sha,
-                tree_sha=cast(str, attempt.staged_tree_sha),
-                boundary_entries=attempt.staged_boundary_entries,
-            )
-        await self._run_worktree_boundary(
-            verify_snapshot_ref,
-            context.worktree_path,
-            cast(str, attempt.staged_snapshot_id),
-            expected_ref=cast(str, attempt.staged_snapshot_ref),
-            expected_commit_sha=cast(str, attempt.staged_commit_sha),
-            expected_tree_sha=cast(str, attempt.staged_tree_sha),
-            lock_held=True,
-        )
-        await self._run_worktree_boundary(
-            verify_snapshot_ref,
-            context.worktree_path,
-            cast(str, attempt.final_snapshot_id),
-            expected_ref=cast(str, attempt.final_snapshot_ref),
-            expected_commit_sha=cast(str, attempt.final_commit_sha),
-            expected_tree_sha=cast(str, attempt.final_tree_sha),
-            lock_held=True,
-        )
-        result = await self._handle_command_retry_stale(
-            context.run_id,
-            await self._current_position(context.run_id),
-            "finalize_runner_execution",
-            {
-                "execution_id": context.execution_id,
-                "node_id": context.node_id,
-                "lease_id": context.lease_id,
-                "lease_generation": context.lease_generation,
-                "final_snapshot_id": attempt.final_snapshot_id,
-                "final_snapshot_ref": attempt.final_snapshot_ref,
-                "final_commit_sha": attempt.final_commit_sha,
-                "final_tree_sha": attempt.final_tree_sha,
-                "boundary_hash": attempt.final_boundary_hash,
-                "boundary_entries": [
-                    entry.model_dump(mode="json") for entry in attempt.final_boundary_entries
-                ],
-                "cache_authority_hash": context.cache_authority_hash,
-                "cache_roots": [
-                    root.model_dump(mode="json")
-                    for root in attempt.final_cache_roots
-                    if not isinstance(root, str)
-                ],
-                "cache_status_evidence": [
-                    item.model_dump(mode="json") for item in attempt.final_cache_status_evidence
-                ],
-                "callback_payload": callback_payload,
-                "decision_base_graph_position": (
-                    attempt.observed_graph_position
-                    if isinstance(decoded_submission, DecisionSubmissionEnvelope)
-                    else None
-                ),
-                "decision_question_context": decision_question_context,
-                "controller_output_records": controller_output_records,
-            },
-        )
-        reason = _callback_conflict_reason(result.events)
-        if reason is not None:
-            if _callback_has_stale_rejection(result.events):
-                raise DecisionBindingConflictError(f"runner finalization rejected: {reason}")
-            raise ValueError(f"runner finalization rejected: {reason}")
-        await self._record_gatekeeper_verdicts(context, result.projection_position, result.events)
-
-    async def _resolve_staged_callback_payload(
-        self,
-        run_id: str,
-        execution_id: str,
-        *,
-        worktree_lock_held: bool = False,
-    ) -> dict[str, Any]:
-        """Resolve and integrity-check the callback body needed for finalization."""
-        projection = await self._controller.read_projection(run_id)
-        attempt = execution_attempts_view(projection).get(execution_id)
-        if attempt is None or attempt.state not in {"submission_staged", "completion_witnessed"}:
-            raise ValueError("runner execution has no staged callback")
-        if attempt.payload_ref is None:
-            legacy = thaw_json(attempt.payload)
-            if not isinstance(legacy, dict):
-                raise ValueError("legacy staged callback payload is unavailable")
-            return cast(dict[str, Any], legacy)
-        ref = StoredArtifactRef.model_validate(attempt.payload_ref.model_dump(mode="json"))
-        content = await self._run_worktree_boundary(
-            self._artifact_store.read,
-            ref,
-            lock_held=worktree_lock_held,
-            offload=False,
-        )
-        try:
-            decoded = json.loads(content.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ArtifactIntegrityError("staged callback artifact is not canonical JSON") from exc
-        if not isinstance(decoded, dict):
-            raise ArtifactIntegrityError("staged callback artifact must contain an object")
-        payload = cast(dict[str, Any], decoded)
-        payload_hash, payload_size = callback_payload_identity(payload)
-        if payload_hash != attempt.payload_hash or payload_size != attempt.payload_size_bytes:
-            raise ArtifactIntegrityError("staged callback artifact does not match durable identity")
-        return payload
-
-    async def _request_runner_recovery(
-        self,
-        context: GraphDispatchContext,
-        reason: Literal[
-            "runner_died",
-            "cancelled",
-            "staged_artifact_missing",
-            "staged_artifact_corrupt",
-            "submission_repair_exhausted",
-            "invalid_planner_proposal",
-            "submission_format_rejected",
-            "candidate_check_failed",
-            "validation_environment_blocked",
-        ],
-        *,
-        publish_snapshot_ref: bool = True,
-        error_detail: str | None = None,
-        first_error_detail: str | None = None,
-        retry_after_recovery: bool = False,
-        worktree_lock_held: bool = False,
-    ) -> None:
-        if not worktree_lock_held:
-            async with self._worktree_execution_lock:
-                await self._request_runner_recovery(
-                    context,
-                    reason,
-                    publish_snapshot_ref=publish_snapshot_ref,
-                    error_detail=error_detail,
-                    first_error_detail=first_error_detail,
-                    retry_after_recovery=retry_after_recovery,
-                    worktree_lock_held=True,
-                )
-            return
-        try:
-            capture = await self._run_worktree_boundary(
-                _capture_runner_boundary,
-                context.worktree_path,
-                _authority_file_state_policy(context),
-                _authority_cache_policy(context),
-                "recovery",
-                snapshot_id=_managed_snapshot_id("recovery", context.execution_id),
-                lock_held=True,
-            )
-        except (CacheScanBudgetExceededError, CompromisedFileStateError, SnapshotPathLimitError):
-            await self._request_budget_exhaustion_recovery(
-                context,
-                reason,
-                error_detail=error_detail,
-                first_error_detail=first_error_detail,
-                retry_after_recovery=retry_after_recovery,
-            )
-            return
-        result = await self._handle_command_retry_stale(
-            context.run_id,
-            await self._current_position(context.run_id),
-            "request_runner_recovery",
-            {
-                "execution_id": context.execution_id,
-                "node_id": context.node_id,
-                "lease_id": context.lease_id,
-                "lease_generation": context.lease_generation,
-                "reason": reason,
-                "error_detail": error_detail,
-                "first_error_detail": first_error_detail,
-                "recovery_snapshot_id": capture.snapshot.id,
-                "recovery_snapshot_ref": capture.snapshot.ref,
-                "recovery_commit_sha": capture.snapshot.commit_sha,
-                "max_attempts": _runtime_death_max_attempts(context) or 0,
-                "retry_after_recovery": retry_after_recovery,
-                "final_tree_sha": capture.snapshot.tree_sha,
-                "boundary_hash": capture.boundary_hash,
-                "boundary_entries": capture.entries,
-                "cache_authority_hash": context.cache_authority_hash,
-                "observed_cache_roots": capture.cache_roots,
-                "cache_status_evidence": capture.cache_status_evidence,
-            },
-        )
-        if _callback_conflict_reason(result.events) is None and publish_snapshot_ref:
-            await self._run_worktree_boundary(
-                publish_snapshot,
-                context.worktree_path,
-                capture.snapshot,
-                lock_held=True,
-            )
-
-    async def _request_budget_exhaustion_recovery(
-        self,
-        context: GraphDispatchContext,
-        reason: Literal[
-            "runner_died",
-            "cancelled",
-            "staged_artifact_missing",
-            "staged_artifact_corrupt",
-            "submission_repair_exhausted",
-            "invalid_planner_proposal",
-            "submission_format_rejected",
-            "candidate_check_failed",
-            "validation_environment_blocked",
-        ],
-        *,
-        error_detail: str | None = None,
-        first_error_detail: str | None = None,
-        retry_after_recovery: bool = False,
-    ) -> None:
-        """Request restoration from the durable baseline without a partial scan.
-
-        Cache exhaustion deliberately produces no current-boundary manifest or
-        recovery snapshot. The kernel derives restore paths from the already
-        durable baseline and (if present) staged boundary, then its normal
-        recovery effect releases the lease only after restoration.
-        """
-        projection = await self._controller.read_projection(context.run_id)
-        attempt = execution_attempts_view(projection).get(context.execution_id)
-        if (
-            attempt is None
-            or attempt.baseline_tree_sha is None
-            or attempt.baseline_boundary_hash is None
-        ):
-            raise RecoveryEventError("cache budget recovery has no durable baseline")
-        await self._handle_command_retry_stale(
-            context.run_id,
-            await self._current_position(context.run_id),
-            "request_runner_recovery",
-            {
-                "execution_id": context.execution_id,
-                "node_id": context.node_id,
-                "lease_id": context.lease_id,
-                "lease_generation": context.lease_generation,
-                "reason": reason,
-                "error_detail": error_detail,
-                "first_error_detail": first_error_detail,
-                "max_attempts": _runtime_death_max_attempts(context) or 0,
-                "retry_after_recovery": retry_after_recovery,
-                "final_tree_sha": attempt.baseline_tree_sha,
-                "boundary_hash": boundary_manifest_hash(
-                    attempt.baseline_tree_sha,
-                    [],
-                    [],
-                    context.cache_authority_hash,
-                ),
-                "boundary_entries": [],
-                "cache_authority_hash": context.cache_authority_hash,
-                "observed_cache_roots": [],
-                "cache_status_evidence": [],
-                "recovery_scope": "full_baseline",
-            },
-        )
-
     async def _dispatch_validation_environment_resolution(self, item: OutboxItem) -> None:
         """Restore the operator-selected snapshot before making the node ready."""
         payload = item.payload
@@ -5223,26 +4226,10 @@ class GraphDispatchExecutor(SideEffectExecutor):
     async def _dispatch_snapshot_publish(
         self, item: OutboxItem, *, worktree_lock_held: bool = False
     ) -> None:
-        """Publish only the exact snapshot identity durably owned by an event."""
-        if not worktree_lock_held:
-            async with self._worktree_execution_lock:
-                await self._dispatch_snapshot_publish(item, worktree_lock_held=True)
-            return
-        payload = item.payload
-        required = ("snapshot_id", "snapshot_ref", "commit_sha", "tree_sha")
-        values = {key: payload.get(key) for key in required}
-        if not all(isinstance(value, str) and value for value in values.values()):
-            raise WorktreeError("snapshot publication has invalid durable identity")
-        await self._run_worktree_boundary(
-            publish_snapshot,
-            self._worktree_path,
-            PreparedSnapshot(
-                id=str(values["snapshot_id"]),
-                ref=str(values["snapshot_ref"]),
-                commit_sha=str(values["commit_sha"]),
-                tree_sha=str(values["tree_sha"]),
-            ),
-            lock_held=True,
+        """Compatibility seam; snapshot publication lives behind the outbox owner."""
+        await self._snapshot_publication.dispatch(
+            item,
+            worktree_lock_held=worktree_lock_held,
         )
 
     async def _submit_check_result(
@@ -5342,169 +4329,6 @@ class GraphDispatchExecutor(SideEffectExecutor):
         projection = await self._controller.read_projection(context.run_id)
         attempt = execution_attempts_view(projection).get(context.execution_id)
         return len(attempt.decision_answer_rejections) if attempt is not None else 0
-
-    async def _capture_decision_answer_rejection_receipt(
-        self,
-        context: GraphDispatchContext,
-        submission: SubmissionInvocation,
-        response: str,
-        *,
-        rejection_category: SubmissionRejectionCategory,
-        rejection_evidence: SubmissionRejectionEvidence,
-        failure_diagnostic: FailureDiagnostic,
-        candidate_tree_sha: str | None,
-    ) -> tuple[DecisionAnswerReceiptPublicRef | None, str | None]:
-        """Capture rejected ingress facts without changing the rejection outcome."""
-        try:
-            applicability = resolve_decision_applicability(
-                context.graph_projection, context.node_id
-            )
-            if applicability is None or applicability.family not in {
-                "discovery_brief",
-                "implementation_plan",
-                "batch_decision",
-                "correction_decision",
-                "verification_decision",
-                "work_result",
-            }:
-                return None, "applicability-unavailable"
-            resolved = resolve_decision_context(context.graph_projection, context.node_id)
-            schema_id, schema_version, schema_sha256, _schema = decision_answer_schema(
-                cast(Any, applicability.family)
-            )
-            decision_request_id = (
-                "decision-request-"
-                + hashlib.sha256(
-                    f"{context.dispatch_event_id}\x00{context.execution_id}".encode("utf-8")
-                ).hexdigest()[:24]
-            )
-            context_payload = resolved.protected_question_context()
-            context_bytes = canonical_callback_payload_bytes(context_payload)
-            context_hash, _ = callback_payload_identity(context_payload)
-            async with self._artifact_store.publication():
-                context_ref = await self._artifact_store.put(
-                    context_bytes,
-                    media_type="application/json",
-                    encoding="utf-8",
-                )
-            if context_ref.content_hash != context_hash:
-                return None, "context-hash-mismatch"
-            request_model = DecisionSubmissionRequest(
-                decision_request_id=decision_request_id,
-                execution_id=context.execution_id,
-                routine_snapshot_record_id=resolved.routine_snapshot_record_id,
-                interaction_contract="decision-v1",
-                answer_schema_id=schema_id,
-                answer_schema_version=schema_version,
-                answer_schema_sha256=schema_sha256,
-                compiler_contract_version=DECISION_COMPILER_CONTRACT_VERSION,
-                question_context_ref=context_ref,
-                question_context_sha256=context_hash,
-                bound_inputs=resolved.bound_inputs,
-            )
-            rejection_phase: Literal["answer_validation", "candidate_check"] = (
-                "candidate_check"
-                if rejection_category == "candidate_check_failed"
-                else "answer_validation"
-            )
-            receipt_answer: dict[str, Any] | None = None
-            if rejection_phase == "candidate_check":
-                raw_submission = submission.arguments
-                if not isinstance(raw_submission, dict):
-                    return None, "candidate-answer-unavailable"
-                raw_outputs_value = raw_submission.get("outputs")
-                if not isinstance(raw_outputs_value, dict):
-                    return None, "candidate-answer-unavailable"
-                raw_outputs = cast(dict[str, Any], raw_outputs_value)
-                output_port = applicability.output_port
-                raw_answer = raw_outputs.get(output_port)
-                if not isinstance(raw_answer, dict):
-                    return None, "candidate-answer-unavailable"
-                receipt_answer = {
-                    output_port: canonical_decision_answer(
-                        cast(Any, applicability.family),
-                        cast(dict[str, Any], raw_answer),
-                    ),
-                    **{port: value for port, value in raw_outputs.items() if port != output_port},
-                }
-            rejection_outcome = DecisionAnswerRejectionOutcome(
-                phase=rejection_phase,
-                submitted_answer_sha256=_decision_answer_payload_hash(submission.arguments),
-                failure_diagnostic=failure_diagnostic,
-                rejection_category=rejection_category,
-                rejection_evidence=rejection_evidence,
-                candidate_tree_sha=(
-                    candidate_tree_sha if rejection_phase == "candidate_check" else None
-                ),
-            )
-            return await capture_decision_answer_receipt(
-                artifact_store=self._artifact_store,
-                session_factory=self._session_factory,
-                run_id=context.run_id,
-                worktree_path=resolve_orchestrator_source_root(),
-                status="rejected",
-                answer_family=cast(Any, applicability.family),
-                request=submission.arguments,
-                response=response or "submission rejected",
-                answer=receipt_answer,
-                question_context=context_payload,
-                request_model=request_model,
-                answer_attempt_id=submission.answer_attempt_id,
-                delivery_id=_decision_delivery_id(submission),
-                graph_position=context.graph_position,
-                node_id=context.node_id,
-                rejection_outcome=rejection_outcome,
-            ), None
-        except (
-            ArtifactIntegrityError,
-            ArtifactNotFoundError,
-            BoundaryValidationError,
-            OSError,
-            ValueError,
-        ):
-            logger.debug(
-                "could not capture decision answer rejection receipt",
-                exc_info=True,
-            )
-            return None, "capture-failed"
-
-    async def _record_decision_answer_rejection(
-        self,
-        context: GraphDispatchContext,
-        submission: SubmissionInvocation,
-        answer_sha256: str,
-        failure_diagnostic: FailureDiagnostic,
-        *,
-        receipt_ref: DecisionAnswerReceiptPublicRef | None = None,
-    ) -> None:
-        result = await self._handle_command_retry_stale(
-            context.run_id,
-            await self._current_position(context.run_id),
-            "record_decision_answer_rejection",
-            {
-                "execution_id": context.execution_id,
-                "node_id": context.node_id,
-                "lease_id": context.lease_id,
-                "lease_generation": context.lease_generation,
-                "answer_attempt_id": submission.answer_attempt_id,
-                "delivery_id": _decision_delivery_id(submission),
-                "transport_channel": submission.transport_channel,
-                "transport_session_id": submission.transport_session_id,
-                "transport_request_id": submission.transport_request_id,
-                "answer_sha256": answer_sha256,
-                "failure_diagnostic": failure_diagnostic.model_dump(mode="json"),
-                "decision_answer_receipt_ref": (
-                    receipt_ref.artifact_ref.model_dump(mode="json")
-                    if receipt_ref is not None
-                    else None
-                ),
-            },
-        )
-        reason = _callback_conflict_reason(result.events)
-        if reason is not None:
-            raise DecisionAnswerDeliveryConflictError(
-                f"decision answer rejection could not be recorded: {reason}"
-            )
 
     async def _reliable_plan_rejection_limit_reached(self, context: GraphDispatchContext) -> bool:
         limit = _reliable_plan_rejection_limit(context)
@@ -5663,101 +4487,8 @@ class GraphDispatchExecutor(SideEffectExecutor):
     async def _dispatch_snapshot_cleanup(
         self, item: OutboxItem, *, worktree_lock_held: bool = False
     ) -> None:
-        """Apply a cleanup side effect and record its durable result.
-
-        ``snapshot_cleanup`` outbox rows are at-least-once. A retry may observe
-        that ``cleanup_applied`` was already committed after an earlier
-        filesystem cleanup; in that case the side effect intent is complete.
-        """
-        if not worktree_lock_held:
-            async with self._worktree_execution_lock:
-                await self._dispatch_snapshot_cleanup(item, worktree_lock_held=True)
-            return
-        try:
-            durable_cleanup = CleanupRequestedPayload.model_validate(
-                {
-                    field_name: item.payload.get(field_name)
-                    for field_name in CleanupRequestedPayload.model_fields
-                    if field_name in item.payload
-                }
-            )
-        except ValueError as exc:
-            raise ValueError(f"malformed snapshot cleanup outbox intent: {exc}") from exc
-        durable_payload = durable_cleanup.model_dump(mode="json")
-        cleanup_id = durable_cleanup.cleanup_id
-        projection = await self._controller.read_projection(item.run_id)
-        if cleanup_applied_ids_view(projection).get(cleanup_id) is True:
-            return
-        cleanup_request = cleanup_requested_events_view(projection).get(cleanup_id)
-        if cleanup_request is None:
-            msg = f"unknown cleanup_requested: {cleanup_id}"
-            raise ValueError(msg)
-        projected_payload = cleanup_request.model_dump(mode="json")
-        compared_fields = (
-            "cleanup_id",
-            "file_state_record_id",
-            "snapshot_id",
-            "execution_id",
-            "producer_node_id",
-            "snapshot_ref",
-            "tree_sha",
-            "commit_sha",
-            "node_id",
-            "lease_id",
-            "lease_generation",
-            "snapshot_role",
-        )
-        for field_name in compared_fields:
-            if durable_payload.get(field_name) != projected_payload.get(field_name):
-                raise ValueError(
-                    f"snapshot cleanup outbox intent conflicts with projection: {field_name}"
-                )
-        cleanup_payload = durable_payload
-        if cleanup_payload.get("snapshot_role") is not None:
-            await self._dispatch_managed_snapshot_cleanup(
-                item, cleanup_payload, worktree_lock_held=True
-            )
-            return
-        record_id = cleanup_payload.get("file_state_record_id")
-        if not isinstance(record_id, str):
-            msg = f"cleanup_requested missing file_state_record_id: {cleanup_id}"
-            raise ValueError(msg)
-        compromised_record = file_state_records_view(projection).get(record_id)
-        if compromised_record is None:
-            msg = f"unknown cleanup file_state record: {record_id}"
-            raise ValueError(msg)
-
-        cleanup = await self._run_worktree_boundary(
-            apply_cleanup_requested,
-            worktree_path=self._worktree_path,
-            cleanup_request=cleanup_payload,
-            compromised_record=compromised_record.model_dump(mode="json"),
-            lock_held=True,
-        )
-        result = await self._handle_command_retry_stale(
-            item.run_id,
-            await self._current_position(item.run_id),
-            "record_cleanup_applied",
-            {
-                "cleanup_id": cleanup.cleanup_id,
-                "superseding_file_state_record": cleanup.superseding_file_state_record,
-                "deleted_snapshot_ref": cleanup.deleted_snapshot_ref,
-            },
-        )
-        if _rejected_cleanup_already_applied(result.events, cleanup_id):
-            return
-        rejected = next(
-            (
-                event
-                for event in result.events
-                if event.event_type == "command_rejected"
-                and event.payload.get("command_type") == "record_cleanup_applied"
-            ),
-            None,
-        )
-        if rejected is not None:
-            msg = str(rejected.payload.get("reason") or "record_cleanup_applied rejected")
-            raise ValueError(msg)
+        """Compatibility seam; cleanup is owned by the outbox effect."""
+        await self._snapshot_cleanup.dispatch(item, worktree_lock_held=worktree_lock_held)
 
     async def _dispatch_managed_snapshot_cleanup(
         self,
@@ -5766,202 +4497,16 @@ class GraphDispatchExecutor(SideEffectExecutor):
         *,
         worktree_lock_held: bool = False,
     ) -> None:
-        """Delete only the ref named and tree-bound by a managed cleanup fact."""
-        if not worktree_lock_held:
-            async with self._worktree_execution_lock:
-                await self._dispatch_managed_snapshot_cleanup(
-                    item, payload, worktree_lock_held=True
-                )
-            return
-        required = (
-            "cleanup_id",
-            "snapshot_id",
-            "snapshot_ref",
-            "tree_sha",
-            "commit_sha",
-            "node_id",
-            "lease_id",
-            "snapshot_role",
+        """Compatibility seam; managed cleanup is owned by the outbox effect."""
+        await self._snapshot_cleanup.dispatch_managed_snapshot_cleanup(
+            item, payload, worktree_lock_held=worktree_lock_held
         )
-        values = {key: payload.get(key) for key in required}
-        if not all(isinstance(value, str) and value for value in values.values()):
-            raise ValueError("managed snapshot cleanup has incomplete ownership identity")
-        generation = payload.get("lease_generation")
-        if not isinstance(generation, int) or isinstance(generation, bool):
-            raise ValueError("managed snapshot cleanup has invalid lease generation")
-        deleted = await self._run_worktree_boundary(
-            delete_snapshot_ref,
-            self._worktree_path,
-            str(values["snapshot_id"]),
-            expected_ref=str(values["snapshot_ref"]),
-            expected_tree_sha=str(values["tree_sha"]),
-            expected_commit_sha=str(values["commit_sha"]),
-            lock_held=True,
-        )
-        result = await self._handle_command_retry_stale(
-            item.run_id,
-            await self._current_position(item.run_id),
-            "record_managed_snapshot_cleanup_applied",
-            {
-                **values,
-                "lease_generation": generation,
-                "deleted_snapshot_ref": deleted,
-            },
-        )
-        rejected = next(
-            (
-                event
-                for event in result.events
-                if event.event_type == "command_rejected"
-                and event.payload.get("command_type") == "record_managed_snapshot_cleanup_applied"
-            ),
-            None,
-        )
-        if rejected is not None:
-            raise ValueError(str(rejected.payload.get("reason") or "managed cleanup rejected"))
 
     async def _dispatch_runner_recovery(
         self, item: OutboxItem, *, worktree_lock_held: bool = False
     ) -> None:
-        """Restore the requested durable baseline paths and record proof.
-
-        The outbox is at-least-once: a crash after filesystem restoration but
-        before the completion event simply performs the same selective restore
-        again. No runner scheduling, lease transition, or retry lifecycle is
-        performed here; that remains the next dispatch tranche.
-        """
-        if not worktree_lock_held:
-            async with self._worktree_execution_lock:
-                await self._dispatch_runner_recovery(item, worktree_lock_held=True)
-            return
-        recovery_id = item.payload.get("recovery_id")
-        if not isinstance(recovery_id, str):
-            raise RecoveryEventError("runner_recovery missing recovery_id")
-        projection = await self._controller.read_projection(item.run_id)
-        attempt_identities = execution_attempts_view(projection)
-        request_execution_id = item.payload.get("execution_id")
-        if not isinstance(request_execution_id, str):
-            raise RecoveryEventError(f"runner recovery {recovery_id} has invalid execution_id")
-        attempt = attempt_identities.get(request_execution_id)
-        if attempt is None or attempt.recovery_id != recovery_id:
-            raise RecoveryEventError(f"unknown runner_recovery_requested: {recovery_id}")
-        if attempt.state in {"recovered", "finalized"}:
-            return
-        if attempt.state != "recovery_requested":
-            raise RecoveryEventError(f"runner recovery {recovery_id} is not pending")
-        try:
-            payload_fields = RunnerRecoveryRequestedPayload.model_fields
-            payload = RunnerRecoveryRequestedPayload.model_validate(
-                {field: item.payload[field] for field in payload_fields if field in item.payload}
-            ).model_dump(mode="json")
-        except ValueError as exc:
-            raise RecoveryEventError(
-                f"runner recovery {recovery_id} has malformed requested event"
-            ) from exc
-        required_strings = (
-            "execution_id",
-            "node_id",
-            "lease_id",
-            "baseline_snapshot_id",
-            "baseline_tree_sha",
-        )
-        values = {key: payload.get(key) for key in required_strings}
-        if not all(isinstance(value, str) for value in values.values()):
-            raise RecoveryEventError(f"runner recovery {recovery_id} has invalid identity")
-        lease_generation = payload.get("lease_generation")
-        paths = payload.get("paths")
-        if not isinstance(lease_generation, int) or isinstance(lease_generation, bool):
-            raise RecoveryEventError(f"runner recovery {recovery_id} has invalid lease generation")
-        if not isinstance(paths, list):
-            raise RecoveryEventError(f"runner recovery {recovery_id} has invalid paths")
-        recovery_paths: list[str] = []
-        raw_paths = cast(list[object], paths)
-        for candidate_path in raw_paths:
-            if not isinstance(candidate_path, str):
-                raise RecoveryEventError(f"runner recovery {recovery_id} has invalid paths")
-            recovery_paths.append(candidate_path)
-        recovery_scope = payload.get("recovery_scope", "selective")
-        if recovery_scope not in {"selective", "full_baseline"}:
-            raise RecoveryEventError(f"runner recovery {recovery_id} has invalid scope")
-        try:
-            baseline_ref = attempt.baseline_snapshot_ref
-            baseline_commit = attempt.baseline_commit_sha
-            if not isinstance(baseline_ref, str) or not isinstance(baseline_commit, str):
-                raise RecoveryEventError(f"runner recovery {recovery_id} has no owned baseline ref")
-            await self._run_worktree_boundary(
-                ensure_snapshot_ref,
-                self._worktree_path,
-                str(values["baseline_snapshot_id"]),
-                expected_ref=baseline_ref,
-                expected_commit_sha=baseline_commit,
-                expected_tree_sha=str(values["baseline_tree_sha"]),
-                lock_held=True,
-            )
-            if recovery_scope == "full_baseline":
-                restoration = await self._run_worktree_boundary(
-                    restore_baseline_worktree,
-                    self._worktree_path,
-                    str(values["baseline_snapshot_id"]),
-                    expected_tree_sha=str(values["baseline_tree_sha"]),
-                    lock_held=True,
-                )
-            elif recovery_paths:
-                restoration = await self._run_worktree_boundary(
-                    self._runner_recovery_restorer,
-                    self._worktree_path,
-                    str(values["baseline_snapshot_id"]),
-                    recovery_paths,
-                    expected_tree_sha=str(values["baseline_tree_sha"]),
-                    lock_held=True,
-                )
-            else:
-                restoration = SelectiveRestoreResult((), (), ())
-        except (GitError, WorktreeError) as exc:
-            raise RecoveryRestoreError(f"runner recovery {recovery_id} restore failed") from exc
-        proof = recovery_proof_hash(
-            execution_id=str(values["execution_id"]),
-            recovery_id=recovery_id,
-            node_id=str(values["node_id"]),
-            lease_id=str(values["lease_id"]),
-            lease_generation=lease_generation,
-            baseline_snapshot_id=str(values["baseline_snapshot_id"]),
-            baseline_tree_sha=str(values["baseline_tree_sha"]),
-            requested_paths=restoration.requested_paths,
-            restored_paths=restoration.restored_paths,
-            removed_paths=restoration.removed_paths,
-            recovery_scope=str(recovery_scope),
-        )
-        result = await self._handle_command_retry_stale(
-            item.run_id,
-            await self._current_position(item.run_id),
-            "complete_runner_recovery",
-            {
-                "execution_id": values["execution_id"],
-                "recovery_id": recovery_id,
-                "node_id": values["node_id"],
-                "lease_id": values["lease_id"],
-                "lease_generation": lease_generation,
-                "baseline_snapshot_id": values["baseline_snapshot_id"],
-                "baseline_tree_sha": values["baseline_tree_sha"],
-                "requested_paths": list(restoration.requested_paths),
-                "proof_hash": proof,
-                "restored_paths": list(restoration.restored_paths),
-                "removed_paths": list(restoration.removed_paths),
-                "recovery_scope": recovery_scope,
-            },
-        )
-        rejected = next(
-            (
-                event
-                for event in result.events
-                if event.event_type == "command_rejected"
-                and event.payload.get("command_type") == "complete_runner_recovery"
-            ),
-            None,
-        )
-        if rejected is not None:
-            reason = rejected.payload.get("reason") or "complete_runner_recovery rejected"
-            raise RecoveryCompletionRejectedError(str(reason))
+        """Compatibility seam; recovery restoration is owned by the effect."""
+        await self._runner_recovery.dispatch(item, worktree_lock_held=worktree_lock_held)
 
 
 async def reconcile_runtime(
@@ -6423,18 +4968,6 @@ def _guard_no_pending_compromised_file_state_bindings(
                 raise CompromisedFileStateError(msg)
 
 
-def _rejected_cleanup_already_applied(
-    events: list[EventEnvelope],
-    cleanup_id: str,
-) -> bool:
-    return any(
-        event.event_type == "command_rejected"
-        and event.payload.get("command_type") == "record_cleanup_applied"
-        and event.payload.get("reason") == f"cleanup already applied: {cleanup_id}"
-        for event in events
-    )
-
-
 async def _execute_check_command(
     context: GraphDispatchContext,
     store: ArtifactStore,
@@ -6448,101 +4981,20 @@ async def _execute_check_command(
     )
     invocation, command_text, shell = _check_invocation(command_definition)
     timeout_seconds = _check_timeout_seconds(command_definition)
-    if worktree_boundary is None:
-        execution_worktree = await asyncio.to_thread(_prepare_check_execution_worktree, context)
-        dependency_provisioning = await asyncio.to_thread(
-            _provision_check_dependencies,
-            context,
-            execution_worktree,
-            command_text,
-        )
-    else:
-        execution_worktree = await worktree_boundary(
-            _prepare_check_execution_worktree,
-            context,
-            lock_held=True,
-        )
-        dependency_provisioning = await worktree_boundary(
-            _provision_check_dependencies,
-            context,
-            execution_worktree,
-            command_text,
-            lock_held=True,
-        )
-    started = perf_counter()
-    stdout = ""
-    stderr = ""
-    timed_out = False
-    exit_code: int | None
-    proc: asyncio.subprocess.Process | None = None
-
-    try:
-        if shell:
-            proc = await asyncio.create_subprocess_shell(
-                cast(str, invocation),
-                cwd=execution_worktree.path,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-        else:
-            argv = cast(list[str], invocation)
-            proc = await asyncio.create_subprocess_exec(
-                *argv,
-                cwd=execution_worktree.path,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-        stdout_bytes, stderr_bytes = await asyncio.wait_for(
-            proc.communicate(),
-            timeout=timeout_seconds,
-        )
-        exit_code = proc.returncode
-        stdout = _decode_output(stdout_bytes)
-        stderr = _decode_output(stderr_bytes)
-    except TimeoutError:
-        timed_out = True
-        exit_code = None
-        if proc is not None:
-            proc.kill()
-            await proc.wait()
-    finally:
-        if worktree_boundary is None:
-            await asyncio.to_thread(_cleanup_check_execution_worktree, context, execution_worktree)
-        else:
-            await worktree_boundary(
-                _cleanup_check_execution_worktree,
-                context,
-                execution_worktree,
-                lock_held=True,
-            )
-
-    duration_ms = int((perf_counter() - started) * 1000)
-    status = "timeout" if timed_out else "passed" if exit_code == 0 else "failed"
-    classification = _classify_check_result(
-        status=status,
-        exit_code=exit_code,
-        stdout=stdout,
-        stderr=stderr,
-        dependency_provisioning=dependency_provisioning,
+    snapshot = _bound_file_state_snapshot(context)
+    execution = await execute_check_workspace(
+        CheckWorkspaceExecutionRequest(
+            source_worktree_path=context.worktree_path,
+            invocation=invocation,
+            command_text=command_text,
+            shell=shell,
+            timeout_seconds=timeout_seconds,
+            snapshot_id=snapshot[0] if snapshot is not None else None,
+            snapshot_ref=snapshot[1] if snapshot is not None else None,
+        ),
+        store,
+        worktree_boundary=worktree_boundary,
     )
-    if worktree_boundary is None:
-        stdout_tail, stdout_ref = await _externalize_check_output(stdout, store)
-        stderr_tail, stderr_ref = await _externalize_check_output(stderr, store)
-    else:
-        stdout_tail, stdout_ref = await worktree_boundary(
-            _externalize_check_output,
-            stdout,
-            store,
-            lock_held=True,
-            offload=False,
-        )
-        stderr_tail, stderr_ref = await worktree_boundary(
-            _externalize_check_output,
-            stderr,
-            store,
-            lock_held=True,
-            offload=False,
-        )
     if context.node_payload.get("semantic_stage") == "final_acceptance":
         _final_file_state, final_report = _authoritative_final_acceptance_snapshot(context)
         candidate_id = final_report.candidate_id
@@ -6552,8 +5004,8 @@ async def _execute_check_command(
     attempt_number = int(context.node_payload.get("attempt_number", 0))
     command_id = str(command_definition.get("id") or context.node_id)
     value: dict[str, Any] = {
-        "status": status,
-        "classification": classification,
+        "status": execution.status,
+        "classification": execution.classification,
         "command_id": command_id,
         "command_binding": command_definition.get("command_binding")
         or context.node_payload.get("command_binding"),
@@ -6561,26 +5013,26 @@ async def _execute_check_command(
         "command": command_definition,
         "worktree_path": context.worktree_path,
         "source_worktree_path": context.worktree_path,
-        "execution_worktree_path": execution_worktree.path,
+        "execution_worktree_path": execution.worktree.path,
         "base_snapshot_id": context.base_snapshot_id,
-        "execution_snapshot_id": execution_worktree.snapshot_id,
-        "execution_snapshot_ref": execution_worktree.snapshot_ref,
+        "execution_snapshot_id": execution.worktree.snapshot_id,
+        "execution_snapshot_ref": execution.worktree.snapshot_ref,
         "execution_id": context.execution_id,
-        "exit_code": exit_code,
-        "duration_ms": duration_ms,
-        "stdout_tail": stdout_tail,
-        "stdout_ref": stdout_ref,
-        "stderr_tail": stderr_tail,
-        "stderr_ref": stderr_ref,
-        "stdout_truncated": stdout_ref is not None,
-        "stderr_truncated": stderr_ref is not None,
+        "exit_code": execution.exit_code,
+        "duration_ms": execution.duration_ms,
+        "stdout_tail": execution.stdout_tail,
+        "stdout_ref": execution.stdout_ref,
+        "stderr_tail": execution.stderr_tail,
+        "stderr_ref": execution.stderr_ref,
+        "stdout_truncated": execution.stdout_ref is not None,
+        "stderr_truncated": execution.stderr_ref is not None,
         "timeout_seconds": timeout_seconds,
         "environment_policy": {
-            "cwd": execution_worktree.path,
+            "cwd": execution.worktree.path,
             "env": "inherited",
             "shell": shell,
             "source_worktree_path": context.worktree_path,
-            "snapshot_id": execution_worktree.snapshot_id,
+            "snapshot_id": execution.worktree.snapshot_id,
             "dependency_provisioning": [
                 {
                     "package_dir": result.package_dir,
@@ -6588,7 +5040,7 @@ async def _execute_check_command(
                     "status": result.status,
                     "detail": result.detail,
                 }
-                for result in dependency_provisioning
+                for result in execution.dependency_provisioning
             ],
         },
         "source": command_definition.get("source") or "node_command_definition",
@@ -6610,217 +5062,6 @@ async def _execute_check_command(
         value=True,
     )
     return CheckResultRecord.model_validate(record_payload).model_dump(mode="json")
-
-
-async def _externalize_check_output(
-    output: str,
-    store: ArtifactStore,
-) -> tuple[str, StoredArtifactRef | None]:
-    encoded = output.encode("utf-8")
-    if len(encoded) <= CHECK_OUTPUT_EXTERNALIZE_BYTES:
-        return output, None
-    ref = await store.put(encoded, media_type="text/plain", encoding="utf-8")
-    return output[-CHECK_OUTPUT_TAIL_CHARS:], ref
-
-
-def _prepare_check_execution_worktree(context: GraphDispatchContext) -> CheckExecutionWorktree:
-    snapshot = _bound_file_state_snapshot(context)
-    if snapshot is None:
-        return CheckExecutionWorktree(path=context.worktree_path)
-
-    snapshot_id, snapshot_ref = snapshot
-    if not SNAPSHOT_REF_PATTERN.fullmatch(snapshot_ref):
-        msg = f"invalid file-state snapshot ref for check execution: {snapshot_ref}"
-        raise ValueError(msg)
-
-    tempdir = tempfile.mkdtemp(prefix="orchestrator-check-snapshot-")
-    result = subprocess.run(
-        ["git", "worktree", "add", "--detach", tempdir, snapshot_ref],
-        cwd=context.worktree_path,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    if result.returncode != 0:
-        shutil.rmtree(tempdir, ignore_errors=True)
-        msg = f"failed to create check snapshot worktree: {result.stderr.strip()}"
-        raise ValueError(msg)
-    return CheckExecutionWorktree(
-        path=tempdir,
-        snapshot_id=snapshot_id,
-        snapshot_ref=snapshot_ref,
-        temporary_path=tempdir,
-    )
-
-
-def _cleanup_check_execution_worktree(
-    context: GraphDispatchContext,
-    execution_worktree: CheckExecutionWorktree,
-) -> None:
-    tempdir = execution_worktree.temporary_path
-    if tempdir is None:
-        return
-    subprocess.run(
-        ["git", "worktree", "remove", "--force", tempdir],
-        cwd=context.worktree_path,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    shutil.rmtree(tempdir, ignore_errors=True)
-
-
-def _provision_check_dependencies(
-    context: GraphDispatchContext,
-    execution_worktree: CheckExecutionWorktree,
-    command_text: str,
-) -> list[DependencyProvisionResult]:
-    if execution_worktree.temporary_path is None:
-        return []
-    if not _command_needs_node_dependencies(command_text):
-        return []
-
-    source_root = Path(context.worktree_path)
-    execution_root = Path(execution_worktree.path)
-    results: list[DependencyProvisionResult] = []
-    for package_dir in _node_package_dirs(execution_root, command_text):
-        source_package_dir = source_root / package_dir
-        execution_package_dir = execution_root / package_dir
-        node_modules = execution_package_dir / "node_modules"
-        if node_modules.exists():
-            results.append(
-                DependencyProvisionResult(
-                    package_dir=package_dir,
-                    strategy="existing_node_modules",
-                    status="skipped",
-                    detail="node_modules already exists in check worktree",
-                )
-            )
-            continue
-
-        source_node_modules = source_package_dir / "node_modules"
-        if source_node_modules.exists():
-            try:
-                os.symlink(source_node_modules, node_modules, target_is_directory=True)
-            except OSError as exc:
-                results.append(
-                    DependencyProvisionResult(
-                        package_dir=package_dir,
-                        strategy="symlink_source_node_modules",
-                        status="failed",
-                        detail=str(exc),
-                    )
-                )
-            else:
-                results.append(
-                    DependencyProvisionResult(
-                        package_dir=package_dir,
-                        strategy="symlink_source_node_modules",
-                        status="provisioned",
-                        detail=f"linked {source_node_modules}",
-                    )
-                )
-            continue
-
-        lockfile = execution_package_dir / "package-lock.json"
-        if lockfile.exists():
-            result = subprocess.run(
-                ["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"],
-                cwd=execution_package_dir,
-                capture_output=True,
-                text=True,
-                timeout=180,
-                check=False,
-            )
-            if result.returncode == 0:
-                results.append(
-                    DependencyProvisionResult(
-                        package_dir=package_dir,
-                        strategy="npm_ci",
-                        status="provisioned",
-                        detail="npm ci completed",
-                    )
-                )
-            else:
-                detail = _trim_check_output(result.stderr or result.stdout)
-                results.append(
-                    DependencyProvisionResult(
-                        package_dir=package_dir,
-                        strategy="npm_ci",
-                        status="failed",
-                        detail=detail,
-                    )
-                )
-            continue
-
-        results.append(
-            DependencyProvisionResult(
-                package_dir=package_dir,
-                strategy="node_modules_unavailable",
-                status="failed",
-                detail="no source node_modules or package-lock.json available",
-            )
-        )
-    return results
-
-
-def _command_needs_node_dependencies(command_text: str) -> bool:
-    lowered = command_text.lower()
-    return any(
-        token in lowered for token in ("npm", "npx", "vitest", "vite", "tsx", "node_modules")
-    )
-
-
-def _node_package_dirs(execution_root: Path, command_text: str) -> list[str]:
-    candidates: list[str] = []
-    if (execution_root / "package.json").exists():
-        candidates.append(".")
-    for match in re.finditer(r"(?:--prefix|-C)\s+([^\s;&|]+)", command_text):
-        raw_path = match.group(1).strip("'\"")
-        if raw_path and not raw_path.startswith(("/", "..")):
-            candidates.append(raw_path)
-    if " ui " in f" {command_text} " or "--prefix ui" in command_text or "ui/" in command_text:
-        candidates.append("ui")
-    if not candidates and (execution_root / "ui" / "package.json").exists():
-        candidates.append("ui")
-
-    output: list[str] = []
-    for candidate in candidates:
-        normalized = candidate.rstrip("/") or "."
-        if normalized not in output and (execution_root / normalized / "package.json").exists():
-            output.append(normalized)
-    return output
-
-
-def _classify_check_result(
-    *,
-    status: str,
-    exit_code: int | None,
-    stdout: str,
-    stderr: str,
-    dependency_provisioning: list[DependencyProvisionResult],
-) -> str:
-    if status in {"passed", "timeout"}:
-        return status
-    if any(result.status == "failed" for result in dependency_provisioning):
-        return "environment_error"
-    combined = f"{stdout}\n{stderr}".lower()
-    if exit_code == 127 or any(
-        phrase in combined
-        for phrase in (
-            "command not found",
-            "no such file or directory",
-            "could not determine executable to run",
-            "sh: vitest:",
-            "vitest: not found",
-        )
-    ):
-        return "tool_unavailable"
-    if "enoent" in combined or "cannot find module" in combined:
-        return "tool_error"
-    return "failed"
 
 
 def _bound_file_state_snapshot(context: GraphDispatchContext) -> tuple[str, str] | None:
@@ -7007,18 +5248,6 @@ def _check_timeout_seconds(command_definition: dict[str, Any]) -> float:
         if raw_timeout > 0:
             return float(raw_timeout)
     return float(DEFAULT_CHECK_TIMEOUT_SECONDS)
-
-
-def _decode_output(output: bytes | None) -> str:
-    if output is None:
-        return ""
-    return output.decode("utf-8", errors="replace")
-
-
-def _trim_check_output(output: str) -> str:
-    if len(output) <= MAX_CHECK_OUTPUT_CHARS:
-        return output
-    return output[-MAX_CHECK_OUTPUT_CHARS:]
 
 
 def _payload_hash(payload: Mapping[str, object]) -> str:

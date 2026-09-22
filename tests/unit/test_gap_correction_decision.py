@@ -17,7 +17,9 @@ from orchestrator.graph import (
     SequentialIdGenerator,
     apply_command,
     build_projection,
+    compile_correction_decision,
     compile_decision,
+    ResolvedCorrectionDecisionContext,
     resolve_correction_decision_context,
     reduce_event,
     node_payload_view,
@@ -25,6 +27,14 @@ from orchestrator.graph import (
 )
 from tests.unit.graph_test_utils import event as graph_event
 from tests.unit.test_graph_decisions import decision_successor_events
+
+
+def test_correction_decision_family_has_one_graph_owner_and_compatibility_exports() -> None:
+    assert ResolvedCorrectionDecisionContext.__module__ == "orchestrator.graph.correction_decision"
+    assert (
+        resolve_correction_decision_context.__module__ == "orchestrator.graph.correction_decision"
+    )
+    assert compile_correction_decision.__module__ == "orchestrator.graph.correction_decision"
 
 
 def _correction_projection(

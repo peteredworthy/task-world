@@ -29,6 +29,7 @@ from orchestrator.config.global_config import (
     PathsConfig,
 )
 from orchestrator.config.json_schema import json_schema_declaration_error
+from orchestrator.config.path_validation import canonical_authority_pattern
 from orchestrator.config.models import (
     AgentInteractionContract,
     AutoVerifyConfig,
@@ -74,6 +75,7 @@ __all__ = [
     "FailureNextAction",
     "AutoVerifyConfig",
     "AutoVerifyItemConfig",
+    "canonical_authority_pattern",
     "ContextSource",
     "ChecklistStatus",
     "Complexity",

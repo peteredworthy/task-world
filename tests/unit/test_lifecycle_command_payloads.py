@@ -6,7 +6,7 @@ from typing import get_type_hints
 import pytest
 from pydantic import ValidationError
 
-from orchestrator.graph import Actor, ActorKind
+from orchestrator.graph import Actor, ActorKind, CommandInvocation
 from orchestrator.graph import (
     CompleteCommand,
     GraphCommandContext,
@@ -63,9 +63,11 @@ def test_command_registry_has_exactly_34_strict_models() -> None:
 
 def test_each_registered_handler_accepts_its_concrete_payload_model() -> None:
     for command_type, spec in COMMAND_SPECS.items():
-        payload_annotation = get_type_hints(spec.handler)[
-            list(inspect.signature(spec.handler).parameters)[3]
-        ]
+        parameters = list(inspect.signature(spec.handler).parameters)
+        assert len(parameters) == 2, command_type
+        annotations = get_type_hints(spec.handler)
+        assert annotations[parameters[0]] is CommandInvocation, command_type
+        payload_annotation = annotations[parameters[1]]
         assert payload_annotation is spec.payload_model, command_type
 
 

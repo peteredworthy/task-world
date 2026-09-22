@@ -23,17 +23,31 @@ from typing import Any, cast
 
 from typing_extensions import Protocol
 
-from orchestrator.graph import (
-    RecordSelector,
-    reliable_plan_check_decision_tool_schema,
-    reliable_plan_dependencies_tool_schema,
-)
 from orchestrator.state.models import ActionLog
 from orchestrator.runners.graph_tool_routing import (
     GRAPH_MACRO_TOOL_NAMES,
     normalize_macro_tool_payload as _normalize_macro_tool_payload,  # noqa: F401  # pyright: ignore[reportUnusedImport]
     normalize_patch_payload as _normalize_patch_payload,  # noqa: F401  # pyright: ignore[reportUnusedImport]
     route_tool_call as _route_tool_call_impl,
+)
+from orchestrator.runners.graph_tool_catalog import (
+    ATTACH_CHECK_TOOL,
+    ATTACH_VERIFIER_TOOL,
+    CONSTRUCT_RELIABLE_PLAN_REGION_TOOL,
+    CREATE_CORRECTIVE_REGION_TOOL,
+    CREATE_DISCOVERY_REGION_TOOL,
+    CREATE_EFFECTFUL_BATCH_TOOL,
+    CREATE_GAP_PLANNER_TOOL,
+    CREATE_JOIN_TOOL,
+    CREATE_PLAN_VERIFICATION_TOOL,
+    CREATE_SUCCESSOR_PLANNER_TOOL,
+    CREATE_WORK_REGION_TOOL,
+    GRADE_TOOL,
+    REQUEST_CLARIFICATION_TOOL,
+    REQUEST_GATE_TOOL,
+    RETIRE_OR_SUPERSEDE_TOOL,
+    SUBMIT_TOOL,
+    SUBMIT_GRAPH_PATCH_TOOL,
 )
 from orchestrator.runners.planner_tools import (
     resolve_graph_planner_tools,
@@ -43,7 +57,6 @@ from orchestrator.runners.submission import (
     is_advisory_submission,
     is_decision_submission,
     submission_prompt_instruction,
-    submission_tool_input_schema,
 )
 from orchestrator.runners.types import (
     ChecklistUpdateCallback,
@@ -58,178 +71,6 @@ from orchestrator.runners.types import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _nullable(schema: dict[str, Any]) -> dict[str, Any]:
-    """Return a JSON Schema value that permits the Pydantic model's ``None``."""
-
-    return {"anyOf": [schema, {"type": "null"}]}
-
-
-def _raw_patch_op_schema() -> dict[str, Any]:
-    """Build the strict wire schema accepted by :class:`PatchOp`.
-
-    The graph validator has additional operation-specific semantic rules, but
-    this schema deliberately mirrors the strict *envelope* boundary.  Open
-    objects are only used for fields that PatchOp itself intentionally models
-    as ``dict[str, Any]``; raw operation fields are never open-ended.
-    """
-
-    string_or_null = _nullable({"type": "string"})
-    object_or_null = _nullable({"type": "object"})
-    string_array_or_null = _nullable({"type": "array", "items": {"type": "string"}})
-    resource_claim = {
-        "type": "object",
-        "required": ["mode", "scope"],
-        "properties": {
-            "mode": {"type": "string"},
-            "scope": {"type": "string"},
-            "paths": _nullable({"type": "array", "items": {"type": "string"}}),
-            "external_resource_key": string_or_null,
-        },
-        "additionalProperties": False,
-        "allOf": [
-            {
-                "if": {"properties": {"mode": {"const": "external"}}, "required": ["mode"]},
-                "then": {
-                    "required": ["external_resource_key"],
-                    "properties": {"external_resource_key": {"type": "string"}},
-                },
-            }
-        ],
-    }
-    selector = {
-        "oneOf": [
-            {
-                "type": "object",
-                "required": ["record_type"],
-                "properties": {
-                    "record_type": {"const": "candidate"},
-                    "schema": {"const": "ImplementationCandidate"},
-                },
-                "additionalProperties": False,
-            },
-            {
-                "type": "object",
-                "required": ["record_type"],
-                "properties": {
-                    "record_type": {"const": "check_result"},
-                    "schema": {"const": "CheckResult"},
-                    "status": _nullable({"enum": ["passed", "failed", "timeout"]}),
-                },
-                "additionalProperties": False,
-            },
-            {
-                "type": "object",
-                "required": ["record_type"],
-                "properties": {
-                    "record_type": {"const": "verification_report"},
-                    "schema": {"const": "VerificationReport"},
-                    "outcome": _nullable({"enum": ["passed", "failed"]}),
-                },
-                "additionalProperties": False,
-            },
-            {
-                "type": "object",
-                "required": ["record_type"],
-                "properties": {
-                    "record_type": {"const": "gap_classification"},
-                    "schema": {"const": "GapClassification"},
-                    "classification": _nullable(
-                        {
-                            "enum": [
-                                "corrective_work_required",
-                                "no_gap",
-                                "human_decision_required",
-                                "graph_mutation_required",
-                            ]
-                        }
-                    ),
-                },
-                "additionalProperties": False,
-            },
-            {
-                "type": "object",
-                "required": ["record_type"],
-                "properties": {
-                    "record_type": {
-                        "enum": [
-                            "analysis_summary",
-                            "artifact_reference",
-                            "authority_decision",
-                            "authority_request_record",
-                            "completion_decision",
-                            "decision_record",
-                            "decision_request",
-                            "failure_record",
-                            "file_state",
-                            "graph_patch_proposal",
-                            "requirement_record",
-                            "routine_snapshot",
-                            "run_context",
-                        ]
-                    },
-                    "schema": string_or_null,
-                },
-                "additionalProperties": False,
-            },
-            {
-                "type": "object",
-                "required": ["record_type", "selectors"],
-                "properties": {
-                    "record_type": {"const": "any_of"},
-                    # Pydantic validates the recursive selector variants.
-                    "selectors": {"type": "array", "minItems": 1, "items": {"type": "object"}},
-                },
-                "additionalProperties": False,
-            },
-        ]
-    }
-    selector = RecordSelector.model_json_schema()
-    selector["$id"] = "urn:orchestrator:record-selector"
-    return {
-        "type": "object",
-        "required": ["op"],
-        "properties": {
-            "op": {
-                "type": "string",
-                "description": "Patch operation name; graph validation checks supported operations.",
-            },
-            "kind": string_or_null,
-            "state": string_or_null,
-            "edge_id": string_or_null,
-            "node": object_or_null,
-            "from_node_id": string_or_null,
-            "from_node_kind": string_or_null,
-            "from_node_role": string_or_null,
-            "from_port": string_or_null,
-            "to_node_id": string_or_null,
-            "to_port": string_or_null,
-            "required": _nullable({"type": "boolean"}),
-            "dependency_type": _nullable({"enum": ["input_binding", "state_dependency"]}),
-            "accepted_record_selector": _nullable(selector),
-            "binding_policy": string_or_null,
-            "prompt_hydration_policy": string_or_null,
-            "freshness_policy": string_or_null,
-            "purpose": string_or_null,
-            "description": string_or_null,
-            "selection": object_or_null,
-            "metadata": object_or_null,
-            "node_id": string_or_null,
-            "resource_claims": _nullable({"type": "array", "items": resource_claim}),
-            "allowed_actions": string_array_or_null,
-            "task_region_id": string_or_null,
-            "predecessor_node_ids": string_array_or_null,
-            "failed_candidate_id": string_or_null,
-            "worker_node": object_or_null,
-            "verifier_node": object_or_null,
-            "appealed_node_id": string_or_null,
-            "appeal_type": string_or_null,
-            "region_node_ids": string_array_or_null,
-            "reason": string_or_null,
-        },
-        "additionalProperties": False,
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -400,11 +241,7 @@ def build_dynamic_tool_specs(
         List of tool spec dicts suitable for ``thread/start.dynamicTools``.
     """
     submission_contract = context.submission_contract if context is not None else None
-    submit_spec: dict[str, Any] = {
-        "name": "submit",
-        "description": "Submit work for verification or complete the verification.",
-        "inputSchema": submission_tool_input_schema(submission_contract),
-    }
+    submit_spec = SUBMIT_TOOL.codex_spec(submission_contract)
     update_checklist_spec: dict[str, Any] = {
         "name": "update_checklist",
         "description": "Mark a requirement as done, blocked, or not_applicable.",
@@ -422,8 +259,8 @@ def build_dynamic_tool_specs(
         },
     }
     request_clarification_spec: dict[str, Any] = {
-        "name": "request_clarification",
-        "description": "Request clarification on ambiguous requirements.",
+        "name": REQUEST_CLARIFICATION_TOOL.name,
+        "description": REQUEST_CLARIFICATION_TOOL.description,
         "inputSchema": {
             "type": "object",
             "required": ["question"],
@@ -457,483 +294,9 @@ def build_dynamic_tool_specs(
             },
         },
     }
-    submit_graph_patch_spec: dict[str, Any] = {
-        "name": "submit_graph_patch",
-        "description": (
-            "Submit a graph patch envelope. Prefer a graph macro tool whenever "
-            "it expresses the mutation. Raw ops use the strict PatchOp schema "
-            "shown here; unknown operation fields are rejected. Graph planners "
-            "must use this tool or a macro to propose mutations or an explicit "
-            "no-op decision."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "patch": {
-                    "type": "object",
-                    "required": ["patch_id", "base_graph_position"],
-                    "properties": {
-                        "patch_id": {"type": "string"},
-                        "base_graph_position": {"type": "integer", "minimum": -1},
-                        "ops": {
-                            "type": "array",
-                            "description": (
-                                "Strict low-level PatchOp values. Prefer macro tools; use raw "
-                                "ops only when no macro can express the mutation. The graph "
-                                "also applies operation-specific semantic validation."
-                            ),
-                            "items": _raw_patch_op_schema(),
-                            "minItems": 0,
-                            "maxItems": 200,
-                        },
-                        "macro_invocations": {
-                            "type": "array",
-                            "description": (
-                                "Validated macros expanded and accepted in this same atomic patch."
-                            ),
-                            "items": {
-                                "type": "object",
-                                "required": ["macro", "args"],
-                                "properties": {
-                                    "macro": {"type": "string"},
-                                    "args": {"type": "object"},
-                                },
-                                "additionalProperties": False,
-                            },
-                            "maxItems": 20,
-                        },
-                        "rationale_record_id": {"type": "string"},
-                    },
-                    "additionalProperties": False,
-                },
-                "patch_id": {"type": "string"},
-                "base_graph_position": {"type": "integer", "minimum": -1},
-                "ops": {
-                    "type": "array",
-                    "description": (
-                        "Strict low-level PatchOp values. Prefer macro tools; use raw ops "
-                        "only when no macro can express the mutation. The graph also applies "
-                        "operation-specific semantic validation."
-                    ),
-                    "items": _raw_patch_op_schema(),
-                    "minItems": 0,
-                    "maxItems": 200,
-                },
-                "macro_invocations": {
-                    "type": "array",
-                    "description": (
-                        "Validated macros expanded and accepted in this same atomic patch."
-                    ),
-                    "items": {
-                        "type": "object",
-                        "required": ["macro", "args"],
-                        "properties": {
-                            "macro": {"type": "string"},
-                            "args": {"type": "object"},
-                        },
-                        "additionalProperties": False,
-                    },
-                    "maxItems": 20,
-                },
-                "rationale_record_id": {"type": "string"},
-            },
-            "anyOf": [
-                {"required": ["patch"]},
-                {"required": ["patch_id", "base_graph_position", "ops"]},
-                {"required": ["patch_id", "base_graph_position", "macro_invocations"]},
-            ],
-            "additionalProperties": False,
-        },
-    }
-    macro_patch_properties = {
-        "patch_id": {"type": "string"},
-        "base_graph_position": {"type": "integer", "minimum": 0},
-        "rationale_record_id": {"type": "string"},
-    }
-    attach_verifier_spec: dict[str, Any] = {
-        "name": "attach_verifier",
-        "description": "Attach a verifier to the current graph region.",
-        "inputSchema": {
-            "type": "object",
-            "required": ["patch_id", "base_graph_position", "region_id", "verifier_id"],
-            "properties": {
-                **macro_patch_properties,
-                "region_id": {"type": "string"},
-                "verifier_id": {"type": "string"},
-                "candidate_source_node_id": {"type": "string"},
-                "candidate_id": {"type": "string"},
-            },
-            "additionalProperties": False,
-        },
-    }
-    attach_check_spec: dict[str, Any] = {
-        "name": "attach_check",
-        "description": "Attach a check to the current graph region.",
-        "inputSchema": {
-            "type": "object",
-            "required": ["patch_id", "base_graph_position", "region_id", "check_id"],
-            "properties": {
-                **macro_patch_properties,
-                "region_id": {"type": "string"},
-                "check_id": {"type": "string"},
-                "evidence_source_node_id": {"type": "string"},
-                "command_binding": {"type": "string"},
-                "hidden_oracle_command": {"type": "string"},
-                "command_definition": {"type": "object", "additionalProperties": True},
-            },
-            "additionalProperties": False,
-        },
-    }
-    request_gate_spec: dict[str, Any] = {
-        "name": "request_gate",
-        "description": "Request a human gate or authority decision for the current graph node.",
-        "inputSchema": {
-            "type": "object",
-            "required": ["patch_id", "base_graph_position", "node_id"],
-            "properties": {
-                **macro_patch_properties,
-                "node_id": {"type": "string"},
-                "kind": {
-                    "type": "string",
-                    "enum": ["human_gate", "authority_request"],
-                    "description": "Defaults to human_gate. Use authority_request for authority grants.",
-                },
-                "reason": {"type": "string"},
-                "requested_authority": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "minItems": 1,
-                    "description": "Required when kind is authority_request.",
-                },
-                "target_node_id": {"type": "string"},
-                "target_region_id": {"type": "string"},
-                "expires_at": {"type": "string"},
-            },
-            "additionalProperties": False,
-        },
-    }
-    planner_macro_specs: dict[str, dict[str, Any]] = {
-        "construct_reliable_plan_region": {
-            "name": "construct_reliable_plan_region",
-            "description": (
-                "Construct the complete reliable-plan region from substantive work decisions. "
-                "The controller derives all graph identities, evidence wiring, snapshots, "
-                "assignments, verification, final acceptance, and continuations."
-            ),
-            "inputSchema": {
-                "type": "object",
-                "required": [
-                    "patch_id",
-                    "base_graph_position",
-                    "operation_key",
-                    "scope",
-                    "objective",
-                    "requirement_ids",
-                    "acceptance",
-                    "checks",
-                    "rubric",
-                ],
-                "properties": {
-                    **macro_patch_properties,
-                    "operation_key": {
-                        "type": "string",
-                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-                    },
-                    "scope": {
-                        "type": "string",
-                        "description": (
-                            "Initial planning scope, or the exact accepted batch identity for "
-                            "a successor horizon."
-                        ),
-                    },
-                    "objective": {"type": "string", "minLength": 1},
-                    "requirement_ids": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "minItems": 1,
-                    },
-                    "dependencies": reliable_plan_dependencies_tool_schema(),
-                    "acceptance": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "minItems": 1,
-                    },
-                    "checks": {
-                        "type": "array",
-                        "title": "Checks",
-                        "description": (
-                            "May be empty for initial discovery; effectful horizons require "
-                            "at least one mechanical check."
-                        ),
-                        "items": reliable_plan_check_decision_tool_schema(),
-                    },
-                    "rubric": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "minItems": 1,
-                    },
-                },
-                "additionalProperties": False,
-            },
-        },
-        "create_discovery_region": {
-            "name": "create_discovery_region",
-            "description": "Create a read-only discovery region with a declared semantic output.",
-            "inputSchema": {
-                "type": "object",
-                "required": [
-                    "patch_id",
-                    "base_graph_position",
-                    "region_id",
-                    "semantic_schema_id",
-                    "semantic_schema_version",
-                    "objective",
-                    "acceptance",
-                ],
-                "properties": {
-                    **macro_patch_properties,
-                    "region_id": {"type": "string"},
-                    "worker_id": {"type": "string"},
-                    "semantic_schema_id": {"type": "string"},
-                    "semantic_schema_version": {"type": "integer", "minimum": 1},
-                    "objective": {"type": "string"},
-                    "acceptance": {"type": "array", "items": {"type": "string"}, "minItems": 1},
-                    "requirement_source_node_ids": {"type": "array", "items": {"type": "string"}},
-                },
-                "additionalProperties": False,
-            },
-        },
-        "create_plan_verification": {
-            "name": "create_plan_verification",
-            "description": "Create independent verification for a declared semantic plan artifact.",
-            "inputSchema": {
-                "type": "object",
-                "required": [
-                    "patch_id",
-                    "base_graph_position",
-                    "region_id",
-                    "artifact_source_node_id",
-                    "semantic_schema_id",
-                    "semantic_schema_version",
-                    "objective",
-                    "acceptance",
-                    "rubric",
-                ],
-                "properties": {
-                    **macro_patch_properties,
-                    "region_id": {"type": "string"},
-                    "verifier_id": {"type": "string"},
-                    "artifact_source_node_id": {"type": "string"},
-                    "semantic_schema_id": {"type": "string"},
-                    "semantic_schema_version": {"type": "integer", "minimum": 1},
-                    "objective": {"type": "string"},
-                    "acceptance": {"type": "array", "items": {"type": "string"}, "minItems": 1},
-                    "rubric": {"type": "array", "items": {"type": "string"}, "minItems": 1},
-                    "requirement_source_node_ids": {"type": "array", "items": {"type": "string"}},
-                },
-                "additionalProperties": False,
-            },
-        },
-        "create_successor_planner": {
-            "name": "create_successor_planner",
-            "description": "Create one successor planning horizon from accepted semantic evidence.",
-            "inputSchema": {
-                "type": "object",
-                "required": [
-                    "patch_id",
-                    "base_graph_position",
-                    "region_id",
-                    "evidence_source_node_id",
-                    "evidence_source_port",
-                    "planning_horizon",
-                ],
-                "properties": {
-                    **macro_patch_properties,
-                    "region_id": {"type": "string"},
-                    "node_id": {"type": "string"},
-                    "evidence_source_node_id": {"type": "string"},
-                    "evidence_source_port": {
-                        "type": "string",
-                        "enum": ["semantic_artifact", "verification_report"],
-                    },
-                    "planning_horizon": {"type": "integer", "minimum": 1},
-                    "semantic_schema_id": {"type": "string"},
-                    "semantic_schema_version": {"type": "integer", "minimum": 1},
-                },
-                "additionalProperties": False,
-            },
-        },
-        "create_effectful_batch": {
-            "name": "create_effectful_batch",
-            "description": "Create one declared implementation batch with checks and independent verification.",
-            "inputSchema": {
-                "type": "object",
-                "required": [
-                    "patch_id",
-                    "base_graph_position",
-                    "region_id",
-                    "batch_id",
-                    "plan_source_node_id",
-                    "plan_verification_source_node_id",
-                    "semantic_schema_id",
-                    "semantic_schema_version",
-                    "objective",
-                    "acceptance",
-                    "checks",
-                    "rubric",
-                    "planning_horizon",
-                ],
-                "properties": {
-                    **macro_patch_properties,
-                    "region_id": {"type": "string"},
-                    "batch_id": {"type": "string"},
-                    "worker_id": {"type": "string"},
-                    "verifier_id": {"type": "string"},
-                    "plan_source_node_id": {"type": "string"},
-                    "plan_verification_source_node_id": {"type": "string"},
-                    "semantic_schema_id": {"type": "string"},
-                    "semantic_schema_version": {"type": "integer", "minimum": 1},
-                    "objective": {"type": "string"},
-                    "acceptance": {"type": "array", "items": {"type": "string"}, "minItems": 1},
-                    "checks": {"type": "array", "items": {"type": "object"}, "minItems": 1},
-                    "rubric": {"type": "array", "items": {"type": "string"}, "minItems": 1},
-                    "planning_horizon": {"type": "integer", "minimum": 1},
-                    "requirement_source_node_ids": {"type": "array", "items": {"type": "string"}},
-                    "accepted_plan_amendment_record_id": {"type": "string"},
-                },
-                "additionalProperties": False,
-            },
-        },
-        "create_work_region": {
-            "name": "create_work_region",
-            "description": "Create a work region in the graph.",
-            "inputSchema": {
-                "type": "object",
-                "required": [
-                    "patch_id",
-                    "base_graph_position",
-                    "region_id",
-                    "failed_verification_source_node_id",
-                    "failed_check_source_node_ids",
-                    "failed_verification_record_id",
-                    "failed_check_record_ids",
-                    "classified_gap_record_id",
-                ],
-                "properties": {
-                    **macro_patch_properties,
-                    "region_id": {"type": "string"},
-                    "worker_id": {"type": "string"},
-                    "verifier_id": {"type": "string"},
-                    "candidate_id": {"type": "string"},
-                    "checks": {"type": "array", "items": {"type": "object"}},
-                    "objective": {"type": "string"},
-                    "access_mode": {"type": "string", "enum": ["read_only", "write"]},
-                    "acceptance": {"type": "array", "items": {"type": "string"}},
-                    "access_mode_override_justification": {"type": "string"},
-                },
-                "additionalProperties": False,
-            },
-        },
-        "create_gap_planner": {
-            "name": "create_gap_planner",
-            "description": "Create a gap planner node for the graph.",
-            "inputSchema": {
-                "type": "object",
-                "required": ["patch_id", "base_graph_position", "node_id", "region_id"],
-                "properties": {
-                    **macro_patch_properties,
-                    "node_id": {"type": "string"},
-                    "region_id": {"type": "string"},
-                    "evidence_source_node_id": {"type": "string"},
-                },
-                "additionalProperties": False,
-            },
-        },
-        "create_join": {
-            "name": "create_join",
-            "description": "Create a join node in the graph.",
-            "inputSchema": {
-                "type": "object",
-                "required": ["patch_id", "base_graph_position", "join_id"],
-                "properties": {
-                    **macro_patch_properties,
-                    "join_id": {"type": "string"},
-                    "source_ids": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "minItems": 2,
-                    },
-                    "sources": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "required": ["node_id"],
-                            "properties": {
-                                "node_id": {"type": "string"},
-                                "port": {"type": "string"},
-                            },
-                            "additionalProperties": False,
-                        },
-                        "minItems": 1,
-                    },
-                },
-                "additionalProperties": False,
-            },
-        },
-        "retire_or_supersede": {
-            "name": "retire_or_supersede",
-            "description": "Retire or supersede an existing graph node.",
-            "inputSchema": {
-                "type": "object",
-                "required": ["patch_id", "base_graph_position", "target_id", "action"],
-                "properties": {
-                    **macro_patch_properties,
-                    "target_id": {"type": "string"},
-                    "action": {"type": "string", "enum": ["retire", "supersede"]},
-                    "replacement_ops": {"type": "array", "items": {"type": "object"}},
-                },
-                "additionalProperties": False,
-            },
-        },
-        "create_corrective_region": {
-            "name": "create_corrective_region",
-            "description": "Create a corrective region in the graph.",
-            "inputSchema": {
-                "type": "object",
-                "required": ["patch_id", "base_graph_position", "region_id"],
-                "properties": {
-                    **macro_patch_properties,
-                    "region_id": {"type": "string"},
-                    "worker_id": {"type": "string"},
-                    "verifier_id": {"type": "string"},
-                    "candidate_id": {"type": "string"},
-                    "classified_gap_source_node_id": {"type": "string"},
-                    "failed_verification_source_node_id": {"type": "string"},
-                    "failed_check_source_node_ids": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "minItems": 1,
-                    },
-                    "failed_verification_record_id": {"type": "string"},
-                    "failed_check_record_ids": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "minItems": 1,
-                    },
-                    "classified_gap_record_id": {"type": "string"},
-                    "checks": {"type": "array", "items": {"type": "object"}},
-                    "objective": {"type": "string"},
-                    "access_mode": {"type": "string", "enum": ["read_only", "write"]},
-                    "acceptance": {"type": "array", "items": {"type": "string"}},
-                    "access_mode_override_justification": {"type": "string"},
-                },
-                "additionalProperties": False,
-            },
-        },
-    }
     grade_spec: dict[str, Any] = {
-        "name": "grade",
-        "description": "Set a grade on a requirement (verifier phase only).",
+        "name": GRADE_TOOL.name,
+        "description": GRADE_TOOL.description,
         "inputSchema": {
             "type": "object",
             "required": ["req_id", "grade"],
@@ -980,11 +343,20 @@ def build_dynamic_tool_specs(
         and not advisory_submission
     ):
         graph_tool_specs = {
-            **planner_macro_specs,
-            "attach_verifier": attach_verifier_spec,
-            "attach_check": attach_check_spec,
-            "request_gate": request_gate_spec,
-            "submit_graph_patch": submit_graph_patch_spec,
+            "construct_reliable_plan_region": CONSTRUCT_RELIABLE_PLAN_REGION_TOOL.codex_spec(),
+            "create_work_region": CREATE_WORK_REGION_TOOL.codex_spec(),
+            "create_corrective_region": CREATE_CORRECTIVE_REGION_TOOL.codex_spec(),
+            "attach_verifier": ATTACH_VERIFIER_TOOL.codex_spec(),
+            "attach_check": ATTACH_CHECK_TOOL.codex_spec(),
+            "create_gap_planner": CREATE_GAP_PLANNER_TOOL.codex_spec(),
+            "create_join": CREATE_JOIN_TOOL.codex_spec(),
+            "request_gate": REQUEST_GATE_TOOL.codex_spec(),
+            "retire_or_supersede": RETIRE_OR_SUPERSEDE_TOOL.codex_spec(),
+            "create_discovery_region": CREATE_DISCOVERY_REGION_TOOL.codex_spec(),
+            "create_effectful_batch": CREATE_EFFECTFUL_BATCH_TOOL.codex_spec(),
+            "create_plan_verification": CREATE_PLAN_VERIFICATION_TOOL.codex_spec(),
+            "create_successor_planner": CREATE_SUCCESSOR_PLANNER_TOOL.codex_spec(),
+            "submit_graph_patch": SUBMIT_GRAPH_PATCH_TOOL.codex_spec(),
         }
         for tool_name in resolve_graph_planner_tools(
             node_kind=context.node_kind or "",
@@ -1344,10 +716,10 @@ CODEX_SERVER_TOOL_ALLOWLIST: frozenset[str] = (
     frozenset(
         {
             "update_checklist",
-            "grade",
-            "submit",
+            GRADE_TOOL.name,
+            SUBMIT_TOOL.name,
             "submit_graph_patch",
-            "request_clarification",
+            REQUEST_CLARIFICATION_TOOL.name,
             "complete_recovery",
         }
     )

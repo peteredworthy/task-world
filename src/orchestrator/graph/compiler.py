@@ -29,7 +29,7 @@ from orchestrator.config.models import (
     TaskConfig,
 )
 from orchestrator.config.template_vars import resolve_plain_variables
-from orchestrator.graph.commands import Clock, IdGenerator
+from orchestrator.graph.command_types import Clock, IdGenerator
 from orchestrator.graph.decisions import (
     decision_plan_declaration,
     verification_judgment_declaration,

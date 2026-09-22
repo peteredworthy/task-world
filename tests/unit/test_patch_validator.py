@@ -137,6 +137,72 @@ def test_patch_at_current_position_accepted() -> None:
     assert result.accepted
 
 
+def test_patch_validation_pins_structural_before_semantic_rejection() -> None:
+    result = _validate(
+        _patch(
+            [
+                {
+                    "op": "create_node",
+                    "node": {
+                        "node_id": "discovery-1",
+                        "kind": "worker",
+                        "role": "discovery",
+                        "state": "planned",
+                        "objective": "Discover the plan.",
+                        "acceptance": ["The plan is complete."],
+                        "access_mode": "read_only",
+                        "effect_contract": "read_only_semantic",
+                        "semantic_stage": "discovery",
+                        "semantic_schema_id": "missing",
+                        "semantic_schema_version": 1,
+                        "outputs": [
+                            {
+                                "port": "semantic_artifact",
+                                "schema": "SemanticArtifact",
+                                "required": True,
+                            }
+                        ],
+                    },
+                },
+                {
+                    "op": "create_edge",
+                    "from_node_id": "discovery-1",
+                    "from_port": "semantic_artifact",
+                    "to_node_id": "discovery-1",
+                    "to_port": "semantic_artifact",
+                },
+            ]
+        )
+    )
+
+    assert result.rejection_reason == "create_edge requires edge_id"
+
+
+def test_patch_validation_pins_authority_before_semantic_rejection() -> None:
+    result = _validate(
+        _patch(
+            [
+                {
+                    "op": "create_node",
+                    "node": {
+                        "node_id": "discovery-1",
+                        "kind": "worker",
+                        "role": "discovery",
+                        "state": "planned",
+                        "objective": "Discover the plan.",
+                        "access_mode": "write",
+                        "effect_contract": "read_only_semantic",
+                        "semantic_stage": "discovery",
+                    },
+                }
+            ]
+        ),
+        actor_role="builder",
+    )
+
+    assert result.rejection_reason == "actor role builder cannot perform create_node"
+
+
 def test_recovery_patch_can_retire_a_final_gate_stale_against_new_plan() -> None:
     projection = build_projection(
         [

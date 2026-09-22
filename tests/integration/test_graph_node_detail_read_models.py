@@ -10,8 +10,8 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from orchestrator.api import (
-    build_node_detail_response,
-    build_node_detail_response_from_summary,
+    present_graph_node_detail,
+    present_graph_node_detail_from_summary,
 )
 from orchestrator.db import (
     EventV2Model,
@@ -227,7 +227,7 @@ async def _materialized_response(
 ) -> dict[str, Any]:
     summary = await GraphEventStore(session).read_node_detail_summary(run_id, node_id)
     assert summary is not None
-    return build_node_detail_response_from_summary(summary).model_dump(mode="json")
+    return present_graph_node_detail_from_summary(summary).model_dump(mode="json")
 
 
 async def _stored_rows(session: AsyncSession, run_id: str) -> list[dict[str, Any]]:
@@ -330,15 +330,15 @@ async def test_node_detail_event_positions_use_numeric_ordering_and_cursor(
         full_events = await store.read_run(run_id)
         summary = await store.read_node_detail_summary(run_id, node_id)
         assert summary is not None
-        compact_response = build_node_detail_response_from_summary(summary).model_dump(mode="json")
-        full_response = build_node_detail_response_from_summary(
+        compact_response = present_graph_node_detail_from_summary(summary).model_dump(mode="json")
+        full_response = present_graph_node_detail_from_summary(
             summary,
             full_events=full_events,
         ).model_dump(mode="json")
         await store.rebuild_node_detail_summaries(run_id)
         rebuilt = await store.read_node_detail_summary(run_id, node_id)
         assert rebuilt is not None
-        rebuilt_response = build_node_detail_response_from_summary(rebuilt).model_dump(mode="json")
+        rebuilt_response = present_graph_node_detail_from_summary(rebuilt).model_dump(mode="json")
 
     expected_positions = list(range(1, 51))
     assert isinstance(compact_response["events"], list)
@@ -716,7 +716,7 @@ async def test_completed_sequential_leases_match_existing_summary_selection(
     async with session_factory() as session:
         store = GraphEventStore(session)
         light_events = await store.read_run_node_detail(run_id)
-        old_response = build_node_detail_response(
+        old_response = present_graph_node_detail(
             run_id,
             "worker-1",
             light_events,
@@ -795,7 +795,7 @@ async def test_full_node_detail_path_keeps_heavy_output_and_file_state_detail(
 
     async with session_factory() as session:
         events = await GraphEventStore(session).read_run(run_id)
-        response = build_node_detail_response(
+        response = present_graph_node_detail(
             run_id,
             "worker-1",
             events,

@@ -159,6 +159,43 @@ class _RejectionBudgetDecisionRunner(_DecisionRunner):
         return ExecutionResult(success=True)
 
 
+class _ConflictingDeliveryDecisionRunner(_DecisionRunner):
+    """Reuse one trusted delivery identity with different authored content."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.acknowledgements: list[SubmissionAcknowledgement] = []
+        self.rejection_stop_calls = 0
+
+    async def request_submission_rejection_stop(self) -> None:
+        self.rejection_stop_calls += 1
+
+    async def execute(
+        self,
+        _context: Any,
+        _on_checklist_update: Any,
+        on_submit: Any,
+        **_kwargs: Any,
+    ) -> ExecutionResult:
+        first = SubmissionInvocation(
+            execution_id=self._execution_id,
+            answer_attempt_id="answer-1",
+            transport_channel="trusted-test-ingress",
+            transport_session_id="session-before-restart",
+            transport_request_id="delivery-1",
+            arguments={"outputs": {"decision": {"disposition": "invalid-first"}}},
+        )
+        conflicting = first.model_copy(
+            update={"arguments": {"outputs": {"decision": {"disposition": "invalid-conflict"}}}}
+        )
+        for invocation in (first, conflicting):
+            try:
+                await on_submit(invocation)
+            except SubmissionRejectedError as exc:
+                self.acknowledgements.append(exc.acknowledgement)
+        return ExecutionResult(success=True)
+
+
 def _decision_seed(run_id: str) -> list[Any]:
     """Use the same generated successor graph as the production decision test."""
     source_events = decision_successor_events()
@@ -595,6 +632,123 @@ async def test_rejection_budget_survives_redelivery_restart_recovery_and_replays
         )
         await retry_executor.dispatch(retry_item)
         assert runner_factory_calls == []
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_conflicting_delivery_stops_runner_without_new_effects_and_survives_restart(
+    tmp_path: Path,
+) -> None:
+    """One delivery identity cannot carry different content across a restart."""
+    worktree = tmp_path / "worktree"
+    _init_repo(worktree)
+    engine = create_engine(tmp_path / "decision-delivery-conflict.db")
+    await init_db(engine)
+    sessions = create_session_factory(engine)
+    controller = GraphController(
+        sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
+    )
+    run_id = "decision-delivery-conflict"
+    try:
+        seeded = await controller.handle_command(
+            run_id,
+            0,
+            "seed_compiled_events",
+            {"events": _decision_seed(run_id)},
+        )
+        accepted = await controller.handle_command(run_id, seeded.projection_position, "accept_run")
+        started = await controller.handle_command(run_id, accepted.projection_position, "start")
+        scheduled = await controller.handle_command(
+            run_id,
+            started.projection_position,
+            "schedule_tick",
+            {"base_snapshot_id": "decision-conflict-base", "max_grants": 1},
+        )
+        dispatch_item = next(
+            item for item in scheduled.outbox_items if item.kind == "agent_dispatch"
+        )
+        projection = await controller.read_projection(run_id)
+        lease = next(
+            lease for lease in leases_view(projection).values() if lease.node_id == "planner-plan"
+        )
+        assert lease.execution_id is not None
+        artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+        runner = _ConflictingDeliveryDecisionRunner(
+            controller, sessions, artifacts, lease.execution_id
+        )
+        executor = GraphDispatchExecutor(
+            sessions,
+            controller,
+            StaticGraphAgentFactory(
+                AgentRunnerType.CODEX_SERVER,
+                runner_builder=lambda *_args, **_kwargs: runner,
+            ),
+            worktree_path=worktree,
+            artifact_store=artifacts,
+        )
+
+        await executor.dispatch(dispatch_item)
+        await executor.wait_for_all(timeout_seconds=10)
+
+        assert runner.rejection_stop_calls == 1
+        assert len(runner.acknowledgements) == 2
+        assert runner.acknowledgements[0].failure_diagnostic is not None
+        assert runner.acknowledgements[0].failure_diagnostic.next_action == "correct_answer"
+        conflict = runner.acknowledgements[1].failure_diagnostic
+        assert conflict is not None
+        assert conflict.category == "stale_binding"
+        assert conflict.next_action == "refresh_binding"
+        assert conflict.correction_allowed is False
+
+        restarted_controller = GraphController(
+            sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
+        )
+        restarted = await restarted_controller.read_projection(run_id)
+        attempt = execution_attempts_view(restarted)[lease.execution_id]
+        assert attempt.state == "recovery_requested"
+        assert attempt.recovery_reason == "submission_format_rejected"
+        assert len(attempt.decision_answer_rejections) == 1
+        assert not [
+            record
+            for record in output_record_payloads_view(restarted).values()
+            if record.record_type == "decision_answer"
+        ]
+
+        restarted_executor = GraphDispatchExecutor(
+            sessions,
+            restarted_controller,
+            StaticGraphAgentFactory(
+                AgentRunnerType.CODEX_SERVER,
+                runner_builder=lambda *_args, **_kwargs: (_ for _ in ()).throw(
+                    AssertionError("delivery conflict recovery must not restart the runner")
+                ),
+            ),
+            worktree_path=worktree,
+            artifact_store=artifacts,
+        )
+        dispatcher = OutboxDispatcher(
+            sessions, restarted_executor, FakeClock(), retry_jitter_seconds=0
+        )
+        report = await recover(sessions, dispatcher, run_id=run_id)
+        await reconcile_runtime(restarted_controller, restarted_executor, report, dispatcher)
+        await dispatcher.dispatch_pending(
+            run_id=run_id,
+            allowed_kinds=frozenset({"snapshot_publish", "runner_recovery"}),
+        )
+
+        recovered = await restarted_controller.read_projection(run_id)
+        assert execution_attempts_view(recovered)[lease.execution_id].state == "recovered"
+        assert node_states_view(recovered)["planner-plan"] == "failed"
+        assert (
+            len(execution_attempts_view(recovered)[lease.execution_id].decision_answer_rejections)
+            == 1
+        )
+        assert not [
+            record
+            for record in output_record_payloads_view(recovered).values()
+            if record.record_type == "decision_answer"
+        ]
     finally:
         await engine.dispose()
 

@@ -1,10 +1,10 @@
-"""Guard tests: hand-maintained field mirrors in ``graph_runtime/store.py``.
+"""Guard tests for hand-maintained graph-runtime field mirrors.
 
 Five constants/functions in that module carry field lists or field-copy logic
 that duplicate a canonical typed model instead of deriving from it:
 ``SUMMARY_PAYLOAD_FIELDS``, ``BOOLEAN_PAYLOAD_FIELDS``,
 ``DECISION_RECORD_VALUE_FIELDS``, ``_RECORD_PAYLOAD_BASE_FIELDS`` (together
-with ``_LEGACY_RECORD_METADATA_FIELDS``), and ``_lease_from_grant``. None of
+with ``_LEGACY_RECORD_METADATA_FIELDS``), and ``lease_from_grant_payload``. None of
 these had a parity guard before this file -- exactly the defect class that
 shipped the scheduler-view snapshot drift bug: an unguarded mirror silently
 diverges from canonical kernel policy.
@@ -47,7 +47,7 @@ from orchestrator.graph import (
     LeaseGrantedPayload,
     TypedRecordBase,
 )
-from orchestrator.graph_runtime import store
+from orchestrator.graph_runtime import lease_from_grant_payload, store
 
 
 # ---------------------------------------------------------------------------
@@ -300,16 +300,17 @@ def _payload_key_literals(fn: object) -> set[str]:
 
 
 def test_lease_from_grant_copies_every_lease_granted_payload_field() -> None:
-    """``_lease_from_grant`` hand-copies fields off a ``lease_granted``
+    """``lease_from_grant_payload`` copies fields off a ``lease_granted``
     event payload into the compact lease view. Every field on
     ``LeaseGrantedPayload`` must have a corresponding read in the function
     body -- otherwise a new lease attribute silently never reaches the
     ``GraphNodeDetailSummary.leases`` view.
     """
-    read_keys = _payload_key_literals(store._lease_from_grant)
+    read_keys = _payload_key_literals(lease_from_grant_payload)
     expected = set(LeaseGrantedPayload.model_fields)
     assert read_keys == expected, (
-        f"_lease_from_grant no longer reads exactly LeaseGrantedPayload's fields.\n"
+        "lease_from_grant_payload no longer reads exactly "
+        "LeaseGrantedPayload's fields.\n"
         f"missing: {sorted(expected - read_keys)}\nstale: {sorted(read_keys - expected)}"
     )
 

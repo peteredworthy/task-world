@@ -24,6 +24,10 @@ import ast
 import sys
 from pathlib import Path
 
+# This is the currently enforced subset. ``graph`` is also a supported public
+# application module, while ``artifacts`` and ``graph_runtime`` are lower-level
+# implementation packages. Extending the checker to those surfaces requires a
+# caller migration; see docs/ARCHITECTURE.md, "Module Import Discipline".
 TOP_LEVEL_MODULES = {
     "api",
     "cli",

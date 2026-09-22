@@ -6,7 +6,7 @@ import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal, Protocol, cast
+from typing import Annotated, Any, Literal, cast
 
 from pydantic import (
     BaseModel,
@@ -19,6 +19,7 @@ from pydantic import (
 )
 
 from orchestrator.config import FailureDiagnostic
+from orchestrator.graph.command_types import Clock, EventFactory, IdGenerator
 from orchestrator.graph.macros import MacroInvocation
 from orchestrator.graph.models import (
     Actor,
@@ -77,24 +78,23 @@ class PatchCommandContext(GraphCommandContext):
     reliable_plan_rejection_count: int = Field(default=0, ge=0)
 
 
-class Clock(Protocol):
-    def now(self) -> Any: ...
+@dataclass(frozen=True)
+class CommandInvocation:
+    """Runtime inputs shared by every registered graph command handler."""
 
-
-class IdGenerator(Protocol):
-    def next_id(self, prefix: str = "") -> str: ...
+    projection: GraphProjection
+    events: list[EventEnvelope]
+    command_type: str
+    context: GraphCommandContext
+    make_event: EventFactory
+    clock: Clock
+    id_gen: IdGenerator
 
 
 ApplyCommandHandler = Callable[
     [
-        GraphProjection,
-        list[EventEnvelope],
-        str,
+        CommandInvocation,
         Any,
-        GraphCommandContext,
-        Callable[[str, dict[str, Any]], EventEnvelope],
-        Clock,
-        IdGenerator,
     ],
     list[EventEnvelope],
 ]
@@ -985,6 +985,7 @@ __all__ = [
     "ActorLabel",
     "ApplyCommandHandler",
     "CancelCommand",
+    "CommandInvocation",
     "CommandSpec",
     "CommandIdentifier",
     "CompleteCommand",
