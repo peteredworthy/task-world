@@ -1175,6 +1175,15 @@ class RunnerExecutionBudgetExhaustedPayload(StrictEventPayload):
     deadline_at: datetime
 
 
+class RunnerCloseRequestedPayload(StrictEventPayload):
+    execution_id: str
+    node_id: str
+    lease_id: str
+    lease_generation: StrictInt
+    close_request_id: str
+    close_timeout_seconds: StrictInt = Field(ge=1, le=3600)
+
+
 class RunnerSubmissionStagedPayload(StrictEventPayload):
     execution_id: str
     node_id: str

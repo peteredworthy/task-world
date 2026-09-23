@@ -11,7 +11,7 @@ from typing import Any, cast
 import pytest
 
 from orchestrator.artifacts import FilesystemArtifactStore
-from orchestrator.config import RoutineConfig
+from orchestrator.config import AgentRunnerType, RoutineConfig
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.graph import (
     Actor,
@@ -54,10 +54,12 @@ from orchestrator.graph_runtime import (
 )
 from orchestrator.runners import (
     AgentRunner,
+    AgentRunnerInfo,
     ExecutionResult,
     RunnerExecutionCloseCapability,
     RunnerExecutionCloseDelivery,
     RunnerExecutionCloseRequest,
+    RunnerRuntimeObservationCapability,
 )
 
 
@@ -956,8 +958,15 @@ class _BoundaryRunner:
         )
 
     @property
-    def info(self) -> Any:
-        return None
+    def info(self) -> AgentRunnerInfo:
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CODEX_SERVER,
+            name="in-process-boundary-runner",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="scripted fixture writes only during its awaited execute call",
+            ),
+        )
 
     async def execute(
         self,

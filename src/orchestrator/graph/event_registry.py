@@ -56,6 +56,7 @@ from orchestrator.graph.models import (
     RunnerBoundaryMismatchPayload,
     RunnerExecutionFinalizedPayload,
     RunnerCompletionWitnessedPayload,
+    RunnerCloseRequestedPayload,
     RunnerRecoveryCompletedPayload,
     RunnerRecoveryRequestedPayload,
     RunnerSubmissionStagedPayload,
@@ -122,6 +123,7 @@ INTERNAL_EVENT_TYPES_BY_PRODUCER: MappingProxyType[str, frozenset[str]] = Mappin
                 "runner_baseline_recorded",
                 "runner_execution_budget_exhausted",
                 "runner_submission_staged",
+                "runner_close_requested",
                 "runner_completion_witnessed",
                 "runner_boundary_mismatch",
                 "runner_recovery_requested",
@@ -194,6 +196,7 @@ EVENT_PAYLOAD_MODELS: MappingProxyType[str, type[BaseModel]] = MappingProxyType(
         "runner_baseline_recorded": RunnerBaselineRecordedPayload,
         "runner_execution_budget_exhausted": RunnerExecutionBudgetExhaustedPayload,
         "runner_submission_staged": RunnerSubmissionStagedPayload,
+        "runner_close_requested": RunnerCloseRequestedPayload,
         "runner_completion_witnessed": RunnerCompletionWitnessedPayload,
         "runner_boundary_mismatch": RunnerBoundaryMismatchPayload,
         "runner_recovery_requested": RunnerRecoveryRequestedPayload,
@@ -253,6 +256,7 @@ PROJECTION_NEUTRAL_EVENT_TYPES = frozenset(
         "outbox_requeued",
         "revision_created",
         "runner_boundary_mismatch",
+        "runner_close_requested",
     }
 )
 

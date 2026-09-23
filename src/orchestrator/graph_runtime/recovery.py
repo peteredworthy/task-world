@@ -25,7 +25,9 @@ from orchestrator.graph_runtime.outbox import (
 from orchestrator.graph_runtime.store import GRAPH_AGGREGATE_PREFIX, GraphEventStore
 
 _TERMINAL_RUN_STATES = {"cancelled", "completed", "failed"}
-_SAFE_PRE_RESUME_EFFECTS = frozenset({"snapshot_cleanup", "snapshot_publish", "runner_recovery"})
+_SAFE_PRE_RESUME_EFFECTS = frozenset(
+    {"runner_close", "snapshot_cleanup", "snapshot_publish", "runner_recovery"}
+)
 RECOVERY_MAINTENANCE_RUN_PAGE_LIMIT = 100
 
 

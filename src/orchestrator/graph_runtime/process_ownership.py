@@ -25,6 +25,8 @@ class GraphProcessRegistry(Protocol):
 
     def is_running(self, execution_id: str) -> bool: ...
 
+    async def quiesce_execution(self, execution_id: str) -> None: ...
+
     async def try_reattach(
         self,
         execution_id: str,
@@ -42,6 +44,8 @@ class ExecutionCancellation:
     runner_cancel: Callable[[], Awaitable[None]] | None = None
     runner_process_identity: RunnerProcessIdentity | None = None
     process_identity_required: bool = False
+    runner_call_active: bool = False
+    recovery_cleanup_task: asyncio.Task[None] | None = None
 
 
 @dataclass(frozen=True)
@@ -139,6 +143,33 @@ def _wait_for_process_state(
     except psutil.Error:
         return RunnerProcessState.UNKNOWN
     return RunnerProcessState.GONE
+
+
+async def quiesce_observed_runner_process(
+    identity: RunnerProcessIdentity,
+    *,
+    terminate_timeout_seconds: float = 2.0,
+) -> None:
+    """Fence a durable exact process identity even after its local owner is lost."""
+    state = await asyncio.to_thread(observe_runner_process, identity)
+    if state is RunnerProcessState.UNKNOWN:
+        raise ProcessQuiescenceError(
+            f"cannot inspect persisted runner identity (pid={identity.pid})"
+        )
+    if state is RunnerProcessState.GONE:
+        return
+    await asyncio.to_thread(signal_exact_runner_process, identity, force=False)
+    state = await asyncio.to_thread(_wait_for_process_state, identity, terminate_timeout_seconds)
+    if state is RunnerProcessState.ALIVE:
+        await asyncio.to_thread(signal_exact_runner_process, identity, force=True)
+        state = await asyncio.to_thread(
+            _wait_for_process_state, identity, terminate_timeout_seconds
+        )
+    if state is not RunnerProcessState.GONE:
+        raise ProcessQuiescenceError(
+            "persisted runner process did not reach verified exit "
+            f"(pid={identity.pid}, state={state.value})"
+        )
 
 
 @runtime_checkable
@@ -292,6 +323,28 @@ class RunnerOwnedProcessRegistry:
             retry_after_recovery=False,
         )
         return False
+
+    async def quiesce_execution(self, execution_id: str) -> None:
+        """Join the exact local owner before another runtime uses its worktree.
+
+        The owner or its exact cancellation cleanup task may capture after
+        runner.execute unwinds. Neither can join while it may still write.
+        """
+        owner = self._tasks.get(execution_id)
+        if owner is not None and (
+            owner[1] is asyncio.current_task()
+            or owner[2].recovery_cleanup_task is asyncio.current_task()
+        ):
+            if owner[2].runner_call_active:
+                raise ProcessQuiescenceError(
+                    f"execution {execution_id} runner is still active in its owner task"
+                )
+            return
+        await self._quiesce_execution(
+            execution_id,
+            runner_loss=True,
+            retry_after_recovery=False,
+        )
 
     async def _quiesce_execution(
         self,

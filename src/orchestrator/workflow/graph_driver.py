@@ -43,6 +43,7 @@ from orchestrator.graph_runtime import (
     GraphReadModelUnavailable,
     MANAGED_LEASE_TTL_SECONDS,
     OutboxDispatcher,
+    ProcessQuiescenceError,
     StaleProjectionError,
     build_graph_runtime,
     recover,
@@ -724,6 +725,22 @@ class GraphRunDriver:
                 logger.info("GraphRunDriver: graph reconciliation complete for %s", run_id)
                 await reconcile_runtime(controller, executor, report, dispatcher)
                 logger.info("GraphRunDriver: runtime reconciliation complete for %s", run_id)
+            except ProcessQuiescenceError as exc:
+                # The replacement executor cannot infer writer exit from an
+                # empty local task registry. Do not let schedule_tick or the
+                # orphan-lease path grant another writer after this failure.
+                logger.warning(
+                    "GraphRunDriver: previous writer for %s is not quiescent: %s",
+                    run_id,
+                    exc,
+                )
+                await self._record_writer_quiescence_failure(run_id, str(exc))
+                return GraphRunOutcome(
+                    run_id=run_id,
+                    run_state=query_run_state(await controller.read_projection(run_id)),
+                    completed=False,
+                    blocked_reason=str(exc),
+                )
             except Exception:
                 logger.exception(
                     "GraphRunDriver: recovery for %s failed; proceeding to drive", run_id
@@ -872,7 +889,9 @@ class GraphRunDriver:
             reason,
             retry_after_recovery,
         )
-        allowed_kinds = frozenset({"runner_recovery", "snapshot_publish", "snapshot_cleanup"})
+        allowed_kinds = frozenset(
+            {"runner_close", "runner_recovery", "snapshot_publish", "snapshot_cleanup"}
+        )
         for _attempt in range(8):
             completed = await dispatcher.dispatch_pending(
                 run_id=run_id,
@@ -1255,6 +1274,19 @@ class GraphRunDriver:
             run = await service.get_run(run_id)
             if run.status in (RunStatus.ACTIVE, RunStatus.STOPPING):
                 await service.apply_pause_run(run_id, reason=reason, error_detail=error_detail)
+
+    async def _record_writer_quiescence_failure(self, run_id: str, detail: str) -> None:
+        """Leave failed restart fencing visible as a STOPPING pause intent."""
+        async with self._session_factory() as session:
+            service = await self._create_service(session)
+            run = await service.get_run(run_id)
+            if run.status == RunStatus.ACTIVE:
+                await service.pause_run(
+                    run_id,
+                    reason="graph_writer_not_quiescent",
+                    error_detail=detail,
+                )
+            await service.record_graph_quiescence_failure(run_id, error_detail=detail)
 
     async def _has_pending_clarification_lifecycle(self, run_id: str) -> bool:
         async with self._session_factory() as session:

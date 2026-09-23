@@ -98,6 +98,7 @@ from orchestrator.graph_runtime.horizon_templates import (
 )
 from orchestrator.graph_runtime.outbox import (
     OUTBOX_MAINTENANCE_BATCH_LIMIT,
+    OutboxDeliveryDeferred,
     OutboxDispatcher,
     OutboxItem,
     SideEffectExecutor,
@@ -308,6 +309,7 @@ __all__ = [
     "RecoveryEventError",
     "RecoveryRestoreError",
     "OutboxDispatcher",
+    "OutboxDeliveryDeferred",
     "OutboxItem",
     "RecoveryReport",
     "ReliablePlanProductPathRunner",

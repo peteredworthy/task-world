@@ -474,7 +474,7 @@ def handle_record_decision_answer_rejection(
     make_event = invocation.make_event
     clock = invocation.clock
     id_gen = invocation.id_gen
-    del events, command_type, context, clock, id_gen
+    del events, command_type, context, id_gen
     attempt = execution_attempts_view(projection).get(payload.execution_id)
     if attempt is None or not _same_identity(attempt, payload):
         return _conflict(
@@ -506,6 +506,22 @@ def handle_record_decision_answer_rejection(
             make_event,
             "record_decision_answer_rejection",
             "decision answer delivery identity conflicts",
+        )
+    admission = execution_admission(
+        projection,
+        actor=Actor(kind=ActorKind.AGENT, node_id=payload.node_id),
+        operation="submit",
+        execution_id=payload.execution_id,
+        node_id=payload.node_id,
+        lease_id=payload.lease_id,
+        lease_generation=payload.lease_generation,
+        now=clock.now(),
+    )
+    if admission.outcome != "allowed":
+        return _conflict(
+            make_event,
+            "record_decision_answer_rejection",
+            admission.reason or "execution lacks submission authority",
         )
     if attempt.state != "baseline_captured":
         return _conflict(
@@ -980,7 +996,20 @@ def handle_stage_runner_submission(
         "validation_witness": payload.validation_witness,
         "disposition": "durably_staged",
     }
-    return [make_event("runner_submission_staged", staged)]
+    return [
+        make_event("runner_submission_staged", staged),
+        make_event(
+            "runner_close_requested",
+            {
+                "execution_id": payload.execution_id,
+                "node_id": payload.node_id,
+                "lease_id": payload.lease_id,
+                "lease_generation": payload.lease_generation,
+                "close_request_id": staged["close_request_id"],
+                "close_timeout_seconds": staged["close_timeout_seconds"],
+            },
+        ),
+    ]
 
 
 def handle_finalize_runner_execution(

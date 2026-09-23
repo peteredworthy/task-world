@@ -35,7 +35,14 @@ from orchestrator.config.enums import (
     TaskStatus,
 )
 from orchestrator.config.models import RoutineConfig
-from orchestrator.db import GraphOutboxModel, create_engine, create_session_factory, init_db
+from orchestrator.db import (
+    GraphOutboxModel,
+    commit_with_event_outbox,
+    create_engine,
+    create_session_factory,
+    create_wired_event_store_v2,
+    init_db,
+)
 from orchestrator.git import (
     GitError,
     SelectiveRestoreResult,
@@ -72,7 +79,12 @@ from orchestrator.graph_runtime import (
     seed_run,
 )
 from orchestrator.state import ChecklistItem, Run, StepState, TaskState
-from orchestrator.workflow import ClarificationQuestion, WorkflowService
+from orchestrator.workflow import (
+    ClarificationQuestion,
+    GraphRunnerCloseDeliveryObserved,
+    GraphRunnerRuntimeObserved,
+    WorkflowService,
+)
 from orchestrator.workflow import WorkflowSignal
 
 pytestmark = pytest.mark.slow
@@ -504,6 +516,7 @@ async def test_runner_recovery_outbox_restores_selectively_is_idempotent_and_hol
             "cache_roots": [],
         },
     )
+    await _record_non_process_runner(session_factory, "runner-recovery", lease)
     await _command(
         controller,
         "runner-recovery",
@@ -528,6 +541,9 @@ async def test_runner_recovery_outbox_restores_selectively_is_idempotent_and_hol
             "boundary_entries": baseline_entries,
         },
     )
+    await _settle_synthetic_close(
+        session_factory, controller, repo, tmp_path, "runner-recovery", execution_id
+    )
     (repo / "README.md").write_text("changed by execution\n")
     (repo / "execution-created.txt").write_text("must be removed\n")
     final = snapshot(repo, "runner recovery mismatched final boundary")
@@ -535,15 +551,27 @@ async def test_runner_recovery_outbox_restores_selectively_is_idempotent_and_hol
         _entry("README.md", "modified", _fingerprint("changed by execution\n")),
         _entry("execution-created.txt", "untracked", _fingerprint("must be removed\n")),
     ]
+    attempt = execution_attempts_view(await controller.read_projection("runner-recovery"))[
+        execution_id
+    ]
     mismatch = await _command(
         controller,
         "runner-recovery",
-        "finalize_runner_execution",
+        "witness_runner_completion",
         {
             "execution_id": execution_id,
             "node_id": node_id,
             "lease_id": lease_id,
             "lease_generation": lease_generation,
+            "staged_payload_hash": attempt.payload_hash,
+            "staged_payload_size_bytes": attempt.payload_size_bytes,
+            "staged_snapshot_id": staged.id,
+            "staged_snapshot_ref": staged.ref,
+            "staged_commit_sha": staged.commit_sha,
+            "staged_tree_sha": staged.tree_sha,
+            "staged_boundary_hash": attempt.staged_boundary_hash,
+            "runner_return_kind": "successful_return",
+            "close_request_id": attempt.close_request_id,
             "final_snapshot_id": final.id,
             "final_snapshot_ref": final.ref,
             "final_commit_sha": final.commit_sha,
@@ -1378,6 +1406,7 @@ async def _recovery_fixture(
             "cache_roots": [],
         },
     )
+    await _record_non_process_runner(session_factory, run_id, lease)
     await _command(
         controller,
         run_id,
@@ -1402,6 +1431,7 @@ async def _recovery_fixture(
             "boundary_entries": baseline_entries,
         },
     )
+    await _settle_synthetic_close(session_factory, controller, repo, tmp_path, run_id, execution_id)
     (repo / "README.md").write_text("changed by execution\n")
     (repo / "execution-created.txt").write_text("must be removed\n")
     final = snapshot(repo, f"{run_id} final")
@@ -1410,15 +1440,25 @@ async def _recovery_fixture(
         _entry("execution-created.txt", "untracked", _fingerprint("must be removed\n")),
     ]
     if recovery_reason is None:
+        attempt = execution_attempts_view(await controller.read_projection(run_id))[execution_id]
         result = await _command(
             controller,
             run_id,
-            "finalize_runner_execution",
+            "witness_runner_completion",
             {
                 "execution_id": execution_id,
                 "node_id": node_id,
                 "lease_id": lease_id,
                 "lease_generation": lease_generation,
+                "staged_payload_hash": attempt.payload_hash,
+                "staged_payload_size_bytes": attempt.payload_size_bytes,
+                "staged_snapshot_id": staged.id,
+                "staged_snapshot_ref": staged.ref,
+                "staged_commit_sha": staged.commit_sha,
+                "staged_tree_sha": staged.tree_sha,
+                "staged_boundary_hash": attempt.staged_boundary_hash,
+                "runner_return_kind": "successful_return",
+                "close_request_id": attempt.close_request_id,
                 "final_snapshot_id": final.id,
                 "final_snapshot_ref": final.ref,
                 "final_commit_sha": final.commit_sha,
@@ -1497,6 +1537,7 @@ async def _witnessed_fixture(
             "cache_roots": [],
         },
     )
+    await _record_non_process_runner(session_factory, run_id, lease)
     staged = snapshot(repo, "race staged", snapshot_id="e" * 32)
     callback_payload: dict[str, object] = {"output_records": []}
     artifact_store = FilesystemArtifactStore(tmp_path / "race-artifacts")
@@ -1627,6 +1668,7 @@ async def _topology_recovery_fixture(
             "cache_roots": [],
         },
     )
+    await _record_non_process_runner(session_factory, run_id, lease)
     await _command(
         controller,
         run_id,
@@ -1651,6 +1693,7 @@ async def _topology_recovery_fixture(
             "boundary_entries": baseline_entries,
         },
     )
+    await _settle_synthetic_close(session_factory, controller, repo, tmp_path, run_id, execution_id)
     (repo / "renamed-from.txt").rename(repo / "renamed-to.txt")
     (repo / "copied-target.txt").write_text("copy source\n")
     (repo / "shape").unlink()
@@ -1665,15 +1708,25 @@ async def _topology_recovery_fixture(
         _entry("renamed-to.txt", "untracked", _fingerprint("rename source\n")),
         _entry("shape", "modified", _fingerprint("directory replacement"), file_type="directory"),
     ]
+    attempt = execution_attempts_view(await controller.read_projection(run_id))[execution_id]
     result = await _command(
         controller,
         run_id,
-        "finalize_runner_execution",
+        "witness_runner_completion",
         {
             "execution_id": execution_id,
             "node_id": node_id,
             "lease_id": lease_id,
             "lease_generation": generation,
+            "staged_payload_hash": attempt.payload_hash,
+            "staged_payload_size_bytes": attempt.payload_size_bytes,
+            "staged_snapshot_id": staged.id,
+            "staged_snapshot_ref": staged.ref,
+            "staged_commit_sha": staged.commit_sha,
+            "staged_tree_sha": staged.tree_sha,
+            "staged_boundary_hash": attempt.staged_boundary_hash,
+            "runner_return_kind": "successful_return",
+            "close_request_id": attempt.close_request_id,
             "final_snapshot_id": final.id,
             "final_snapshot_ref": final.ref,
             "final_commit_sha": final.commit_sha,
@@ -1720,6 +1773,59 @@ async def _active_worker_lease(
     )
     lease = next(event.payload for event in scheduled.events if event.event_type == "lease_granted")
     return controller, lease
+
+
+async def _record_non_process_runner(
+    session_factory: async_sessionmaker[AsyncSession],
+    run_id: str,
+    lease: dict[str, object],
+) -> None:
+    """Give a synthetic controller-only execution its durable writer identity."""
+    async with session_factory() as session:
+        await create_wired_event_store_v2(session).append(
+            GraphRunnerRuntimeObserved(
+                timestamp=datetime.now(UTC),
+                run_id=run_id,
+                node_id=str(lease["node_id"]),
+                execution_id=str(lease["execution_id"]),
+                lease_id=str(lease["lease_id"]),
+                lease_generation=int(lease["generation"]),
+                runner_type="scripted_in_process",
+                state="non_process_owning",
+                reason="controller-only fixture has no active external writer",
+            )
+        )
+        await commit_with_event_outbox(session)
+
+
+async def _settle_synthetic_close(
+    session_factory: async_sessionmaker[AsyncSession],
+    controller: GraphController,
+    repo: Path,
+    tmp_path: Path,
+    run_id: str,
+    execution_id: str,
+) -> None:
+    """A controller-only fixture records and drains its already completed close."""
+    attempt = execution_attempts_view(await controller.read_projection(run_id))[execution_id]
+    assert attempt.close_request_id is not None
+    async with session_factory() as session:
+        await create_wired_event_store_v2(session).append(
+            GraphRunnerCloseDeliveryObserved(
+                timestamp=datetime.now(UTC),
+                run_id=run_id,
+                execution_id=execution_id,
+                close_request_id=attempt.close_request_id,
+                state="already_completed",
+                reason="controller-only fixture has no active transport",
+            )
+        )
+        await commit_with_event_outbox(session)
+    await OutboxDispatcher(
+        session_factory,
+        _executor(session_factory, controller, repo, tmp_path),
+        FixedClock(),
+    ).dispatch_pending(run_id=run_id, allowed_kinds=frozenset({"runner_close"}))
 
 
 async def _command(

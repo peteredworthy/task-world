@@ -14,6 +14,7 @@ from uuid import uuid4
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import aliased
 
 from orchestrator.db import GraphOutboxModel
 from orchestrator.graph import Actor, ActorKind, EventEnvelope
@@ -27,6 +28,11 @@ OUTBOX_DISPATCHING = "dispatching"
 OUTBOX_COMPLETED = "completed"
 OUTBOX_FAILED = "failed"
 OUTBOX_MAINTENANCE_BATCH_LIMIT = 100
+
+
+class OutboxDeliveryDeferred(Exception):
+    """A required effect is waiting on an active local owner, not a failed send."""
+
 
 _T = TypeVar("_T")
 
@@ -73,7 +79,8 @@ def outbox_payload_for_event(event: EventEnvelope) -> tuple[str, dict[str, objec
     The explicit slice-2.1 mapping is:
     ``agent_dispatch_requested`` -> ``agent_dispatch``,
     ``cleanup_requested`` -> ``snapshot_cleanup``,
-    ``runner_submission_staged`` -> ``snapshot_publish``, and
+    ``runner_submission_staged`` -> ``snapshot_publish``,
+    ``runner_close_requested`` -> ``runner_close``, and
     ``runner_recovery_requested`` -> ``runner_recovery``. Rejection/audit
     events intentionally return ``None`` so they are persisted facts only.
     """
@@ -122,6 +129,14 @@ def outbox_payload_for_event(event: EventEnvelope) -> tuple[str, dict[str, objec
                 "tree_sha": event.payload["final_tree_sha"],
             },
         )
+    if event.event_type == "runner_close_requested":
+        payload = {
+            "event_id": event.event_id,
+            "run_id": event.run_id,
+            "classification": "runner_close_pending",
+        }
+        payload.update(event.payload)
+        return "runner_close", payload
     if event.event_type == "runner_submission_staged":
         # The managed ref is recovery evidence even when no accepted
         # FileStateRecord will ultimately take ownership of it.
@@ -129,6 +144,8 @@ def outbox_payload_for_event(event: EventEnvelope) -> tuple[str, dict[str, objec
             "event_id": event.event_id,
             "run_id": event.run_id,
             "classification": "snapshot_publish_pending",
+            "execution_id": event.payload["execution_id"],
+            "close_request_id": event.payload.get("close_request_id"),
             "snapshot_id": event.payload["staged_snapshot_id"],
             "snapshot_ref": event.payload["staged_snapshot_ref"],
             "commit_sha": event.payload["staged_commit_sha"],
@@ -136,6 +153,12 @@ def outbox_payload_for_event(event: EventEnvelope) -> tuple[str, dict[str, objec
         }
         return "snapshot_publish", payload
     return None
+
+
+def outbox_payloads_for_event(event: EventEnvelope) -> list[tuple[str, dict[str, object]]]:
+    """Return the single required effect for an accepted event, if any."""
+    mapped = outbox_payload_for_event(event)
+    return [] if mapped is None else [mapped]
 
 
 async def append_outbox_rows(
@@ -146,24 +169,24 @@ async def append_outbox_rows(
     """Insert outbox rows for side-effect-bearing events in the caller transaction."""
     rows: list[GraphOutboxModel] = []
     now = clock.now()
-    for event in events:
-        mapped = outbox_payload_for_event(event)
-        if mapped is None:
-            continue
-        kind, payload = mapped
-        rows.append(
-            GraphOutboxModel(
-                event_id=event.event_id,
-                run_id=event.run_id,
-                kind=kind,
-                payload=payload,
-                status=OUTBOX_PENDING,
-                attempts=0,
-                created_at=now,
-                updated_at=now,
-                next_attempt_at=None,
+    # Commands emit stage before close. Dispatch close before snapshot even
+    # when both rows are committed by the same event-store transaction.
+    ordered_events = sorted(events, key=lambda event: event.event_type != "runner_close_requested")
+    for event in ordered_events:
+        for kind, payload in outbox_payloads_for_event(event):
+            rows.append(
+                GraphOutboxModel(
+                    event_id=event.event_id,
+                    run_id=event.run_id,
+                    kind=kind,
+                    payload=payload,
+                    status=OUTBOX_PENDING,
+                    attempts=0,
+                    created_at=now,
+                    updated_at=now,
+                    next_attempt_at=None,
+                )
             )
-        )
 
     if not rows:
         return []
@@ -238,6 +261,8 @@ class OutboxDispatcher:
                 return completed
             try:
                 await self._executor.dispatch(item)
+            except OutboxDeliveryDeferred:
+                await self._defer_claim(item)
             except Exception as exc:
                 logger.warning(
                     "Graph outbox dispatch failed: run=%s outbox_id=%s kind=%s attempt=%s error=%s",
@@ -253,6 +278,17 @@ class OutboxDispatcher:
             remaining -= 1
             if remaining <= 0:
                 return completed
+
+    async def _defer_claim(self, item: OutboxItem) -> None:
+        async with self._session_factory() as session:
+            async with session.begin():
+                row = await session.get(GraphOutboxModel, item.outbox_id)
+                if row is None or row.status != OUTBOX_DISPATCHING:
+                    return
+                row.status = OUTBOX_PENDING
+                row.attempts = max(0, row.attempts - 1)
+                row.updated_at = self._clock.now()
+                row.next_attempt_at = self._clock.now() + timedelta(seconds=1)
 
     async def _pending_upper_bound(
         self,
@@ -460,9 +496,30 @@ class OutboxDispatcher:
         async def _op() -> OutboxItem | None:
             async with self._session_factory() as session:
                 async with session.begin():
+                    # A snapshot waits for its exact close delivery. Filter it
+                    # in SQL so an older blocked row cannot hide ready work
+                    # from this run or another run during an unscoped tick.
+                    close_row = aliased(GraphOutboxModel)
+                    unsettled_close = (
+                        select(close_row.outbox_id)
+                        .where(close_row.run_id == GraphOutboxModel.run_id)
+                        .where(close_row.kind == "runner_close")
+                        .where(
+                            close_row.payload["close_request_id"].as_string()
+                            == GraphOutboxModel.payload["close_request_id"].as_string()
+                        )
+                        .where(close_row.status != OUTBOX_COMPLETED)
+                        .exists()
+                    )
                     stmt = (
                         select(GraphOutboxModel)
                         .where(GraphOutboxModel.status == OUTBOX_PENDING)
+                        .where(
+                            or_(
+                                GraphOutboxModel.kind != "snapshot_publish",
+                                ~unsettled_close,
+                            )
+                        )
                         .where(
                             or_(
                                 GraphOutboxModel.next_attempt_at.is_(None),

@@ -37,7 +37,24 @@ from orchestrator.graph_runtime import (
     StaticGraphAgentFactory,
     StaleProjectionError,
 )
-from orchestrator.runners import CodexServerAgent
+from orchestrator.runners import (
+    AgentRunnerInfo,
+    CodexServerAgent,
+    RunnerRuntimeObservationCapability,
+)
+
+
+class _InProcessCodexAgent(CodexServerAgent):
+    @property
+    def info(self) -> AgentRunnerInfo:
+        return super().info.model_copy(
+            update={
+                "runtime_observation": RunnerRuntimeObservationCapability(
+                    mode="non_process_owning",
+                    reason="injected test transport has no child process and is awaited",
+                )
+            }
+        )
 
 
 class _AcknowledgementLost(RuntimeError):
@@ -451,7 +468,9 @@ async def test_managed_capped_planner_cancels_active_transport_and_terminalizes_
         executor = GraphDispatchExecutor(
             sessions,
             controller,
-            _SingleCodexFactory(CodexServerAgent(api_key=None, _transport=transport, _environ={})),
+            _SingleCodexFactory(
+                _InProcessCodexAgent(api_key=None, _transport=transport, _environ={})
+            ),
             worktree_path=worktree,
             artifact_store=artifact_store,
         )

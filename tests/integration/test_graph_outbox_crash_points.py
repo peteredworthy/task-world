@@ -996,6 +996,64 @@ async def test_failed_dispatch_uses_backoff_before_retrying(
 
 
 @pytest.mark.asyncio
+async def test_snapshot_waits_through_close_backoff_until_exact_close_completes(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+) -> None:
+    _, session_factory = file_db
+    clock = FixedClock()
+    now = clock.now()
+    async with session_factory() as session:
+        async with session.begin():
+            session.add_all(
+                [
+                    GraphOutboxModel(
+                        event_id="close-event",
+                        run_id="close-order",
+                        kind="runner_close",
+                        payload={"close_request_id": "close:exec:submission"},
+                        status="pending",
+                        attempts=0,
+                        created_at=now,
+                        updated_at=now,
+                        next_attempt_at=now + timedelta(seconds=2),
+                    ),
+                    GraphOutboxModel(
+                        event_id="stage-event",
+                        run_id="close-order",
+                        kind="snapshot_publish",
+                        payload={"close_request_id": "close:exec:submission"},
+                        status="pending",
+                        attempts=0,
+                        created_at=now,
+                        updated_at=now,
+                        next_attempt_at=None,
+                    ),
+                ]
+            )
+    calls: list[str] = []
+    dispatcher = OutboxDispatcher(
+        session_factory,
+        RecordingExecutor(calls, fail_on_calls={1}),
+        clock,
+        retry_base_seconds=2,
+        retry_jitter_seconds=0,
+    )
+    assert await dispatcher.dispatch_pending(run_id="close-order") == []
+    assert calls == []
+    clock.advance(2)
+    assert await dispatcher.dispatch_pending(run_id="close-order") == []
+    assert calls == ["close-event"]
+    assert await dispatcher.dispatch_pending(run_id="close-order") == []
+    assert calls == ["close-event"]
+    clock.advance(2)
+    assert [item.event_id for item in await dispatcher.dispatch_pending(run_id="close-order")] == [
+        "close-event",
+        "stage-event",
+    ]
+    assert calls == ["close-event", "close-event", "stage-event"]
+
+
+@pytest.mark.asyncio
 async def test_dispatcher_idles_when_only_future_backoff_rows_exist(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
 ) -> None:

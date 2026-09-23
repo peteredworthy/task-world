@@ -101,6 +101,7 @@ class CompletionServices(Protocol):
 
     async def read_projection(self, run_id: str) -> GraphProjection: ...
     async def current_position(self, run_id: str) -> int: ...
+    async def ensure_previous_writer_gone(self, run_id: str, execution_id: str) -> None: ...
 
     async def handle_command_retry_stale(
         self,
@@ -193,6 +194,7 @@ class GraphCompletionCoordinator:
         attempt = execution_attempts_view(projection).get(context.execution_id)
         if attempt is None or attempt.state != "submission_staged":
             raise ValueError("runner execution has no staged callback to witness")
+        await self._services.ensure_previous_writer_gone(context.run_id, context.execution_id)
         policy = self._services.authority_file_state_policy(context)
         file_state = await self._services.capture_file_state(
             context,
@@ -409,6 +411,7 @@ class GraphCompletionCoordinator:
                     worktree_lock_held=True,
                 )
             return
+        await self._services.ensure_previous_writer_gone(context.run_id, context.execution_id)
         try:
             capture = await self._services.capture_runner_boundary(context, label="recovery")
         except (CacheScanBudgetExceededError, CompromisedFileStateError, SnapshotPathLimitError):

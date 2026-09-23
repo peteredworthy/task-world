@@ -24,6 +24,7 @@ from orchestrator.runners import (
     AgentRunner,
     CodexServerAgent,
     RELIABLE_PLAN_REQUIRED_TOOL_NAMES,
+    RunnerRuntimeObservationCapability,
 )
 from tests.integration.git_helpers import _init_repo
 
@@ -101,10 +102,23 @@ class InjectedCodexRunnerBuilder:
         phase: str,
     ) -> AgentRunner:
         self.calls.append((agent_runner_type, dict(agent_runner_config), run_id, phase))
-        return CodexServerAgent(
+        return InProcessPacketCodexAgent(
             local_provider="lmstudio",
             _transport=self._transport,
             _environ={},
+        )
+
+
+class InProcessPacketCodexAgent(CodexServerAgent):
+    @property
+    def info(self):
+        return super().info.model_copy(
+            update={
+                "runtime_observation": RunnerRuntimeObservationCapability(
+                    mode="non_process_owning",
+                    reason="injected packet transport is awaited in this process",
+                )
+            }
         )
 
 

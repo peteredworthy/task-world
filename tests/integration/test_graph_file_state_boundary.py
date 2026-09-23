@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import subprocess
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
@@ -22,6 +23,7 @@ from orchestrator.graph import (
     project_residue_report,
 )
 from orchestrator.graph_runtime import (
+    CompromisedFileStateError,
     GraphController,
     GraphDispatchContext,
     GraphDispatchExecutor,
@@ -42,6 +44,10 @@ from orchestrator.runners.types import (
     ExecutionResult,
     GradeCallback,
     LogLineCallback,
+    RunnerRuntimeObservationCapability,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
     SubmitCallback,
 )
 from orchestrator.state import ActionEntryKind, ActionLog, ActionLogEntry
@@ -78,10 +84,42 @@ class AgentFactory:
         return self._agent
 
 
-class BoundaryFixtureAgent:
+class BoundaryCloseCapability:
+    def __init__(self) -> None:
+        self.close_request_id: str | None = None
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        self.close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"fixture:{request.execution_id}",
+            disposition="stop_sent",
+        )
+
+
+class BoundaryFixtureAgent(BoundaryCloseCapability):
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CLI_SUBPROCESS, name="fixture")
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+            name="fixture",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="scripted in-process runner is awaited by the executor",
+            ),
+        )
 
     async def execute(
         self,
@@ -101,19 +139,31 @@ class BoundaryFixtureAgent:
         (cache_dir / "app.cpython-312.pyc").write_bytes(b"cache")
         (worktree / "ignored.log").write_text("ignored but captured\n")
         await on_submit()
-        return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause="terminal_answer_completed",
+            completion_close_request_id=self.close_request_id,
+        )
 
     async def cancel(self) -> None:
         return None
 
 
-class SecretFixtureAgent:
+class SecretFixtureAgent(BoundaryCloseCapability):
     def __init__(self) -> None:
+        super().__init__()
         self.submissions = 0
 
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CLI_SUBPROCESS, name="secret")
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+            name="secret",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="scripted in-process runner is awaited by the executor",
+            ),
+        )
 
     async def execute(
         self,
@@ -135,16 +185,70 @@ class SecretFixtureAgent:
             (worktree / "README.md").write_text("# recovered\n")
             (worktree / "residue.txt").write_text("safe residue\n")
         await on_submit()
-        return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause="terminal_answer_completed",
+            completion_close_request_id=self.close_request_id,
+        )
 
     async def cancel(self) -> None:
         return None
 
 
-class NestedIgnoredSecretAgent:
+class DelayedRejectedSubmitAgent(SecretFixtureAgent):
+    """Continue to write after a rejected callback until execution exits."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.callback_returned = asyncio.Event()
+        self.release = asyncio.Event()
+
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CLI_SUBPROCESS, name="nested")
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+            name="delayed-rejected-submit",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="controlled in-process runner is awaited by the executor",
+            ),
+        )
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
+        worktree = Path(context.working_dir)
+        (worktree / "fake_key.pem").write_bytes(bytes(range(128)))
+        try:
+            await on_submit()
+        except CompromisedFileStateError:
+            self.callback_returned.set()
+        else:
+            raise AssertionError("secret boundary was not rejected")
+        await self.release.wait()
+        (worktree / "late-write.txt").write_text("writer remained active after callback\n")
+        return ExecutionResult(success=True)
+
+
+class NestedIgnoredSecretAgent(BoundaryCloseCapability):
+    @property
+    def info(self) -> AgentRunnerInfo:
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+            name="nested",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="scripted in-process runner is awaited by the executor",
+            ),
+        )
 
     async def execute(
         self,
@@ -219,7 +323,11 @@ async def test_file_state_boundary_accepts_residue_and_snapshots_captured_tree(
 
     snapshot_id = str(accepted.payload["snapshot_id"])
     drained = await dispatcher.dispatch_pending(run_id=run_id)
-    assert {item.kind for item in drained} == {"snapshot_publish", "snapshot_cleanup"}
+    assert {item.kind for item in drained} == {
+        "runner_close",
+        "snapshot_publish",
+        "snapshot_cleanup",
+    }
     drained_events = await _read_events(session_factory, run_id)
     assert [
         event.payload["snapshot_role"]
@@ -274,6 +382,10 @@ async def test_file_state_snapshot_publication_replays_from_durable_staging(
     subprocess.run(["git", "update-ref", "-d", ref], cwd=repo, check=True, timeout=30)
     assert not _ref_exists(repo, ref)
 
+    close = await dispatcher.dispatch_pending(
+        run_id=run_id, allowed_kinds=frozenset({"runner_close"})
+    )
+    assert [item.kind for item in close] == ["runner_close"]
     completed = await dispatcher.dispatch_pending(
         run_id=run_id, allowed_kinds=frozenset({"snapshot_publish"})
     )
@@ -376,6 +488,46 @@ async def test_secret_file_state_rejection_releases_lease_and_retries_clean_atte
         lease.get("state") == "active" for lease in project_leases(retried_events).values()
     )
     assert "fake_key.pem" not in _tree_paths(repo, str(accepted.payload["git"]["commit_sha"]))
+
+
+@pytest.mark.asyncio
+async def test_rejected_submit_waits_for_in_process_writer_exit_before_recovery_capture(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = file_db
+    repo = tmp_path / "repo-delayed-rejection"
+    _init_repo(repo)
+    run_id = "file-state-delayed-rejection"
+    controller = await _seed_active_run(sessions, run_id)
+    agent = DelayedRejectedSubmitAgent()
+    executor = GraphDispatchExecutor(
+        sessions,
+        controller,
+        AgentFactory(agent),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+    dispatcher = OutboxDispatcher(sessions, executor, FixedClock())
+
+    await controller.handle_command(
+        run_id,
+        await controller.current_position(run_id),
+        "schedule_tick",
+        {"lease_seconds": 60, "max_grants": 1},
+    )
+    await dispatcher.dispatch_pending(run_id=run_id)
+    await asyncio.wait_for(agent.callback_returned.wait(), timeout=5)
+    events = await _read_events(sessions, run_id)
+    assert any(event.event_type == "file_state_rejected" for event in events)
+    assert not any(event.event_type == "runner_recovery_requested" for event in events)
+    assert not (repo / "late-write.txt").exists()
+
+    agent.release.set()
+    await asyncio.wait_for(executor.wait_for_all(), timeout=10)
+    assert (repo / "late-write.txt").read_text() == "writer remained active after callback\n"
+    events = await _read_events(sessions, run_id)
+    assert any(event.event_type == "runner_recovery_requested" for event in events)
 
 
 @pytest.mark.asyncio
@@ -668,13 +820,18 @@ def _ref_exists(repo: Path, ref: str) -> bool:
     )
 
 
-class _UsageFixtureAgent:
+class _UsageFixtureAgent(BoundaryCloseCapability):
     """Fixture agent that submits cleanly and reports token usage."""
 
     @property
     def info(self) -> AgentRunnerInfo:
         return AgentRunnerInfo(
-            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS, name="usage-fixture"
+            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+            name="usage-fixture",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="scripted in-process runner is awaited by the executor",
+            ),
         )
 
     async def execute(
@@ -690,6 +847,8 @@ class _UsageFixtureAgent:
         await on_submit()
         return ExecutionResult(
             success=True,
+            completion_cause="terminal_answer_completed",
+            completion_close_request_id=self.close_request_id,
             metrics=ExecutionMetrics(
                 gen_ai_usage_input_tokens=11,
                 gen_ai_usage_output_tokens=22,

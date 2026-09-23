@@ -3203,7 +3203,10 @@ def test_decision_stage_is_effect_free_finalization_atomic_and_recovery_terminal
         stage_payload,
         position=stage_position,
     )
-    assert [item.event_type for item in stage_events] == ["runner_submission_staged"], stage_events
+    assert [item.event_type for item in stage_events] == [
+        "runner_submission_staged",
+        "runner_close_requested",
+    ], stage_events
     assert not any(
         item.event_type in {"graph_patch_accepted", "output_record_accepted", "node_state_changed"}
         for item in stage_events

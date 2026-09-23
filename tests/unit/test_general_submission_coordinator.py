@@ -46,6 +46,7 @@ class _Runtime:
         self.acknowledgement = acknowledgement
         self.requires_patch = False
         self.projection = initial_projection()
+        self.close_delivery_states: list[str] = []
 
     def submission_contract(self, _context: GraphDispatchContext) -> None:
         return None
@@ -69,6 +70,18 @@ class _Runtime:
             close_request_id="close:execution-1:stage-1",
             remaining_seconds=120,
         )
+
+    async def record_close_delivery(
+        self,
+        _context: GraphDispatchContext,
+        _close_request_id: str,
+        state: str,
+        *,
+        transport_session_id: str | None = None,
+        reason: str | None = None,
+    ) -> None:
+        del transport_session_id, reason
+        self.close_delivery_states.append(state)
 
 
 class _ExistingGeneralRuntime(_Runtime):

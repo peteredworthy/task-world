@@ -20,6 +20,7 @@ from orchestrator.db import (
 )
 from orchestrator.graph_runtime import (
     OUTBOX_MAINTENANCE_BATCH_LIMIT,
+    OutboxDeliveryDeferred,
     OutboxDispatcher,
     OutboxItem,
     recover,
@@ -45,6 +46,13 @@ class RecordingExecutor:
 
     async def dispatch(self, item: OutboxItem) -> None:
         self.event_ids.append(item.event_id)
+
+
+class DeferringCloseExecutor(RecordingExecutor):
+    async def dispatch(self, item: OutboxItem) -> None:
+        self.event_ids.append(item.event_id)
+        if item.kind == "runner_close":
+            raise OutboxDeliveryDeferred
 
 
 @pytest.fixture
@@ -102,6 +110,133 @@ async def test_pending_and_dispatch_defaults_are_hard_bounded_batches(
         await dispatcher.pending_items(run_id="bounded-dispatch", limit=cap + 1)
     with pytest.raises(ValueError, match="outbox batch limit"):
         await dispatcher.dispatch_pending(run_id="bounded-dispatch", limit=0)
+
+
+@pytest.mark.asyncio
+async def test_blocked_snapshot_does_not_starve_ready_outbox_work(
+    outbox_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+) -> None:
+    _, sessions = outbox_db
+    clock = FixedClock()
+    now = clock.now()
+    async with sessions() as session:
+        async with session.begin():
+            session.add_all(
+                [
+                    GraphOutboxModel(
+                        event_id="close-intent",
+                        run_id="waiting-run",
+                        kind="runner_close",
+                        payload={"close_request_id": "close-1"},
+                        status="pending",
+                        attempts=1,
+                        created_at=now,
+                        updated_at=now,
+                        next_attempt_at=now + timedelta(seconds=60),
+                    ),
+                    GraphOutboxModel(
+                        event_id="staged-snapshot",
+                        run_id="waiting-run",
+                        kind="snapshot_publish",
+                        payload={"close_request_id": "close-1"},
+                        status="pending",
+                        attempts=0,
+                        created_at=now,
+                        updated_at=now,
+                    ),
+                    GraphOutboxModel(
+                        event_id="ready-dispatch",
+                        run_id="other-run",
+                        kind="agent_dispatch",
+                        payload={},
+                        status="pending",
+                        attempts=0,
+                        created_at=now,
+                        updated_at=now,
+                    ),
+                    GraphOutboxModel(
+                        event_id="same-run-dispatch",
+                        run_id="waiting-run",
+                        kind="agent_dispatch",
+                        payload={},
+                        status="pending",
+                        attempts=0,
+                        created_at=now,
+                        updated_at=now,
+                    ),
+                ]
+            )
+    executor = RecordingExecutor()
+    dispatcher = OutboxDispatcher(sessions, executor, clock)
+
+    completed = await dispatcher.dispatch_pending()
+
+    assert [item.event_id for item in completed] == ["ready-dispatch", "same-run-dispatch"]
+    assert executor.event_ids == ["ready-dispatch", "same-run-dispatch"]
+    assert await _status_count(sessions, "waiting-run", "pending") == 2
+    async with sessions() as session:
+        async with session.begin():
+            close = (
+                await session.execute(
+                    select(GraphOutboxModel).where(GraphOutboxModel.event_id == "close-intent")
+                )
+            ).scalar_one()
+            close.status = "completed"
+    released = await dispatcher.dispatch_pending(run_id="waiting-run")
+    assert [item.event_id for item in released] == ["staged-snapshot"]
+
+
+@pytest.mark.asyncio
+async def test_deferred_close_does_not_starve_other_run_in_same_bounded_tick(
+    outbox_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+) -> None:
+    _, sessions = outbox_db
+    clock = FixedClock()
+    now = clock.now()
+    async with sessions() as session:
+        async with session.begin():
+            session.add_all(
+                [
+                    GraphOutboxModel(
+                        event_id=event_id,
+                        run_id=run_id,
+                        kind=kind,
+                        payload={},
+                        status="pending",
+                        attempts=0,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                    for event_id, run_id, kind in (
+                        ("deferred-close", "waiting-run", "runner_close"),
+                        ("other-ready-1", "other-run", "agent_dispatch"),
+                        ("other-ready-2", "other-run", "agent_dispatch"),
+                    )
+                ]
+            )
+    executor = DeferringCloseExecutor()
+    dispatcher = OutboxDispatcher(sessions, executor, clock)
+
+    completed = await dispatcher.dispatch_pending(limit=2)
+
+    assert [item.event_id for item in completed] == ["other-ready-1"]
+    assert executor.event_ids == ["deferred-close", "other-ready-1"]
+    async with sessions() as session:
+        deferred = (
+            await session.execute(
+                select(GraphOutboxModel).where(GraphOutboxModel.event_id == "deferred-close")
+            )
+        ).scalar_one()
+        assert deferred.status == "pending"
+        assert deferred.attempts == 0
+        assert deferred.next_attempt_at == (now + timedelta(seconds=1)).replace(tzinfo=None)
+
+    # A frozen clock cannot immediately reclaim the deferred row. The next
+    # bounded tick makes progress on the remaining ready run instead.
+    assert [item.event_id for item in await dispatcher.dispatch_pending(limit=1)] == [
+        "other-ready-2"
+    ]
+    assert executor.event_ids == ["deferred-close", "other-ready-1", "other-ready-2"]
 
 
 @pytest.mark.asyncio

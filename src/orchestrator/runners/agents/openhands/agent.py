@@ -20,7 +20,7 @@ import asyncio
 import logging
 import os
 import uuid
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol, cast
 
 import httpx
 
@@ -78,6 +78,23 @@ from orchestrator.config.enums import AgentRunnerType
 
 class _PausableConversation(Protocol):
     def pause(self) -> None: ...
+    def send_message(self, message: str) -> None: ...
+    def run(self) -> None: ...
+
+
+async def _join_conversation_worker(worker: asyncio.Task[None]) -> None:
+    """Drain the actual thread-backed writer despite outer task cancellation."""
+    interrupted = False
+    while not worker.done():
+        try:
+            await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            interrupted = True
+        except BaseException:
+            break
+    await asyncio.gather(worker, return_exceptions=True)
+    if interrupted:
+        raise asyncio.CancelledError
 
 
 # ---------------------------------------------------------------------------
@@ -520,6 +537,7 @@ class OpenHandsAgent:
         llm_config: dict[str, Any] | None = None,
         max_actions: int = 200,
         phase: str = "building",
+        conversation_factory: Callable[..., _PausableConversation] | None = None,
     ) -> None:
         self._server_url = server_url
         self._model = model
@@ -530,8 +548,10 @@ class OpenHandsAgent:
         self._llm_config = llm_config or {}
         self._max_actions = max_actions
         self._phase = phase
+        self._conversation_factory = conversation_factory
         self._cancelled = False
         self._conversation: _PausableConversation | None = None
+        self._conversation_worker: asyncio.Task[None] | None = None
         self._active_execution_id: str | None = None
         self._active_conversation_id: str | None = None
         self._close_request_id: str | None = None
@@ -661,6 +681,7 @@ class OpenHandsAgent:
         self._active_conversation_id = None
         self._close_request_id = None
         self._close_delivery = None
+        self._conversation_worker = None
 
         loop = asyncio.get_running_loop()
 
@@ -922,7 +943,7 @@ class OpenHandsAgent:
                 visualizer = _StreamingVisualizer()
 
             # Create conversation
-            conversation = LocalConversation(
+            conversation = (self._conversation_factory or LocalConversation)(
                 agent=agent,
                 workspace=context.working_dir,
                 max_iteration_per_run=self._max_iterations,
@@ -937,7 +958,10 @@ class OpenHandsAgent:
             if self._cancelled:
                 raise AgentCancelledError("openhands_local")
 
-            await asyncio.to_thread(conversation.run)
+            run_conversation = cast(Callable[[], None], conversation.run)
+            worker = asyncio.create_task(asyncio.to_thread(run_conversation))
+            self._conversation_worker = worker
+            await asyncio.shield(worker)
 
             # Extract metrics
             metrics = extract_metrics(conversation)
@@ -976,14 +1000,23 @@ class OpenHandsAgent:
             _conv = self._conversation  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
             if _conv is not None:  # pyright: ignore[reportUnknownMemberType]
                 _conv.pause()  # pyright: ignore[reportUnknownMemberType]
-            _callback_registry.pop(registry_key)
-            self._conversation = None  # pyright: ignore[reportUnknownMemberType]
+            try:
+                worker = self._conversation_worker
+                if worker is not None:
+                    await _join_conversation_worker(worker)
+            finally:
+                _callback_registry.pop(registry_key)
+                self._conversation = None  # pyright: ignore[reportUnknownMemberType]
+                self._conversation_worker = None
 
     async def cancel(self) -> None:
         """Cancel execution."""
         self._cancelled = True
         if self._conversation is not None:  # pyright: ignore[reportUnknownMemberType]
             self._conversation.pause()  # pyright: ignore[reportUnknownMemberType]
+        worker = self._conversation_worker
+        if worker is not None:
+            await _join_conversation_worker(worker)
 
     async def request_terminal_answer_completion(self) -> None:
         """Pause the owned conversation after a durable terminal callback."""

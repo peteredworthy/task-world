@@ -16,7 +16,24 @@ import pytest
 
 from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.config import AgentRunnerType
-from orchestrator.runners import CodexServerAgent
+from orchestrator.runners import (
+    AgentRunnerInfo,
+    CodexServerAgent,
+    RunnerRuntimeObservationCapability,
+)
+
+
+class InProcessProbeAgent(CodexServerAgent):
+    @property
+    def info(self) -> AgentRunnerInfo:
+        return super().info.model_copy(
+            update={
+                "runtime_observation": RunnerRuntimeObservationCapability(
+                    mode="non_process_owning",
+                    reason="injected probe transport has no child process and is awaited",
+                )
+            }
+        )
 
 
 _SPEC = importlib.util.spec_from_file_location(
@@ -329,7 +346,7 @@ class InjectedRunnerBuilder:
         phase: str,
     ) -> CodexServerAgent:
         self.calls.append((runner_type, dict(config), run_id, phase))
-        return CodexServerAgent(
+        return InProcessProbeAgent(
             model=config.get("model"),
             reasoning_effort=config.get("reasoning_effort", "medium"),
             restrictions=config.get("restrictions", "managed"),
@@ -402,7 +419,7 @@ async def test_verifier_probe_separates_neutral_candidates_with_command_receipts
 
     evidence = await probe.run_verifier_probe(
         tmp_path,
-        agent_factory=lambda observer: CodexServerAgent(
+        agent_factory=lambda observer: InProcessProbeAgent(
             model="gpt-5.6-luna",
             reasoning_effort="medium",
             api_key=None,
@@ -448,7 +465,7 @@ async def test_verifier_timeout_is_bounded_and_drained(tmp_path: Path) -> None:
     evidence = await probe.run_verifier_probe(
         tmp_path,
         timeout_seconds=0.05,
-        agent_factory=lambda _observer: CodexServerAgent(
+        agent_factory=lambda _observer: InProcessProbeAgent(
             model="gpt-5.6-luna",
             reasoning_effort="medium",
             api_key=None,
@@ -472,7 +489,7 @@ async def test_verifier_rejects_weak_or_duplicate_grades(
     expected_grade_count = 2
     evidence = await probe.run_verifier_probe(
         tmp_path,
-        agent_factory=lambda observer: CodexServerAgent(
+        agent_factory=lambda observer: InProcessProbeAgent(
             model="gpt-5.6-luna",
             reasoning_effort="medium",
             api_key=None,
@@ -493,7 +510,7 @@ async def test_verifier_rejects_duplicate_grade_for_same_obligation(
     transport = VerifierTransport(duplicate_alpha=True)
     evidence = await probe.run_verifier_probe(
         tmp_path,
-        agent_factory=lambda observer: CodexServerAgent(
+        agent_factory=lambda observer: InProcessProbeAgent(
             model="gpt-5.6-luna",
             reasoning_effort="medium",
             api_key=None,
@@ -515,7 +532,7 @@ async def test_verifier_rejects_grade_only_behavior_without_command_receipts(
 
     evidence = await probe.run_verifier_probe(
         tmp_path,
-        agent_factory=lambda observer: CodexServerAgent(
+        agent_factory=lambda observer: InProcessProbeAgent(
             model="gpt-5.6-luna",
             reasoning_effort="medium",
             api_key=None,
@@ -537,7 +554,7 @@ async def test_verifier_rejects_unbound_or_late_command_receipts(
     transport = VerifierTransport(commands_after_submit=True)
     evidence = await probe.run_verifier_probe(
         tmp_path,
-        agent_factory=lambda observer: CodexServerAgent(
+        agent_factory=lambda observer: InProcessProbeAgent(
             model="gpt-5.6-luna",
             reasoning_effort="medium",
             api_key=None,
@@ -557,7 +574,7 @@ async def test_verifier_rejects_receipt_from_another_turn(
     transport = VerifierTransport(receipt_turn_id="turn-other")
     evidence = await probe.run_verifier_probe(
         tmp_path,
-        agent_factory=lambda observer: CodexServerAgent(
+        agent_factory=lambda observer: InProcessProbeAgent(
             model="gpt-5.6-luna",
             reasoning_effort="medium",
             api_key=None,

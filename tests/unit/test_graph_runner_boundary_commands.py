@@ -33,7 +33,7 @@ from orchestrator.graph import (
     reliable_plan_successor_horizon_materialized,
 )
 from orchestrator.graph import BoundaryValidationError
-from orchestrator.graph_runtime.outbox import outbox_payload_for_event
+from orchestrator.graph_runtime.outbox import outbox_payload_for_event, outbox_payloads_for_event
 
 
 OID = "a" * 40
@@ -757,6 +757,110 @@ def test_execution_admission_matrix_uses_attempt_lease_actor_and_deadline() -> N
     assert open_attempt.execution_deadline_at - open_attempt.execution_started_at == timedelta(
         seconds=7200
     )
+
+
+def test_invalid_answer_charge_requires_current_run_and_lease_authority() -> None:
+    projection = _projection()
+    baseline = _apply(
+        projection,
+        "record_runner_baseline",
+        {
+            "execution_id": "exec",
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "baseline_snapshot_id": "snap",
+            "baseline_tree_sha": OID,
+            "entries": [],
+        },
+    )
+    projection = reduce_event(projection, baseline[0])
+    payload = {
+        "execution_id": "exec",
+        "node_id": "node",
+        "lease_id": "lease",
+        "lease_generation": 1,
+        "answer_attempt_id": "answer-one",
+        "delivery_id": "d" * 64,
+        "transport_channel": "test-ingress",
+        "transport_session_id": "session",
+        "transport_request_id": "request",
+        "failure_diagnostic": {
+            "schema_version": 1,
+            "category": "answer_validation",
+            "code": "answer.invalid",
+            "message": "Invalid answer",
+            "next_action": "correct_answer",
+            "correction_allowed": True,
+            "protected_evidence_refs": [],
+        },
+    }
+    active = _apply(projection, "record_decision_answer_rejection", payload)
+    assert [event.event_type for event in active] == ["decision_answer_rejected"]
+    charged = reduce_event(projection, active[0])
+    paused = reduce_event(
+        charged,
+        _event(
+            "run_lifecycle_changed",
+            {
+                "command_type": "pause",
+                "from_state": "active",
+                "to_state": "paused",
+                "trigger": "test",
+            },
+            10,
+        ),
+    )
+    # A duplicate receipt is read-only even after the run loses authority.
+    assert _apply(paused, "record_decision_answer_rejection", payload) == []
+    distinct = {**payload, "answer_attempt_id": "answer-two", "delivery_id": "e" * 64}
+    rejected = _apply(paused, "record_decision_answer_rejection", distinct)
+    assert [event.event_type for event in rejected] == ["command_rejected"]
+    assert len(execution_attempts_view(paused)["exec"].decision_answer_rejections) == 1
+
+    stale = _apply(
+        charged,
+        "record_decision_answer_rejection",
+        {**distinct, "lease_generation": 2},
+    )
+    assert [event.event_type for event in stale] == ["command_rejected"]
+
+
+def test_close_request_and_stage_each_map_to_one_canonical_effect() -> None:
+    projection = _staged_projection()
+    attempt = execution_attempts_view(projection)["exec"]
+    stage = _event(
+        "runner_submission_staged",
+        {
+            "execution_id": "exec",
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "close_request_id": attempt.close_request_id,
+            "close_timeout_seconds": attempt.close_timeout_seconds,
+            "staged_snapshot_id": attempt.staged_snapshot_id,
+            "staged_snapshot_ref": attempt.staged_snapshot_ref,
+            "staged_commit_sha": attempt.staged_commit_sha,
+            "staged_tree_sha": attempt.staged_tree_sha,
+        },
+        11,
+    )
+    close = _event(
+        "runner_close_requested",
+        {
+            "execution_id": "exec",
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "close_request_id": attempt.close_request_id,
+            "close_timeout_seconds": attempt.close_timeout_seconds,
+        },
+        12,
+    )
+    assert [kind for kind, _ in outbox_payloads_for_event(stage)] == ["snapshot_publish"]
+    effects = outbox_payloads_for_event(close)
+    assert [kind for kind, _ in effects] == ["runner_close"]
+    assert effects[0][1]["close_request_id"] == attempt.close_request_id
 
 
 def test_staged_close_obligation_replays_and_checkpoint_decodes_immutably() -> None:
@@ -2086,7 +2190,10 @@ def test_runner_boundary_commands_stage_without_publication_then_request_proven_
             ],
         },
     )
-    assert [item.event_type for item in stage] == ["runner_submission_staged"]
+    assert [item.event_type for item in stage] == [
+        "runner_submission_staged",
+        "runner_close_requested",
+    ]
     projection = reduce_event(projection, stage[0])
     mismatch = _apply(
         projection,

@@ -33,7 +33,9 @@ from orchestrator.db import (
 from orchestrator.graph_runtime import GraphDispatchExecutor, OutboxDispatcher
 from orchestrator.runners import (
     AgentRunner,
+    AgentRunnerInfo,
     CodexServerAgent,
+    RunnerRuntimeObservationCapability,
     SubmissionAcknowledgement,
     SubmissionRejectionEvidence,
 )
@@ -56,6 +58,19 @@ from tests.integration.test_graph_runner_e2e import (
 
 def _local() -> CodexServerAgent:
     return CodexServerAgent()
+
+
+class _InProcessTransportAgent(CodexServerAgent):
+    @property
+    def info(self) -> AgentRunnerInfo:
+        return super().info.model_copy(
+            update={
+                "runtime_observation": RunnerRuntimeObservationCapability(
+                    mode="non_process_owning",
+                    reason="injected callback transport has no child process and is awaited",
+                )
+            }
+        )
 
 
 def _ctx() -> ExecutionContext:
@@ -305,7 +320,7 @@ async def test_codex_execute_retains_late_real_gate_failure_and_durable_audit(
     ids = SequentialIds()
     run_id = "codex-late-gate-feedback"
     transport = _PromptDrivenRejectingTransport(worktree)
-    agent = CodexServerAgent(api_key=None, _transport=transport, _environ={})
+    agent = _InProcessTransportAgent(api_key=None, _transport=transport, _environ={})
     agents: dict[str, AgentRunner] = {"worker": agent}
 
     try:

@@ -61,6 +61,17 @@ class GraphRuntimeReconciled(WorkflowEvent):
     root_error: str | None = None
 
 
+class GraphRunnerCloseDeliveryObserved(WorkflowEvent):
+    """Trusted exact close delivery fact, separate from runner termination."""
+
+    event_type: str = "graph_runner_close_delivery_observed"
+    execution_id: str = Field(min_length=1)
+    close_request_id: str = Field(min_length=1)
+    state: Literal["delivery_started", "stop_sent", "already_completed", "delivery_failed"]
+    transport_session_id: str | None = None
+    reason: str | None = Field(default=None, max_length=1_000)
+
+
 class GraphRunnerRuntimeObserved(WorkflowEvent):
     """Canonical bounded liveness fact for one dispatched runner process."""
 

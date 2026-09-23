@@ -442,6 +442,7 @@ _NEUTRAL_QUERIES: dict[str, QueryProbe] = {
     "gatekeeper_cost_recorded": lambda state: file_state_records_view(state),
     "heartbeat_recorded": lambda state: lease_by_id(state, "lease-1"),
     "runner_boundary_mismatch": lambda state: projection_to_checkpoint(state)["state"]["execution"],
+    "runner_close_requested": lambda state: projection_to_checkpoint(state)["state"]["execution"],
     "outbox_requeued": lambda state: run_state(state),
     "revision_created": lambda state: state.nodes,
 }
@@ -648,6 +649,14 @@ NEUTRAL_PAYLOADS: dict[str, dict[str, object]] = {
         "final_tree_sha": _RUNNER_TREE_SHA,
         "final_boundary_entries": _RUNNER_FINAL_ENTRIES,
         "reason": "boundary_mismatch",
+    },
+    "runner_close_requested": {
+        "execution_id": "execution-1",
+        "node_id": "worker-1",
+        "lease_id": "lease-1",
+        "lease_generation": 1,
+        "close_request_id": "close-1",
+        "close_timeout_seconds": 180,
     },
     "outbox_requeued": {
         "run_id": "matrix-run",

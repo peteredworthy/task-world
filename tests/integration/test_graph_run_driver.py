@@ -18,14 +18,18 @@ from orchestrator.config.models import RoutineConfig
 from orchestrator.db import (
     EventV2Model,
     RunRepository,
+    commit_with_event_outbox,
     create_engine,
     create_session_factory,
+    create_wired_event_store_v2,
     init_db,
 )
 from orchestrator.graph import (
     Actor,
     ActorKind,
     EventEnvelope,
+    boundary_manifest_hash,
+    leases_view,
     project_graph_projection_snapshot,
     project_run_state,
     project_task_states,
@@ -50,10 +54,13 @@ from orchestrator.runners.types import (
     GradeCallback,
     LogLineCallback,
     RunnerRuntimeObservationCapability,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
     SubmitCallback,
 )
 from orchestrator.state.factory import create_run_from_routine
-from orchestrator.workflow import WorkflowService
+from orchestrator.workflow import GraphRunnerRuntimeObserved, WorkflowService
 from orchestrator.workflow.graph_driver import (
     GRAPH_OPERATOR_REOPEN_PAUSE_REASON,
     GraphRunDriver,
@@ -95,9 +102,38 @@ class AgentFactory:
 
 
 class SubmitAgent:
+    def __init__(self) -> None:
+        self._close_request_id: str | None = None
+
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CLI_SUBPROCESS, name="submit")
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+            name="submit",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning", reason="scripted in-process runner"
+            ),
+        )
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        self._close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"scripted:{request.execution_id}",
+            disposition="stop_sent",
+        )
 
     async def execute(
         self,
@@ -109,7 +145,17 @@ class SubmitAgent:
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        return await self._submit_and_result(on_submit)
+
+    async def _submit_and_result(self, on_submit: SubmitCallback) -> ExecutionResult:
+        self._close_request_id = None
         await on_submit()
+        if self._close_request_id is not None:
+            return ExecutionResult(
+                success=True,
+                completion_cause="terminal_answer_completed",
+                completion_close_request_id=self._close_request_id,
+            )
         return ExecutionResult(success=True)
 
     async def cancel(self) -> None:
@@ -152,8 +198,7 @@ class HoldingSubmitAgent(SubmitAgent):
         self.started.set()
         try:
             await self.release.wait()
-            await on_submit()
-            return ExecutionResult(success=True)
+            return await self._submit_and_result(on_submit)
         finally:
             if self.process.returncode is None:
                 self.process.terminate()
@@ -175,8 +220,7 @@ class WritingSubmitAgent(SubmitAgent):
     ) -> ExecutionResult:
         del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
         (Path(context.working_dir) / "graph-finalized.txt").write_text("accepted\n")
-        await on_submit()
-        return ExecutionResult(success=True)
+        return await self._submit_and_result(on_submit)
 
 
 class FinalizationLockAgent(WritingSubmitAgent):
@@ -224,8 +268,7 @@ class PlannerPatchAgent(SubmitAgent):
                     "ops": [],
                 }
             )
-        await on_submit()
-        return ExecutionResult(success=True)
+        return await self._submit_and_result(on_submit)
 
 
 class GradingAgent(SubmitAgent):
@@ -244,8 +287,7 @@ class GradingAgent(SubmitAgent):
     ) -> ExecutionResult:
         if on_grade is not None:
             await on_grade("req-1", self._grade, None)
-        await on_submit()
-        return ExecutionResult(success=True)
+        return await self._submit_and_result(on_submit)
 
 
 class CrashingOutboxDispatcher(OutboxDispatcher):
@@ -563,6 +605,150 @@ async def test_live_execution_is_renewed_before_expiry_sweep(
     finally:
         agent.release.set()
         await executor.wait_for_all()
+
+
+@pytest.mark.asyncio
+async def test_driver_restart_blocks_recovery_when_writer_identity_is_uninspectable(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    """A failed restart fence cannot fall through to lease revocation or dispatch."""
+    _, session_factory = file_db
+    repo = tmp_path / "repo-uninspectable-restart"
+    _init_repo(repo)
+    run_id = "graph-uninspectable-restart"
+    routine = _routine()
+    clock = FixedClock()
+    ids = SequentialIds()
+    await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo)
+    await seed_run(session_factory, routine, run_id=run_id, clock=clock, id_gen=ids)
+    controller = GraphController(session_factory, clock, ids, auto_dispatch=False)
+    for command in ("accept_run", "start"):
+        await controller.handle_command(run_id, await controller.current_position(run_id), command)
+    async with session_factory() as session:
+        await WorkflowService(session).apply_start_run(run_id)
+    await controller.handle_command(
+        run_id,
+        await controller.current_position(run_id),
+        "schedule_tick",
+        {"lease_seconds": 3600, "max_grants": 1, "base_snapshot_id": "S0"},
+    )
+    lease = next(iter(leases_view(await controller.read_projection(run_id)).values()))
+    assert lease.execution_id is not None
+
+    class DeliveredPreviousDispatch:
+        async def dispatch(self, _item: object) -> None:
+            return None
+
+    await OutboxDispatcher(session_factory, DeliveredPreviousDispatch(), clock).dispatch_pending(
+        run_id=run_id
+    )
+    acknowledged = await controller.handle_command(
+        run_id,
+        await controller.current_position(run_id),
+        "acknowledge_start",
+        {
+            "node_id": lease.node_id,
+            "lease_id": lease.lease_id,
+            "lease_generation": lease.generation,
+            "execution_id": lease.execution_id,
+            "prompt_summary": {},
+        },
+    )
+    assert not any(event.event_type == "command_rejected" for event in acknowledged.events), [
+        event.payload for event in acknowledged.events
+    ]
+    baseline_ref = "refs/orchestrator/snapshots/S0"
+    commit_sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    tree_sha = subprocess.run(
+        ["git", "rev-parse", "HEAD^{tree}"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    subprocess.run(["git", "update-ref", baseline_ref, commit_sha], cwd=repo, check=True)
+    baseline_position = await controller.current_position(run_id)
+    baseline_event = _graph_event(
+        run_id,
+        baseline_position + 1,
+        "runner_baseline_recorded",
+        {
+            "node_id": lease.node_id,
+            "execution_id": lease.execution_id,
+            "lease_id": lease.lease_id,
+            "lease_generation": lease.generation,
+            "lease_base_snapshot_id": "S0",
+            "baseline_snapshot_id": "S0",
+            "baseline_snapshot_ref": baseline_ref,
+            "baseline_commit_sha": commit_sha,
+            "baseline_tree_sha": tree_sha,
+            "entries": [],
+            "cache_authority_hash": lease.cache_authority_hash,
+            "boundary_hash": boundary_manifest_hash(
+                tree_sha, [], cache_authority_hash=lease.cache_authority_hash
+            ),
+        },
+    )
+    async with session_factory() as session:
+        await GraphEventStore(session).append_events(run_id, baseline_position, [baseline_event])
+        await session.commit()
+    async with session_factory() as session:
+        await create_wired_event_store_v2(session).append(
+            GraphRunnerRuntimeObserved(
+                run_id=run_id,
+                node_id=lease.node_id,
+                execution_id=lease.execution_id,
+                lease_id=lease.lease_id,
+                lease_generation=lease.generation,
+                runner_type="disposable-host-runner",
+                state="unreported",
+                reason="previous writer may still be active",
+                root_error="exact process identity unavailable",
+            )
+        )
+        await commit_with_event_outbox(session)
+    recovery = await controller.handle_runtime_boundary_command(
+        run_id,
+        await controller.current_position(run_id),
+        "request_runner_recovery",
+        {
+            "execution_id": lease.execution_id,
+            "node_id": lease.node_id,
+            "lease_id": lease.lease_id,
+            "lease_generation": lease.generation,
+            "reason": "runner_died",
+            "error_detail": "previous writer identity unavailable",
+            "max_attempts": 1,
+            "retry_after_recovery": False,
+            "final_tree_sha": tree_sha,
+            "boundary_hash": boundary_manifest_hash(
+                tree_sha, [], cache_authority_hash=lease.cache_authority_hash
+            ),
+            "boundary_entries": [],
+            "cache_authority_hash": lease.cache_authority_hash,
+        },
+        getattr(controller, "_runtime_boundary_capability"),
+    )
+    assert any(event.event_type == "runner_recovery_requested" for event in recovery.events)
+
+    dispatched: list[str] = []
+    driver = _shared_driver(
+        session_factory,
+        repo=repo,
+        agents={"worker": SubmitAgent()},
+        dispatch_order=dispatched,
+        clock=clock,
+        ids=ids,
+    )
+    outcome = await driver.run(run_id)
+
+    assert outcome.completed is False
+    assert dispatched == []
+    events = await _events(session_factory, run_id)
+    assert not any(event.event_type == "agent_died" for event in events), [
+        (event.event_type, event.payload) for event in events[-10:]
+    ]
+    assert sum(event.event_type == "lease_granted" for event in events) == 1
+    assert await _run_status(session_factory, run_id) == RunStatus.STOPPING
 
 
 @pytest.mark.asyncio

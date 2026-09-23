@@ -112,7 +112,7 @@ class SubmissionState(Protocol):
 
     async def stop_runner_after_noncorrectable_rejection(
         self, acknowledgement: SubmissionAcknowledgement
-    ) -> None: ...
+    ) -> RunnerExecutionCloseDelivery | None: ...
 
 
 class GeneralSubmissionRuntime(Protocol):
@@ -135,15 +135,21 @@ class GeneralSubmissionRuntime(Protocol):
     async def staged_close_request(
         self, context: GeneralSubmissionContext
     ) -> RunnerExecutionCloseRequest: ...
+    async def record_close_delivery(
+        self,
+        context: GeneralSubmissionContext,
+        close_request_id: str,
+        state: str,
+        *,
+        transport_session_id: str | None = None,
+        reason: str | None = None,
+    ) -> RunnerExecutionCloseDelivery | None: ...
     async def run_worktree_boundary(
         self, operation: Callable[..., Any], *args: Any, **kwargs: Any
     ) -> Any: ...
     async def handle_command_retry_stale(
         self, run_id: str, observed_position: int, command_name: str, payload: dict[str, Any]
     ) -> Any: ...
-    async def request_runner_recovery(
-        self, context: GeneralSubmissionContext, reason: str, **kwargs: Any
-    ) -> None: ...
     async def load_submission_gate_baseline(
         self, context: GeneralSubmissionContext
     ) -> SubmissionGateBaseline: ...
@@ -319,11 +325,8 @@ class GeneralSubmissionOrchestrator:
                 },
             )
             if any(event.event_type == "file_state_rejected" for event in result.events):
-                await self.runtime.request_runner_recovery(
-                    context, "runner_died", publish_snapshot_ref=False, worktree_lock_held=True
-                )
                 raise CompromisedFileStateError(
-                    "runner file-state boundary rejected; managed recovery requested"
+                    "runner file-state boundary rejected; recovery awaits runner exit"
                 )
             raise ValueError("submit callback rejected: file-state boundary rejected")
         payload: dict[str, object] = {"output_records": submitted}
@@ -543,15 +546,34 @@ class ExecutionSubmissionCoordinator:
                 or not capability.supported
             ):
                 raise ValueError("selected runner does not support staged execution closure")
-            result = close_method(request)
-            if not inspect.isawaitable(result):
-                raise ValueError("runner execution-close adapter is not awaitable")
-            delivery = await cast(Awaitable[RunnerExecutionCloseDelivery], result)
+            existing_delivery = await self.runtime.record_close_delivery(
+                context, request.close_request_id, "delivery_started"
+            )
+            if existing_delivery is not None:
+                delivery = existing_delivery
+            else:
+                try:
+                    result = close_method(request)
+                    if not inspect.isawaitable(result):
+                        raise ValueError("runner execution-close adapter is not awaitable")
+                    delivery = await cast(Awaitable[RunnerExecutionCloseDelivery], result)
+                except Exception as exc:
+                    await self.runtime.record_close_delivery(
+                        context, request.close_request_id, "delivery_failed", reason=str(exc)
+                    )
+                    raise
             if (
                 delivery.execution_id != context.execution_id
                 or delivery.close_request_id != request.close_request_id
             ):
                 raise ValueError("runner close delivery did not match the durable obligation")
+            if existing_delivery is None:
+                await self.runtime.record_close_delivery(
+                    context,
+                    request.close_request_id,
+                    delivery.disposition,
+                    transport_session_id=delivery.transport_session_id,
+                )
             state.close_delivery = delivery
         elif not managed and decision_submission:
             # Legacy workflows retain their existing runner behavior. They do not

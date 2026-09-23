@@ -62,6 +62,7 @@ from orchestrator.runners import (
     RunnerExecutionCloseCapability,
     RunnerExecutionCloseDelivery,
     RunnerExecutionCloseRequest,
+    RunnerRuntimeObservationCapability,
 )
 from orchestrator.runners import RELIABLE_PLAN_REQUIRED_TOOL_NAMES
 from tests.integration.test_graph_runner_e2e import (
@@ -690,6 +691,10 @@ class CorrectingGateAgent:
         return AgentRunnerInfo(
             agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
             name="correcting-gate-agent",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="scripted gate agent writes only during its awaited execute call",
+            ),
         )
 
     async def execute(
@@ -766,6 +771,10 @@ class ContractGateAgent:
         return AgentRunnerInfo(
             agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
             name="contract-gate-agent",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="scripted gate agent writes only during its awaited execute call",
+            ),
         )
 
     async def execute(
@@ -1051,6 +1060,10 @@ class HostileReadOnlySemanticAgent:
         return AgentRunnerInfo(
             agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
             name="hostile-read-only-semantic-agent",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="scripted semantic agent writes only during its awaited execute call",
+            ),
         )
 
     async def execute(

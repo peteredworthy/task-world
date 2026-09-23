@@ -34,6 +34,10 @@ from orchestrator.runners.types import (
     ExecutionResult,
     GradeCallback,
     LogLineCallback,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
+    RunnerRuntimeObservationCapability,
     SubmitCallback,
 )
 from orchestrator.state.factory import create_run_from_routine
@@ -92,10 +96,38 @@ class OutputAgent:
     def __init__(self, lines: list[str], grade: str | None = None) -> None:
         self._lines = lines
         self._grade = grade
+        self.close_request_id: str | None = None
 
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CLI_SUBPROCESS, name="output")
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+            name="output",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="scripted in-process runner is awaited by the executor",
+            ),
+        )
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        self.close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"output:{request.execution_id}",
+            disposition="stop_sent",
+        )
 
     async def execute(
         self,
@@ -112,7 +144,11 @@ class OutputAgent:
         if self._grade is not None and on_grade is not None:
             await on_grade("req-1", self._grade, None)
         await on_submit()
-        return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause="terminal_answer_completed",
+            completion_close_request_id=self.close_request_id,
+        )
 
     async def cancel(self) -> None:
         return None
@@ -141,10 +177,41 @@ class ClarificationAgent(OutputAgent):
         assert "Which audience should see the task detail?" in context.prompt
         assert "Only workspace members" in context.prompt
         await on_submit()
-        return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause="terminal_answer_completed",
+            completion_close_request_id=self.close_request_id,
+        )
 
     async def request_terminal_answer_completion(self) -> None:
         return None
+
+
+class DelayedClarificationAgent(ClarificationAgent):
+    def __init__(self) -> None:
+        super().__init__()
+        self.callback_returned = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        del on_checklist_update, on_submit, on_output, on_grade, on_agent_metadata, on_escalation
+        assert context.clarification_callback is not None
+        await context.clarification_callback("Which audience should see the task detail?")
+        self.callback_returned.set()
+        await self.release.wait()
+        (Path(context.working_dir) / "late-clarification-write.txt").write_text(
+            "writer remained active after callback\n"
+        )
+        return ExecutionResult(success=True)
 
 
 @pytest.fixture
@@ -428,6 +495,42 @@ async def test_graph_clarification_creates_pending_action_and_resumed_prompt_dec
         and event.payload.get("trigger") == "clarification_resume_scheduled"
     )
     assert clarification_rearm.payload["attempt_number"] == 1
+
+
+@pytest.mark.asyncio
+async def test_clarification_recovery_waits_for_in_process_writer_exit(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = file_db
+    repo = tmp_path / "repo-delayed-clarification"
+    _init_repo(repo)
+    run_id = "graph-delayed-clarification"
+    await _create_run(sessions, _routine(), run_id=run_id, repo=repo)
+    worker = DelayedClarificationAgent()
+    driver = _driver(
+        sessions,
+        repo=repo,
+        agents={"worker": worker, "verifier": OutputAgent([], grade="A")},
+        on_agent_output=None,
+    )
+
+    drive = asyncio.create_task(driver.run(run_id))
+    try:
+        await asyncio.wait_for(worker.callback_returned.wait(), timeout=10)
+        async with sessions() as session:
+            events = await GraphEventStore(session).read_run(run_id)
+        assert not any(event.event_type == "runner_recovery_requested" for event in events)
+        assert not (repo / "late-clarification-write.txt").exists()
+    finally:
+        worker.release.set()
+    await asyncio.wait_for(drive, timeout=20)
+    assert (repo / "late-clarification-write.txt").read_text() == (
+        "writer remained active after callback\n"
+    )
+    async with sessions() as session:
+        events = await GraphEventStore(session).read_run(run_id)
+    assert any(event.event_type == "runner_recovery_requested" for event in events)
 
 
 @pytest.mark.asyncio

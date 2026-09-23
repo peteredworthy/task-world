@@ -63,6 +63,7 @@ from orchestrator.runners.types import (
     RunnerExecutionCloseCapability,
     RunnerExecutionCloseDelivery,
     RunnerExecutionCloseRequest,
+    RunnerRuntimeObservationCapability,
     SubmitCallback,
 )
 
@@ -101,7 +102,14 @@ class AgentFactory:
 class SubmitAgent:
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CLI_SUBPROCESS, name="submit")
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+            name="submit",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="scripted in-process runner is awaited by the executor",
+            ),
+        )
 
     async def execute(
         self,

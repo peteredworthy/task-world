@@ -70,6 +70,7 @@ from orchestrator.runners import (
     RunnerExecutionCloseCapability,
     RunnerExecutionCloseDelivery,
     RunnerExecutionCloseRequest,
+    RunnerRuntimeObservationCapability,
     AgentMetadataCallback,
     ChecklistUpdateCallback,
     EscalationCallback,
@@ -1979,6 +1980,10 @@ class _DecisionRunner:
         return AgentRunnerInfo(
             agent_runner_type=self._runner_type,
             name="decision-product-runner",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="disposable scripted runner executes within the test process",
+            ),
         )
 
     async def execute(
@@ -2254,6 +2259,10 @@ class _PlanVerifierRunner:
         return AgentRunnerInfo(
             agent_runner_type=self._runner_type,
             name="decision-plan-verifier",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="scripted verifier writes only during its awaited execute call",
+            ),
         )
 
     async def execute(
@@ -2366,6 +2375,10 @@ class _LegacyWorkerRunner:
         return AgentRunnerInfo(
             agent_runner_type=AgentRunnerType.CODEX_SERVER,
             name="runtime-check-worker",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="scripted worker writes only during its awaited execute call",
+            ),
         )
 
     async def execute(
@@ -2459,6 +2472,10 @@ class _WorkResultRunner:
         return AgentRunnerInfo(
             agent_runner_type=self._runner_type,
             name="work-result-runner",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="disposable scripted runner executes within the test process",
+            ),
         )
 
     async def execute(

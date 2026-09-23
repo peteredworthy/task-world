@@ -367,6 +367,10 @@ EVENT_PAYLOAD_SPECS: MappingProxyType[str, EventPayloadSpec] = MappingProxyType(
             "runner_execution_budget_exhausted",
             "execution_id node_id lease_id lease_generation deadline_at",
         ),
+        "runner_close_requested": _same(
+            "runner_close_requested",
+            "execution_id node_id lease_id lease_generation close_request_id close_timeout_seconds",
+        ),
         "runner_submission_staged": _spec(
             "runner_submission_staged",
             projection="execution_id node_id lease_id lease_generation idempotency_key payload payload_ref payload_hash payload_size_bytes close_request_id close_timeout_seconds staged_snapshot_id staged_snapshot_ref staged_commit_sha staged_tree_sha boundary_hash boundary_entries base_snapshot_id observed_graph_position is_mutating complete_node new_state owns_file_state_snapshot cache_authority_hash cache_roots cache_status_evidence validation_witness disposition",

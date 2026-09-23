@@ -15,7 +15,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any, Literal, Protocol, cast
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text as sql_text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pydantic import ValidationError
@@ -141,6 +141,7 @@ from orchestrator.graph_runtime.errors import (
     CacheScanBudgetExceededError,
     CompromisedFileStateError,
     InvalidExecutionContractError,
+    ProcessQuiescenceError,
     RunnerProcessMissingError,
     RecoveryRestoreError,
     StaleProjectionError,
@@ -160,7 +161,12 @@ from orchestrator.graph_runtime.gatekeeper import (
     policy_with_pattern_library,
 )
 from orchestrator.graph_runtime.graph_mcp_registry import GraphMcpExecutionRegistry
-from orchestrator.graph_runtime.outbox import OutboxDispatcher, OutboxItem, SideEffectExecutor
+from orchestrator.graph_runtime.outbox import (
+    OutboxDeliveryDeferred,
+    OutboxDispatcher,
+    OutboxItem,
+    SideEffectExecutor,
+)
 from orchestrator.graph_runtime.process_ownership import (
     ExecutionCancellation,
     GraphProcessRegistry,
@@ -172,6 +178,7 @@ from orchestrator.graph_runtime.process_ownership import (
     observe_runner_process,
     read_runner_process_identity,
     runner_process_identity_is_alive,
+    quiesce_observed_runner_process,
 )
 from orchestrator.graph_runtime.snapshot_publication import SnapshotPublicationEffect
 from orchestrator.graph_runtime.snapshot_cleanup import SnapshotCleanupEffect
@@ -1212,6 +1219,7 @@ class _AgentExecutionSession:
     close_delivery: RunnerExecutionCloseDelivery | None = None
     planner_rejection_limit_exhausted: bool = False
     clarification_requested: asyncio.Event = field(default_factory=asyncio.Event)
+    file_state_rejected: bool = False
     graph_mcp_token: str | None = None
     graph_mcp_registry: GraphMcpExecutionRegistry | None = None
     _direct_submission_sequence: int = 0
@@ -1837,7 +1845,7 @@ class _GeneralSubmissionRuntimeAdapter:
         read_projection: Callable[[str], Awaitable[GraphProjection]],
         run_worktree_boundary: Callable[..., Awaitable[Any]],
         handle_command_retry_stale: Callable[..., Awaitable[Any]],
-        request_runner_recovery: Callable[..., Awaitable[None]],
+        record_close_delivery: Callable[..., Awaitable[RunnerExecutionCloseDelivery | None]],
         load_submission_gate_baseline: Callable[
             [GraphDispatchContext], Awaitable[SubmissionGateBaseline]
         ],
@@ -1860,7 +1868,7 @@ class _GeneralSubmissionRuntimeAdapter:
         self._projection_reader = read_projection
         self._worktree_boundary = run_worktree_boundary
         self._command_handler = handle_command_retry_stale
-        self._recovery_requester = request_runner_recovery
+        self._close_delivery_recorder = record_close_delivery
         self._gate_baseline_loader = load_submission_gate_baseline
         self._gate_failure_persister = persist_submission_gate_failure
         self._gate_audit_persister = persist_submission_gate_audit
@@ -1934,6 +1942,23 @@ class _GeneralSubmissionRuntimeAdapter:
             ),
         )
 
+    async def record_close_delivery(
+        self,
+        context: GeneralSubmissionContext,
+        close_request_id: str,
+        state: str,
+        *,
+        transport_session_id: str | None = None,
+        reason: str | None = None,
+    ) -> RunnerExecutionCloseDelivery | None:
+        return await self._close_delivery_recorder(
+            self._dispatch_context(context),
+            close_request_id,
+            state,
+            transport_session_id=transport_session_id,
+            reason=reason,
+        )
+
     async def run_worktree_boundary(
         self, operation: Callable[..., Any], *args: Any, **kwargs: Any
     ) -> Any:
@@ -1943,11 +1968,6 @@ class _GeneralSubmissionRuntimeAdapter:
         self, run_id: str, observed_position: int, command_name: str, payload: dict[str, Any]
     ) -> Any:
         return await self._command_handler(run_id, observed_position, command_name, payload)
-
-    async def request_runner_recovery(
-        self, context: GeneralSubmissionContext, reason: str, **kwargs: Any
-    ) -> None:
-        await self._recovery_requester(self._dispatch_context(context), reason, **kwargs)
 
     async def load_submission_gate_baseline(
         self, context: GeneralSubmissionContext
@@ -2072,6 +2092,7 @@ class _CompletionRuntimeAdapter:
         worktree_execution_lock: asyncio.Lock,
         read_projection: Callable[[str], Awaitable[GraphProjection]],
         current_position: Callable[[str], Awaitable[int]],
+        ensure_previous_writer_gone: Callable[[str, str], Awaitable[None]],
         handle_command_retry_stale: Callable[..., Awaitable[GraphCommandResult]],
         file_state_baselines: Mapping[str, WorktreeFileStateBaseline],
         run_worktree_boundary: Callable[..., Awaitable[Any]],
@@ -2083,6 +2104,7 @@ class _CompletionRuntimeAdapter:
         self._lock = worktree_execution_lock
         self._read_projection = read_projection
         self._read_current_position = current_position
+        self._ensure_previous_writer_gone = ensure_previous_writer_gone
         self._handle_command = handle_command_retry_stale
         self._file_state_baselines = file_state_baselines
         self._run_boundary = run_worktree_boundary
@@ -2098,6 +2120,9 @@ class _CompletionRuntimeAdapter:
 
     async def current_position(self, run_id: str) -> int:
         return await self._read_current_position(run_id)
+
+    async def ensure_previous_writer_gone(self, run_id: str, execution_id: str) -> None:
+        await self._ensure_previous_writer_gone(run_id, execution_id)
 
     async def handle_command_retry_stale(
         self,
@@ -2252,7 +2277,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             read_projection=self._controller.read_projection,
             run_worktree_boundary=self._run_worktree_boundary,
             handle_command_retry_stale=self._handle_command_retry_stale,
-            request_runner_recovery=self._completion.request_runner_recovery,
+            record_close_delivery=self._record_close_delivery,
             load_submission_gate_baseline=self._load_submission_gate_baseline,
             persist_submission_gate_failure=self._persist_submission_gate_failure,
             persist_submission_gate_audit=self._persist_submission_gate_audit,
@@ -2299,6 +2324,8 @@ class GraphDispatchExecutor(SideEffectExecutor):
         self._worktree_path = str(worktree_path)
         self._artifact_store = artifact_store
         self._running = running_executions if running_executions is not None else {}
+        self._active_runner_calls: set[str] = set()
+        self._recovery_cleanup_tasks: dict[str, asyncio.Task[None]] = {}
         self._process_registry = process_registry
         self._process_owner = (
             process_registry if isinstance(process_registry, RunnerProcessOwner) else None
@@ -2346,6 +2373,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             run_worktree_boundary=self._run_worktree_boundary,
             current_position=self._current_position,
             handle_command_retry_stale=self._handle_command_retry_stale,
+            quiesce_previous_writer=self._ensure_previous_writer_gone,
             restorer=runner_recovery_restorer,
         )
         self._completion = GraphCompletionCoordinator(
@@ -2353,6 +2381,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 worktree_execution_lock=self._worktree_execution_lock,
                 read_projection=self._controller.read_projection,
                 current_position=self._current_position,
+                ensure_previous_writer_gone=self._ensure_previous_writer_gone,
                 handle_command_retry_stale=self._handle_command_retry_stale,
                 file_state_baselines=self._file_state_baselines,
                 run_worktree_boundary=self._run_worktree_boundary,
@@ -2418,8 +2447,114 @@ class GraphDispatchExecutor(SideEffectExecutor):
         async with self._worktree_execution_lock:
             return await run_and_drain_cancellation()
 
+    async def _dispatch_runner_close(self, item: OutboxItem) -> None:
+        """Settle a staged close obligation without sending an ambiguous stop twice."""
+        execution_id = item.payload.get("execution_id")
+        close_request_id = item.payload.get("close_request_id")
+        if not isinstance(execution_id, str) or not isinstance(close_request_id, str):
+            raise ValueError("runner_close effect lacks exact execution identity")
+        projection = await self._controller.read_projection(item.run_id)
+        attempt = execution_attempts_view(projection).get(execution_id)
+        if attempt is None or attempt.close_request_id != close_request_id:
+            raise ValueError("runner_close effect does not match a staged attempt")
+        local_task = self._running.get(execution_id)
+        if local_task is not None and not local_task.done():
+            # The managed callback owns exact delivery while its runner is
+            # active. Waiting here would hold the driver's outbox tick behind
+            # that runner's worktree lock.
+            raise OutboxDeliveryDeferred
+        if self._process_registry is not None and self._process_registry.is_running(execution_id):
+            # A replacement executor has no entry in ``_running``. The shared
+            # registry can still own an in-process writer from the old runtime.
+            await self._ensure_previous_writer_gone(item.run_id, execution_id)
+        if attempt.state in {"recovered", "finalized"}:
+            return
+        async with self._session_factory() as session:
+            observation = await self._latest_close_delivery(session, item.run_id, close_request_id)
+        if observation is not None and observation.state in {
+            "stop_sent",
+            "already_completed",
+        }:
+            return
+        if attempt.state == "recovery_requested":
+            return
+        context = await self._reattached_execution_context(item.run_id, attempt)
+        await self._ensure_previous_writer_gone(item.run_id, execution_id)
+        await self._completion.request_runner_recovery(
+            context,
+            "runner_died",
+            error_detail=(
+                "runner close delivery was ambiguous"
+                if observation is not None
+                else "runner close owner unavailable after durable staging"
+            ),
+        )
+
+    async def _ensure_previous_writer_gone(self, run_id: str, execution_id: str) -> None:
+        """Join the local owner, then inspect durable identity before transfer."""
+        from orchestrator.workflow import GraphRunnerRuntimeObserved
+
+        local_task = self._running.get(execution_id)
+        current_task = asyncio.current_task()
+        is_owner_cleanup = self._recovery_cleanup_tasks.get(execution_id) is current_task
+        if (
+            local_task is not None
+            and not local_task.done()
+            and local_task is not current_task
+            and not is_owner_cleanup
+        ):
+            raise ProcessQuiescenceError(f"execution {execution_id} is active in this runtime")
+        if execution_id in self._active_runner_calls:
+            raise ProcessQuiescenceError(f"execution {execution_id} runner has not unwound")
+        if self._process_registry is not None:
+            await self._process_registry.quiesce_execution(execution_id)
+
+        async with self._session_factory() as session:
+            row = (
+                await session.scalars(
+                    select(EventV2Model)
+                    .where(
+                        EventV2Model.aggregate_id == run_id,
+                        EventV2Model.event_type == "graph_runner_runtime_observed",
+                        func.json_extract(EventV2Model.payload, "$.execution_id") == execution_id,
+                    )
+                    .order_by(EventV2Model.position.desc())
+                    .limit(1)
+                )
+            ).first()
+        if row is None:
+            raise ProcessQuiescenceError(
+                f"execution {execution_id} has no durable runner runtime observation"
+            )
+        observation = GraphRunnerRuntimeObserved.model_validate(json.loads(row.payload))
+        if observation.state == "non_process_owning":
+            return
+        if (
+            observation.pid is None
+            or observation.process_create_time is None
+            or observation.command_sha256 is None
+        ):
+            raise ProcessQuiescenceError(
+                f"execution {execution_id} has no inspectable persisted process identity"
+            )
+        await quiesce_observed_runner_process(
+            RunnerProcessIdentity(
+                pid=observation.pid,
+                create_time=observation.process_create_time,
+                command_sha256=observation.command_sha256,
+            )
+        )
+
     async def dispatch(self, item: OutboxItem) -> None:
+        if item.kind == "runner_close":
+            await self._dispatch_runner_close(item)
+            return
         if item.kind == "snapshot_publish":
+            execution_id = item.payload.get("execution_id")
+            if isinstance(execution_id, str):
+                local_task = self._running.get(execution_id)
+                if local_task is not None and not local_task.done():
+                    raise OutboxDeliveryDeferred
             async with self._worktree_execution_lock:
                 await self._dispatch_snapshot_publish(item, worktree_lock_held=True)
             return
@@ -2648,11 +2783,20 @@ class GraphDispatchExecutor(SideEffectExecutor):
         # first; pre-restart owners exist only in the injected process registry
         # and still take the locked quiescence/recovery path below.
         for attempt in attempts:
-            if attempt.state in {"finalized", "recovered", "recovery_requested"}:
+            if attempt.state in {"finalized", "recovered"}:
                 handled.add(attempt.execution_id)
                 continue
             local_task = self._running.get(attempt.execution_id)
             if local_task is not None and not local_task.done():
+                handled.add(attempt.execution_id)
+                continue
+            if attempt.state == "recovery_requested":
+                # A recovery request is durable even when its outbox delivery
+                # failed.  Do not declare its lease reconciled and let the
+                # driver schedule until the previous writer is proven gone.
+                # This inspection precedes the worktree lock: a shared local
+                # owner may still need that lock while unwinding cancellation.
+                await self._ensure_previous_writer_gone(run_id, attempt.execution_id)
                 handled.add(attempt.execution_id)
         attempts_requiring_recovery = tuple(
             attempt for attempt in attempts if attempt.execution_id not in handled
@@ -2664,6 +2808,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 if attempt.state == "completion_witnessed":
                     context = await self._reattached_execution_context(run_id, attempt)
                     try:
+                        await self._ensure_previous_writer_gone(run_id, attempt.execution_id)
                         await self._completion.finalize_runner_execution(
                             context, worktree_lock_held=True
                         )
@@ -2700,6 +2845,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     ):
                         handled.add(attempt.execution_id)
                         continue
+                await self._ensure_previous_writer_gone(run_id, attempt.execution_id)
                 lease = leases_view(projection).get(attempt.lease_id)
                 node_kind = node_kinds_view(projection).get(attempt.node_id, "worker")
                 node_role = node_roles_view(projection).get(attempt.node_id, "")
@@ -3074,9 +3220,13 @@ class GraphDispatchExecutor(SideEffectExecutor):
             async def submit_handler(
                 submit_args: dict[str, Any] | SubmissionInvocation | None = None,
             ) -> SubmissionAcknowledgement:
-                return await execution_submission_coordinator.submit(
-                    context, session, runner, submit_args, managed=managed
-                )
+                try:
+                    return await execution_submission_coordinator.submit(
+                        context, session, runner, submit_args, managed=managed
+                    )
+                except CompromisedFileStateError:
+                    session.file_state_rejected = True
+                    raise
 
             session.submit_handler = submit_handler
 
@@ -3126,20 +3276,46 @@ class GraphDispatchExecutor(SideEffectExecutor):
 
             try:
                 started = self._monotonic()
-                result = await self._execute_runner_for_agent_dispatch(
-                    context,
-                    runner,
-                    execution_context,
-                    session.on_checklist_update,
-                    session.on_submit,
-                    on_output=session.on_output,
-                    on_grade=session.on_grade if is_verifier else None,
-                    managed=managed,
-                    clarification_requested=session.clarification_requested,
-                    cancellation=cancellation,
-                )
+                if cancellation is not None:
+                    cancellation.runner_call_active = True
+                self._active_runner_calls.add(context.execution_id)
+                try:
+                    result = await self._execute_runner_for_agent_dispatch(
+                        context,
+                        runner,
+                        execution_context,
+                        session.on_checklist_update,
+                        session.on_submit,
+                        on_output=session.on_output,
+                        on_grade=session.on_grade if is_verifier else None,
+                        managed=managed,
+                        clarification_requested=session.clarification_requested,
+                        cancellation=cancellation,
+                    )
+                finally:
+                    self._active_runner_calls.discard(context.execution_id)
+                    if cancellation is not None:
+                        cancellation.runner_call_active = False
             finally:
                 session.close()
+            if session.file_state_rejected:
+                await self._completion.request_runner_recovery(
+                    context,
+                    "runner_died",
+                    error_detail="runner file-state boundary rejected",
+                    publish_snapshot_ref=False,
+                    worktree_lock_held=True,
+                )
+                return
+            if session.clarification_requested.is_set():
+                await self._completion.request_runner_recovery(
+                    context,
+                    "cancelled",
+                    error_detail="awaiting_user_input",
+                    retry_after_recovery=True,
+                    worktree_lock_held=True,
+                )
+                return
             if result is None:
                 return
             await self._handle_agent_result(
@@ -3171,7 +3347,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     retry_after_recovery = (
                         cancellation.retry_after_recovery if cancellation is not None else False
                     ) or await self._run_is_stopping_for_pause(context.run_id)
-                await asyncio.shield(
+                cleanup_task = asyncio.create_task(
                     self._completion.request_runner_recovery(
                         context,
                         reason,
@@ -3184,6 +3360,23 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         worktree_lock_held=True,
                     )
                 )
+                self._recovery_cleanup_tasks[context.execution_id] = cleanup_task
+                if cancellation is not None:
+                    cancellation.recovery_cleanup_task = cleanup_task
+                try:
+                    # The runner call has unwound. Keep its owner alive until
+                    # this exact delegated cleanup finishes, even if another
+                    # cancellation reaches the owner during recovery capture.
+                    while not cleanup_task.done():
+                        try:
+                            await asyncio.shield(cleanup_task)
+                        except asyncio.CancelledError:
+                            continue
+                    cleanup_task.result()
+                finally:
+                    if cancellation is not None:
+                        cancellation.recovery_cleanup_task = None
+                    self._recovery_cleanup_tasks.pop(context.execution_id, None)
             if session.planner_rejection_limit_exhausted:
                 # This is an executor-owned stop after a terminal budget
                 # decision. The durable recovery above owns the outcome; do
@@ -3269,13 +3462,15 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         context.execution_id,
                     )
                 logger.info("managed graph runner failed before finalization: %s", exc)
-                if not isinstance(exc, CompromisedFileStateError):
-                    await self._completion.request_runner_recovery(
-                        context,
-                        _recovery_reason_for_finalization_error(exc),
-                        error_detail=str(exc),
-                        worktree_lock_held=True,
-                    )
+                await self._completion.request_runner_recovery(
+                    context,
+                    "runner_died"
+                    if session.file_state_rejected
+                    else _recovery_reason_for_finalization_error(exc),
+                    error_detail=str(exc),
+                    publish_snapshot_ref=not session.file_state_rejected,
+                    worktree_lock_held=True,
+                )
             else:
                 await self._agent_died(context, str(exc))
 
@@ -3666,13 +3861,6 @@ class GraphDispatchExecutor(SideEffectExecutor):
             lease_generation=context.lease_generation,
             operation="clarification",
             mutation=persist_clarification,
-        )
-        await self._completion.request_runner_recovery(
-            context,
-            "cancelled",
-            error_detail="awaiting_user_input",
-            retry_after_recovery=True,
-            worktree_lock_held=True,
         )
         close_phase = getattr(runner, "request_terminal_answer_completion", None)
         if callable(close_phase):
@@ -4116,6 +4304,87 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     if process_state is RunnerProcessState.GONE:
                         cancellation.runner_process_identity = None
                         cancellation.process_identity_required = False
+
+    async def _latest_close_delivery(
+        self,
+        session: AsyncSession,
+        run_id: str,
+        close_request_id: str,
+    ) -> Any | None:
+        from orchestrator.workflow import GraphRunnerCloseDeliveryObserved
+
+        row = (
+            await session.scalars(
+                select(EventV2Model)
+                .where(
+                    EventV2Model.aggregate_id == run_id,
+                    EventV2Model.event_type == "graph_runner_close_delivery_observed",
+                    func.json_extract(EventV2Model.payload, "$.close_request_id")
+                    == close_request_id,
+                )
+                .order_by(EventV2Model.position.desc())
+                .limit(1)
+            )
+        ).first()
+        return (
+            GraphRunnerCloseDeliveryObserved.model_validate(json.loads(row.payload))
+            if row is not None
+            else None
+        )
+
+    async def _record_close_delivery(
+        self,
+        context: GraphDispatchContext,
+        close_request_id: str,
+        state: str,
+        *,
+        transport_session_id: str | None = None,
+        reason: str | None = None,
+    ) -> RunnerExecutionCloseDelivery | None:
+        """Commit an exact delivery boundary before sending an unrepeatable stop."""
+        from orchestrator.db import commit_with_event_outbox, create_wired_event_store_v2
+        from orchestrator.workflow import GraphRunnerCloseDeliveryObserved
+
+        async with self._session_factory() as session:
+            await session.execute(sql_text("BEGIN IMMEDIATE"))
+            previous = await self._latest_close_delivery(session, context.run_id, close_request_id)
+            if state == "delivery_started" and previous is not None:
+                await session.rollback()
+                if previous.state in {"stop_sent", "already_completed"}:
+                    if previous.transport_session_id is None:
+                        raise ValueError("close delivery observation lacks transport identity")
+                    return RunnerExecutionCloseDelivery(
+                        execution_id=context.execution_id,
+                        close_request_id=close_request_id,
+                        transport_session_id=previous.transport_session_id,
+                        disposition=previous.state,
+                    )
+                raise ValueError("runner close delivery is ambiguous; recovery is required")
+            if state != "delivery_started" and (
+                previous is None or previous.state != "delivery_started"
+            ):
+                await session.rollback()
+                raise ValueError("runner close delivery has no durable start observation")
+            event = GraphRunnerCloseDeliveryObserved(
+                timestamp=self._utcnow(),
+                run_id=context.run_id,
+                execution_id=context.execution_id,
+                close_request_id=close_request_id,
+                state=cast(
+                    Literal[
+                        "delivery_started",
+                        "stop_sent",
+                        "already_completed",
+                        "delivery_failed",
+                    ],
+                    state,
+                ),
+                transport_session_id=transport_session_id,
+                reason=reason[:1_000] if reason else None,
+            )
+            await create_wired_event_store_v2(session).append(event)
+            await commit_with_event_outbox(session)
+        return None
 
     async def _record_runner_runtime_observation(
         self,

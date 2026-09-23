@@ -610,6 +610,26 @@ are required effects (dispatch, publication, cleanup, recovery, and validation
 environment work); token/output telemetry is not a graph-outbox obligation and
 cannot indefinitely hold terminal completion.
 
+A managed staged submission emits `runner_submission_staged` followed by the
+typed `runner_close_requested` event. Each canonical event owns one required
+outbox effect: staged `snapshot_publish` and exact `runner_close`, respectively.
+The close row is inserted first and uses its canonical event ID; existing
+databases keep their unique `graph_outbox.event_id` index without schema
+changes. Snapshot delivery waits while the exact close effect remains pending,
+in backoff, or failed. The callback records a trusted
+`graph_runner_close_delivery_observed` event before invoking the runner's stop
+transport and records its acknowledged delivery separately. A restart never
+resends a close whose first delivery began without a trustworthy acknowledgement;
+it recovers the unwitnessed attempt. Outbox close and snapshot work defer while
+the local runner owns the worktree, so neither effect waits on the runner's
+worktree lock before the stop request can be delivered. Recovery and witnessed
+finalization inspect the latest persisted exact child-process identity and
+prove that writer gone before capturing or restoring the worktree. A declared
+host process without inspectable identity, including a missing observation,
+blocks recovery. OpenHands local retains and joins its thread-backed
+conversation worker after pause before
+releasing runner ownership.
+
 Graceful server shutdown uses that same full fence rather than cancelling only
 the outer driver task. It binds `server_shutdown` recovery semantics before
 cancellation, awaits every runner-owned execution, drains the safe recovery and

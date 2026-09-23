@@ -62,6 +62,7 @@ class RunnerRecoveryEffect:
         handle_command_retry_stale: Callable[
             [str, int, str, dict[str, object]], Awaitable[GraphCommandResult]
         ],
+        quiesce_previous_writer: Callable[[str, str], Awaitable[None]],
         restorer: RunnerRecoveryRestorer = restore_paths,
     ) -> None:
         self._worktree_path = str(worktree_path)
@@ -70,6 +71,7 @@ class RunnerRecoveryEffect:
         self._run_worktree_boundary = run_worktree_boundary
         self._current_position = current_position
         self._handle_command_retry_stale = handle_command_retry_stale
+        self._quiesce_previous_writer = quiesce_previous_writer
         self._restorer = restorer
 
     async def dispatch(self, item: OutboxItem, *, worktree_lock_held: bool = False) -> None:
@@ -93,6 +95,7 @@ class RunnerRecoveryEffect:
             return
         if attempt.state != "recovery_requested":
             raise RecoveryEventError(f"runner recovery {recovery_id} is not pending")
+        await self._quiesce_previous_writer(item.run_id, request_execution_id)
         try:
             payload_fields = RunnerRecoveryRequestedPayload.model_fields
             payload = RunnerRecoveryRequestedPayload.model_validate(
