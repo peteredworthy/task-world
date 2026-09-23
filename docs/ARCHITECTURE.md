@@ -562,17 +562,18 @@ async task alive cannot reset the budget. An owned driver with a staged,
 unwitnessed execution past its durable staging deadline, an expired active
 execution lease, or a canonically observed missing runner process is quiesced
 and re-armed; exhaustion enqueues an ordinary pause signal. Every runner declares
-its runtime-observation capability. CLI and production Codex runners promise a
-host-process identity and must report their child PID through the public metadata
-callback before a bounded deadline; invalid, absent, never-started, and missing
-metadata fail closed. OpenHands local is explicitly non-process-owning, injected
-Codex transports and OpenHands Docker explicitly report unsupported identity
-semantics, and no runner silently bypasses observation. The graph executor records
-runner type, a bounded reason, and reuse-safe PID/create-time/command-hash facts as
-canonical `graph_runner_runtime_observed` events. Lease renewal is allowed only
-while that exact identity remains alive. On liveness transfer, the shared process
-registry invokes the exact runner's cancellation boundary before replacing the
-driver. `graph_runtime_supervision` is the disposable observation cache used to
+its runtime-observation capability. CLI and Codex report exact host-process PID
+metadata. Their managed executions monitor that identity and join the runner;
+normal completion requires the exact reported process to have exited before a
+durable exit observation permits witness and finalization. OpenHands local joins
+its in-process conversation worker. OpenHands Docker remains unsupported for
+managed graph execution because it does not report an owned runtime boundary.
+Missing or uninspectable owned resources retain the workspace fence. A child
+that detached before observation is outside this runner-owned resource contract;
+PID and descendant scans do not prove its absence. On liveness transfer, the
+shared process registry invokes the exact
+runner's cancellation boundary before replacing the driver.
+`graph_runtime_supervision` is the disposable observation cache used to
 avoid unbounded event scans.
 
 Manual graph pause and cancel use a per-run quiescence fence. Once the workflow
@@ -623,12 +624,14 @@ resends a close whose first delivery began without a trustworthy acknowledgement
 it recovers the unwitnessed attempt. Outbox close and snapshot work defer while
 the local runner owns the worktree, so neither effect waits on the runner's
 worktree lock before the stop request can be delivered. Recovery and witnessed
-finalization inspect the latest persisted exact child-process identity and
-prove that writer gone before capturing or restoring the worktree. A declared
-host process without inspectable identity, including a missing observation,
-blocks recovery. OpenHands local retains and joins its thread-backed
-conversation worker after pause before
-releasing runner ownership.
+finalization require the runner's owned process or task to have exited before
+capturing or restoring the worktree. A host runner reports its exact process
+identity; successful `runner.execute` return records exit only after that
+identity is gone. Recovery drains observed owned resources and joins the local
+runner task, then persists `process_tree_quiesced` before workspace transfer.
+Missing metadata, an uninspectable process, or an active owner keeps the fence.
+Detached children that escaped observation are outside this contract and are
+not certified by the exit or quiescence event.
 
 Graceful server shutdown uses that same full fence rather than cancelling only
 the outer driver task. It binds `server_shutdown` recovery semantics before

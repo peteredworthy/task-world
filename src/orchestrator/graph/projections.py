@@ -2331,7 +2331,10 @@ def _legacy_recovery_completion_disposition(existing: object) -> str:
         return "restored_artifact_missing"
     if recovery_reason == "staged_artifact_corrupt":
         return "restored_artifact_corrupt"
-    if getattr(existing, "runner_return_kind", None) == "successful_return":
+    if getattr(existing, "runner_return_kind", None) in {
+        "successful_return",
+        "terminal_answer_completed",
+    }:
         return "restored_boundary_mismatch"
     return "restored_unwitnessed"
 

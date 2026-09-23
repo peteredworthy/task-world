@@ -4,10 +4,10 @@ import asyncio
 import json
 import shutil
 import subprocess
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, cast
+from typing import cast
 
 import pytest
 from sqlalchemy import select
@@ -49,7 +49,7 @@ from orchestrator.graph_runtime import (
     reconcile_runtime,
     seed_run,
 )
-from orchestrator.runners import AgentRunner, SubmissionAcknowledgement
+from orchestrator.runners import AgentRunner, SubmissionAcknowledgement, SubmissionInvocation
 from orchestrator.runners.errors import AgentNotAvailableError
 from orchestrator.runners.types import (
     AgentMetadataCallback,
@@ -99,17 +99,58 @@ class AgentFactory:
         return self._agents[context.node_kind]
 
 
-class SubmitAgent:
+def _scripted_runner_info(name: str) -> AgentRunnerInfo:
+    """Describe the real in-process ownership used by these scripted adapters."""
+    return AgentRunnerInfo(
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+        name=name,
+        runtime_observation=RunnerRuntimeObservationCapability(
+            mode="non_process_owning",
+            reason="scripted runner executes in-process and is awaited by the executor",
+        ),
+    )
+
+
+class ScriptedCloseSupport:
+    """A real, exact-ID close receiver for the in-process scripted adapters."""
+
+    def __init__(self) -> None:
+        self._active_execution_id: str | None = None
+        self._close_request_id: str | None = None
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    def _bind_execution(self, context: ExecutionContext) -> None:
+        self._active_execution_id = context.execution_id
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        if request.execution_id != self._active_execution_id:
+            raise ValueError("close request does not match the active scripted execution")
+        self._close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"scripted-turn:{request.execution_id}",
+            disposition="stop_sent",
+        )
+
+
+class SubmitAgent(ScriptedCloseSupport):
+    def __init__(self) -> None:
+        super().__init__()
+
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(
-            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
-            name="submit",
-            runtime_observation=RunnerRuntimeObservationCapability(
-                mode="non_process_owning",
-                reason="scripted in-process runner is awaited by the executor",
-            ),
-        )
+        return _scripted_runner_info("submit")
 
     async def execute(
         self,
@@ -121,8 +162,15 @@ class SubmitAgent:
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._bind_execution(context)
         await on_submit()
-        return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
 
     async def cancel(self) -> None:
         return None
@@ -221,12 +269,11 @@ class ExpiredReceiptRetryAgent(ClosingSubmitAgent):
 
 
 class ConcurrentReceiptRetryAgent(ClosingSubmitAgent):
-    """Issue two identical callbacks before either first receipt read returns."""
+    """Retry one durable receipt concurrently after staging has committed."""
 
     def __init__(self) -> None:
         super().__init__()
         self.second_read_started = asyncio.Event()
-        self.first_completed = asyncio.Event()
         self.close_calls = 0
         self.receipts: list[SubmissionAcknowledgement] = []
 
@@ -248,43 +295,23 @@ class ConcurrentReceiptRetryAgent(ClosingSubmitAgent):
     ) -> ExecutionResult:
         del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
         self.execution_id = context.execution_id
-        first_task = asyncio.create_task(on_submit())
-        second_task = asyncio.create_task(on_submit())
-        try:
-            first = await first_task
-            assert first is not None
-            self.receipts.append(first)
-        finally:
-            self.first_completed.set()
-        second = await second_task
-        assert second is not None
-        self.receipts.append(second)
+        invocation = SubmissionInvocation(
+            execution_id=context.execution_id,
+            answer_attempt_id=f"attempt:{context.execution_id}",
+            transport_channel="scripted_runner",
+            transport_session_id=f"session:{context.execution_id}",
+            transport_request_id=f"request:{context.execution_id}",
+            arguments=None,
+        )
+        first = await on_submit(invocation)
+        self.receipts.append(first)
+        retry_tasks = [asyncio.create_task(on_submit(invocation)) for _ in range(2)]
+        self.receipts.extend(await asyncio.gather(*retry_tasks))
         return ExecutionResult(
             success=True,
             completion_cause="terminal_answer_completed",
             completion_close_request_id=self.close_request_id,
         )
-
-
-class TwoEarlyReceiptReadsExecutor(GraphDispatchExecutor):
-    """Hold the second pre-read until the first callback has staged in SQLite."""
-
-    def __init__(self, *args: Any, agent: ConcurrentReceiptRetryAgent, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self._receipt_race_agent = agent
-        self._receipt_read_count = 0
-
-    async def _read_submission_acknowledgement(
-        self, context: GraphDispatchContext
-    ) -> SubmissionAcknowledgement | None:
-        receipt = await super()._read_submission_acknowledgement(context)
-        self._receipt_read_count += 1
-        if self._receipt_read_count == 1:
-            await self._receipt_race_agent.second_read_started.wait()
-        elif self._receipt_read_count == 2:
-            self._receipt_race_agent.second_read_started.set()
-            await self._receipt_race_agent.first_completed.wait()
-        return receipt
 
 
 class RejectedSubmitThenReturnAgent(SubmitAgent):
@@ -303,6 +330,7 @@ class RejectedSubmitThenReturnAgent(SubmitAgent):
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._bind_execution(context)
         del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
         Path(context.working_dir, "README.md").write_text("candidate is broken\n")
         try:
@@ -313,11 +341,11 @@ class RejectedSubmitThenReturnAgent(SubmitAgent):
 
 
 class RetainedAcknowledgementSubmitAgent(SubmitAgent):
-    """Retains the production callback to model duplicate/reconnect delivery."""
+    """Captures the initial staged receipt; later reads use a fresh context."""
 
     def __init__(self) -> None:
         self.acknowledgements: list[SubmissionAcknowledgement] = []
-        self._on_submit: SubmitCallback | None = None
+        self.execution_id: str | None = None
 
     async def execute(
         self,
@@ -329,19 +357,19 @@ class RetainedAcknowledgementSubmitAgent(SubmitAgent):
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
-        del context, on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
-        self._on_submit = on_submit
+        self._bind_execution(context)
+        del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
+        self.execution_id = context.execution_id
         acknowledgement = await on_submit()
         assert acknowledgement is not None
         self.acknowledgements.append(acknowledgement)
-        return ExecutionResult(success=True)
-
-    async def duplicate_after_reconnect(self) -> SubmissionAcknowledgement:
-        assert self._on_submit is not None
-        acknowledgement = await self._on_submit()
-        assert acknowledgement is not None
-        self.acknowledgements.append(acknowledgement)
-        return acknowledgement
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
 
 
 class ResidueSubmitAgent(SubmitAgent):
@@ -355,9 +383,16 @@ class ResidueSubmitAgent(SubmitAgent):
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._bind_execution(context)
         Path(context.working_dir, "real-run-residue.txt").write_text("residue\n")
         await on_submit()
-        return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
 
 
 class CacheBudgetSubmitAgent(SubmitAgent):
@@ -371,12 +406,19 @@ class CacheBudgetSubmitAgent(SubmitAgent):
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._bind_execution(context)
         del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
         cache = Path(context.working_dir, "node_modules", "dependency")
         cache.mkdir(parents=True)
         (cache / "id_rsa").write_text("secret", encoding="utf-8")
         await on_submit()
-        return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
 
 
 class PlannerSubmitAgent(SubmitAgent):
@@ -390,6 +432,7 @@ class PlannerSubmitAgent(SubmitAgent):
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._bind_execution(context)
         assert context.graph_patch_callback is not None
         feedback = await context.graph_patch_callback(
             {
@@ -400,16 +443,23 @@ class PlannerSubmitAgent(SubmitAgent):
         )
         assert "accepted" in feedback
         await on_submit()
-        return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
 
 
-class GradingAgent:
+class GradingAgent(ScriptedCloseSupport):
     def __init__(self, grade: str) -> None:
+        super().__init__()
         self._grade = grade
 
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CLI_SUBPROCESS, name="grader")
+        return _scripted_runner_info("grader")
 
     async def execute(
         self,
@@ -421,23 +471,32 @@ class GradingAgent:
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._bind_execution(context)
         if on_grade is not None:
             await on_grade("req-1", self._grade, None)
         await on_submit()
-        return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
 
     async def cancel(self) -> None:
         return None
 
 
-class BlockingSubmitAgent:
+class BlockingSubmitAgent(ScriptedCloseSupport):
     def __init__(self) -> None:
+        super().__init__()
         self.started = asyncio.Event()
         self.release = asyncio.Event()
+        self.fail_after_release = False
 
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CLI_SUBPROCESS, name="blocking")
+        return _scripted_runner_info("blocking")
 
     async def execute(
         self,
@@ -449,8 +508,11 @@ class BlockingSubmitAgent:
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._bind_execution(context)
         self.started.set()
         await self.release.wait()
+        if self.fail_after_release:
+            raise RuntimeError("scripted runner terminated before submission")
         await on_submit()
         return ExecutionResult(success=True)
 
@@ -458,19 +520,18 @@ class BlockingSubmitAgent:
         self.release.set()
 
 
-class CancellationMutatingAgent:
+class CancellationMutatingAgent(ScriptedCloseSupport):
     """Keeps ownership until the test permits cancellation to finish."""
 
     def __init__(self) -> None:
+        super().__init__()
         self.started = asyncio.Event()
         self.cancellation_started = asyncio.Event()
         self.finish_cancellation = asyncio.Event()
 
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(
-            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS, name="cancel-mutating"
-        )
+        return _scripted_runner_info("cancel-mutating")
 
     async def execute(
         self,
@@ -482,6 +543,7 @@ class CancellationMutatingAgent:
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._bind_execution(context)
         self.started.set()
         try:
             await asyncio.Event().wait()
@@ -497,10 +559,13 @@ class CancellationMutatingAgent:
         return None
 
 
-class RaisingAgent:
+class RaisingAgent(ScriptedCloseSupport):
+    def __init__(self) -> None:
+        super().__init__()
+
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CLI_SUBPROCESS, name="raising")
+        return _scripted_runner_info("raising")
 
     async def execute(
         self,
@@ -512,6 +577,7 @@ class RaisingAgent:
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._bind_execution(context)
         Path(context.working_dir, "README.md").write_text("changed by raising runner\n")
         raise RuntimeError("runner exploded")
 
@@ -549,10 +615,13 @@ class UnavailableRunnerAgent(RaisingAgent):
         )
 
 
-class MutatingNoSubmitAgent:
+class MutatingNoSubmitAgent(ScriptedCloseSupport):
+    def __init__(self) -> None:
+        super().__init__()
+
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CLI_SUBPROCESS, name="mutating")
+        return _scripted_runner_info("mutating")
 
     async def execute(
         self,
@@ -564,6 +633,7 @@ class MutatingNoSubmitAgent:
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._bind_execution(context)
         Path(context.working_dir, "README.md").write_text("changed by managed runner\n")
         return ExecutionResult(success=True)
 
@@ -582,6 +652,7 @@ class SubmitThenFailAgent(SubmitAgent):
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._bind_execution(context)
         Path(context.working_dir, "README.md").write_text("changed before failed result\n")
         await on_submit()
         return ExecutionResult(success=False)
@@ -598,10 +669,17 @@ class SubmitThenMutateBoundaryAgent(SubmitAgent):
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._bind_execution(context)
         Path(context.working_dir, "README.md").write_text("changed before submission\n")
         await on_submit()
         Path(context.working_dir, "README.md").write_text("changed after submission\n")
-        return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
 
 
 class StagedThenUnsuccessfulAgent(SubmitAgent):
@@ -621,6 +699,7 @@ class StagedThenUnsuccessfulAgent(SubmitAgent):
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._bind_execution(context)
         Path(context.working_dir, "README.md").write_text("changed before failed result\n")
         await on_submit()
         self.staged.set()
@@ -647,6 +726,9 @@ class StagedThenSuccessfulAgent(SubmitAgent):
     async def request_execution_close(
         self, request: RunnerExecutionCloseRequest
     ) -> RunnerExecutionCloseDelivery:
+        if request.execution_id != self._active_execution_id:
+            raise ValueError("close request does not match this staged scripted execution")
+        self._close_request_id = request.close_request_id
         return RunnerExecutionCloseDelivery(
             execution_id=request.execution_id,
             close_request_id=request.close_request_id,
@@ -664,11 +746,18 @@ class StagedThenSuccessfulAgent(SubmitAgent):
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._bind_execution(context)
         Path(context.working_dir, "README.md").write_text("changed before submission\n")
         await on_submit()
         self.staged.set()
         await self.finish.wait()
-        return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
 
 
 class IgnoredToUntrackedStagedAgent(SubmitAgent):
@@ -686,89 +775,12 @@ class IgnoredToUntrackedStagedAgent(SubmitAgent):
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._bind_execution(context)
         Path(context.working_dir, ".gitignore").write_text("")
         await on_submit()
         self.staged.set()
         await self.finish.wait()
         return ExecutionResult(success=False)
-
-
-class ReattachedSubmitProcess:
-    """One live runner task whose callback/lock move to the restarted executor."""
-
-    def __init__(self) -> None:
-        self._execution_id: str | None = None
-        self._task: asyncio.Task[object] | None = None
-        self._submit_callback: Callable[[list[dict[str, object]]], Awaitable[None]] | None = None
-        self._worktree_execution_lock: asyncio.Lock | None = None
-        self.started = asyncio.Event()
-        self.transferred = asyncio.Event()
-        self.proceed_mutation = asyncio.Event()
-
-    def is_running(self, execution_id: str) -> bool:
-        return (
-            execution_id == self._execution_id and self._task is not None and not self._task.done()
-        )
-
-    def own_execution(self, execution_id: str) -> None:
-        assert self._task is not None
-        self._execution_id = execution_id
-
-    async def try_reattach(
-        self,
-        execution_id: str,
-        callback: Callable[[list[dict[str, object]]], Awaitable[None]],
-        worktree_execution_lock: asyncio.Lock,
-    ) -> bool:
-        if not self.is_running(execution_id):
-            return False
-        # No await separates replacing the live task's completion route from
-        # replacing its worktree serialization owner.
-        self._submit_callback = callback
-        self._worktree_execution_lock = worktree_execution_lock
-        self.transferred.set()
-        return True
-
-    @property
-    def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CLI_SUBPROCESS, name="reattached")
-
-    async def execute(
-        self,
-        context: ExecutionContext,
-        on_checklist_update: ChecklistUpdateCallback,
-        on_submit: SubmitCallback,
-        on_output: LogLineCallback | None = None,
-        on_grade: GradeCallback | None = None,
-        on_agent_metadata: AgentMetadataCallback | None = None,
-        on_escalation: EscalationCallback | None = None,
-    ) -> ExecutionResult:
-        del on_checklist_update, on_submit, on_output, on_grade, on_agent_metadata, on_escalation
-        self._task = asyncio.current_task()
-        assert self._task is not None
-        self.started.set()
-        await self.transferred.wait()
-        await self.proceed_mutation.wait()
-        assert self._submit_callback is not None
-        assert self._worktree_execution_lock is not None
-        async with self._worktree_execution_lock:
-            Path(context.working_dir, "README.md").write_text("mutated by reattached owner\n")
-            output_records = [
-                {
-                    "record_id": f"candidate-{context.node_id}",
-                    "record_kind": "output",
-                    "producer_node_id": context.node_id,
-                    "port": "candidate",
-                    "schema": "ImplementationCandidate",
-                    "value": {"summary": "submitted after process reattach"},
-                },
-            ]
-        await self._submit_callback(output_records)
-        await self._submit_callback(output_records)
-        return ExecutionResult(success=True)
-
-    async def cancel(self) -> None:
-        return None
 
 
 @pytest.fixture
@@ -1099,7 +1111,11 @@ async def test_duplicate_runner_callback_reads_back_finalized_acknowledgement(
 
     assert [item.disposition for item in agent.acknowledgements] == ["durably_staged"]
     assert "not yet accepted" in agent.acknowledgements[0].message
-    final_acknowledgement = await agent.duplicate_after_reconnect()
+    assert agent.execution_id is not None
+    attempt = execution_attempts_view(await controller.read_projection(run_id))[agent.execution_id]
+    fresh_context = await executor._reattached_execution_context(run_id, attempt)
+    final_acknowledgement = await executor._read_submission_acknowledgement(fresh_context)
+    assert final_acknowledgement is not None
     assert final_acknowledgement.disposition == "finalized_accepted"
     assert final_acknowledgement.execution_id == agent.acknowledgements[0].execution_id
     assert final_acknowledgement.graph_position is not None
@@ -1173,23 +1189,20 @@ async def test_concurrent_exact_receipt_after_stage_commit_does_not_redeliver_st
     run_id = "graph-runner-concurrent-receipt-retry"
     controller = await _seed_active_run(session_factory, run_id, clock, SequentialIds())
     agent = ConcurrentReceiptRetryAgent()
-    executor = TwoEarlyReceiptReadsExecutor(
+    executor = GraphDispatchExecutor(
         session_factory,
         controller,
         AgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
         worktree_path=repo,
         artifact_store=FilesystemArtifactStore(tmp_path / "artifacts-concurrent-retry"),
         utcnow=clock.now,
-        agent=agent,
     )
     dispatcher = OutboxDispatcher(session_factory, executor, clock)
 
     await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
 
-    assert [receipt.disposition for receipt in agent.receipts] == [
-        "durably_staged",
-        "durably_staged",
-    ]
+    assert [receipt.disposition for receipt in agent.receipts] == ["durably_staged"] * 3
+    assert all(receipt.execution_id == agent.execution_id for receipt in agent.receipts)
     assert agent.close_calls == 1
     events = await _read_events(session_factory, run_id)
     assert sum(event.event_type == "runner_submission_staged" for event in events) == 1
@@ -1276,81 +1289,88 @@ async def test_graph_runner_verifier_fail_needs_revision(
 
 
 @pytest.mark.asyncio
-async def test_graph_runner_restart_reattaches_running_builder(
+async def test_graph_runner_restart_quiesces_live_builder_before_recovery(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
     runner_repo_template: Path,
 ) -> None:
-    engine, session_factory = file_db
-    repo = tmp_path / "repo-reattach"
+    _, session_factory = file_db
+    repo = tmp_path / "repo-restart-live-owner"
     _copy_repo(runner_repo_template, repo)
     clock = FixedClock()
     ids = SequentialIds()
-    run_id = "graph-runner-reattach"
+    run_id = "graph-runner-restart-live-owner"
     controller = await _seed_active_run(session_factory, run_id, clock, ids)
-    live_process = ReattachedSubmitProcess()
+    agent = CancellationMutatingAgent()
+    registry = RunnerOwnedProcessRegistry()
     running: dict[str, asyncio.Task[None]] = {}
     executor = GraphDispatchExecutor(
         session_factory,
         controller,
-        AgentFactory({"worker": live_process, "verifier": GradingAgent("A")}),
+        AgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
         worktree_path=repo,
         artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
         running_executions=running,
-        process_registry=live_process,
+        process_registry=registry,
     )
     dispatcher = OutboxDispatcher(session_factory, executor, clock)
 
-    scheduled = await controller.handle_command(
+    await controller.handle_command(
         run_id,
         await controller.current_position(run_id),
         "schedule_tick",
         {"lease_seconds": 60, "max_grants": 1},
     )
     await dispatcher.dispatch_pending()
-    await asyncio.wait_for(live_process.started.wait(), timeout=2)
-    dispatch_payload = dict(scheduled.outbox_items[0].payload)
-    live_process.own_execution(str(dispatch_payload["execution_id"]))
-    assert live_process.is_running(str(dispatch_payload["execution_id"]))
+    await asyncio.wait_for(agent.started.wait(), timeout=2)
     owner_task = next(iter(running.values()))
-    restarted_engine = engine
+    restarted_controller = GraphController(session_factory, clock, ids, auto_dispatch=False)
+    restarted_executor = GraphDispatchExecutor(
+        session_factory,
+        restarted_controller,
+        AgentFactory({"worker": SubmitAgent(), "verifier": GradingAgent("A")}),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+        process_registry=registry,
+    )
+    restarted_dispatcher = OutboxDispatcher(session_factory, restarted_executor, clock)
     try:
-        restarted_session_factory = create_session_factory(restarted_engine)
-        restarted_clock = FixedClock()
-        restarted_ids = SequentialIds(start=1000)
-        restarted_controller = GraphController(
-            restarted_session_factory,
-            restarted_clock,
-            restarted_ids,
-            auto_dispatch=False,
-        )
-        restarted_executor = GraphDispatchExecutor(
-            restarted_session_factory,
-            restarted_controller,
-            AgentFactory({"worker": SubmitAgent(), "verifier": GradingAgent("A")}),
-            worktree_path=repo,
-            artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
-            process_registry=live_process,
-        )
-        restarted_dispatcher = OutboxDispatcher(
-            restarted_session_factory,
-            restarted_executor,
-            restarted_clock,
-        )
-        report = await recover(restarted_session_factory, restarted_dispatcher, run_id=run_id)
+        report = await recover(session_factory, restarted_dispatcher, run_id=run_id)
         reconciliation = asyncio.create_task(
-            reconcile_runtime(restarted_controller, restarted_executor, report)
+            reconcile_runtime(
+                restarted_controller,
+                restarted_executor,
+                report,
+                restarted_dispatcher,
+            )
         )
-        await asyncio.wait_for(live_process.transferred.wait(), timeout=2)
-        await restarted_executor._worktree_execution_lock.acquire()
-        try:
-            live_process.proceed_mutation.set()
-            await asyncio.sleep(0)
-            assert (repo / "README.md").read_text() == "# tmp repo\n"
-        finally:
-            restarted_executor._worktree_execution_lock.release()
-        await reconciliation
-        await asyncio.wait_for(owner_task, timeout=2)
+        await asyncio.wait_for(agent.cancellation_started.wait(), timeout=2)
+        assert not reconciliation.done()
+        assert (repo / "README.md").read_text() == "mutation during cancellation\n"
+        events_while_owner_live = await _read_events(session_factory, run_id)
+        assert not any(
+            event.event_type == "runner_recovery_completed" for event in events_while_owner_live
+        )
+
+        agent.finish_cancellation.set()
+        await asyncio.wait_for(reconciliation, timeout=2)
+        await asyncio.wait_for(asyncio.gather(owner_task, return_exceptions=True), timeout=2)
+        events = await _read_events(session_factory, run_id)
+        assert any(
+            event.event_type == "runner_recovery_requested"
+            and event.payload.get("reason") == "runner_died"
+            for event in events
+        )
+        assert any(event.event_type == "runner_recovery_completed" for event in events)
+        assert (repo / "README.md").read_text() == "# tmp repo\n"
+        await asyncio.sleep(0.05)
+        assert (repo / "README.md").read_text() == "# tmp repo\n"
+        await _schedule_dispatch_and_wait(
+            restarted_controller,
+            restarted_dispatcher,
+            restarted_executor,
+            run_id,
+        )
         await _schedule_dispatch_and_wait(
             restarted_controller,
             restarted_dispatcher,
@@ -1358,23 +1378,10 @@ async def test_graph_runner_restart_reattaches_running_builder(
             run_id,
         )
 
-        events = await _read_events(restarted_session_factory, run_id)
+        events = await _read_events(session_factory, run_id)
         assert project_task_states(events) == {"step-1/task-1": "accepted"}
-        assert not any(event.event_type == "agent_died" for event in events)
-        reattached_events = [
-            event
-            for event in events
-            if event.payload.get("execution_id") == dispatch_payload["execution_id"]
-        ]
-        assert [event.event_type for event in reattached_events].count(
-            "runner_submission_staged"
-        ) == 1
-        assert [event.event_type for event in reattached_events].count(
-            "runner_execution_finalized"
-        ) == 1
-        assert (repo / "README.md").read_text() == "mutated by reattached owner\n"
-        assert len(running) == 1
     finally:
+        agent.finish_cancellation.set()
         if not owner_task.done():
             owner_task.cancel()
         await asyncio.gather(owner_task, return_exceptions=True)
@@ -1394,6 +1401,7 @@ async def test_graph_runner_restart_marks_missing_builder_dead_and_redispatches(
     run_id = "graph-runner-dead"
     controller = await _seed_active_run(session_factory, run_id, clock, ids)
     builder = BlockingSubmitAgent()
+    builder.fail_after_release = True
     running: dict[str, asyncio.Task[None]] = {}
     executor = GraphDispatchExecutor(
         session_factory,
@@ -1413,8 +1421,8 @@ async def test_graph_runner_restart_marks_missing_builder_dead_and_redispatches(
     )
     await dispatcher.dispatch_pending()
     await asyncio.wait_for(builder.started.wait(), timeout=2)
-    abandoned_tasks = list(running.values())
-    running.clear()
+    builder.release.set()
+    await executor.wait_for_all()
     try:
         restarted_controller = GraphController(session_factory, clock, ids, auto_dispatch=False)
         restarted_executor = GraphDispatchExecutor(
@@ -1455,9 +1463,7 @@ async def test_graph_runner_restart_marks_missing_builder_dead_and_redispatches(
         assert project_task_states(events) == {"step-1/task-1": "accepted"}
         assert not any(event.event_type == "agent_died" for event in events)
     finally:
-        for task in abandoned_tasks:
-            task.cancel()
-        await asyncio.gather(*abandoned_tasks, return_exceptions=True)
+        await executor.wait_for_all()
 
 
 @pytest.mark.asyncio
@@ -2695,8 +2701,8 @@ async def test_restart_recovers_cache_root_whose_ignore_kind_changed(
     )
     await dispatcher.dispatch_pending()
     await asyncio.wait_for(agent.staged.wait(), timeout=2)
-    abandoned_tasks = list(running.values())
-    running.clear()
+    agent.finish.set()
+    await executor.wait_for_all()
 
     try:
         staged_events = await _read_events(session_factory, run_id)
@@ -2786,11 +2792,7 @@ async def test_restart_recovers_cache_root_whose_ignore_kind_changed(
         assert retries
         assert node_states_view(projection).get(attempt.node_id) == "ready"
     finally:
-        agent.finish.set()
-        for task in abandoned_tasks:
-            if not task.done():
-                task.cancel()
-        await asyncio.gather(*abandoned_tasks, return_exceptions=True)
+        await executor.wait_for_all()
 
 
 @pytest.mark.asyncio
@@ -2828,8 +2830,8 @@ async def test_graph_runner_restart_recovers_orphaned_staged_submission_before_u
     )
     await dispatcher.dispatch_pending()
     await asyncio.wait_for(agent.staged.wait(), timeout=2)
-    abandoned_tasks = list(running.values())
-    running.clear()
+    agent.return_unsuccessfully.set()
+    await executor.wait_for_all()
 
     try:
         events_before_recovery = await _read_events(session_factory, run_id)
@@ -2948,11 +2950,7 @@ async def test_graph_runner_restart_recovers_orphaned_staged_submission_before_u
             "step-1/task-1": "accepted"
         }
     finally:
-        agent.return_unsuccessfully.set()
-        for task in abandoned_tasks:
-            if not task.done():
-                task.cancel()
-        await asyncio.gather(*abandoned_tasks, return_exceptions=True)
+        await executor.wait_for_all()
 
 
 async def _exercise_completion_witness_restart(
@@ -2962,7 +2960,7 @@ async def _exercise_completion_witness_restart(
     *,
     ref_fault: str,
 ) -> None:
-    """A restart accepts only the exact Git refs recorded by the witness."""
+    """Completion is witnessed only while the staged Git refs remain exact."""
     _, session_factory = file_db
     repo = tmp_path / f"repo-witness-{ref_fault}"
     _copy_repo(runner_repo_template, repo)
@@ -2988,32 +2986,45 @@ async def _exercise_completion_witness_restart(
     )
     await dispatcher.dispatch_pending()
     await asyncio.wait_for(agent.staged.wait(), timeout=2)
-    try:
-        staged = next(
+    if ref_fault == "altered_staged":
+        await dispatcher.dispatch_pending()
+        staged_before_completion = next(
             event
             for event in await _read_events(session_factory, run_id)
             if event.event_type == "runner_submission_staged"
         )
-        execution_id = str(staged.payload["execution_id"])
-        context = await executor._reattached_execution_context(
-            run_id,
-            execution_attempts_view(await controller.read_projection(run_id))[execution_id],
+        staged_execution_id = str(staged_before_completion.payload["execution_id"])
+        attempt_before_completion = execution_attempts_view(
+            await controller.read_projection(run_id)
+        )[staged_execution_id]
+        baseline_commit = subprocess.run(
+            ["git", "rev-parse", str(attempt_before_completion.baseline_snapshot_ref)],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        subprocess.run(
+            [
+                "git",
+                "update-ref",
+                str(staged_before_completion.payload["staged_snapshot_ref"]),
+                baseline_commit,
+            ],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+            text=True,
         )
-        assert (
-            await executor._completion.witness_runner_completion(context, worktree_lock_held=True)
-            is True
+    agent.finish.set()
+    await executor.wait_for_all()
+    try:
+        assert any(
+            event.event_type == "runner_submission_staged"
+            for event in await _read_events(session_factory, run_id)
         )
         witnessed = await _read_events(session_factory, run_id)
         assert sum(event.event_type == "runner_completion_witnessed" for event in witnessed) == 1
-        attempt = execution_attempts_view(await controller.read_projection(run_id))[execution_id]
-        if ref_fault == "altered_staged":
-            subprocess.run(
-                ["git", "update-ref", str(attempt.staged_snapshot_ref), "HEAD"],
-                cwd=repo,
-                check=True,
-                capture_output=True,
-                text=True,
-            )
 
         restarted_controller = GraphController(
             session_factory, clock, SequentialIds(start=1000), auto_dispatch=False
@@ -3040,7 +3051,6 @@ async def _exercise_completion_witness_restart(
             assert not finalized
             assert len(recoveries) == 1
     finally:
-        agent.finish.set()
         await executor.wait_for_all()
 
 
@@ -3056,7 +3066,7 @@ async def test_restart_finalizes_exact_durable_completion_witness_once(
 
 
 @pytest.mark.asyncio
-async def test_restart_rejects_altered_staged_completion_witness_ref(
+async def test_completion_witness_restart_detects_mutated_staged_ref(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
     runner_repo_template: Path,
@@ -3221,8 +3231,8 @@ async def test_graph_runner_restart_orphaned_staged_submission_exhausts_original
     )
     await dispatcher.dispatch_pending()
     await asyncio.wait_for(agent.staged.wait(), timeout=2)
-    abandoned_tasks = list(running.values())
-    running.clear()
+    agent.return_unsuccessfully.set()
+    await executor.wait_for_all()
 
     try:
         restarted_controller = GraphController(session_factory, clock, ids, auto_dispatch=False)
@@ -3278,11 +3288,7 @@ async def test_graph_runner_restart_orphaned_staged_submission_exhausts_original
         )
         assert (repo / "README.md").read_text() == "# tmp repo\n"
     finally:
-        agent.return_unsuccessfully.set()
-        for task in abandoned_tasks:
-            if not task.done():
-                task.cancel()
-        await asyncio.gather(*abandoned_tasks, return_exceptions=True)
+        await executor.wait_for_all()
 
 
 @pytest.mark.asyncio

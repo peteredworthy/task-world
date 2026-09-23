@@ -922,6 +922,9 @@ async def _exercise_decision_v1_crash_matrix(
                 assert child is not None
                 await asyncio.wait_for(child.wait(), timeout=5)
                 assert child.returncode is not None
+                assert not writer_marker.exists()
+                await asyncio.sleep(0.05)
+                assert not writer_marker.exists()
             final_projection = await restarted_controller.read_projection(run_id)
             async with sessions() as session:
                 events = await GraphEventStore(session).read_run(run_id)
@@ -1286,7 +1289,7 @@ async def test_paused_invalid_answer_via_managed_callback_spends_no_allowance(
 
 
 @pytest.mark.asyncio
-async def test_returned_wrapper_quiesces_live_child_before_recovery_capture(
+async def test_returned_live_child_does_not_finalize_before_owned_exit(
     tmp_path: Path,
 ) -> None:
     worktree = tmp_path / "worktree"
@@ -1337,17 +1340,14 @@ async def test_returned_wrapper_quiesces_live_child_before_recovery_capture(
         await executor.dispatch(dispatch_item)
         await executor.wait_for_all(timeout_seconds=10)
         assert runner.child is not None
-        await asyncio.wait_for(runner.child.wait(), timeout=5)
-        assert runner.child.returncode is not None
-        assert (
-            execution_attempts_view(await controller.read_projection(run_id))[
-                lease.execution_id
-            ].state
-            == "recovery_requested"
-        )
-        size_after_capture = marker.stat().st_size
-        await asyncio.sleep(0.05)
-        assert marker.stat().st_size == size_after_capture
+        assert marker.exists()
+        attempt = execution_attempts_view(await controller.read_projection(run_id))[
+            lease.execution_id
+        ]
+        assert attempt.state != "finalized"
+        async with sessions() as session:
+            events = await GraphEventStore(session).read_run(run_id)
+        assert not any(event.event_type == "runner_completion_witnessed" for event in events)
     finally:
         if runner is not None and runner.child is not None and runner.child.returncode is None:
             runner.child.kill()
@@ -1377,7 +1377,7 @@ async def test_ambiguous_close_ack_is_not_resent_after_restart(tmp_path: Path) -
 
 
 @pytest.mark.asyncio
-async def test_restart_quiesces_persisted_exact_writer_before_recovery_capture(
+async def test_restart_drains_exact_owned_writer_before_recovery_capture(
     tmp_path: Path,
 ) -> None:
     await _exercise_decision_v1_crash_matrix(

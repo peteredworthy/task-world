@@ -2351,7 +2351,7 @@ def _recovery_completion_disposition(attempt: Any) -> str:
         return "restored_artifact_missing"
     if attempt.recovery_reason == "staged_artifact_corrupt":
         return "restored_artifact_corrupt"
-    if attempt.runner_return_kind == "successful_return":
+    if attempt.runner_return_kind in {"successful_return", "terminal_answer_completed"}:
         return "restored_boundary_mismatch"
     return "restored_unwitnessed"
 

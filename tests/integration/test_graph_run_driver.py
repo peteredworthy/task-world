@@ -163,21 +163,20 @@ class SubmitAgent:
 
 
 class HoldingSubmitAgent(SubmitAgent):
-    """Keep a real dispatch task live until the lease-boundary assertion."""
+    """Keep a joined in-process dispatch task live until the lease boundary."""
 
     def __init__(self) -> None:
         self.started = asyncio.Event()
         self.release = asyncio.Event()
-        self.process: asyncio.subprocess.Process | None = None
 
     @property
     def info(self) -> AgentRunnerInfo:
         return AgentRunnerInfo(
             agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
-            name="holding-real-child",
+            name="holding-in-process-owner",
             runtime_observation=RunnerRuntimeObservationCapability(
-                mode="host_process",
-                reason="integration runner reports its owned host subprocess",
+                mode="non_process_owning",
+                reason="scripted in-process runner remains joined by the executor",
             ),
         )
 
@@ -192,17 +191,9 @@ class HoldingSubmitAgent(SubmitAgent):
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
         del context, on_checklist_update, on_output, on_grade, on_escalation
-        self.process = await asyncio.create_subprocess_exec("/bin/sleep", "60")
-        assert on_agent_metadata is not None
-        await on_agent_metadata({"pid": self.process.pid})
         self.started.set()
-        try:
-            await self.release.wait()
-            return await self._submit_and_result(on_submit)
-        finally:
-            if self.process.returncode is None:
-                self.process.terminate()
-            await self.process.wait()
+        await self.release.wait()
+        return await self._submit_and_result(on_submit)
 
 
 class WritingSubmitAgent(SubmitAgent):

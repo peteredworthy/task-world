@@ -294,9 +294,12 @@ class RunnerRuntimeObservationCapability(BaseModel):
     """Declares how a runner can be supervised during one execution.
 
     ``host_process`` promises a PID callback that can be bound to create-time
-    and command identity. ``non_process_owning`` is for in-process adapters,
-    while ``unsupported`` names a process-owning boundary (for example a
-    container) for which that exact identity is not available yet.
+    and command identity. The runner must join its owned process before a
+    successful execute return; detached children outside that ownership are
+    not covered by this capability.
+    ``non_process_owning`` is for in-process adapters whose work is joined by
+    the executor. ``unsupported`` names an unowned process boundary (for
+    example a container) without a verified teardown contract.
     """
 
     model_config = {"frozen": True}

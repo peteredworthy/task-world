@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import sqlite3
 import subprocess
 import threading
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -36,6 +37,7 @@ from orchestrator.config.enums import (
 )
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import (
+    EventV2Model,
     GraphOutboxModel,
     commit_with_event_outbox,
     create_engine,
@@ -71,12 +73,30 @@ from orchestrator.graph_runtime import (
     GraphEventStore,
     OutboxDispatcher,
     OutboxItem,
+    ProcessQuiescenceError,
     RecoveryCompletionRejectedError,
     RecoveryEventError,
     RecoveryRestoreError,
     StaticGraphAgentFactory,
     recover,
     seed_run,
+)
+from orchestrator.runners import (
+    AgentRunnerInfo,
+    ExecutionResult,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerRuntimeObservationCapability,
+)
+from orchestrator.runners.types import (
+    AgentMetadataCallback,
+    ChecklistUpdateCallback,
+    EscalationCallback,
+    ExecutionContext,
+    GradeCallback,
+    LogLineCallback,
+    RunnerExecutionCloseRequest,
+    SubmitCallback,
 )
 from orchestrator.state import ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow import (
@@ -109,6 +129,98 @@ class SequentialIds:
         value = f"{prefix}-{self._next}"
         self._next += 1
         return value
+
+
+class PostSubmissionWriterRunner:
+    """Joined in-process runner that writes only after staging its submission."""
+
+    def __init__(
+        self,
+        repo: Path,
+        *,
+        before_submit: Callable[[Path], object] | None = None,
+        after_submit: Callable[[Path], object] | None = None,
+    ) -> None:
+        self._repo = repo
+        self._before_submit = before_submit or (
+            lambda path: (path / "README.md").write_text("staged candidate\n")
+        )
+        self._after_submit = after_submit or self._write_mismatch
+        self.close_request_id: str | None = None
+        self.submitted = False
+        self.returned = False
+        self.submission_staged = asyncio.Event()
+
+    @property
+    def info(self) -> AgentRunnerInfo:
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+            name="joined-post-submission-writer",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="all writes occur inside the awaited execute call",
+            ),
+        )
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        del context, on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
+        self._before_submit(self._repo)
+        await on_submit()
+        self.submitted = True
+        self.submission_staged.set()
+        self._after_submit(self._repo)
+        self.returned = True
+        return ExecutionResult(
+            success=True,
+            completion_cause="terminal_answer_completed",
+            completion_close_request_id=self.close_request_id,
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        self.close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id="joined-post-submission-writer",
+            disposition="already_completed",
+        )
+
+    async def cancel(self) -> None:
+        return
+
+    @staticmethod
+    def _write_mismatch(repo: Path) -> None:
+        (repo / "README.md").write_text("changed by execution\n")
+        (repo / "execution-created.txt").write_text("must be removed\n")
+
+
+class PostSubmissionWriterFactory:
+    def __init__(self, runner: PostSubmissionWriterRunner) -> None:
+        self._runner = runner
+
+    def create_runner(self, context: GraphDispatchContext) -> PostSubmissionWriterRunner:
+        del context
+        return self._runner
 
 
 class FailOnceCompletionController(GraphController):
@@ -151,6 +263,33 @@ class RejectingCompletionController(GraphController):
             payload = {**payload, "proof_hash": f"sha256:{'0' * 64}"}
         return await super().handle_command(
             run_id, expected_position, command_type, payload, context=context
+        )
+
+
+class WrongBaselineTreeController(GraphController):
+    """Real controller that persists a deliberately false baseline tree fact."""
+
+    async def handle_runtime_boundary_command(
+        self,
+        run_id: str,
+        expected_position: int,
+        command_type: str,
+        payload: dict[str, object] | None = None,
+        capability: Any = None,
+        *,
+        context: GraphCommandContext | None = None,
+    ):
+        if command_type == "record_runner_baseline" and payload is not None:
+            payload = dict(payload)
+            payload["baseline_tree_sha"] = "a" * 40
+            payload["boundary_hash"] = boundary_manifest_hash(
+                "a" * 40,
+                payload["entries"],
+                payload.get("cache_status_evidence", []),
+                str(payload["cache_authority_hash"]),
+            )
+        return await super().handle_runtime_boundary_command(
+            run_id, expected_position, command_type, payload, capability, context=context
         )
 
 
@@ -491,119 +630,73 @@ async def test_runner_recovery_outbox_restores_selectively_is_idempotent_and_hol
     _init_repo(repo)
     baseline = snapshot(repo, "runner recovery baseline")
     controller, lease = await _active_worker_lease(session_factory, baseline.id)
-
     node_id = str(lease["node_id"])
     lease_id = str(lease["lease_id"])
     execution_id = str(lease["execution_id"])
     lease_generation = int(lease["generation"])
-    baseline_entries = [_entry("README.md", "clean", _fingerprint("baseline\n"))]
-    staged = snapshot(repo, "runner recovery staged boundary", snapshot_id="b" * 32)
-    await _command(
-        controller,
-        "runner-recovery",
-        "record_runner_baseline",
-        {
-            "execution_id": execution_id,
-            "node_id": node_id,
-            "lease_id": lease_id,
-            "lease_generation": lease_generation,
-            "baseline_snapshot_id": baseline.id,
-            "baseline_snapshot_ref": baseline.ref,
-            "baseline_commit_sha": baseline.commit_sha,
-            "baseline_tree_sha": baseline.tree_sha,
-            "entries": baseline_entries,
-            "boundary_hash": boundary_manifest_hash(baseline.tree_sha, baseline_entries),
-            "cache_roots": [],
-        },
-    )
-    await _record_non_process_runner(session_factory, "runner-recovery", lease)
-    await _command(
-        controller,
-        "runner-recovery",
-        "stage_runner_submission",
-        {
-            "execution_id": execution_id,
-            "node_id": node_id,
-            "lease_id": lease_id,
-            "lease_generation": lease_generation,
-            "base_snapshot_id": baseline.id,
-            "observed_graph_position": await controller.current_position("runner-recovery"),
-            "idempotency_key": "runner-recovery-submit",
-            "payload": {},
-            "is_mutating": False,
-            "complete_node": False,
-            "new_state": "completed",
-            "staged_snapshot_id": staged.id,
-            "staged_snapshot_ref": staged.ref,
-            "staged_commit_sha": staged.commit_sha,
-            "staged_tree_sha": staged.tree_sha,
-            "boundary_hash": boundary_manifest_hash(baseline.tree_sha, baseline_entries),
-            "boundary_entries": baseline_entries,
-        },
-    )
-    await _settle_synthetic_close(
-        session_factory, controller, repo, tmp_path, "runner-recovery", execution_id
-    )
-    (repo / "README.md").write_text("changed by execution\n")
-    (repo / "execution-created.txt").write_text("must be removed\n")
-    final = snapshot(repo, "runner recovery mismatched final boundary")
-    final_entries = [
-        _entry("README.md", "modified", _fingerprint("changed by execution\n")),
-        _entry("execution-created.txt", "untracked", _fingerprint("must be removed\n")),
-    ]
-    attempt = execution_attempts_view(await controller.read_projection("runner-recovery"))[
-        execution_id
-    ]
-    mismatch = await _command(
-        controller,
-        "runner-recovery",
-        "witness_runner_completion",
-        {
-            "execution_id": execution_id,
-            "node_id": node_id,
-            "lease_id": lease_id,
-            "lease_generation": lease_generation,
-            "staged_payload_hash": attempt.payload_hash,
-            "staged_payload_size_bytes": attempt.payload_size_bytes,
-            "staged_snapshot_id": staged.id,
-            "staged_snapshot_ref": staged.ref,
-            "staged_commit_sha": staged.commit_sha,
-            "staged_tree_sha": staged.tree_sha,
-            "staged_boundary_hash": attempt.staged_boundary_hash,
-            "runner_return_kind": "successful_return",
-            "close_request_id": attempt.close_request_id,
-            "final_snapshot_id": final.id,
-            "final_snapshot_ref": final.ref,
-            "final_commit_sha": final.commit_sha,
-            "final_tree_sha": final.tree_sha,
-            "boundary_hash": boundary_manifest_hash(final.tree_sha, final_entries),
-            "boundary_entries": final_entries,
-        },
-    )
-    assert [event.event_type for event in mismatch.events] == [
-        "runner_completion_witnessed",
-        "runner_boundary_mismatch",
-        "runner_recovery_requested",
-    ]
-    assert [item.kind for item in mismatch.outbox_items] == [
-        "snapshot_publish",
-        "runner_recovery",
-    ]
-    recovery_item = mismatch.outbox_items[1]
-    assert recovery_item.kind == "runner_recovery"
-    assert recovery_item.payload["classification"] == "runner_recovery_pending"
-    await _complete_prior_agent_dispatches(session_factory, "runner-recovery")
+    runner = PostSubmissionWriterRunner(repo)
 
     shared_lock = asyncio.Lock()
     executor = GraphDispatchExecutor(
         session_factory,
         controller,
-        StaticGraphAgentFactory(AgentRunnerType.CLI_SUBPROCESS),
+        PostSubmissionWriterFactory(runner),
         worktree_path=repo,
         artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
         worktree_execution_lock=shared_lock,
     )
     dispatcher = OutboxDispatcher(session_factory, executor, FixedClock())
+    dispatched = await dispatcher.dispatch_pending(
+        run_id="runner-recovery", allowed_kinds=frozenset({"agent_dispatch"})
+    )
+    assert [item.kind for item in dispatched] == ["agent_dispatch"]
+    await asyncio.wait_for(runner.submission_staged.wait(), timeout=5)
+    await executor.wait_for_all(timeout_seconds=10)
+    assert runner.submitted and runner.returned
+    attempt = execution_attempts_view(await controller.read_projection("runner-recovery"))[
+        execution_id
+    ]
+    staged_ref = attempt.staged_snapshot_ref
+    execution_baseline_snapshot_id = attempt.baseline_snapshot_id
+    execution_baseline_tree_sha = attempt.baseline_tree_sha
+
+    events_before_recovery = await _events(session_factory, "runner-recovery")
+    assert [
+        event.event_type
+        for event in events_before_recovery
+        if event.event_type
+        in {
+            "runner_completion_witnessed",
+            "runner_boundary_mismatch",
+            "runner_recovery_requested",
+        }
+    ] == [
+        "runner_completion_witnessed",
+        "runner_boundary_mismatch",
+        "runner_recovery_requested",
+    ]
+    async with session_factory() as session:
+        runtime_rows = (
+            await session.scalars(
+                select(EventV2Model).where(
+                    EventV2Model.aggregate_id == "runner-recovery",
+                    EventV2Model.event_type == "graph_runner_runtime_observed",
+                )
+            )
+        ).all()
+    assert any(
+        (payload := json.loads(row.payload)).get("state") == "non_process_exited"
+        and payload.get("execution_id") == execution_id
+        for row in runtime_rows
+    )
+    close_deliveries = await dispatcher.dispatch_pending(
+        run_id="runner-recovery", allowed_kinds=frozenset({"runner_close"})
+    )
+    assert [item.kind for item in close_deliveries] == ["runner_close"]
+    pending = await dispatcher.pending_items(run_id="runner-recovery")
+    recovery_item = next(item for item in pending if item.kind == "runner_recovery")
+    assert recovery_item.payload["classification"] == "runner_recovery_pending"
+
     published = await dispatcher.dispatch_pending(
         run_id="runner-recovery", allowed_kinds=frozenset({"snapshot_publish"})
     )
@@ -654,7 +747,7 @@ async def test_runner_recovery_outbox_restores_selectively_is_idempotent_and_hol
         "snapshot_cleanup",
     ]
     assert await dispatcher.pending_items(run_id="runner-recovery") == []
-    assert _ref_exists(repo, staged.ref)
+    assert staged_ref is not None and _ref_exists(repo, staged_ref)
     assert competing_observations == [
         ("changed by execution\n", True),
         ("changed by execution\n", True),
@@ -675,8 +768,8 @@ async def test_runner_recovery_outbox_restores_selectively_is_idempotent_and_hol
         "node_id": node_id,
         "lease_id": lease_id,
         "lease_generation": lease_generation,
-        "baseline_snapshot_id": baseline.id,
-        "baseline_tree_sha": baseline.tree_sha,
+        "baseline_snapshot_id": execution_baseline_snapshot_id,
+        "baseline_tree_sha": execution_baseline_tree_sha,
         "requested_paths": ["README.md", "execution-created.txt"],
         "restored_paths": ["README.md"],
         "removed_paths": ["execution-created.txt"],
@@ -688,8 +781,8 @@ async def test_runner_recovery_outbox_restores_selectively_is_idempotent_and_hol
             node_id=node_id,
             lease_id=lease_id,
             lease_generation=lease_generation,
-            baseline_snapshot_id=baseline.id,
-            baseline_tree_sha=baseline.tree_sha,
+            baseline_snapshot_id=execution_baseline_snapshot_id,
+            baseline_tree_sha=execution_baseline_tree_sha,
             requested_paths=("README.md", "execution-created.txt"),
             restored_paths=("README.md",),
             removed_paths=("execution-created.txt",),
@@ -1172,7 +1265,7 @@ async def test_restart_after_finalization_before_outbox_ack_does_not_refinalize(
 async def test_restart_with_staged_close_intent_and_no_live_runner_recovers_without_witness(
     recovery_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
 ) -> None:
-    """A new dispatcher cannot infer completion from a committed staged answer."""
+    """A staged answer without durable joined-exit proof stays fenced after restart."""
     _, session_factory = recovery_db
     fixture = await _witnessed_fixture(session_factory, tmp_path, witness=False)
     before = execution_attempts_view(
@@ -1188,23 +1281,22 @@ async def test_restart_with_staged_close_intent_and_no_live_runner_recovers_with
         worktree_path=fixture.repo,
         artifact_store=FilesystemArtifactStore(tmp_path / "restart-artifacts"),
     )
-    handled = await restarted_executor.reconcile_execution_attempts("recovery-finalize-race")
+    with pytest.raises(ProcessQuiescenceError, match="no joined local owner"):
+        await restarted_executor.reconcile_execution_attempts("recovery-finalize-race")
 
     events = await _events(session_factory, "recovery-finalize-race")
     after = execution_attempts_view(
         await fixture.controller.read_projection("recovery-finalize-race")
     )[fixture.execution_id]
-    assert fixture.execution_id in handled
-    assert after.state == "recovery_requested"
-    assert after.recovery_reason == "runner_died"
+    assert after.state == "submission_staged"
     assert after.close_request_id == before.close_request_id
     assert not any(
         event.event_type in {"runner_completion_witnessed", "runner_execution_finalized"}
         and event.payload.get("execution_id") == fixture.execution_id
         for event in events
     )
-    assert any(
-        event.event_type == "runner_recovery_requested"
+    assert not any(
+        event.event_type in {"runner_recovery_requested", "runner_recovery_completed"}
         and event.payload.get("execution_id") == fixture.execution_id
         for event in events
     )
@@ -1214,7 +1306,7 @@ async def test_restart_with_staged_close_intent_and_no_live_runner_recovers_with
 async def test_semantic_recovery_without_diagnostic_evidence_cannot_retry(
     recovery_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
 ) -> None:
-    """A retry flag cannot turn an evidence-free semantic failure into work."""
+    """Controller policy rejects retry without evidence; restore plumbing is joined elsewhere."""
     _, session_factory = recovery_db
     fixture = await _recovery_fixture(
         session_factory,
@@ -1224,13 +1316,7 @@ async def test_semantic_recovery_without_diagnostic_evidence_cannot_retry(
         error_detail=None,
         retry_after_recovery=True,
     )
-    dispatcher = OutboxDispatcher(
-        session_factory,
-        _executor(session_factory, fixture.controller, fixture.repo, tmp_path),
-        FixedClock(),
-    )
-
-    await dispatcher.dispatch_pending(run_id="recovery-semantic-no-evidence")
+    await _complete_semantic_recovery_command(fixture)
 
     projection = await fixture.controller.read_projection("recovery-semantic-no-evidence")
     attempt = execution_attempts_view(projection)[fixture.execution_id]
@@ -1246,7 +1332,7 @@ async def test_semantic_recovery_without_diagnostic_evidence_cannot_retry(
 async def test_invalid_planner_recovery_without_diagnostic_evidence_cannot_retry(
     recovery_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
 ) -> None:
-    """A legacy planner retry flag is not semantic authority by itself."""
+    """Controller policy rejects a planner retry flag without proposal evidence."""
     _, session_factory = recovery_db
     fixture = await _recovery_fixture(
         session_factory,
@@ -1256,13 +1342,7 @@ async def test_invalid_planner_recovery_without_diagnostic_evidence_cannot_retry
         error_detail=None,
         retry_after_recovery=True,
     )
-    dispatcher = OutboxDispatcher(
-        session_factory,
-        _executor(session_factory, fixture.controller, fixture.repo, tmp_path),
-        FixedClock(),
-    )
-
-    await dispatcher.dispatch_pending(run_id="recovery-planner-no-evidence")
+    await _complete_semantic_recovery_command(fixture)
 
     projection = await fixture.controller.read_projection("recovery-planner-no-evidence")
     attempt = execution_attempts_view(projection)[fixture.execution_id]
@@ -1278,7 +1358,7 @@ async def test_invalid_planner_recovery_without_diagnostic_evidence_cannot_retry
 async def test_semantic_recovery_with_bound_candidate_and_allowance_retries(
     recovery_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
 ) -> None:
-    """A bounded semantic correction retains evidence and schedules one retry."""
+    """Controller policy retries a bounded semantic correction with retained evidence."""
     _, session_factory = recovery_db
     fixture = await _recovery_fixture(
         session_factory,
@@ -1288,13 +1368,7 @@ async def test_semantic_recovery_with_bound_candidate_and_allowance_retries(
         error_detail="the exact candidate failed the bound acceptance check",
         retry_after_recovery=True,
     )
-    dispatcher = OutboxDispatcher(
-        session_factory,
-        _executor(session_factory, fixture.controller, fixture.repo, tmp_path),
-        FixedClock(),
-    )
-
-    await dispatcher.dispatch_pending(run_id="recovery-semantic-valid")
+    await _complete_semantic_recovery_command(fixture)
 
     projection = await fixture.controller.read_projection("recovery-semantic-valid")
     attempt = execution_attempts_view(projection)[fixture.execution_id]
@@ -1323,13 +1397,7 @@ async def test_semantic_recovery_at_attempt_limit_stops_dispatch(
         retry_after_recovery=True,
         max_attempts=1,
     )
-    dispatcher = OutboxDispatcher(
-        session_factory,
-        _executor(session_factory, fixture.controller, fixture.repo, tmp_path),
-        FixedClock(),
-    )
-
-    await dispatcher.dispatch_pending(run_id="recovery-semantic-exhausted")
+    await _complete_semantic_recovery_command(fixture)
 
     projection = await fixture.controller.read_projection("recovery-semantic-exhausted")
     attempt = execution_attempts_view(projection)[fixture.execution_id]
@@ -1375,6 +1443,16 @@ async def _recovery_fixture(
     retry_after_recovery: bool = True,
     max_attempts: int = 3,
 ) -> RecoveryFixture:
+    if recovery_reason is None:
+        selected_controller_type = (
+            WrongBaselineTreeController if baseline_tree_sha is not None else controller_type
+        )
+        return await _joined_boundary_mismatch_fixture(
+            session_factory,
+            tmp_path,
+            run_id,
+            controller_type=selected_controller_type,
+        )
     repo = tmp_path / run_id
     _init_repo(repo)
     baseline = snapshot(repo, f"{run_id} baseline")
@@ -1406,7 +1484,6 @@ async def _recovery_fixture(
             "cache_roots": [],
         },
     )
-    await _record_non_process_runner(session_factory, run_id, lease)
     await _command(
         controller,
         run_id,
@@ -1431,7 +1508,6 @@ async def _recovery_fixture(
             "boundary_entries": baseline_entries,
         },
     )
-    await _settle_synthetic_close(session_factory, controller, repo, tmp_path, run_id, execution_id)
     (repo / "README.md").write_text("changed by execution\n")
     (repo / "execution-created.txt").write_text("must be removed\n")
     final = snapshot(repo, f"{run_id} final")
@@ -1439,56 +1515,27 @@ async def _recovery_fixture(
         _entry("README.md", "modified", _fingerprint("changed by execution\n")),
         _entry("execution-created.txt", "untracked", _fingerprint("must be removed\n")),
     ]
-    if recovery_reason is None:
-        attempt = execution_attempts_view(await controller.read_projection(run_id))[execution_id]
-        result = await _command(
-            controller,
-            run_id,
-            "witness_runner_completion",
-            {
-                "execution_id": execution_id,
-                "node_id": node_id,
-                "lease_id": lease_id,
-                "lease_generation": lease_generation,
-                "staged_payload_hash": attempt.payload_hash,
-                "staged_payload_size_bytes": attempt.payload_size_bytes,
-                "staged_snapshot_id": staged.id,
-                "staged_snapshot_ref": staged.ref,
-                "staged_commit_sha": staged.commit_sha,
-                "staged_tree_sha": staged.tree_sha,
-                "staged_boundary_hash": attempt.staged_boundary_hash,
-                "runner_return_kind": "successful_return",
-                "close_request_id": attempt.close_request_id,
-                "final_snapshot_id": final.id,
-                "final_snapshot_ref": final.ref,
-                "final_commit_sha": final.commit_sha,
-                "final_tree_sha": final.tree_sha,
-                "boundary_hash": boundary_manifest_hash(final.tree_sha, final_entries),
-                "boundary_entries": final_entries,
-            },
-        )
-    else:
-        result = await _command(
-            controller,
-            run_id,
-            "request_runner_recovery",
-            {
-                "execution_id": execution_id,
-                "node_id": node_id,
-                "lease_id": lease_id,
-                "lease_generation": lease_generation,
-                "reason": recovery_reason,
-                "error_detail": error_detail,
-                "max_attempts": max_attempts,
-                "retry_after_recovery": retry_after_recovery,
-                "recovery_snapshot_id": final.id,
-                "recovery_snapshot_ref": final.ref,
-                "recovery_commit_sha": final.commit_sha,
-                "final_tree_sha": final.tree_sha,
-                "boundary_hash": boundary_manifest_hash(final.tree_sha, final_entries),
-                "boundary_entries": final_entries,
-            },
-        )
+    result = await _command(
+        controller,
+        run_id,
+        "request_runner_recovery",
+        {
+            "execution_id": execution_id,
+            "node_id": node_id,
+            "lease_id": lease_id,
+            "lease_generation": lease_generation,
+            "reason": recovery_reason,
+            "error_detail": error_detail,
+            "max_attempts": max_attempts,
+            "retry_after_recovery": retry_after_recovery,
+            "recovery_snapshot_id": final.id,
+            "recovery_snapshot_ref": final.ref,
+            "recovery_commit_sha": final.commit_sha,
+            "final_tree_sha": final.tree_sha,
+            "boundary_hash": boundary_manifest_hash(final.tree_sha, final_entries),
+            "boundary_entries": final_entries,
+        },
+    )
     item = next(item for item in result.outbox_items if item.kind == "runner_recovery")
     await _complete_prior_agent_dispatches(session_factory, run_id)
     await OutboxDispatcher(
@@ -1502,6 +1549,132 @@ async def _recovery_fixture(
         item=item,
         baseline_snapshot_id=baseline.id,
         baseline_tree_sha=recorded_tree_sha,
+        execution_id=execution_id,
+    )
+
+
+async def _complete_semantic_recovery_command(fixture: RecoveryFixture) -> None:
+    """Exercise retry policy at the controller command boundary with real Git restore."""
+    attempt = execution_attempts_view(
+        await fixture.controller.read_projection(fixture.item.run_id)
+    )[fixture.execution_id]
+    assert attempt.state == "recovery_requested"
+    restored = restore_paths(
+        fixture.repo,
+        attempt.baseline_snapshot_id,
+        attempt.recovery_paths,
+        expected_tree_sha=attempt.baseline_tree_sha,
+    )
+    proof = recovery_proof_hash(
+        execution_id=fixture.execution_id,
+        recovery_id=attempt.recovery_id,
+        node_id=attempt.node_id,
+        lease_id=attempt.lease_id,
+        lease_generation=attempt.lease_generation,
+        baseline_snapshot_id=attempt.baseline_snapshot_id,
+        baseline_tree_sha=attempt.baseline_tree_sha,
+        requested_paths=restored.requested_paths,
+        restored_paths=restored.restored_paths,
+        removed_paths=restored.removed_paths,
+    )
+    completion = await _command(
+        fixture.controller,
+        fixture.item.run_id,
+        "complete_runner_recovery",
+        {
+            "execution_id": fixture.execution_id,
+            "recovery_id": attempt.recovery_id,
+            "node_id": attempt.node_id,
+            "lease_id": attempt.lease_id,
+            "lease_generation": attempt.lease_generation,
+            "baseline_snapshot_id": attempt.baseline_snapshot_id,
+            "baseline_tree_sha": attempt.baseline_tree_sha,
+            "requested_paths": list(restored.requested_paths),
+            "restored_paths": list(restored.restored_paths),
+            "removed_paths": list(restored.removed_paths),
+            "recovery_scope": "selective",
+            "proof_hash": proof,
+        },
+    )
+    assert any(event.event_type == "runner_recovery_completed" for event in completion.events)
+
+
+async def _joined_boundary_mismatch_fixture(
+    session_factory: async_sessionmaker[AsyncSession],
+    tmp_path: Path,
+    run_id: str,
+    *,
+    controller_type: type[GraphController] = GraphController,
+    prepare_repo: Callable[[Path], object] | None = None,
+    runner_factory: Callable[[Path], PostSubmissionWriterRunner] | None = None,
+    external_after_capture: Callable[[Path], object] | None = None,
+) -> RecoveryFixture:
+    """Create a recoverable mismatch through a real joined runner execution."""
+    repo = tmp_path / run_id
+    _init_repo(repo)
+    if prepare_repo is not None:
+        prepare_repo(repo)
+    lease_snapshot = snapshot(repo, f"{run_id} lease base")
+    controller, lease = await _active_worker_lease(
+        session_factory,
+        lease_snapshot.id,
+        run_id=run_id,
+        controller_type=controller_type,
+    )
+    execution_id = str(lease["execution_id"])
+    runner = PostSubmissionWriterRunner(repo) if runner_factory is None else runner_factory(repo)
+    executor = GraphDispatchExecutor(
+        session_factory,
+        controller,
+        PostSubmissionWriterFactory(runner),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / f"{run_id}-artifacts"),
+    )
+    dispatcher = OutboxDispatcher(session_factory, executor, FixedClock())
+    dispatched = await dispatcher.dispatch_pending(
+        run_id=run_id, allowed_kinds=frozenset({"agent_dispatch"})
+    )
+    assert [item.kind for item in dispatched] == ["agent_dispatch"]
+    await asyncio.wait_for(runner.submission_staged.wait(), timeout=5)
+    await executor.wait_for_all(timeout_seconds=10)
+    assert runner.submitted and runner.returned
+    attempt = execution_attempts_view(await controller.read_projection(run_id))[execution_id]
+    assert attempt.state == "recovery_requested"
+    assert attempt.runner_return_kind == "terminal_answer_completed"
+    assert attempt.recovery_reason == "boundary_mismatch"
+
+    close_items = await dispatcher.dispatch_pending(
+        run_id=run_id, allowed_kinds=frozenset({"runner_close"})
+    )
+    assert [item.kind for item in close_items] == ["runner_close"]
+    async with session_factory() as session:
+        runtime_rows = (
+            await session.scalars(
+                select(EventV2Model).where(
+                    EventV2Model.aggregate_id == run_id,
+                    EventV2Model.event_type == "graph_runner_runtime_observed",
+                )
+            )
+        ).all()
+    assert any(
+        (payload := json.loads(row.payload)).get("state") == "non_process_exited"
+        and payload.get("execution_id") == execution_id
+        for row in runtime_rows
+    )
+    recovery_item = next(
+        item
+        for item in await dispatcher.pending_items(run_id=run_id)
+        if item.kind == "runner_recovery"
+    )
+    await dispatcher.dispatch_pending(run_id=run_id, allowed_kinds=frozenset({"snapshot_publish"}))
+    if external_after_capture is not None:
+        external_after_capture(repo)
+    return RecoveryFixture(
+        controller=controller,
+        repo=repo,
+        item=recovery_item,
+        baseline_snapshot_id=attempt.baseline_snapshot_id,
+        baseline_tree_sha=attempt.baseline_tree_sha,
         execution_id=execution_id,
     )
 
@@ -1628,128 +1801,39 @@ async def _topology_recovery_fixture(
     session_factory: async_sessionmaker[AsyncSession], tmp_path: Path
 ) -> RecoveryFixture:
     run_id = "recovery-topology"
-    repo = tmp_path / run_id
-    _init_repo(repo)
-    for name, contents in {
-        "renamed-from.txt": "rename source\n",
-        "copied-source.txt": "copy source\n",
-        "shape": "a baseline file\n",
-        "unrelated.txt": "baseline unrelated\n",
-    }.items():
-        (repo / name).write_text(contents)
-    _commit_all(repo, "topology baseline")
-    baseline = snapshot(repo, "topology baseline snapshot")
-    controller, lease = await _active_worker_lease(session_factory, baseline.id, run_id=run_id)
-    node_id = str(lease["node_id"])
-    lease_id = str(lease["lease_id"])
-    execution_id = str(lease["execution_id"])
-    generation = int(lease["generation"])
-    baseline_entries = [
-        _entry("copied-source.txt", "clean", _fingerprint("copy source\n")),
-        _entry("renamed-from.txt", "clean", _fingerprint("rename source\n")),
-        _entry("shape", "clean", _fingerprint("a baseline file\n")),
-    ]
-    staged = snapshot(repo, "topology staged snapshot", snapshot_id="d" * 32)
-    await _command(
-        controller,
-        run_id,
-        "record_runner_baseline",
-        {
-            "execution_id": execution_id,
-            "node_id": node_id,
-            "lease_id": lease_id,
-            "lease_generation": generation,
-            "baseline_snapshot_id": baseline.id,
-            "baseline_snapshot_ref": baseline.ref,
-            "baseline_commit_sha": baseline.commit_sha,
-            "baseline_tree_sha": baseline.tree_sha,
-            "entries": baseline_entries,
-            "boundary_hash": boundary_manifest_hash(baseline.tree_sha, baseline_entries),
-            "cache_roots": [],
-        },
-    )
-    await _record_non_process_runner(session_factory, run_id, lease)
-    await _command(
-        controller,
-        run_id,
-        "stage_runner_submission",
-        {
-            "execution_id": execution_id,
-            "node_id": node_id,
-            "lease_id": lease_id,
-            "lease_generation": generation,
-            "base_snapshot_id": baseline.id,
-            "observed_graph_position": await controller.current_position(run_id),
-            "idempotency_key": "topology-submit",
-            "payload": {},
-            "is_mutating": False,
-            "complete_node": False,
-            "new_state": "completed",
-            "staged_snapshot_id": staged.id,
-            "staged_snapshot_ref": staged.ref,
-            "staged_commit_sha": staged.commit_sha,
-            "staged_tree_sha": staged.tree_sha,
-            "boundary_hash": boundary_manifest_hash(baseline.tree_sha, baseline_entries),
-            "boundary_entries": baseline_entries,
-        },
-    )
-    await _settle_synthetic_close(session_factory, controller, repo, tmp_path, run_id, execution_id)
-    (repo / "renamed-from.txt").rename(repo / "renamed-to.txt")
-    (repo / "copied-target.txt").write_text("copy source\n")
-    (repo / "shape").unlink()
-    (repo / "shape").mkdir()
-    (repo / "shape" / "child.txt").write_text("directory replacement\n")
-    (repo / "unrelated.txt").write_text("preserve this external change\n")
-    final = snapshot(repo, "topology final snapshot")
-    final_entries = [
-        _entry("copied-source.txt", "clean", _fingerprint("copy source\n")),
-        _entry("copied-target.txt", "untracked", _fingerprint("copy source\n")),
-        _entry("renamed-from.txt", "missing", _fingerprint("missing")),
-        _entry("renamed-to.txt", "untracked", _fingerprint("rename source\n")),
-        _entry("shape", "modified", _fingerprint("directory replacement"), file_type="directory"),
-    ]
-    attempt = execution_attempts_view(await controller.read_projection(run_id))[execution_id]
-    result = await _command(
-        controller,
-        run_id,
-        "witness_runner_completion",
-        {
-            "execution_id": execution_id,
-            "node_id": node_id,
-            "lease_id": lease_id,
-            "lease_generation": generation,
-            "staged_payload_hash": attempt.payload_hash,
-            "staged_payload_size_bytes": attempt.payload_size_bytes,
-            "staged_snapshot_id": staged.id,
-            "staged_snapshot_ref": staged.ref,
-            "staged_commit_sha": staged.commit_sha,
-            "staged_tree_sha": staged.tree_sha,
-            "staged_boundary_hash": attempt.staged_boundary_hash,
-            "runner_return_kind": "successful_return",
-            "close_request_id": attempt.close_request_id,
-            "final_snapshot_id": final.id,
-            "final_snapshot_ref": final.ref,
-            "final_commit_sha": final.commit_sha,
-            "final_tree_sha": final.tree_sha,
-            "boundary_hash": boundary_manifest_hash(final.tree_sha, final_entries),
-            "boundary_entries": final_entries,
-        },
-    )
-    await _complete_prior_agent_dispatches(session_factory, run_id)
-    item = next(item for item in result.outbox_items if item.kind == "runner_recovery")
-    await OutboxDispatcher(
+
+    def prepare_repo(path: Path) -> None:
+        for name, contents in {
+            "renamed-from.txt": "rename source\n",
+            "copied-source.txt": "copy source\n",
+            "shape": "a baseline file\n",
+            "unrelated.txt": "baseline unrelated\n",
+        }.items():
+            (path / name).write_text(contents)
+        _commit_all(path, "topology baseline")
+
+    def mutate_topology(path: Path) -> None:
+        (path / "renamed-from.txt").rename(path / "renamed-to.txt")
+        (path / "copied-target.txt").write_text("copy source\n")
+        (path / "shape").unlink()
+        (path / "shape").mkdir()
+        (path / "shape" / "child.txt").write_text("directory replacement\n")
+
+    fixture = await _joined_boundary_mismatch_fixture(
         session_factory,
-        _executor(session_factory, controller, repo, tmp_path),
-        FixedClock(),
-    ).dispatch_pending(run_id=run_id, allowed_kinds=frozenset({"snapshot_publish"}))
-    return RecoveryFixture(
-        controller=controller,
-        repo=repo,
-        item=item,
-        baseline_snapshot_id=baseline.id,
-        baseline_tree_sha=baseline.tree_sha,
-        execution_id=execution_id,
+        tmp_path,
+        run_id,
+        prepare_repo=prepare_repo,
+        runner_factory=lambda repo: PostSubmissionWriterRunner(
+            repo,
+            before_submit=lambda path: None,
+            after_submit=mutate_topology,
+        ),
+        external_after_capture=lambda repo: (repo / "unrelated.txt").write_text(
+            "preserve this external change\n"
+        ),
     )
+    return fixture
 
 
 async def _active_worker_lease(

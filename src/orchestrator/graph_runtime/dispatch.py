@@ -235,6 +235,7 @@ from orchestrator.runners import (
     RunnerExecutionCloseDelivery,
     RunnerExecutionClosure,
     RunnerExecutionCloseRequest,
+    RunnerRuntimeObservationCapability,
     is_advisory_submission,
     submission_rejection_requires_stop,
 )
@@ -2352,6 +2353,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         if runner_metadata_start_deadline <= 0:
             raise ValueError("runner_metadata_start_deadline must be positive")
         self._runner_metadata_start_deadline = runner_metadata_start_deadline
+        self._verified_non_process_executions: set[str] = set()
         self._verified_runner_identities: dict[str, RunnerProcessIdentity] = {}
         self._snapshot_publication = SnapshotPublicationEffect(
             worktree_path=self._worktree_path,
@@ -2538,6 +2540,27 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 )
             return
         if observation.state == "non_process_exited":
+            async with self._session_factory() as session:
+                ownership = (
+                    await session.scalars(
+                        select(EventV2Model)
+                        .where(
+                            EventV2Model.aggregate_id == run_id,
+                            EventV2Model.event_type == "graph_runner_runtime_observed",
+                            EventV2Model.position < row.position,
+                            func.json_extract(EventV2Model.payload, "$.execution_id")
+                            == execution_id,
+                            func.json_extract(EventV2Model.payload, "$.state")
+                            == "non_process_owning",
+                        )
+                        .limit(1)
+                    )
+                ).first()
+            if ownership is None:
+                raise ProcessQuiescenceError(
+                    "runner execute unwound without a prior non-process ownership declaration "
+                    f"for execution {execution_id}"
+                )
             return
         if (
             observation.pid is None
@@ -2552,13 +2575,13 @@ class GraphDispatchExecutor(SideEffectExecutor):
             create_time=observation.process_create_time,
             command_sha256=observation.command_sha256,
         )
-        if observation.state == "process_tree_quiesced":
+        if observation.state in {"exited", "process_tree_quiesced"}:
             if (
                 await asyncio.to_thread(observe_runner_process, identity)
                 is not RunnerProcessState.GONE
             ):
                 raise ProcessQuiescenceError(
-                    f"quiesced runner identity is still live or uninspectable for {execution_id}"
+                    f"observed runner-owned process is still live or uninspectable for {execution_id}"
                 )
             return
         if (
@@ -2680,6 +2703,13 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     raise InvalidExecutionContractError(
                         "selected graph runner does not implement staged execution closure"
                     )
+                observation = getattr(runner.info, "runtime_observation", None)
+                if not isinstance(
+                    observation, RunnerRuntimeObservationCapability
+                ) or observation.mode not in {"non_process_owning", "host_process"}:
+                    raise InvalidExecutionContractError(
+                        "selected graph runner does not declare an owned runtime resource"
+                    )
                 cancellation.runner_cancel = runner.cancel
 
                 async def record_tree_quiesced(identity: RunnerProcessIdentity) -> None:
@@ -2688,7 +2718,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         runner_type=runner.info.agent_runner_type.value,
                         identity=identity,
                         state="process_tree_quiesced",
-                        reason="exact runner process tree and wrapper were quiesced",
+                        reason="observed runner-owned resources and wrapper were quiesced",
                     )
 
                 cancellation.on_process_tree_quiesced = record_tree_quiesced
@@ -2768,7 +2798,11 @@ class GraphDispatchExecutor(SideEffectExecutor):
         )
 
     def can_heartbeat(self, execution_id: str) -> bool:
-        """Return true only while the exact observed child identity still exists."""
+        """Renew only while the exact physical owner is actively executing."""
+        if execution_id not in self._active_runner_calls or not self.is_running(execution_id):
+            return False
+        if execution_id in self._verified_non_process_executions:
+            return True
         identity = self._verified_runner_identities.get(execution_id)
         return identity is not None and runner_process_identity_is_alive(identity)
 
@@ -2866,24 +2900,6 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         )
                     handled.add(attempt.execution_id)
                     continue
-                if self.is_running(attempt.execution_id):
-                    context = await self._reattached_execution_context(run_id, attempt)
-
-                    async def complete_submission(
-                        output_records: list[dict[str, object]],
-                    ) -> None:
-                        await self._complete_reattached_submission(context, output_records)
-
-                    if (
-                        self._process_registry is not None
-                        and await self._process_registry.try_reattach(
-                            attempt.execution_id,
-                            complete_submission,
-                            self._worktree_execution_lock,
-                        )
-                    ):
-                        handled.add(attempt.execution_id)
-                        continue
                 await self._ensure_previous_writer_gone(run_id, attempt.execution_id)
                 lease = leases_view(projection).get(attempt.lease_id)
                 node_kind = node_kinds_view(projection).get(attempt.node_id, "worker")
@@ -2913,10 +2929,9 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 # Staging proves only that on_submit ran.  It does not prove
                 # that runner.execute returned successfully, so an orphaned
                 # staged attempt must not publish its records on restart.
-                # A successfully reattached process finalizes through its
-                # completion callback above; every non-reattached attempt
-                # instead restores first, after which the kernel atomically
-                # determines retry disposition.
+                # A surviving old owner cannot be reattached with its original
+                # callback closure. Restore only after its exact owner exits;
+                # the kernel then determines retry disposition.
                 decision_v1_recovery = not decision_recovery_uses_legacy_contract(
                     projection,
                     attempt.node_id,
@@ -3014,52 +3029,6 @@ class GraphDispatchExecutor(SideEffectExecutor):
             graph_events=list(events),
             graph_position=graph_position,
         )
-
-    async def _complete_reattached_submission(
-        self,
-        context: GraphDispatchContext,
-        output_records: list[dict[str, object]],
-    ) -> None:
-        """Stage and finalize a live process callback after runtime restart.
-
-        The old process cannot retain the original in-memory callback closure.
-        Rebinding it here deliberately routes its completion through the same
-        capability-gated boundary protocol as a newly dispatched runner.
-        """
-        async with self._worktree_execution_lock:
-            attempt = execution_attempts_view(
-                await self._controller.read_projection(context.run_id)
-            ).get(context.execution_id)
-            if attempt is None or (
-                attempt.node_id != context.node_id
-                or attempt.lease_id != context.lease_id
-                or attempt.lease_generation != context.lease_generation
-            ):
-                raise ValueError("reattached runner identity no longer owns the execution")
-            if attempt.state == "finalized":
-                return
-            if attempt.state == "completion_witnessed":
-                await self._completion.finalize_runner_execution(context, worktree_lock_held=True)
-                return
-            if attempt.state == "submission_staged":
-                if await self._completion.witness_runner_completion(
-                    context, worktree_lock_held=True
-                ):
-                    await self._completion.finalize_runner_execution(
-                        context, worktree_lock_held=True
-                    )
-                return
-            if attempt.state != "baseline_captured":
-                raise ValueError("reattached runner execution is not ready for submission")
-            runtime = self._general_submission_runtime()
-            await GeneralSubmissionOrchestrator(runtime).submit(
-                context,
-                [],
-                output_records,
-                worktree_lock_held=True,
-            )
-            if await self._completion.witness_runner_completion(context, worktree_lock_held=True):
-                await self._completion.finalize_runner_execution(context, worktree_lock_held=True)
 
     def cancel_all(self) -> None:
         for task in self._running.values():
@@ -4126,9 +4095,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             runner_type = type(runner).__name__[:128]
             capability = None
 
-        parameters = inspect.signature(runner.execute).parameters
-        if capability is None or capability.mode != "host_process":
-            mode = capability.mode if capability is not None else "unsupported"
+        if capability is None or capability.mode not in {"host_process", "non_process_owning"}:
             reason = (
                 capability.reason
                 if capability is not None
@@ -4138,9 +4105,21 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 context,
                 runner_type=runner_type,
                 identity=None,
-                state=("non_process_owning" if mode == "non_process_owning" else "unsupported"),
+                state="unsupported",
                 reason=reason,
             )
+            raise InvalidExecutionContractError(reason)
+
+        parameters = inspect.signature(runner.execute).parameters
+        if capability.mode == "non_process_owning":
+            await self._record_runner_runtime_observation(
+                context,
+                runner_type=runner_type,
+                identity=None,
+                state="non_process_owning",
+                reason=capability.reason,
+            )
+            self._verified_non_process_executions.add(context.execution_id)
             try:
                 return await runner.execute(
                     execution_context,
@@ -4150,6 +4129,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     on_grade=on_grade,
                 )
             finally:
+                self._verified_non_process_executions.discard(context.execution_id)
                 await self._record_runner_runtime_observation(
                     context,
                     runner_type=runner_type,
@@ -4324,13 +4304,21 @@ class GraphDispatchExecutor(SideEffectExecutor):
             if metadata_error is not None:
                 raise metadata_error
             if identity is not None:
+                process_state = await asyncio.to_thread(observe_runner_process, identity)
+                if process_state is not RunnerProcessState.GONE:
+                    raise RunnerProcessMissingError(
+                        "runner execute returned before its exact owned process exited "
+                        f"(pid={identity.pid}, state={process_state.value})"
+                    )
                 await self._record_runner_runtime_observation(
                     context,
                     runner_type=runner_type,
                     identity=identity,
                     state="exited",
-                    reason="runner returned after an exact process identity was observed",
+                    reason="runner execute returned after its exact owned process exited",
                 )
+                if cancellation is not None:
+                    cancellation.process_identity_required = False
             return result
         finally:
             if not monitor_task.done():
@@ -4468,7 +4456,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             await commit_with_event_outbox(session)
 
     async def _persist_runner_tree_quiescence(self, observation: Any) -> None:
-        """Make verified process-tree drain replayable before workspace transfer."""
+        """Persist exact observed-resource cleanup before workspace transfer."""
         from orchestrator.db import commit_with_event_outbox, create_wired_event_store_v2
         from orchestrator.workflow import GraphRunnerRuntimeObserved
 
@@ -4484,7 +4472,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             pid=observation.pid,
             process_create_time=observation.process_create_time,
             command_sha256=observation.command_sha256,
-            reason="exact runner process tree was quiesced before workspace transfer",
+            reason="observed runner-owned resources quiesced before workspace transfer",
         )
         async with self._session_factory() as session:
             await create_wired_event_store_v2(session).append(event)

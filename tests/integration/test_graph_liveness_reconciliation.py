@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +29,6 @@ from orchestrator.graph_runtime import (
     GraphController,
     GraphDispatchContext,
     GraphDispatchExecutor,
-    GraphEventStore,
     OutboxDispatcher,
     RunnerOwnedProcessRegistry,
     recover,
@@ -92,6 +90,7 @@ class LostSubprocessAgent:
         self.child_exited = asyncio.Event()
         self.close_requested = asyncio.Event()
         self.process: asyncio.subprocess.Process | None = None
+        self.execute_started = False
 
     @property
     def info(self) -> AgentRunnerInfo:
@@ -135,6 +134,7 @@ class LostSubprocessAgent:
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
         del context, on_checklist_update, on_submit, on_output, on_grade, on_escalation
+        self.execute_started = True
         process = await asyncio.create_subprocess_exec("/bin/sh", "-c", "sleep 0.05")
         self.process = process
         assert on_agent_metadata is not None
@@ -153,7 +153,7 @@ class LostSubprocessAgent:
 
 
 class BlockingObservedAgent:
-    """Own a real child until the replacement driver cancels this exact runner."""
+    """Hold an in-process runner task until its owner cancels it."""
 
     def __init__(self) -> None:
         self.started = asyncio.Event()
@@ -167,8 +167,8 @@ class BlockingObservedAgent:
             agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
             name="blocking-observed",
             runtime_observation=RunnerRuntimeObservationCapability(
-                mode="host_process",
-                reason="integration runner reports its owned host subprocess",
+                mode="non_process_owning",
+                reason="work is contained in the awaited execute task",
             ),
         )
 
@@ -182,95 +182,29 @@ class BlockingObservedAgent:
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
-        del context, on_checklist_update, on_submit, on_output, on_grade, on_escalation
-        self.process = await asyncio.create_subprocess_exec("/bin/sleep", "60")
-        assert on_agent_metadata is not None
-        await on_agent_metadata({"pid": self.process.pid})
+        del (
+            context,
+            on_checklist_update,
+            on_submit,
+            on_output,
+            on_grade,
+            on_agent_metadata,
+            on_escalation,
+        )
         self.started.set()
         try:
             await asyncio.Event().wait()
             raise AssertionError("unreachable")
         finally:
-            if self.process.returncode is None:
-                self.process.terminate()
-            await self.process.wait()
+            self.cancelled.set()
 
     async def cancel(self) -> None:
         self.cancel_count += 1
-        process = self.process
-        if process is not None and process.returncode is None:
-            process.terminate()
-            await process.wait()
         self.cancelled.set()
 
 
-class NestedWriterObservedAgent(BlockingObservedAgent):
-    """The execute task owns a writing child that must stop before quiescence."""
-
-    def __init__(self, marker: Path) -> None:
-        super().__init__()
-        self.marker = marker
-        self.execution_cleaned = asyncio.Event()
-
-    @property
-    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
-        return RunnerExecutionCloseCapability(
-            supported=True,
-            timeout_seconds=1,
-            scope="owned_process",
-            observation="process_exit",
-        )
-
-    async def request_execution_close(
-        self, request: RunnerExecutionCloseRequest
-    ) -> RunnerExecutionCloseDelivery:
-        if self.process is not None and self.process.returncode is None:
-            self.process.terminate()
-            await self.process.wait()
-        return RunnerExecutionCloseDelivery(
-            execution_id=request.execution_id,
-            close_request_id=request.close_request_id,
-            transport_session_id="nested-writer-test",
-            disposition="stop_sent",
-        )
-
-    async def execute(
-        self,
-        context: ExecutionContext,
-        on_checklist_update: ChecklistUpdateCallback,
-        on_submit: SubmitCallback,
-        on_output: LogLineCallback | None = None,
-        on_grade: GradeCallback | None = None,
-        on_agent_metadata: AgentMetadataCallback | None = None,
-        on_escalation: EscalationCallback | None = None,
-    ) -> ExecutionResult:
-        del context, on_checklist_update, on_submit, on_output, on_grade, on_escalation
-        self.process = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-c",
-            (
-                "import pathlib, sys, time; path = pathlib.Path(sys.argv[1]); "
-                "\nwhile True:\n"
-                " path.open('a', encoding='utf-8').write('write\\n')\n"
-                " time.sleep(0.01)\n"
-            ),
-            str(self.marker),
-        )
-        assert on_agent_metadata is not None
-        await on_agent_metadata({"pid": self.process.pid})
-        self.started.set()
-        try:
-            await asyncio.Event().wait()
-            raise AssertionError("unreachable")
-        finally:
-            if self.process.returncode is None:
-                self.process.terminate()
-            await self.process.wait()
-            self.execution_cleaned.set()
-
-
 class PausableObservedAgent(BlockingObservedAgent):
-    """Real child held at either baseline-captured or submission-staged."""
+    """Awaited in-process owner held at baseline-captured or submission-staged."""
 
     def __init__(self, *, stage_submission: bool) -> None:
         super().__init__()
@@ -278,28 +212,35 @@ class PausableObservedAgent(BlockingObservedAgent):
         self.reached = asyncio.Event()
         self.release = asyncio.Event()
         self.start_count = 0
-        self.processes: list[asyncio.subprocess.Process] = []
+        self.execution_unwound_count = 0
+
+    @property
+    def info(self) -> AgentRunnerInfo:
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+            name="pausable-in-process-owner",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="runner work remains inside the awaited execute task",
+            ),
+        )
 
     @property
     def execution_close_capability(self) -> RunnerExecutionCloseCapability:
         return RunnerExecutionCloseCapability(
             supported=True,
             timeout_seconds=180,
-            scope="owned_process",
-            observation="process_exit",
+            scope="owned_turn",
+            observation="terminal_notification",
         )
 
     async def request_execution_close(
         self, request: RunnerExecutionCloseRequest
     ) -> RunnerExecutionCloseDelivery:
-        process = self.process
-        if process is not None and process.returncode is None:
-            process.terminate()
-            await process.wait()
         return RunnerExecutionCloseDelivery(
             execution_id=request.execution_id,
             close_request_id=request.close_request_id,
-            transport_session_id=f"pid:{process.pid}" if process is not None else "no-process",
+            transport_session_id="pausable-in-process-owner",
             disposition="stop_sent",
         )
 
@@ -313,25 +254,27 @@ class PausableObservedAgent(BlockingObservedAgent):
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
-        del on_checklist_update, on_output, on_grade, on_escalation
+        del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
         self.start_count += 1
-        self.process = await asyncio.create_subprocess_exec("/bin/sleep", "60")
-        self.processes.append(self.process)
-        assert on_agent_metadata is not None
-        await on_agent_metadata({"pid": self.process.pid})
+        self.release.clear()
+        self.cancelled.clear()
+        self.reached.clear()
         self.started.set()
-        if self.stage_submission:
-            Path(context.working_dir, "README.md").write_text(
-                "staged mutation awaiting manual pause\n"
-            )
-            await on_submit()
-        self.reached.set()
         try:
+            if self.stage_submission:
+                Path(context.working_dir, "README.md").write_text(
+                    "staged mutation awaiting manual pause\n"
+                )
+                await on_submit()
+            self.reached.set()
             await self.release.wait()
         finally:
-            if self.process.returncode is None:
-                self.process.terminate()
-            await self.process.wait()
+            self.execution_unwound_count += 1
+
+    async def cancel(self) -> None:
+        self.cancel_count += 1
+        self.release.set()
+        self.cancelled.set()
 
 
 class CountingAgentFactory:
@@ -489,6 +432,7 @@ class BrokenMetadataAgent:
     def __init__(self, behavior: str) -> None:
         self.behavior = behavior
         self.close_requested = asyncio.Event()
+        self.execute_started = False
 
     @property
     def info(self) -> AgentRunnerInfo:
@@ -532,6 +476,7 @@ class BrokenMetadataAgent:
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
         del context, on_checklist_update, on_submit, on_output, on_grade, on_escalation
+        self.execute_started = True
         assert on_agent_metadata is not None
         if self.behavior == "invalid_metadata":
             await on_agent_metadata({"pid": "not-a-pid"})
@@ -857,8 +802,7 @@ async def test_owned_driver_with_expired_baseline_execution_is_quiesced_and_rear
         events = await _events(session_factory, run_id)
         assert sum(event.event_type == "runner_execution_budget_exhausted" for event in events) == 1
         assert not any(event.event_type == "agent_died" for event in events)
-        assert agent.process is not None
-        assert agent.process.returncode is not None
+        assert agent.execution_unwound_count == 1
     finally:
         held_driver_release.set()
         if "consumer" in locals():
@@ -870,155 +814,62 @@ async def test_owned_driver_with_expired_baseline_execution_is_quiesced_and_rear
 
 
 @pytest.mark.asyncio
-async def test_consumer_replacement_retains_fence_after_reported_runner_exits(
+async def test_lost_owned_subprocess_does_not_complete_execution(
     tmp_path: Path,
 ) -> None:
-    """A replacement cannot restore from a reported root's unproven exit."""
-    engine = create_engine(tmp_path / "graph-liveness-combined-chain.db")
+    """A reported child exit cannot become a successful runner result."""
+    engine = create_engine(tmp_path / "graph-host-preflight-blocked.db")
     await init_db(engine)
     session_factory = create_session_factory(engine)
-    repo = tmp_path / "repo-combined-chain"
+    repo = tmp_path / "repo-host-preflight-blocked"
     _init_repo(repo)
-    run_id = "owned-driver-expired-exact-runner"
+    run_id = "host-preflight-blocked"
     graph_clock = FixedClock()
     ids = SequentialIds()
-    marker = tmp_path / "owned-driver-child-writes.txt"
-    agent = NestedWriterObservedAgent(marker)
-    process_registry = RunnerOwnedProcessRegistry()
-    executors: list[GraphDispatchExecutor] = []
+    agent = LostSubprocessAgent()
 
-    async def create_service(session: AsyncSession) -> WorkflowService:
-        return WorkflowService(session)
-
-    def runtime_builder(
-        sf: async_sessionmaker[AsyncSession],
-        clock: FixedClock,
-        id_gen: SequentialIds,
-        *,
-        worktree_path: Path,
-        runner_type: AgentRunnerType,
-        runner_config: dict[str, object] | None = None,
-        artifact_store: FilesystemArtifactStore,
-        process_registry: RunnerOwnedProcessRegistry,
-    ) -> tuple[GraphController, GraphDispatchExecutor]:
-        del worktree_path, runner_type, runner_config
-        controller = GraphController(sf, clock, id_gen, auto_dispatch=False)
+    try:
+        await _create_graph_run(session_factory, _graph_routine(), run_id=run_id, repo=repo)
+        controller = await _seed_active_run(
+            session_factory, run_id, graph_clock, ids, routine=_graph_routine()
+        )
         executor = GraphDispatchExecutor(
-            sf,
+            session_factory,
             controller,
             GraphAgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
             worktree_path=repo,
-            artifact_store=artifact_store,
-            process_registry=process_registry,
-            runner_health_interval=0.01,
-            runner_metadata_start_deadline=0.1,
+            artifact_store=FilesystemArtifactStore(tmp_path / "artifacts-host-preflight"),
+            runner_health_interval=0.02,
+            runner_metadata_start_deadline=0.5,
         )
-        executors.append(executor)
-        return controller, executor
-
-    try:
-        routine_data = _graph_routine().model_dump(mode="json", by_alias=True)
-        routine_data["steps"][0]["tasks"][0]["retry"] = {"max_attempts": 1}
-        routine = RoutineConfig.model_validate(routine_data)
-        await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo)
-        async with session_factory() as session:
-            await WorkflowService(session).apply_start_run(run_id)
-        driver = GraphRunDriver(
-            session_factory,
-            create_service,
-            clock=graph_clock,
-            id_gen=ids,
-            runtime_builder=runtime_builder,
-            process_registry=process_registry,
+        dispatcher = OutboxDispatcher(session_factory, executor, graph_clock)
+        await controller.handle_command(
+            run_id,
+            await controller.current_position(run_id),
+            "schedule_tick",
+            {"lease_seconds": 60, "max_grants": 1},
         )
+        await dispatcher.dispatch_pending()
+        await asyncio.wait_for(agent.child_exited.wait(), timeout=5)
+        await executor.wait_for_all(timeout_seconds=10)
 
-        async def graph_runner(received_run_id: str) -> None:
-            await driver.run(received_run_id)
-
-        consumer = SignalConsumer(
-            session_factory,
-            create_service,
-            graph_runner=graph_runner,
-            graph_execution_quiescence_preparer=process_registry.prepare_run_quiescence,
-            graph_execution_quiescer=process_registry.quiesce_run,
-            graph_safe_effect_drainer=driver.quiesce_run,
-            graph_owner_checker=process_registry.has_run_owners,
-            liveness_clock=graph_clock,
-        )
-        assert await consumer.arm_graph_run(run_id) is True
-        await agent.started.wait()
-        async with asyncio.timeout(5):
-            while not marker.exists() or marker.stat().st_size == 0:
-                await asyncio.sleep(0.01)
-        projection = await GraphController(
-            session_factory, graph_clock, ids, auto_dispatch=False
-        ).read_projection(run_id)
-        assert run_state(projection) == "active"
-        active_before = [
-            lease for lease in leases_view(projection).values() if lease.state == "active"
-        ]
-        assert len(active_before) == 1
-        execution_id = active_before[0].execution_id
-        assert isinstance(execution_id, str)
-        assert process_registry.is_running(execution_id) is True
-        assert agent.process is not None
-        agent.process.terminate()
-        await agent.process.wait()
-
-        graph_clock.advance(4_000)
-        # The background driver may win the same expiry race before this
-        # explicit reconciliation call returns; the durable outcome below is
-        # the authority for either ordering.
-        await consumer.reconcile_graph_liveness_once()
-        await asyncio.sleep(0.05)
-
-        assert agent.cancel_count == 0
+        events = await _events(session_factory, run_id)
+        assert agent.execute_started is True
         assert agent.process is not None and agent.process.returncode is not None
-        writes_at_quiescence = marker.read_bytes()
-        await asyncio.sleep(0.05)
-        assert marker.read_bytes() == writes_at_quiescence
-        assert process_registry.is_running(execution_id)
-        assert all(executor.is_running(execution_id) for executor in executors)
-
-        projection = await GraphController(
-            session_factory, graph_clock, ids, auto_dispatch=False
-        ).read_projection(run_id)
-        assert all(lease.execution_id == execution_id for lease in leases_view(projection).values())
-        attempt = execution_attempts_view(projection)[execution_id]
-        assert attempt.state in {"recovery_requested", "baseline_captured"}
+        projection = await controller.read_projection(run_id)
+        assert execution_attempts_view(projection)
         assert not any(
-            event.event_type == "runner_recovery_completed"
-            for event in await _events(session_factory, run_id)
-        )
-        # Lease expiry triggers quiescence, but does not prove that the
-        # process died; the child was still writing until cancellation joined.
-        assert attempt.recovery_reason in {None, "cancelled"}
-
-        async with session_factory() as session:
-            run = await WorkflowService(session).get_run(run_id)
-            durable = await GraphRuntimeSupervisionRepository(session).get(run_id)
-        assert run.status in {RunStatus.ACTIVE, RunStatus.STOPPING, RunStatus.PAUSED}
-        assert durable is not None
-        assert durable.stalled_execution_id == execution_id
-        if durable.root_error is not None:
-            assert "descendant" in durable.root_error or "enumerate" in durable.root_error
-        assert (
-            subprocess.run(
-                ["git", "status", "--porcelain"],
-                cwd=repo,
-                check=True,
-                capture_output=True,
-                text=True,
-            ).stdout
-            == ""
+            event.event_type
+            in {
+                "runner_completion_witnessed",
+                "runner_execution_finalized",
+            }
+            for event in events
         )
     finally:
-        for executor in executors:
+        if "executor" in locals():
             executor.cancel_all()
             await executor.wait_for_all()
-        if agent.process is not None and agent.process.returncode is None:
-            agent.process.kill()
-            await agent.process.wait()
         await engine.dispose()
 
 
@@ -1103,8 +954,8 @@ async def _exercise_manual_pause_recovery(tmp_path: Path, *, stage_submission: b
         execution_id, attempt = next(iter(execution_attempts_view(projection).items()))
         assert attempt.state == ("submission_staged" if stage_submission else "baseline_captured")
         assert process_registry.has_run_owners(run_id) is True
-        assert agent.process is not None
-        assert (agent.process.returncode is not None) is stage_submission
+        assert agent.process is None
+        assert agent.execution_unwound_count == 0
 
         async with session_factory() as session:
             stopping = await WorkflowService(session).pause_run(
@@ -1127,31 +978,11 @@ async def _exercise_manual_pause_recovery(tmp_path: Path, *, stage_submission: b
 
         async with session_factory() as session:
             paused = await WorkflowService(session).get_run(run_id)
-        if stage_submission:
-            # The staged close already reaped the reported root. Its exit says
-            # nothing about detached tool writers, so manual pause must retain
-            # the fence instead of restoring the worktree or releasing a lease.
-            assert paused.status == RunStatus.STOPPING
-            assert process_registry.has_run_owners(run_id)
-            blocked_projection = await GraphController(
-                session_factory, graph_clock, ids, auto_dispatch=False
-            ).read_projection(run_id)
-            assert execution_attempts_view(blocked_projection)[execution_id].state == (
-                "submission_staged"
-            )
-            assert any(
-                lease.state == "active" for lease in leases_view(blocked_projection).values()
-            )
-            assert not any(
-                event.event_type == "runner_recovery_completed"
-                for event in await _events(session_factory, run_id)
-            )
-            return
         assert paused.status == RunStatus.PAUSED
         assert paused.pause_reason == "manual_pause"
         assert consumer.graph_driver_ownership(run_id).owned is False
         assert process_registry.has_run_owners(run_id) is False
-        assert agent.process.returncode is not None
+        assert agent.execution_unwound_count == 1
 
         projection = await GraphController(
             session_factory, graph_clock, ids, auto_dispatch=False
@@ -1193,6 +1024,7 @@ async def _exercise_manual_pause_recovery(tmp_path: Path, *, stage_submission: b
         await _wait_for_owner_count(process_registry, run_id, 1)
         while agent.start_count != 2:
             await asyncio.sleep(0.01)
+        await asyncio.wait_for(agent.reached.wait(), timeout=5)
         assert agent.start_count == 2
         assert process_registry.run_owner_count(run_id) == 1
         resumed_projection = await GraphController(
@@ -1215,19 +1047,15 @@ async def _exercise_manual_pause_recovery(tmp_path: Path, *, stage_submission: b
         ).read_projection(run_id)
         assert run_state(repaused_projection) == "paused"
         assert restarted.graph_driver_ownership(run_id).owned is False
-        assert all(process.returncode is not None for process in agent.processes)
+        async with asyncio.timeout(5):
+            while agent.execution_unwound_count < agent.start_count:
+                await asyncio.sleep(0.01)
+        assert agent.execution_unwound_count == agent.start_count
     finally:
         agent.release.set()
         for executor in executors:
             executor.cancel_all()
-            if stage_submission:
-                with pytest.raises(ProcessQuiescenceError):
-                    await executor.wait_for_all()
-            else:
-                await executor.wait_for_all()
-        if agent.process is not None and agent.process.returncode is None:
-            agent.process.kill()
-            await agent.process.wait()
+            await executor.wait_for_all()
         await engine.dispose()
 
 
@@ -1239,7 +1067,7 @@ async def test_manual_pause_waits_for_exact_runner_recovery_before_paused(
 
 
 @pytest.mark.asyncio
-async def test_manual_pause_retains_fence_when_staged_runner_reaped_without_tree_proof(
+async def test_manual_pause_joins_staged_in_process_owner_before_recovery(
     tmp_path: Path,
 ) -> None:
     await _exercise_manual_pause_recovery(tmp_path, stage_submission=True)
@@ -1326,8 +1154,8 @@ async def _exercise_manual_cancel_recovery(tmp_path: Path, *, stage_submission: 
         execution_id, attempt = next(iter(execution_attempts_view(projection).items()))
         assert attempt.state == ("submission_staged" if stage_submission else "baseline_captured")
         assert process_registry.run_owner_count(run_id) == 1
-        assert agent.process is not None
-        assert (agent.process.returncode is not None) is stage_submission
+        assert agent.process is None
+        assert agent.execution_unwound_count == 0
 
         async with session_factory() as session:
             stopping = await WorkflowService(session).cancel_run(
@@ -1349,32 +1177,10 @@ async def _exercise_manual_cancel_recovery(tmp_path: Path, *, stage_submission: 
                 )
             )
         graph_events = await _events(session_factory, run_id)
-        if stage_submission:
-            assert cancelled.status == RunStatus.STOPPING
-            assert process_registry.has_run_owners(run_id)
-            assert agent.process.returncode is not None
-            blocked_projection = await GraphController(
-                session_factory, graph_clock, ids, auto_dispatch=False
-            ).read_projection(run_id)
-            assert execution_attempts_view(blocked_projection)[execution_id].state == (
-                "submission_staged"
-            )
-            assert any(
-                lease.state == "active" for lease in leases_view(blocked_projection).values()
-            )
-            assert not any(
-                event.event_type == "runner_recovery_completed" for event in graph_events
-            )
-            assert not any(
-                row.event_type == "run_status_changed"
-                and json.loads(row.payload).get("new_status") == "cancelled"
-                for row in rows
-            )
-            return
         assert cancelled.status == RunStatus.CANCELLED
         assert consumer.graph_driver_ownership(run_id).owned is False
         assert process_registry.run_owner_count(run_id) == 0
-        assert agent.process.returncode is not None
+        assert agent.execution_unwound_count == 1
 
         projection = await GraphController(
             session_factory, graph_clock, ids, auto_dispatch=False
@@ -1425,15 +1231,7 @@ async def _exercise_manual_cancel_recovery(tmp_path: Path, *, stage_submission: 
         agent.release.set()
         for executor in executors:
             executor.cancel_all()
-            if stage_submission:
-                with pytest.raises(ProcessQuiescenceError):
-                    await executor.wait_for_all()
-            else:
-                await executor.wait_for_all()
-        for process in agent.processes:
-            if process.returncode is None:
-                process.kill()
-                await process.wait()
+            await executor.wait_for_all()
         await engine.dispose()
 
 
@@ -1445,7 +1243,7 @@ async def test_manual_cancel_orders_recovery_before_graph_and_workflow_terminal(
 
 
 @pytest.mark.asyncio
-async def test_manual_cancel_retains_fence_when_staged_runner_reaped_without_tree_proof(
+async def test_manual_cancel_joins_staged_in_process_owner_before_terminal_state(
     tmp_path: Path,
 ) -> None:
     await _exercise_manual_cancel_recovery(tmp_path, stage_submission=True)
@@ -1550,8 +1348,7 @@ async def test_manual_pause_isolated_to_exact_run_owner_and_lease(tmp_path: Path
         assert consumer.graph_driver_ownership(paused_run).owned is False
         assert consumer.graph_driver_ownership(unaffected_run).owned is True
         assert unaffected_agent.cancel_count == 0
-        assert unaffected_agent.process is not None
-        assert unaffected_agent.process.returncode is None
+        assert unaffected_agent.execution_unwound_count == 0
         unaffected_projection = await GraphController(
             session_factory, graph_clock, ids, auto_dispatch=False
         ).read_projection(unaffected_run)
@@ -1571,15 +1368,11 @@ async def test_manual_pause_isolated_to_exact_run_owner_and_lease(tmp_path: Path
             )
         await consumer._process_run(unaffected_run)
         assert process_registry.run_owner_count(unaffected_run) == 0
+        assert unaffected_agent.execution_unwound_count == 1
     finally:
         for executor in executors:
             executor.cancel_all()
             await executor.wait_for_all()
-        for agent in agents.values():
-            for process in agent.processes:
-                if process.returncode is None:
-                    process.kill()
-                    await process.wait()
         await engine.dispose()
 
 
@@ -1677,9 +1470,6 @@ async def _exercise_inactive_dispatch_rejection(
             for event in graph_events
         )
     finally:
-        if agent.process is not None and agent.process.returncode is None:
-            agent.process.kill()
-            await agent.process.wait()
         await engine.dispose()
 
 
@@ -1901,10 +1691,10 @@ async def test_quiescence_failure_keeps_stop_visible_and_signal_retryable(
 
 
 @pytest.mark.asyncio
-async def test_real_runner_child_loss_is_durable_and_blocks_unproven_recovery(
+async def test_reaped_reported_host_root_with_live_writer_remains_blocked(
     tmp_path: Path,
 ) -> None:
-    """A real reported child PID is supervised independently of the driver task."""
+    """A real prior PID observation cannot prove a detached writer is gone."""
     engine = create_engine(tmp_path / "graph-runner-child-loss.db")
     await init_db(engine)
     session_factory = create_session_factory(engine)
@@ -1913,84 +1703,118 @@ async def test_real_runner_child_loss_is_durable_and_blocks_unproven_recovery(
     run_id = "runner-child-loss"
     graph_clock = FixedClock()
     ids = SequentialIds()
-    agent = LostSubprocessAgent()
-
+    marker = tmp_path / "detached-child-writes.txt"
+    writer_pid_path = tmp_path / "detached-child.pid"
+    root: asyncio.subprocess.Process | None = None
+    writer_identity = None
     try:
         await _create_graph_run(session_factory, _graph_routine(), run_id=run_id, repo=repo)
         controller = await _seed_active_run(
             session_factory, run_id, graph_clock, ids, routine=_graph_routine()
         )
-        executor = GraphDispatchExecutor(
-            session_factory,
-            controller,
-            GraphAgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
-            worktree_path=repo,
-            artifact_store=FilesystemArtifactStore(tmp_path / "artifacts-child-loss"),
-            runner_health_interval=0.01,
-        )
-        dispatcher = OutboxDispatcher(session_factory, executor, graph_clock)
         await controller.handle_command(
             run_id,
             await controller.current_position(run_id),
             "schedule_tick",
             {"lease_seconds": 60, "max_grants": 1},
         )
-        await dispatcher.dispatch_pending()
-        await agent.child_exited.wait()
-        with pytest.raises(ProcessQuiescenceError, match="descendant ownership cannot be proven"):
-            await executor.wait_for_all()
-        await dispatcher.dispatch_pending(run_id=run_id)
+        projection = await controller.read_projection(run_id)
+        lease = next(lease for lease in leases_view(projection).values() if lease.state == "active")
+        execution_id = "reaped-root-with-detached-writer"
+
+        writer_code = (
+            "import os,pathlib,sys,time; pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); "
+            "p=pathlib.Path(sys.argv[2]);\nwhile True:\n"
+            " p.open('a', buffering=1).write('write\\n'); time.sleep(.01)"
+        )
+        root_code = (
+            "import subprocess,sys; subprocess.Popen([sys.executable,'-c',sys.argv[1],"
+            "sys.argv[2],sys.argv[3]], start_new_session=True, stdin=subprocess.DEVNULL,"
+            "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"
+        )
+        root = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-c",
+            root_code,
+            writer_code,
+            str(writer_pid_path),
+            str(marker),
+        )
+        root_identity = read_runner_process_identity(root.pid)
+        assert root_identity is not None
+        await asyncio.wait_for(root.wait(), timeout=5)
+        async with asyncio.timeout(5):
+            while not writer_pid_path.exists() or not marker.exists():
+                await asyncio.sleep(0.01)
+        writer_identity = read_runner_process_identity(int(writer_pid_path.read_text()))
+        assert writer_identity is not None
 
         async with session_factory() as session:
-            runtime_events = list(
-                await session.scalars(
-                    select(EventV2Model)
-                    .where(
-                        EventV2Model.aggregate_id == run_id,
-                        EventV2Model.event_type == "graph_runner_runtime_observed",
-                    )
-                    .order_by(EventV2Model.position)
+            await create_wired_event_store_v2(session).append(
+                GraphRunnerRuntimeObserved(
+                    timestamp=graph_clock.now(),
+                    run_id=run_id,
+                    node_id=lease.node_id,
+                    execution_id=execution_id,
+                    lease_id=lease.lease_id,
+                    lease_generation=lease.generation,
+                    runner_type="historical-cli-subprocess",
+                    state="exact_identity_available",
+                    pid=root_identity.pid,
+                    process_create_time=root_identity.create_time,
+                    command_sha256=root_identity.command_sha256,
+                    reason="root identity was sampled while the actual disposable root was live",
                 )
             )
-        runtime_states = [json.loads(event.payload)["state"] for event in runtime_events]
-        assert runtime_states[:2] == ["not_yet_reported", "exact_identity_available"]
-        assert runtime_states[-1] == "missing"
-        missing_payload = json.loads(runtime_events[-1].payload)
-        assert missing_payload["runner_type"] == "cli_subprocess"
-        assert missing_payload["pid"] > 0
-        assert len(missing_payload["command_sha256"]) == 64
-        assert "disappeared or changed" in missing_payload["root_error"]
-        projection = await controller.read_projection(run_id)
-        attempts = execution_attempts_view(projection)
-        assert {attempt.state for attempt in attempts.values()} == {"baseline_captured"}
-        assert any(lease.state == "active" for lease in leases_view(projection).values())
+            await commit_with_event_outbox(session)
+
+        executor = GraphDispatchExecutor(
+            session_factory,
+            controller,
+            GraphAgentFactory({"worker": SubmitAgent(), "verifier": GradingAgent("A")}),
+            worktree_path=repo,
+            artifact_store=FilesystemArtifactStore(tmp_path / "artifacts-child-loss"),
+        )
+        with pytest.raises(ProcessQuiescenceError, match="descendant ownership cannot be proven"):
+            await executor._ensure_previous_writer_gone(run_id, execution_id)
+        writes_before = marker.stat().st_size
+        await asyncio.sleep(0.05)
+        assert marker.stat().st_size > writes_before
         assert not any(
-            event.event_type == "runner_recovery_completed"
+            event.event_type
+            in {
+                "runner_recovery_completed",
+                "runner_completion_witnessed",
+                "runner_execution_finalized",
+            }
             for event in await _events(session_factory, run_id)
         )
     finally:
-        if "executor" in locals():
-            executor.cancel_all()
-            await executor.wait_for_all()
+        if writer_identity is None and writer_pid_path.exists():
+            writer_identity = read_runner_process_identity(int(writer_pid_path.read_text()))
+        if writer_identity is not None:
+            signal_exact_runner_process(writer_identity, force=True)
+        if root is not None:
+            if root.returncode is None:
+                root.kill()
+            await root.wait()
         await engine.dispose()
 
 
-async def _exercise_process_runner_metadata_failure(
+@pytest.mark.asyncio
+async def test_host_runner_missing_promised_metadata_cannot_finalize(
     tmp_path: Path,
-    *,
-    behavior: str,
-    expected_state: str,
-    reason_fragment: str,
 ) -> None:
-    engine = create_engine(tmp_path / f"graph-runner-{behavior}.db")
+    """A host runner must report its promised exact PID after launch."""
+    engine = create_engine(tmp_path / "graph-host-metadata-preflight.db")
     await init_db(engine)
     session_factory = create_session_factory(engine)
-    repo = tmp_path / f"repo-{behavior}"
+    repo = tmp_path / "repo-host-metadata-preflight"
     _init_repo(repo)
-    run_id = f"runner-{behavior}"
+    run_id = "host-metadata-preflight"
     graph_clock = FixedClock()
     ids = SequentialIds()
-    agent = BrokenMetadataAgent(behavior)
+    agent = BrokenMetadataAgent("unreported")
 
     try:
         routine_data = _graph_routine().model_dump(mode="json", by_alias=True)
@@ -2005,9 +1829,8 @@ async def _exercise_process_runner_metadata_failure(
             controller,
             GraphAgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
             worktree_path=repo,
-            artifact_store=FilesystemArtifactStore(tmp_path / f"artifacts-{behavior}"),
-            runner_health_interval=0.01,
-            runner_metadata_start_deadline=0.01,
+            artifact_store=FilesystemArtifactStore(tmp_path / "artifacts-host-metadata"),
+            runner_metadata_start_deadline=0.1,
         )
         dispatcher = OutboxDispatcher(session_factory, executor, graph_clock)
         await controller.handle_command(
@@ -2017,51 +1840,26 @@ async def _exercise_process_runner_metadata_failure(
             {"lease_seconds": 60, "max_grants": 1},
         )
         await dispatcher.dispatch_pending()
-        with pytest.raises(ProcessQuiescenceError):
-            await executor.wait_for_all()
-        await dispatcher.dispatch_pending(run_id=run_id)
+        await executor.wait_for_all(timeout_seconds=10)
 
-        async with session_factory() as session:
-            runtime_events = list(
-                await session.scalars(
-                    select(EventV2Model)
-                    .where(
-                        EventV2Model.aggregate_id == run_id,
-                        EventV2Model.event_type == "graph_runner_runtime_observed",
-                    )
-                    .order_by(EventV2Model.position)
-                )
-            )
-        payloads = [json.loads(event.payload) for event in runtime_events]
-        assert payloads[0]["state"] == "not_yet_reported"
-        failed = next(payload for payload in payloads if payload["state"] == expected_state)
-        assert failed["runner_type"] == "codex_server"
-        assert reason_fragment in failed["reason"]
-        assert failed["root_error"] == failed["reason"]
+        events = await _events(session_factory, run_id)
         projection = await controller.read_projection(run_id)
-        assert {attempt.state for attempt in execution_attempts_view(projection).values()} == {
-            "baseline_captured"
-        }
-        async with session_factory() as session:
-            graph_events = await GraphEventStore(session).read_run(run_id)
-        assert not any(event.event_type == "runner_recovery_completed" for event in graph_events)
+        assert agent.execute_started is True
+        assert execution_attempts_view(projection)
+        assert not any(
+            event.event_type
+            in {
+                "runner_recovery_completed",
+                "runner_completion_witnessed",
+                "runner_execution_finalized",
+            }
+            for event in events
+        )
     finally:
         if "executor" in locals():
             executor.cancel_all()
             await executor.wait_for_all()
         await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_process_runner_unreported_metadata_is_durable_and_fail_closed(
-    tmp_path: Path,
-) -> None:
-    await _exercise_process_runner_metadata_failure(
-        tmp_path,
-        behavior="unreported",
-        expected_state="unreported",
-        reason_fragment="within 0.01 seconds",
-    )
 
 
 @pytest.mark.asyncio
@@ -2355,6 +2153,7 @@ class _LateInProcessWriter(StagedThenSuccessfulAgent):
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
         del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
+        self._bind_execution(context)
         marker = Path(context.working_dir, "late-owner-write.txt")
         await on_submit()
         self.staged.set()

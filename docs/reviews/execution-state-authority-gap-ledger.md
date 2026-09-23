@@ -43,7 +43,7 @@ repositories, and subprocesses with host process inspection.
 | Finding | Changed behavior | Component evidence | Joined and independent evidence | Status |
 |---|---|---|---|---|
 | R1 Codex close protocol | Every `turn/interrupt` path carries the active `threadId` and `turnId`; a JSON-RPC interrupt rejection is an execution error rather than a synthetic success. | `uv run pytest tests/unit/test_codex_server_transport.py`: 104 passed, 1 deselected; Ruff/Pyright clean. | Fresh gpt-6-luna reviewer checked the installed offline protocol schema, legacy/cancel paths, and malformed-interrupt regression. | Closed. |
-| R2 writer/process ownership | The fence retains exact process identity, scans and suspends observed descendants, joins local owner and cancellation tasks, and blocks when the root is already gone or enumeration fails. Durable `process_tree_quiesced` and `non_process_exited` observations distinguish verified cleanup from bare root loss. | `test_quiesce_escalates_only_exact_owned_process` requires verified exit and no later writes; `test_reaped_root_with_live_descendant_fails_closed` and identity tests require a retained fence. | Joined SQLite/repository tests cover a live child drained before recovery, a reaped parent with a live detached writer blocked before recovery, manual pause/cancel STOPPING, and a replacement with an unjoined local owner. **Independent reviewer found a remaining fork/reparent race:** a child can spawn, detach, and exit between non-atomic process scans, leaving an unobserved writer while the code emits `process_tree_quiesced`. On macOS these host-process snapshots cannot prove containment. | **Open. Do not treat positive process-tree proof as complete for arbitrary host-process runners.** Launch-time containment with verifiable teardown, or a fail-closed policy for unconstrained runners, is still required. |
+| R2 writer/process ownership | Exact process identity, observed descendants, and the joined runner task are the owned resources in the clarified contract. Normal success records `exited` only after the exact reported process is gone; cancellation persists `process_tree_quiesced` after observed-resource cleanup. | Disposable subprocess tests cover normal exit, cancellation, missing metadata, uninspectable identity, and no late write from a known owned child after recovery. | The earlier reviewer reproduced a child that detached before observation and remained able to write. That remains a real limit of PID/descendant scans. | Scoped to runner-owned resources by the user's clarification; no claim is made for a previously detached child. |
 | R3 canonical rejection budget | `stage_runner_submission` checks durable rejection exhaustion after active admission and after exact historical receipt handling, before emitting a new stage or close request. | Pure boundary regression persists two rejections and rejects a fresh third stage while preserving exact receipt readback. Focused builder run: 69 passed. | Managed submission plus real SQLite races a final durable rejection against a valid stage and verifies only a serial outcome. Independent reviewer found no production gap; the race test does not force one specific adverse ordering. | Closed, with deterministic adverse-order test still desirable. |
 | R4 exact receipt retry | Coordinator and general/decision orchestrators identify an exact existing canonical receipt, including a stage-commit race, and return it without another stop delivery or budget charge. Payload conflicts still reject. | Focused coordinator tests: 17 passed. | Real SQLite/repository tests cover response loss after the 180-second deadline and overlapping exact callbacks; fresh gpt-6-luna reviewer traced staged, witnessed, finalized, recovery, stale-lease, and race paths and found no redelivery route. | Closed. |
 
@@ -55,7 +55,64 @@ exit witnessed by its test supervisor before replay; its targeted rerun
 passes. `uv run ruff check .`, `uv run ruff format --check .`,
 `uv run pyright` (0 errors), `uv run python
 scripts/check_graph_projection_boundaries.py`, `uv run python
-scripts/check_signal_routing.py`, and `git diff --check` all pass. These gates
-do not resolve R2: the fork/reparent escape can occur between process scans,
-and no launch-time containment proof exists for arbitrary host-process
-runners.
+scripts/check_signal_routing.py`, and `git diff --check` all pass. These historical gates did not prove that a child detached before
+observation had stopped. The current runner-owned resource scope is recorded
+below.
+
+## 23 September runner-owned resource scope correction
+
+The user clarified: handle the runner's resources. The preceding detached-child
+review correctly showed that PID/descendant scans cannot find a child that
+detached before observation, but the earlier response turned that into a
+blanket launch-time-containment requirement and disabled all production managed
+runners. That interpretation was broader than the original plan and has been
+removed. No Docker-backed mechanism is required by this scoped implementation.
+
+Managed graph dispatch again accepts the declared `host_process` capability
+for CLI and Codex Server and the joined `non_process_owning` capability for
+OpenHands local. OpenHands Docker remains unsupported for managed graph work
+because it declares no owned runtime observation. A host runner must report
+its exact PID/create-time/command identity. A normal successful return records
+`exited` only after that exact process is gone; the durable observation plus
+the joined runner call permits completion witness and finalization. Cancellation
+and recovery drain observed owned resources and join the runner task before
+persisting `process_tree_quiesced` or transferring the workspace. Missing or
+uninspectable identity and active owners retain the fence. An old staged
+attempt with no durable joined-exit proof stays blocked rather than gaining a
+witness on restart.
+
+The joined disposable Git/SQLite host regression runs both CLI and Codex-style
+runner identities through stage, exact close, process reap, one witness, and
+one finalization. The restarted known-child crash regression proves the exact
+observed writer stops before restore and cannot recreate its removed marker.
+The detached/reparented-child regression now documents the limit explicitly:
+a child that escaped observation is outside the runner-owned resource contract
+and may continue writing. Neither `exited` nor `process_tree_quiesced` claims
+to cover that child. This is a scope limit, not a certified teardown of all
+descendants.
+
+The recovery-dispatch fixtures use joined runner execution for physical
+restoration; semantic retry tests exercise the controller policy with real Git
+restoration. A terminal answer with a boundary mismatch now receives
+`restored_boundary_mismatch` in current command handling and legacy replay.
+FR-12 has joined-runner and prelaunch-orphan cases, retaining recovery-plan
+event/API/callback readback without inventing a running owner.
+
+Validation after this scope correction, using disposable state and host process
+inspection:
+
+- `UV_CACHE_DIR=/private/tmp/execution-state-authority-uv-cache uv run pytest
+  -q --tb=short --show-capture=no`: **6,624 passed, 5 skipped in 101.02s**.
+- `UV_CACHE_DIR=/private/tmp/execution-state-authority-uv-cache uv run pytest
+  -n 0 --run-slow --run-e2e -q --tb=short --show-capture=no
+  tests/integration/test_graph_runner_e2e.py`: **29 passed in 55.73s**.
+- The joined CLI/Codex-style host, process ownership, and OpenHands unit
+  regressions: **17 passed** with `-n 0 --run-slow --run-e2e`; the two
+  liveness cases for lost process and missing metadata passed separately.
+- Independent process-ownership review found no actionable gap within this
+  scope; its focused checks passed (8 unit and 4 joined integration tests).
+  Independent joined-lifecycle review also found no actionable gap; its
+  recovery, FR-12, and authority regression bundle passed (26 tests).
+- `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`
+  (0 errors), both permanent boundary scripts, and `git diff --check` pass
+  after the final code and documentation edits.

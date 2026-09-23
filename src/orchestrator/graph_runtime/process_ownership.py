@@ -28,13 +28,6 @@ class GraphProcessRegistry(Protocol):
 
     async def quiesce_execution(self, execution_id: str) -> None: ...
 
-    async def try_reattach(
-        self,
-        execution_id: str,
-        callback: Callable[[list[dict[str, object]]], Awaitable[None]],
-        worktree_execution_lock: asyncio.Lock,
-    ) -> bool: ...
-
 
 @dataclass
 class ExecutionCancellation:
@@ -195,16 +188,18 @@ async def quiesce_observed_runner_process(
     *,
     terminate_timeout_seconds: float = 2.0,
 ) -> None:
-    """Fence a durable exact process identity and its observed descendants."""
+    """Stop the exact reported process and descendants observed while it lives.
+
+    The caller also joins the runner's owning task. This function does not
+    establish ownership of children that detached before observation.
+    """
     state = await asyncio.to_thread(observe_runner_process, identity)
     if state is RunnerProcessState.UNKNOWN:
         raise ProcessQuiescenceError(
             f"cannot inspect persisted runner identity (pid={identity.pid})"
         )
     if state is RunnerProcessState.GONE:
-        raise ProcessQuiescenceError(
-            f"runner root is gone before a complete live process-tree fence (pid={identity.pid})"
-        )
+        return
     initial_scan = await asyncio.to_thread(read_runner_process_descendants, identity.pid)
     if initial_scan is None:
         raise ProcessQuiescenceError(
@@ -297,6 +292,7 @@ async def quiesce_observed_runner_process(
             "runner process tree did not reach verified exit "
             f"(pid={identity.pid}, state={root_state.value})"
         )
+    return
 
 
 @runtime_checkable
@@ -432,20 +428,6 @@ class RunnerOwnedProcessRegistry:
                 runner_loss=runner_loss,
                 retry_after_recovery=retry_after_recovery,
             )
-
-    async def try_reattach(
-        self,
-        execution_id: str,
-        callback: Callable[[list[dict[str, object]]], Awaitable[None]],
-        worktree_execution_lock: asyncio.Lock,
-    ) -> bool:
-        del callback, worktree_execution_lock
-        await self._quiesce_execution(
-            execution_id,
-            runner_loss=True,
-            retry_after_recovery=False,
-        )
-        return False
 
     async def quiesce_execution(self, execution_id: str) -> None:
         """Join the exact local owner before another runtime uses its worktree.
