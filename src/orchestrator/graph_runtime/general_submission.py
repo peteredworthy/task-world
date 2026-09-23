@@ -230,12 +230,19 @@ class GeneralSubmissionOrchestrator:
         output_records: list[dict[str, object]] | None = None,
         *,
         worktree_lock_held: bool | None = None,
+        on_existing_receipt: Callable[[], None] | None = None,
     ) -> SubmissionAcknowledgement:
         if worktree_lock_held is None:
             worktree_lock_held = context.execution_id in self.runtime.file_state_baselines
         if not worktree_lock_held:
             async with self.runtime.worktree_execution_lock:
-                return await self.submit(context, grades, output_records, worktree_lock_held=True)
+                return await self.submit(
+                    context,
+                    grades,
+                    output_records,
+                    worktree_lock_held=True,
+                    on_existing_receipt=on_existing_receipt,
+                )
         submitted = (
             list(output_records)
             if output_records is not None
@@ -279,6 +286,8 @@ class GeneralSubmissionOrchestrator:
                 {"output_records": frozen_authored}
             ) != canonical_callback_payload_bytes({"output_records": submitted}):
                 raise ValueError("a different submission is already durably staged")
+            if on_existing_receipt is not None:
+                on_existing_receipt()
             return existing
         boundary = await self.runtime.run_worktree_boundary(
             capture_file_state_boundary,
@@ -442,6 +451,13 @@ class GeneralSubmissionOrchestrator:
         reason = self.runtime.callback_conflict_reason(result.events)
         if reason is not None:
             raise ValueError(f"submit callback rejected: {reason}")
+        if not any(event.event_type == "runner_submission_staged" for event in result.events):
+            receipt = await self.runtime.read_submission_acknowledgement(context)
+            if receipt is None:
+                raise ValueError("stage command returned no event or durable receipt")
+            if on_existing_receipt is not None:
+                on_existing_receipt()
+            return receipt
         from orchestrator.git import publish_snapshot
 
         await self.runtime.run_worktree_boundary(
@@ -481,8 +497,23 @@ class ExecutionSubmissionCoordinator:
         if not managed and state.submission_acknowledgement is not None:
             return state.submission_acknowledgement
         decision_submission = _is_decision(context)
+        receipt_was_existing = False
+
+        def note_existing_receipt() -> None:
+            nonlocal receipt_was_existing
+            receipt_was_existing = True
+
         try:
-            if managed and not decision_submission and isinstance(submission, SubmissionInvocation):
+            existing_ack = (
+                await self.runtime.read_submission_acknowledgement(context) if managed else None
+            )
+            receipt_was_existing = existing_ack is not None
+            if (
+                managed
+                and existing_ack is None
+                and not decision_submission
+                and isinstance(submission, SubmissionInvocation)
+            ):
                 await self._check_general_rejection_budget(context, submission, state)
             raw_envelope = (
                 submission.arguments if isinstance(submission, SubmissionInvocation) else submission
@@ -493,15 +524,12 @@ class ExecutionSubmissionCoordinator:
                     raise BoundaryValidationError(
                         f"submit envelope exceeds the {MAX_CALLBACK_BYTES}-byte callback limit"
                     )
-            existing_general_ack = (
-                await self.runtime.read_submission_acknowledgement(context)
-                if managed and not decision_submission
-                else None
-            )
-            if existing_general_ack is None:
+            if existing_ack is None:
                 await self._require_planner_patch(context, state, decision_submission, managed)
             if decision_submission:
-                acknowledgement = await self.decision.submit(context, submission)
+                acknowledgement = await self.decision.submit(
+                    context, submission, on_existing_receipt=note_existing_receipt
+                )
             else:
                 authored = (
                     submission.arguments
@@ -518,7 +546,9 @@ class ExecutionSubmissionCoordinator:
                     and submission is not None
                     else None
                 )
-                acknowledgement = await self.general.submit(context, state.grades, records)
+                acknowledgement = await self.general.submit(
+                    context, state.grades, records, on_existing_receipt=note_existing_receipt
+                )
         except SubmissionRejectedError as exc:
             await self._reject(state, exc.acknowledgement)
             raise
@@ -536,7 +566,11 @@ class ExecutionSubmissionCoordinator:
             raise SubmissionRejectedError(acknowledgement) from None
         state.submitted_callback = True
         state.submission_acknowledgement = acknowledgement or _staged_ack(context)
-        if managed and state.submission_acknowledgement.disposition == "durably_staged":
+        if (
+            managed
+            and not receipt_was_existing
+            and state.submission_acknowledgement.disposition == "durably_staged"
+        ):
             request = await self.runtime.staged_close_request(context)
             close_method = getattr(runner, "request_execution_close", None)
             capability = getattr(runner, "execution_close_capability", None)

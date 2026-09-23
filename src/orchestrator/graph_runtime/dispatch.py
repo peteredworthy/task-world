@@ -2506,6 +2506,9 @@ class GraphDispatchExecutor(SideEffectExecutor):
             raise ProcessQuiescenceError(f"execution {execution_id} is active in this runtime")
         if execution_id in self._active_runner_calls:
             raise ProcessQuiescenceError(f"execution {execution_id} runner has not unwound")
+        local_registry_owner = (
+            self._process_registry is not None and self._process_registry.is_running(execution_id)
+        )
         if self._process_registry is not None:
             await self._process_registry.quiesce_execution(execution_id)
 
@@ -2528,6 +2531,13 @@ class GraphDispatchExecutor(SideEffectExecutor):
             )
         observation = GraphRunnerRuntimeObserved.model_validate(json.loads(row.payload))
         if observation.state == "non_process_owning":
+            if not local_registry_owner:
+                raise ProcessQuiescenceError(
+                    "non-process runner has no joined local owner proving quiescence "
+                    f"for execution {execution_id}"
+                )
+            return
+        if observation.state == "non_process_exited":
             return
         if (
             observation.pid is None
@@ -2537,13 +2547,31 @@ class GraphDispatchExecutor(SideEffectExecutor):
             raise ProcessQuiescenceError(
                 f"execution {execution_id} has no inspectable persisted process identity"
             )
-        await quiesce_observed_runner_process(
-            RunnerProcessIdentity(
-                pid=observation.pid,
-                create_time=observation.process_create_time,
-                command_sha256=observation.command_sha256,
-            )
+        identity = RunnerProcessIdentity(
+            pid=observation.pid,
+            create_time=observation.process_create_time,
+            command_sha256=observation.command_sha256,
         )
+        if observation.state == "process_tree_quiesced":
+            if (
+                await asyncio.to_thread(observe_runner_process, identity)
+                is not RunnerProcessState.GONE
+            ):
+                raise ProcessQuiescenceError(
+                    f"quiesced runner identity is still live or uninspectable for {execution_id}"
+                )
+            return
+        if (
+            observation.state != "exited"
+            and await asyncio.to_thread(observe_runner_process, identity) is RunnerProcessState.GONE
+        ):
+            raise ProcessQuiescenceError(
+                "runner process disappeared without an execute-unwound observation; "
+                "descendant ownership cannot be proven for execution "
+                f"{execution_id}"
+            )
+        await quiesce_observed_runner_process(identity)
+        await self._persist_runner_tree_quiescence(observation)
 
     async def dispatch(self, item: OutboxItem) -> None:
         if item.kind == "runner_close":
@@ -2653,6 +2681,17 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         "selected graph runner does not implement staged execution closure"
                     )
                 cancellation.runner_cancel = runner.cancel
+
+                async def record_tree_quiesced(identity: RunnerProcessIdentity) -> None:
+                    await self._record_runner_runtime_observation(
+                        context,
+                        runner_type=runner.info.agent_runner_type.value,
+                        identity=identity,
+                        state="process_tree_quiesced",
+                        reason="exact runner process tree and wrapper were quiesced",
+                    )
+
+                cancellation.on_process_tree_quiesced = record_tree_quiesced
                 task = asyncio.create_task(
                     self._run_agent_serialized(context, runner, cancellation)
                 )
@@ -4102,13 +4141,22 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 state=("non_process_owning" if mode == "non_process_owning" else "unsupported"),
                 reason=reason,
             )
-            return await runner.execute(
-                execution_context,
-                on_checklist_update,
-                on_submit,
-                on_output=on_output,
-                on_grade=on_grade,
-            )
+            try:
+                return await runner.execute(
+                    execution_context,
+                    on_checklist_update,
+                    on_submit,
+                    on_output=on_output,
+                    on_grade=on_grade,
+                )
+            finally:
+                await self._record_runner_runtime_observation(
+                    context,
+                    runner_type=runner_type,
+                    identity=None,
+                    state="non_process_exited",
+                    reason="non-process runner execute call unwound",
+                )
 
         if "on_agent_metadata" not in parameters:
             reason = (
@@ -4293,17 +4341,6 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 await join_tasks_through_cancellation((runner_task, monitor_task))
             finally:
                 self._verified_runner_identities.pop(context.execution_id, None)
-                if cancellation is not None and cancellation.runner_process_identity is not None:
-                    try:
-                        process_state = await asyncio.to_thread(
-                            observe_runner_process,
-                            cancellation.runner_process_identity,
-                        )
-                    except OSError:
-                        process_state = RunnerProcessState.UNKNOWN
-                    if process_state is RunnerProcessState.GONE:
-                        cancellation.runner_process_identity = None
-                        cancellation.process_identity_required = False
 
     async def _latest_close_delivery(
         self,
@@ -4399,6 +4436,8 @@ class GraphDispatchExecutor(SideEffectExecutor):
             "unreported",
             "unsupported",
             "non_process_owning",
+            "non_process_exited",
+            "process_tree_quiesced",
             "never_started",
             "missing",
             "exited",
@@ -4423,6 +4462,29 @@ class GraphDispatchExecutor(SideEffectExecutor):
             command_sha256=(identity.command_sha256 if identity is not None else None),
             reason=reason[:1_000],
             root_error=root_error[:1_000] if root_error else None,
+        )
+        async with self._session_factory() as session:
+            await create_wired_event_store_v2(session).append(event)
+            await commit_with_event_outbox(session)
+
+    async def _persist_runner_tree_quiescence(self, observation: Any) -> None:
+        """Make verified process-tree drain replayable before workspace transfer."""
+        from orchestrator.db import commit_with_event_outbox, create_wired_event_store_v2
+        from orchestrator.workflow import GraphRunnerRuntimeObserved
+
+        event = GraphRunnerRuntimeObserved(
+            timestamp=self._utcnow(),
+            run_id=observation.run_id,
+            node_id=observation.node_id,
+            execution_id=observation.execution_id,
+            lease_id=observation.lease_id,
+            lease_generation=observation.lease_generation,
+            runner_type=observation.runner_type,
+            state="process_tree_quiesced",
+            pid=observation.pid,
+            process_create_time=observation.process_create_time,
+            command_sha256=observation.command_sha256,
+            reason="exact runner process tree was quiesced before workspace transfer",
         )
         async with self._session_factory() as session:
             await create_wired_event_store_v2(session).append(event)

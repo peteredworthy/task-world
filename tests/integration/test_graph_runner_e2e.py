@@ -7,7 +7,7 @@ import subprocess
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from sqlalchemy import select
@@ -177,6 +177,114 @@ class ClosingSubmitAgent(SubmitAgent):
             ),
             completion_close_request_id=self.close_request_id,
         )
+
+
+class ExpiredReceiptRetryAgent(ClosingSubmitAgent):
+    """Lose the first callback response, then retry after the close deadline."""
+
+    def __init__(self, clock: FixedClock) -> None:
+        super().__init__()
+        self.clock = clock
+        self.close_calls = 0
+        self.receipts: list[SubmissionAcknowledgement] = []
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        self.close_calls += 1
+        return await super().request_execution_close(request)
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
+        self.execution_id = context.execution_id
+        first = await on_submit()
+        assert first is not None
+        self.receipts.append(first)
+        self.clock.advance(181)
+        second = await on_submit()
+        assert second is not None
+        self.receipts.append(second)
+        return ExecutionResult(
+            success=True,
+            completion_cause="terminal_answer_completed",
+            completion_close_request_id=self.close_request_id,
+        )
+
+
+class ConcurrentReceiptRetryAgent(ClosingSubmitAgent):
+    """Issue two identical callbacks before either first receipt read returns."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.second_read_started = asyncio.Event()
+        self.first_completed = asyncio.Event()
+        self.close_calls = 0
+        self.receipts: list[SubmissionAcknowledgement] = []
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        self.close_calls += 1
+        return await super().request_execution_close(request)
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
+        self.execution_id = context.execution_id
+        first_task = asyncio.create_task(on_submit())
+        second_task = asyncio.create_task(on_submit())
+        try:
+            first = await first_task
+            assert first is not None
+            self.receipts.append(first)
+        finally:
+            self.first_completed.set()
+        second = await second_task
+        assert second is not None
+        self.receipts.append(second)
+        return ExecutionResult(
+            success=True,
+            completion_cause="terminal_answer_completed",
+            completion_close_request_id=self.close_request_id,
+        )
+
+
+class TwoEarlyReceiptReadsExecutor(GraphDispatchExecutor):
+    """Hold the second pre-read until the first callback has staged in SQLite."""
+
+    def __init__(self, *args: Any, agent: ConcurrentReceiptRetryAgent, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._receipt_race_agent = agent
+        self._receipt_read_count = 0
+
+    async def _read_submission_acknowledgement(
+        self, context: GraphDispatchContext
+    ) -> SubmissionAcknowledgement | None:
+        receipt = await super()._read_submission_acknowledgement(context)
+        self._receipt_read_count += 1
+        if self._receipt_read_count == 1:
+            await self._receipt_race_agent.second_read_started.wait()
+        elif self._receipt_read_count == 2:
+            self._receipt_race_agent.second_read_started.set()
+            await self._receipt_race_agent.first_completed.wait()
+        return receipt
 
 
 class RejectedSubmitThenReturnAgent(SubmitAgent):
@@ -1015,6 +1123,77 @@ async def test_duplicate_runner_callback_reads_back_finalized_acknowledgement(
     projection = await controller.read_projection(run_id)
     attempt = execution_attempts_view(projection)[str(execution_id)]
     assert attempt.completion_disposition == "finalized_accepted"
+
+
+@pytest.mark.asyncio
+async def test_exact_receipt_retry_after_close_deadline_does_not_redeliver_stop(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    runner_repo_template: Path,
+) -> None:
+    _, session_factory = file_db
+    repo = tmp_path / "repo-expired-receipt-retry"
+    _copy_repo(runner_repo_template, repo)
+    clock = FixedClock()
+    run_id = "graph-runner-expired-receipt-retry"
+    controller = await _seed_active_run(session_factory, run_id, clock, SequentialIds())
+    agent = ExpiredReceiptRetryAgent(clock)
+    executor = GraphDispatchExecutor(
+        session_factory,
+        controller,
+        AgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts-expired-retry"),
+        utcnow=clock.now,
+    )
+    dispatcher = OutboxDispatcher(session_factory, executor, clock)
+
+    await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    assert [receipt.disposition for receipt in agent.receipts] == [
+        "durably_staged",
+        "durably_staged",
+    ]
+    assert agent.close_calls == 1
+    events = await _read_events(session_factory, run_id)
+    assert sum(event.event_type == "runner_submission_staged" for event in events) == 1
+    assert sum(event.event_type == "runner_completion_witnessed" for event in events) == 1
+
+
+@pytest.mark.asyncio
+async def test_concurrent_exact_receipt_after_stage_commit_does_not_redeliver_stop(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+    runner_repo_template: Path,
+) -> None:
+    _, session_factory = file_db
+    repo = tmp_path / "repo-concurrent-receipt-retry"
+    _copy_repo(runner_repo_template, repo)
+    clock = FixedClock()
+    run_id = "graph-runner-concurrent-receipt-retry"
+    controller = await _seed_active_run(session_factory, run_id, clock, SequentialIds())
+    agent = ConcurrentReceiptRetryAgent()
+    executor = TwoEarlyReceiptReadsExecutor(
+        session_factory,
+        controller,
+        AgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
+        worktree_path=repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "artifacts-concurrent-retry"),
+        utcnow=clock.now,
+        agent=agent,
+    )
+    dispatcher = OutboxDispatcher(session_factory, executor, clock)
+
+    await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+
+    assert [receipt.disposition for receipt in agent.receipts] == [
+        "durably_staged",
+        "durably_staged",
+    ]
+    assert agent.close_calls == 1
+    events = await _read_events(session_factory, run_id)
+    assert sum(event.event_type == "runner_submission_staged" for event in events) == 1
+    assert sum(event.event_type == "runner_close_requested" for event in events) == 1
 
 
 @pytest.mark.asyncio

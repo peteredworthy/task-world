@@ -817,13 +817,83 @@ def test_invalid_answer_charge_requires_current_run_and_lease_authority() -> Non
     rejected = _apply(paused, "record_decision_answer_rejection", distinct)
     assert [event.event_type for event in rejected] == ["command_rejected"]
     assert len(execution_attempts_view(paused)["exec"].decision_answer_rejections) == 1
-
     stale = _apply(
         charged,
         "record_decision_answer_rejection",
         {**distinct, "lease_generation": 2},
     )
     assert [event.event_type for event in stale] == ["command_rejected"]
+
+
+def test_stage_is_rejected_after_durable_submission_rejection_allowance_is_spent() -> None:
+    projection = _projection()
+    baseline = _apply(
+        projection,
+        "record_runner_baseline",
+        {
+            "execution_id": "exec",
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "baseline_snapshot_id": "snap",
+            "baseline_tree_sha": OID,
+            "entries": [],
+        },
+    )
+    projection = reduce_event(projection, baseline[0])
+    rejection_payloads: list[dict[str, object]] = []
+    for index in range(2):
+        rejection_payload = {
+            "execution_id": "exec",
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "answer_attempt_id": f"answer-{index}",
+            "delivery_id": str(index + 1) * 64,
+            "transport_channel": "test-ingress",
+            "transport_session_id": "session",
+            "transport_request_id": f"request-{index}",
+            "failure_diagnostic": {
+                "schema_version": 1,
+                "category": "answer_validation",
+                "code": "answer.invalid",
+                "message": "Invalid answer",
+                "next_action": "correct_answer",
+                "correction_allowed": True,
+                "protected_evidence_refs": [],
+            },
+        }
+        rejection_payloads.append(rejection_payload)
+        rejection = _apply(projection, "record_decision_answer_rejection", rejection_payload)
+        assert rejection[0].event_type == "decision_answer_rejected"
+        projection = reduce_event(projection, rejection[0])
+    assert _apply(projection, "record_decision_answer_rejection", rejection_payloads[1]) == []
+
+    stage = _apply(
+        projection,
+        "stage_runner_submission",
+        {
+            "execution_id": "exec",
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "base_snapshot_id": "snap",
+            "observed_graph_position": 2,
+            "idempotency_key": "valid-after-rejections",
+            "payload": {},
+            "is_mutating": False,
+            "complete_node": False,
+            "new_state": "completed",
+            "staged_snapshot_id": "staged",
+            "staged_snapshot_ref": "refs/orchestrator/snapshots/staged",
+            "staged_commit_sha": OID,
+            "staged_tree_sha": OID,
+            "boundary_entries": [],
+        },
+    )
+
+    assert [event.event_type for event in stage] == ["command_rejected"]
+    assert "rejection allowance exhausted" in str(stage[0].payload["reason"])
 
 
 def test_close_request_and_stage_each_map_to_one_canonical_effect() -> None:

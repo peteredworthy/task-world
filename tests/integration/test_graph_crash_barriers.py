@@ -13,7 +13,13 @@ import time
 import pytest
 
 from orchestrator.artifacts import FilesystemArtifactStore
-from orchestrator.db import create_engine, create_session_factory, init_db
+from orchestrator.db import (
+    commit_with_event_outbox,
+    create_engine,
+    create_session_factory,
+    create_wired_event_store_v2,
+    init_db,
+)
 from orchestrator.graph_runtime import (
     CRASH_BARRIER_AUTHORIZATION,
     CrashBarrierConfig,
@@ -29,6 +35,7 @@ from orchestrator.graph_runtime import (
     reconcile_runtime,
 )
 from orchestrator.graph import compile_routine, execution_attempts_view, leases_view
+from orchestrator.workflow import GraphRunnerRuntimeObserved
 from tests.integration.test_graph_runner_e2e import (
     AgentFactory,
     ClosingSubmitAgent,
@@ -239,6 +246,30 @@ asyncio.run(main())
         os.killpg(process.pid, signal.SIGKILL)
         assert process.wait(timeout=5) == -signal.SIGKILL
 
+    async def record_scripted_owner_exit(execution_id: str) -> None:
+        # The test supervisor killed and joined the dedicated dispatch process.
+        # This scripted in-process runner starts no detached writer; record that
+        # external observation before asking a fresh process to restore files.
+        projection = await GraphController(
+            sessions, clock, SequentialIds(50_000), auto_dispatch=False
+        ).read_projection(run_id)
+        attempt = execution_attempts_view(projection)[execution_id]
+        async with sessions() as session:
+            await create_wired_event_store_v2(session).append(
+                GraphRunnerRuntimeObserved(
+                    timestamp=clock.now(),
+                    run_id=run_id,
+                    node_id=attempt.node_id,
+                    execution_id=execution_id,
+                    lease_id=attempt.lease_id,
+                    lease_generation=attempt.lease_generation,
+                    runner_type="scripted-in-process",
+                    state="non_process_exited",
+                    reason="test supervisor joined the dedicated scripted dispatch process",
+                )
+            )
+            await commit_with_event_outbox(session)
+
     async def reconcile(id_start: int) -> tuple[GraphController, GraphDispatchExecutor]:
         restarted_controller = GraphController(
             sessions, clock, SequentialIds(id_start), auto_dispatch=False
@@ -269,6 +300,7 @@ asyncio.run(main())
         kill_dispatch(first_process)
         barrier = FileCrashBarrier(config, state_dir=barrier_dir)
         barrier.reconcile_process_loss()
+        await record_scripted_owner_exit(first.execution_id)
 
         recovered_controller, _ = await reconcile(20_000)
         recovered_projection = await recovered_controller.read_projection(run_id)
@@ -301,6 +333,8 @@ asyncio.run(main())
         assert "runner_execution_finalized" not in second_types
         kill_dispatch(second_process)
         barrier.reconcile_process_loss()
+        assert second.execution_id is not None
+        await record_scripted_owner_exit(second.execution_id)
 
         finalized_controller, _ = await reconcile(40_000)
         final_projection = await finalized_controller.read_projection(run_id)

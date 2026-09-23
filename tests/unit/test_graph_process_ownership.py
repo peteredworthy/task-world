@@ -14,6 +14,10 @@ from orchestrator.graph_runtime.process_ownership import (
     ExecutionCancellation,
     RunnerOwnedProcessRegistry,
     read_runner_process_identity,
+    observe_runner_process,
+    quiesce_observed_runner_process,
+    RunnerProcessState,
+    signal_exact_runner_process,
 )
 from orchestrator.runners import OpenHandsAgent
 
@@ -171,13 +175,13 @@ async def test_quiesce_escalates_only_exact_owned_process(tmp_path: Path) -> Non
         assert owner.done()
         assert process.returncode is not None
         assert unrelated.returncode is None
-        writes_at_quiescence = marker.read_bytes()
+        writes_before = marker.stat().st_size
         await asyncio.sleep(0.05)
-        assert marker.read_bytes() == writes_at_quiescence
+        assert marker.stat().st_size == writes_before
         assert not registry.is_running("execution-2")
     finally:
         if process.returncode is None:
-            process.kill()
+            signal_exact_runner_process(identity, force=True)
             await process.wait()
         if unrelated.returncode is None:
             unrelated.terminate()
@@ -185,6 +189,98 @@ async def test_quiesce_escalates_only_exact_owned_process(tmp_path: Path) -> Non
         if not owner.done():
             owner.cancel()
             await asyncio.gather(owner, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_live_root_with_uninspectable_descendants_stays_fenced(tmp_path: Path) -> None:
+    marker = tmp_path / "descendant-writes.txt"
+    child_pid_file = tmp_path / "descendant.pid"
+    child_code = (
+        "import os,pathlib,sys,time; pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); "
+        "p=pathlib.Path(sys.argv[2]);\nwhile True:\n"
+        " p.open('a').write('write\\n'); time.sleep(0.01)"
+    )
+    root_code = (
+        "import subprocess,sys,time; subprocess.Popen([sys.executable,'-c',sys.argv[2],"
+        "sys.argv[1],sys.argv[3]], start_new_session=True); time.sleep(60)"
+    )
+    root = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", root_code, str(child_pid_file), child_code, str(marker)
+    )
+    root_identity = read_runner_process_identity(root.pid)
+    assert root_identity is not None
+    unrelated = await asyncio.create_subprocess_exec("/bin/sleep", "60")
+
+    try:
+        async with asyncio.timeout(5):
+            while not child_pid_file.exists() or not marker.exists():
+                await asyncio.sleep(0.01)
+        child_identity = read_runner_process_identity(int(child_pid_file.read_text()))
+        assert child_identity is not None
+        blocked = False
+        try:
+            await quiesce_observed_runner_process(root_identity, terminate_timeout_seconds=0.5)
+        except ProcessQuiescenceError:
+            blocked = True
+        assert unrelated.returncode is None
+        if blocked:
+            assert observe_runner_process(child_identity) is RunnerProcessState.ALIVE
+            writes_before = marker.stat().st_size
+            await asyncio.sleep(0.05)
+            assert marker.stat().st_size > writes_before
+        else:
+            await asyncio.wait_for(root.wait(), timeout=2)
+            assert observe_runner_process(child_identity) is RunnerProcessState.GONE
+            writes_at_quiescence = marker.read_bytes()
+            await asyncio.sleep(0.05)
+            assert marker.read_bytes() == writes_at_quiescence
+    finally:
+        if root.returncode is None:
+            root.kill()
+            await root.wait()
+        if child_pid_file.exists():
+            child_identity = read_runner_process_identity(int(child_pid_file.read_text()))
+            if child_identity is not None:
+                signal_exact_runner_process(child_identity, force=True)
+        if unrelated.returncode is None:
+            unrelated.terminate()
+            await unrelated.wait()
+
+
+@pytest.mark.asyncio
+async def test_reaped_root_with_live_descendant_fails_closed(tmp_path: Path) -> None:
+    marker = tmp_path / "orphan-descendant-writes.txt"
+    child_pid_file = tmp_path / "orphan-descendant.pid"
+    child_code = (
+        "import os,pathlib,sys,time; pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); "
+        "p=pathlib.Path(sys.argv[2]);\nwhile True:\n"
+        " p.open('a').write('write\\n'); time.sleep(0.01)"
+    )
+    root_code = (
+        "import subprocess,sys; subprocess.Popen([sys.executable,'-c',sys.argv[2],"
+        "sys.argv[1],sys.argv[3]], start_new_session=True)"
+    )
+    root = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", root_code, str(child_pid_file), child_code, str(marker)
+    )
+    root_identity = read_runner_process_identity(root.pid)
+    assert root_identity is not None
+
+    try:
+        await asyncio.wait_for(root.wait(), timeout=2)
+        async with asyncio.timeout(5):
+            while not child_pid_file.exists() or not marker.exists():
+                await asyncio.sleep(0.01)
+        with pytest.raises(ProcessQuiescenceError, match="root is gone"):
+            await quiesce_observed_runner_process(root_identity, terminate_timeout_seconds=0.2)
+        writes_before = marker.stat().st_size
+        await asyncio.sleep(0.05)
+        assert marker.stat().st_size > writes_before
+    finally:
+        if child_pid_file.exists():
+            child_identity = read_runner_process_identity(int(child_pid_file.read_text()))
+            if child_identity is not None:
+                signal_exact_runner_process(child_identity, force=True)
 
 
 @pytest.mark.asyncio
@@ -242,21 +338,26 @@ async def test_completed_wrapper_keeps_child_writer_fenced_until_exact_exit(
         assert process.returncode is None
         writes_before_quiescence = marker.read_bytes()
 
-        # SIGKILL is sent only to the captured identity. Depending on process
-        # scheduling, the exact child may already be reaped, or inspection may
-        # temporarily be denied until the subprocess owner reaps it below.
+        blocked = False
         try:
             await registry.quiesce_run("run-orphan", runner_loss=False)
         except ProcessQuiescenceError:
+            blocked = True
             assert registry.is_running("execution-orphan")
-            await asyncio.wait_for(process.wait(), timeout=2)
-            await registry.quiesce_run("run-orphan", runner_loss=False)
-        else:
-            await asyncio.wait_for(process.wait(), timeout=2)
+            assert observe_runner_process(identity) is RunnerProcessState.ALIVE
+        if blocked:
+            signal_exact_runner_process(identity, force=True)
+        await asyncio.wait_for(process.wait(), timeout=2)
         assert unrelated.returncode is None
         assert process.returncode is not None
-        assert not registry.is_running("execution-orphan")
-        assert cancellation.process_identity_required is False
+        if blocked:
+            with pytest.raises(ProcessQuiescenceError, match="root is gone"):
+                await registry.quiesce_run("run-orphan", runner_loss=False)
+            assert registry.is_running("execution-orphan")
+            assert cancellation.process_identity_required is True
+        else:
+            assert not registry.is_running("execution-orphan")
+            assert cancellation.process_identity_required is False
         writes_at_quiescence = marker.read_bytes()
         assert writes_at_quiescence.startswith(writes_before_quiescence)
         await asyncio.sleep(0.05)

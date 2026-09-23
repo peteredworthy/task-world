@@ -669,6 +669,12 @@ def handle_stage_runner_submission(
         return _conflict(
             make_event, "stage_runner_submission", admission.reason or "execution denied"
         )
+    if len(attempt.decision_answer_rejections) >= MAX_SUBMISSION_REJECTIONS_PER_ATTEMPT:
+        return _conflict(
+            make_event,
+            "stage_runner_submission",
+            "submission rejection allowance exhausted",
+        )
     decision_envelope = None
     try:
         applicability = resolve_decision_applicability(projection, payload.node_id)

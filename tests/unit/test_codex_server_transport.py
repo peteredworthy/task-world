@@ -26,6 +26,7 @@ from orchestrator.graph_runtime.dispatch import _AgentExecutionSession
 from orchestrator.config import ChecklistStatus, MCPServerConfig, RoutineConfig, StepConfig
 from orchestrator.runners import (
     AgentNotAvailableError,
+    AgentExecutionError,
     CodexServerAgent,
     ExecutionContext,
     ExecutionResult,
@@ -1179,6 +1180,10 @@ async def test_decision_completion_requires_observed_owned_interrupt_terminal() 
 
     assert result.completion_cause == "terminal_answer_completed"
     assert any(message.get("method") == "turn/interrupt" for message in transport.sent)
+    interrupt = next(
+        message for message in transport.sent if message.get("method") == "turn/interrupt"
+    )
+    assert interrupt["params"] == {"threadId": "thr_test001", "turnId": "turn_test001"}
 
 
 async def test_typed_close_binds_natural_terminal_and_duplicate_delivery_to_exact_turn() -> None:
@@ -1221,6 +1226,43 @@ async def test_typed_close_binds_natural_terminal_and_duplicate_delivery_to_exac
         len([message for message in transport.sent if message.get("method") == "turn/interrupt"])
         == 1
     )
+    interrupt = next(
+        message for message in transport.sent if message.get("method") == "turn/interrupt"
+    )
+    assert interrupt["params"] == {"threadId": "thr_test001", "turnId": "turn_test001"}
+
+
+async def test_typed_close_protocol_rejection_cannot_become_successful_terminal() -> None:
+    protocol_rejection = {
+        "jsonrpc": "2.0",
+        "id": 98,
+        "error": {"code": -32602, "message": "missing field `turnId`"},
+    }
+    agent, transport = _make_agent(
+        [
+            _tool_call_request("submit", {"outputs": {"decision": {}}}, 41),
+            protocol_rejection,
+            _turn_completed(status="completed"),
+        ]
+    )
+    context = _ctx().model_copy(update={"execution_id": "execution-close-test"})
+    context.submission_contract = _decision_submission_contract()
+    close_request = RunnerExecutionCloseRequest(
+        execution_id="execution-close-test",
+        close_request_id="close:execution-close-test:1",
+        remaining_seconds=30,
+    )
+
+    async def stage_and_stop(_invocation: object) -> None:
+        await agent.request_execution_close(close_request)
+
+    with pytest.raises(AgentExecutionError, match="turn/interrupt was rejected.*missing field"):
+        await agent.execute(context, _noop_checklist, stage_and_stop)
+
+    interrupt = next(
+        message for message in transport.sent if message.get("method") == "turn/interrupt"
+    )
+    assert interrupt["params"] == {"threadId": "thr_test001", "turnId": "turn_test001"}
 
 
 async def test_typed_close_serializes_concurrent_duplicate_delivery() -> None:

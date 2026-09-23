@@ -85,8 +85,11 @@ class _Runtime:
 
 
 class _ExistingGeneralRuntime(_Runtime):
-    def __init__(self, acknowledgement: SubmissionAcknowledgement) -> None:
+    def __init__(
+        self, acknowledgement: SubmissionAcknowledgement, *, receipt_state: str = "staged"
+    ) -> None:
         super().__init__(acknowledgement)
+        self.receipt_state = receipt_state
         self.file_state_baselines = {"execution-1": object()}
         self.worktree_execution_lock = asyncio.Lock()
         self.artifact_store = object()
@@ -154,9 +157,35 @@ class _ExistingGeneralRuntime(_Runtime):
     ) -> tuple[bool, SubmissionAcknowledgement | None]:
         return False, None
 
+    async def staged_close_request(
+        self, _context: GraphDispatchContext
+    ) -> RunnerExecutionCloseRequest:
+        if self.receipt_state == "staged":
+            raise ValueError("staged execution close deadline expired before delivery")
+        raise ValueError("durably staged execution is missing its close obligation")
+
+
+class _RacingExistingRuntime(_ExistingGeneralRuntime):
+    def __init__(self, acknowledgement: SubmissionAcknowledgement) -> None:
+        super().__init__(acknowledgement)
+        self.receipt_reads = 0
+
+    async def read_submission_acknowledgement(
+        self, _context: GraphDispatchContext
+    ) -> SubmissionAcknowledgement | None:
+        self.receipt_reads += 1
+        return None if self.receipt_reads == 1 else self.acknowledgement
+
 
 class _DecisionSubmission:
-    async def submit(self, _context: GraphDispatchContext, _submission: object) -> None:
+    async def submit(
+        self,
+        _context: GraphDispatchContext,
+        _submission: object,
+        *,
+        on_existing_receipt: Any = None,
+    ) -> None:
+        del on_existing_receipt
         raise AssertionError("ordinary worker submission must not use the decision orchestrator")
 
 
@@ -170,7 +199,10 @@ class _RejectedGeneralSubmission:
         _context: GraphDispatchContext,
         _grades: list[tuple[str, str, str | None]],
         _records: list[dict[str, object]] | None,
+        *,
+        on_existing_receipt: Any = None,
     ) -> None:
+        del on_existing_receipt
         raise self.error
 
 
@@ -183,7 +215,10 @@ class _AcceptedGeneralSubmission:
         _context: GraphDispatchContext,
         grades: list[Any],
         records: list[dict[str, object]] | None,
+        *,
+        on_existing_receipt: Any = None,
     ) -> SubmissionAcknowledgement:
+        del on_existing_receipt
         self.calls.append((grades, records))
         return SubmissionAcknowledgement(
             disposition="durably_staged",
@@ -493,13 +528,101 @@ async def test_identical_general_resubmit_reads_frozen_receipt_without_recapturi
         runtime, _DecisionSubmission(), GeneralSubmissionOrchestrator(runtime)
     )
     state = _State(submitted_callback=True, submission_acknowledgement=staged)
+    runner = _TerminalRunner()
 
     acknowledgement = await coordinator.submit(
-        _context(), state, _TerminalRunner(), {"outputs": {"answer": "original"}}, managed=True
+        _context(), state, runner, {"outputs": {"answer": "original"}}, managed=True
     )
 
     assert acknowledgement == staged
     assert runtime.boundary_calls == ["controller_ready_semantic_records"]
+    assert runtime.close_delivery_states == []
+    assert runner.close_requests == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("receipt_state", ["staged", "witnessed", "finalized", "recovery"])
+async def test_exact_general_receipt_after_response_loss_never_reenters_close_delivery(
+    receipt_state: str,
+) -> None:
+    staged = SubmissionAcknowledgement(
+        disposition=(
+            "finalized_accepted"
+            if receipt_state == "finalized"
+            else "rejected"
+            if receipt_state == "recovery"
+            else "durably_staged"
+        ),
+        message=f"canonical {receipt_state} receipt",
+        execution_id="execution-1",
+    )
+    runtime = _ExistingGeneralRuntime(staged, receipt_state=receipt_state)
+    runner = _TerminalRunner()
+    coordinator = ExecutionSubmissionCoordinator(
+        runtime, _DecisionSubmission(), GeneralSubmissionOrchestrator(runtime)
+    )
+    # A fresh callback session has lost its first response. The durable receipt
+    # can be read after staging, witnessing, finalization, or recovery.
+    state = _State()
+    acknowledgement = await coordinator.submit(
+        _context(), state, runner, {"outputs": {"answer": "original"}}, managed=True
+    )
+
+    assert acknowledgement == staged
+    assert state.submission_acknowledgement == staged
+    assert runtime.close_delivery_states == []
+    assert runner.close_requests == []
+    assert runtime.boundary_calls == ["controller_ready_semantic_records"]
+
+
+@pytest.mark.asyncio
+async def test_exact_general_receipt_with_stale_lease_is_read_only() -> None:
+    staged = SubmissionAcknowledgement(
+        disposition="durably_staged", message="canonical staged receipt", execution_id="execution-1"
+    )
+    runtime = _ExistingGeneralRuntime(staged)
+    coordinator = ExecutionSubmissionCoordinator(
+        runtime, _DecisionSubmission(), GeneralSubmissionOrchestrator(runtime)
+    )
+    runner = _TerminalRunner()
+    stale_context = replace(_context(), lease_id="retired-lease", lease_generation=0)
+
+    acknowledgement = await coordinator.submit(
+        stale_context,
+        _State(),
+        runner,
+        {"outputs": {"answer": "original"}},
+        managed=True,
+    )
+
+    assert acknowledgement == staged
+    assert runtime.close_delivery_states == []
+    assert runner.close_requests == []
+
+
+@pytest.mark.asyncio
+async def test_receipt_committed_between_coordinator_and_general_reads_skips_close() -> None:
+    staged = SubmissionAcknowledgement(
+        disposition="durably_staged", message="canonical staged receipt", execution_id="execution-1"
+    )
+    runtime = _RacingExistingRuntime(staged)
+    runner = _TerminalRunner()
+    coordinator = ExecutionSubmissionCoordinator(
+        runtime, _DecisionSubmission(), GeneralSubmissionOrchestrator(runtime)
+    )
+
+    acknowledgement = await coordinator.submit(
+        _context(),
+        _State(),
+        runner,
+        {"outputs": {"answer": "original"}},
+        managed=True,
+    )
+
+    assert runtime.receipt_reads == 2
+    assert acknowledgement == staged
+    assert runtime.close_delivery_states == []
+    assert runner.close_requests == []
 
 
 @pytest.mark.asyncio

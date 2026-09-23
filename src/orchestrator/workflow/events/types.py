@@ -88,6 +88,8 @@ class GraphRunnerRuntimeObserved(WorkflowEvent):
         "unreported",
         "unsupported",
         "non_process_owning",
+        "non_process_exited",
+        "process_tree_quiesced",
         "never_started",
         "missing",
         "exited",
@@ -160,9 +162,22 @@ class GraphRunnerRuntimeObserved(WorkflowEvent):
         if has_any_identity and not has_exact_identity:
             raise ValueError("runner process identity must be complete or absent")
 
-        if self.state in {"exact_identity_available", "exited"} and not has_exact_identity:
+        if (
+            self.state
+            in {
+                "exact_identity_available",
+                "exited",
+                "process_tree_quiesced",
+            }
+            and not has_exact_identity
+        ):
             raise ValueError(f"{self.state} requires a complete exact process identity")
-        if self.state not in {"exact_identity_available", "missing", "exited"}:
+        if self.state not in {
+            "exact_identity_available",
+            "missing",
+            "exited",
+            "process_tree_quiesced",
+        }:
             if has_any_identity:
                 raise ValueError(f"{self.state} cannot carry an exact process identity")
 

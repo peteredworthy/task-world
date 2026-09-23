@@ -96,6 +96,35 @@ def test_non_identity_state_rejects_identity_and_healthy_state_rejects_root_erro
         )
 
 
+def test_non_process_exit_is_a_durable_return_fact_without_process_identity() -> None:
+    observation = GraphRunnerRuntimeObserved.model_validate(
+        _observation(
+            state="non_process_exited",
+            pid=None,
+            process_create_time=None,
+            command_sha256=None,
+        )
+    )
+
+    assert observation.state == "non_process_exited"
+
+
+def test_process_tree_quiescence_requires_exact_identity() -> None:
+    observation = GraphRunnerRuntimeObserved.model_validate(
+        _observation(state="process_tree_quiesced", reason="exact tree drained")
+    )
+    assert observation.pid == 123
+    with pytest.raises(ValidationError):
+        GraphRunnerRuntimeObserved.model_validate(
+            _observation(
+                state="process_tree_quiesced",
+                pid=None,
+                process_create_time=None,
+                command_sha256=None,
+            )
+        )
+
+
 def test_legacy_alive_normalizes_to_exact_only_with_valid_identity() -> None:
     observation = GraphRunnerRuntimeObserved.model_validate(_observation(state="alive"))
 

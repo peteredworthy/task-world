@@ -1160,8 +1160,27 @@ class CodexServerAgent:
                         transport.record_rpc_boundary("item/tool/call", msg.get("id"))
                     await _dispatch_tool_call(msg)
                     return False
-                # Skip stray response messages (no method field).
+                # A rejected interrupt is authoritative protocol evidence. Do
+                # not let a later terminal notification make a failed close
+                # look successful.
                 if "id" in msg and "method" not in msg:
+                    if (
+                        msg.get("id") in {98, 99}
+                        and self._terminal_answer_requested
+                        and "error" in msg
+                    ):
+                        error_raw = msg.get("error")
+                        error = (
+                            cast(dict[str, Any], error_raw) if isinstance(error_raw, dict) else {}
+                        )
+                        detail_raw = error.get("message")
+                        detail = (
+                            detail_raw if isinstance(detail_raw, str) else "unknown protocol error"
+                        )
+                        raise AgentExecutionError(
+                            AgentRunnerType.CODEX_SERVER.value,
+                            f"turn/interrupt was rejected: {detail}",
+                        )
                     return False
                 # Count item/completed notifications as actions (these represent
                 # the agent's own tool invocations, e.g. shell commands, file edits).
@@ -1392,11 +1411,14 @@ class CodexServerAgent:
         if task is not None and not task.done():
             task.cancel()
         thread_id = self._active_thread_id
+        turn_id = self._active_turn_id
         transport = self._transport
-        if thread_id is not None and transport is not None:
+        if thread_id is not None and turn_id is not None and transport is not None:
             try:
                 await transport.send(
-                    build_jsonrpc_request(99, "turn/interrupt", {"threadId": thread_id})
+                    build_jsonrpc_request(
+                        99, "turn/interrupt", {"threadId": thread_id, "turnId": turn_id}
+                    )
                 )
             except Exception:
                 pass  # Best-effort — cancellation flag is the primary mechanism.
@@ -1408,10 +1430,13 @@ class CodexServerAgent:
         """Stop the active turn after a durable answer without classifying cancellation."""
         self._terminal_answer_requested = True
         thread_id = self._active_thread_id
+        turn_id = self._active_turn_id
         transport = self._transport
-        if thread_id is not None and transport is not None:
+        if thread_id is not None and turn_id is not None and transport is not None:
             await transport.send(
-                build_jsonrpc_request(98, "turn/interrupt", {"threadId": thread_id})
+                build_jsonrpc_request(
+                    98, "turn/interrupt", {"threadId": thread_id, "turnId": turn_id}
+                )
             )
             self._terminal_answer_interrupt_sent = True
             self._terminal_answer_stop_deadline = time.monotonic() + 180.0
@@ -1447,7 +1472,9 @@ class CodexServerAgent:
             self._terminal_answer_requested = True
             self._terminal_answer_stop_deadline = time.monotonic() + request.remaining_seconds
             await transport.send(
-                build_jsonrpc_request(98, "turn/interrupt", {"threadId": thread_id})
+                build_jsonrpc_request(
+                    98, "turn/interrupt", {"threadId": thread_id, "turnId": turn_id}
+                )
             )
             self._terminal_answer_interrupt_sent = True
             self._close_delivery = RunnerExecutionCloseDelivery(

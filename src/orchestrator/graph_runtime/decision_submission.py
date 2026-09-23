@@ -483,13 +483,19 @@ class DecisionSubmissionOrchestrator:
         submission: dict[str, Any] | SubmissionInvocation | None,
         *,
         worktree_lock_held: bool | None = None,
+        on_existing_receipt: Callable[[], None] | None = None,
     ) -> SubmissionAcknowledgement:
         """Validate, dry-run, and stage one decision answer without publishing effects."""
         if worktree_lock_held is None:
             worktree_lock_held = context.execution_id in self.runtime.file_state_baselines
         if not worktree_lock_held:
             async with self.runtime.worktree_execution_lock:
-                return await self.submit(context, submission, worktree_lock_held=True)
+                return await self.submit(
+                    context,
+                    submission,
+                    worktree_lock_held=True,
+                    on_existing_receipt=on_existing_receipt,
+                )
         if not isinstance(submission, SubmissionInvocation):
             raise ValueError("decision-v1 submit requires trusted transport delivery identity")
         if submission.execution_id != context.execution_id:
@@ -525,12 +531,6 @@ class DecisionSubmissionOrchestrator:
                         ),
                         failure_diagnostic=existing_rejection.failure_diagnostic,
                     )
-                )
-            if len(current_attempt.decision_answer_rejections) >= DECISION_ANSWER_REJECTION_BUDGET:
-                raise DecisionAnswerBudgetExhaustedError(
-                    execution_id=context.execution_id,
-                    budget=DECISION_ANSWER_REJECTION_BUDGET,
-                    observed=len(current_attempt.decision_answer_rejections),
                 )
         if not isinstance(args, dict) or set(args) != {"outputs"}:
             raise ValueError("decision submit requires exactly the outputs object")
@@ -594,7 +594,18 @@ class DecisionSubmissionOrchestrator:
             existing = DecisionSubmissionEnvelope.model_validate(existing_payload)
             if existing.answer_sha256 != answer_hash:
                 raise ValueError("a different decision answer is already durably staged")
+            if on_existing_receipt is not None:
+                on_existing_receipt()
             return existing_ack
+        if (
+            current_attempt is not None
+            and len(current_attempt.decision_answer_rejections) >= DECISION_ANSWER_REJECTION_BUDGET
+        ):
+            raise DecisionAnswerBudgetExhaustedError(
+                execution_id=context.execution_id,
+                budget=DECISION_ANSWER_REJECTION_BUDGET,
+                observed=len(current_attempt.decision_answer_rejections),
+            )
 
         # The model answered the request rendered from the dispatch snapshot.
         # Keep that exact request and its read boundary frozen through staging;
@@ -871,6 +882,13 @@ class DecisionSubmissionOrchestrator:
             if self.runtime.callback_has_stale_rejection(result.events):
                 raise DecisionBindingConflictError(f"submit callback rejected: {reason}")
             raise ValueError(f"submit callback rejected: {reason}")
+        if not any(event.event_type == "runner_submission_staged" for event in result.events):
+            receipt = await self.runtime.read_submission_acknowledgement(context)
+            if receipt is None:
+                raise ValueError("stage command returned no event or durable receipt")
+            if on_existing_receipt is not None:
+                on_existing_receipt()
+            return receipt
         await self.runtime.run_worktree_boundary(
             self.runtime.publish_snapshot, context.worktree_path, staged.snapshot, lock_held=True
         )

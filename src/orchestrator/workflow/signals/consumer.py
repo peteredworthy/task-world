@@ -687,7 +687,8 @@ class SignalConsumer:
                         if detail
                         else "the verified runner process identity is missing"
                     ),
-                    confirmed_process_exit=runtime_payload.get("state") in {"missing", "exited"},
+                    confirmed_process_exit=runtime_payload.get("state")
+                    in {"missing", "exited", "non_process_exited", "process_tree_quiesced"},
                 )
             elif expired_lease is not None:
                 runtime_stall = _GraphRuntimeStall(

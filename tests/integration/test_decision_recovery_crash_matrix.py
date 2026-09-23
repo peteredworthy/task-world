@@ -454,6 +454,102 @@ class _ConcurrentRejectionCommandRunner(_DecisionRunner):
         return ExecutionResult(success=True)
 
 
+class _ManagedStageRejectionRaceRunner(_DecisionRunner):
+    """Race managed staging against the final durable rejection allowance."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.stage_rejected = False
+
+    async def execute(
+        self,
+        context: Any,
+        _on_checklist_update: Any,
+        on_submit: Any,
+        **_kwargs: Any,
+    ) -> ExecutionResult:
+        attempt = execution_attempts_view(await self._controller.read_projection(context.run_id))[
+            self._execution_id
+        ]
+        first = SubmissionInvocation(
+            execution_id=self._execution_id,
+            answer_attempt_id="race-first-answer",
+            transport_channel="managed-race-ingress",
+            transport_session_id="race-session",
+            transport_request_id="race-first-delivery",
+            arguments={"outputs": {"decision": {"disposition": "invalid-answer"}}},
+        )
+        try:
+            await on_submit(first)
+        except SubmissionRejectedError:
+            pass
+
+        second_payload = {
+            "execution_id": self._execution_id,
+            "node_id": attempt.node_id,
+            "lease_id": attempt.lease_id,
+            "lease_generation": attempt.lease_generation,
+            "answer_attempt_id": "race-second-answer",
+            "delivery_id": hashlib.sha256(b"race-second-delivery").hexdigest(),
+            "transport_channel": "managed-race-ingress",
+            "transport_session_id": "race-session",
+            "transport_request_id": "race-second-delivery",
+            "answer_sha256": hashlib.sha256(b"race-second-invalid-payload").hexdigest(),
+            "failure_diagnostic": {
+                "schema_version": 1,
+                "category": "answer_validation",
+                "code": "answer.invalid",
+                "message": "Invalid answer",
+                "next_action": "correct_answer",
+                "correction_allowed": True,
+                "protected_evidence_refs": [],
+            },
+        }
+
+        async def record_second_rejection() -> None:
+            position = await self._controller.current_position(context.run_id)
+            await self._controller.handle_command(
+                context.run_id,
+                position,
+                "record_decision_answer_rejection",
+                second_payload,
+            )
+
+        valid = SubmissionInvocation(
+            execution_id=self._execution_id,
+            answer_attempt_id="race-valid-answer",
+            transport_channel="managed-race-ingress",
+            transport_session_id="race-session",
+            transport_request_id="race-valid-delivery",
+            arguments={
+                "outputs": {
+                    "decision": {
+                        "disposition": "proceed",
+                        "implementation_notes": "Proceed with the selected batch.",
+                    }
+                }
+            },
+        )
+        gate = asyncio.Event()
+
+        async def submit_valid() -> None:
+            await gate.wait()
+            try:
+                await on_submit(valid)
+            except (SubmissionRejectedError, ValueError):
+                self.stage_rejected = True
+
+        async def reject_second() -> None:
+            await gate.wait()
+            await record_second_rejection()
+
+        async def release() -> None:
+            gate.set()
+
+        await asyncio.gather(submit_valid(), reject_second(), release())
+        return ExecutionResult(success=True)
+
+
 def _decision_seed(run_id: str) -> list[Any]:
     """Use the same generated successor graph as the production decision test."""
     source_events = decision_successor_events()
@@ -1394,6 +1490,77 @@ async def test_concurrent_rejection_commands_cannot_exceed_attempt_allowance(
         assert runner.accepted_delivery_count == 2
         assert runner.rejected_delivery_count == 1
         assert len(attempt.decision_answer_rejections) == 2
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_managed_submission_racing_final_rejection_is_serialized_in_sqlite(
+    tmp_path: Path,
+) -> None:
+    """Managed stage and a distinct durable rejection have one valid SQL order."""
+    worktree = tmp_path / "worktree"
+    _init_repo(worktree)
+    engine = create_engine(tmp_path / "managed-stage-rejection-race.db")
+    await init_db(engine)
+    sessions = create_session_factory(engine)
+    controller = GraphController(
+        sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
+    )
+    run_id = "managed-stage-rejection-race"
+    try:
+        seeded = await controller.handle_command(
+            run_id, 0, "seed_compiled_events", {"events": _decision_seed(run_id)}
+        )
+        accepted = await controller.handle_command(run_id, seeded.projection_position, "accept_run")
+        started = await controller.handle_command(run_id, accepted.projection_position, "start")
+        scheduled = await controller.handle_command(
+            run_id,
+            started.projection_position,
+            "schedule_tick",
+            {"base_snapshot_id": "managed-race-base", "max_grants": 1},
+        )
+        dispatch_item = next(
+            item for item in scheduled.outbox_items if item.kind == "agent_dispatch"
+        )
+        projection = await controller.read_projection(run_id)
+        lease = next(
+            lease for lease in leases_view(projection).values() if lease.node_id == "planner-plan"
+        )
+        assert lease.execution_id is not None
+        artifacts = FilesystemArtifactStore(tmp_path / "managed-race-artifacts")
+        runner = _ManagedStageRejectionRaceRunner(
+            controller, sessions, artifacts, lease.execution_id
+        )
+        executor = GraphDispatchExecutor(
+            sessions,
+            controller,
+            StaticGraphAgentFactory(
+                AgentRunnerType.CODEX_SERVER,
+                runner_builder=lambda *_args, **_kwargs: runner,
+            ),
+            worktree_path=worktree,
+            artifact_store=artifacts,
+        )
+
+        await executor.dispatch(dispatch_item)
+        await executor.wait_for_all(timeout_seconds=10)
+
+        async with sessions() as session:
+            events = await GraphEventStore(session).read_run(run_id)
+        attempt = execution_attempts_view(await controller.read_projection(run_id))[
+            lease.execution_id
+        ]
+        rejection_count = len(attempt.decision_answer_rejections)
+        staged = [
+            event
+            for event in events
+            if event.event_type == "runner_submission_staged"
+            and event.payload.get("execution_id") == lease.execution_id
+        ]
+        assert (rejection_count, bool(staged)) in {(1, True), (2, False)}
+        if rejection_count == 2:
+            assert runner.stage_rejected
     finally:
         await engine.dispose()
 
