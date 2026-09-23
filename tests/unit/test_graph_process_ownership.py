@@ -1,0 +1,230 @@
+"""Joined child-process proof for graph execution cancellation ownership."""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+from pathlib import Path
+
+import pytest
+
+from orchestrator.graph_runtime.errors import ProcessQuiescenceError
+from orchestrator.graph_runtime.process_ownership import (
+    ExecutionCancellation,
+    RunnerOwnedProcessRegistry,
+    read_runner_process_identity,
+)
+
+
+@pytest.mark.asyncio
+async def test_quiesce_joins_nested_runner_waiter_and_owned_child(tmp_path: Path) -> None:
+    marker = tmp_path / "child-writes.txt"
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        (
+            "import pathlib, sys, time; path = pathlib.Path(sys.argv[1]); "
+            "\nwhile True:\n"
+            " path.open('a', encoding='utf-8').write('write\\n')\n"
+            " time.sleep(0.01)\n"
+        ),
+        str(marker),
+    )
+
+    async def cancel_runner() -> None:
+        if process.returncode is None:
+            process.terminate()
+        await process.wait()
+
+    async def nested_waiter() -> None:
+        child_wait = asyncio.create_task(process.wait())
+        try:
+            await asyncio.shield(child_wait)
+        except asyncio.CancelledError:
+            cleanup_started.set()
+            await asyncio.shield(allow_cleanup.wait())
+            await asyncio.shield(child_wait)
+            raise
+
+    cancellation = ExecutionCancellation(runner_cancel=cancel_runner)
+    registry = RunnerOwnedProcessRegistry()
+    registry.reserve("run-1", "execution-1", cancellation)
+    owner = asyncio.create_task(nested_waiter())
+    registry.register("execution-1", owner, cancellation)
+    cleanup_started = asyncio.Event()
+    allow_cleanup = asyncio.Event()
+
+    try:
+        async with asyncio.timeout(5):
+            while not marker.exists() or marker.stat().st_size == 0:
+                await asyncio.sleep(0.01)
+        quiescence = asyncio.create_task(registry.quiesce_run("run-1", runner_loss=False))
+        async with asyncio.timeout(5):
+            await cleanup_started.wait()
+        quiescence.cancel()
+        quiescence.cancel()
+        allow_cleanup.set()
+        with pytest.raises(asyncio.CancelledError):
+            await quiescence
+        assert owner.done()
+        assert process.returncode is not None
+        writes_at_quiescence = marker.read_bytes()
+        await asyncio.sleep(0.05)
+        assert marker.read_bytes() == writes_at_quiescence
+        assert not registry.is_running("execution-1")
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+        if not owner.done():
+            owner.cancel()
+            await asyncio.gather(owner, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_quiesce_escalates_only_exact_owned_process(tmp_path: Path) -> None:
+    marker = tmp_path / "term-resistant-child-writes.txt"
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        (
+            "import pathlib, signal, sys, time; path = pathlib.Path(sys.argv[1]); "
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "while True:\n"
+            " path.open('a', encoding='utf-8').write('write\\n')\n"
+            " time.sleep(0.01)\n"
+        ),
+        str(marker),
+    )
+    unrelated = await asyncio.create_subprocess_exec("/bin/sleep", "60")
+    identity = read_runner_process_identity(process.pid)
+    assert identity is not None
+
+    async def uncooperative_runner() -> None:
+        while process.returncode is None:
+            try:
+                await asyncio.shield(process.wait())
+            except asyncio.CancelledError:
+                continue
+
+    cancellation = ExecutionCancellation(
+        runner_cancel=_no_op_cancel,
+        runner_process_identity=identity,
+    )
+    registry = RunnerOwnedProcessRegistry(
+        graceful_stop_timeout_seconds=0.03,
+        terminate_timeout_seconds=0.5,
+    )
+    registry.reserve("run-2", "execution-2", cancellation)
+    owner = asyncio.create_task(uncooperative_runner())
+    registry.register("execution-2", owner, cancellation)
+
+    try:
+        async with asyncio.timeout(5):
+            while not marker.exists() or marker.stat().st_size == 0:
+                await asyncio.sleep(0.01)
+        await registry.quiesce_run("run-2", runner_loss=False)
+        assert owner.done()
+        assert process.returncode is not None
+        assert unrelated.returncode is None
+        writes_at_quiescence = marker.read_bytes()
+        await asyncio.sleep(0.05)
+        assert marker.read_bytes() == writes_at_quiescence
+        assert not registry.is_running("execution-2")
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+        if unrelated.returncode is None:
+            unrelated.terminate()
+            await unrelated.wait()
+        if not owner.done():
+            owner.cancel()
+            await asyncio.gather(owner, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_completed_wrapper_keeps_child_writer_fenced_until_exact_exit(
+    tmp_path: Path,
+) -> None:
+    marker = tmp_path / "orphan-writer.txt"
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        (
+            "import pathlib, signal, sys, time; path = pathlib.Path(sys.argv[1]); "
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "while True:\n"
+            " path.open('a', encoding='utf-8').write('write\\n')\n"
+            " time.sleep(0.01)\n"
+        ),
+        str(marker),
+    )
+    unrelated = await asyncio.create_subprocess_exec("/bin/sleep", "60")
+    identity = read_runner_process_identity(process.pid)
+    assert identity is not None
+
+    async def promptly_returning_wrapper() -> None:
+        try:
+            await asyncio.Future()
+        except asyncio.CancelledError:
+            # This models an adapter whose outer execute task returns promptly
+            # while its reported child was not joined or reaped.
+            return
+
+    cancellation = ExecutionCancellation(
+        runner_cancel=_no_op_cancel,
+        runner_process_identity=identity,
+        process_identity_required=True,
+    )
+    registry = RunnerOwnedProcessRegistry(
+        graceful_stop_timeout_seconds=0.03,
+        terminate_timeout_seconds=0.5,
+    )
+    registry.reserve("run-orphan", "execution-orphan", cancellation)
+    owner = asyncio.create_task(promptly_returning_wrapper())
+    registry.register("execution-orphan", owner, cancellation)
+
+    try:
+        async with asyncio.timeout(5):
+            while not marker.exists() or marker.stat().st_size == 0:
+                await asyncio.sleep(0.01)
+        owner.cancel()
+        await owner
+        # The real unregister callback runs after wrapper completion. It must
+        # retain authority because the exact reported writer remains alive.
+        registry.unregister("execution-orphan", owner)
+        assert registry.is_running("execution-orphan")
+        assert process.returncode is None
+        writes_before_quiescence = marker.read_bytes()
+
+        # SIGKILL is sent only to the captured identity. Until the direct child
+        # has been reaped, macOS may deny further process inspection; that is
+        # not evidence of quiescence and must preserve the owner/fence.
+        with pytest.raises(ProcessQuiescenceError):
+            await registry.quiesce_run("run-orphan", runner_loss=False)
+        assert registry.is_running("execution-orphan")
+        assert unrelated.returncode is None
+        await asyncio.wait_for(process.wait(), timeout=2)
+        assert process.returncode is not None
+        await registry.quiesce_run("run-orphan", runner_loss=False)
+        assert not registry.is_running("execution-orphan")
+        assert cancellation.process_identity_required is False
+        writes_at_quiescence = marker.read_bytes()
+        assert writes_at_quiescence.startswith(writes_before_quiescence)
+        await asyncio.sleep(0.05)
+        assert marker.read_bytes() == writes_at_quiescence
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+        if unrelated.returncode is None:
+            unrelated.terminate()
+            await unrelated.wait()
+        if not owner.done():
+            owner.cancel()
+            await asyncio.gather(owner, return_exceptions=True)
+
+
+async def _no_op_cancel() -> None:
+    return None

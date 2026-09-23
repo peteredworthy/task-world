@@ -78,6 +78,11 @@ def event(event_type: str, payload: dict[str, object], position: int) -> EventEn
         .model_validate(payload)
         .model_dump(mode="json", by_alias=True)
     )
+    event_timestamp = datetime(2026, 1, 1, tzinfo=UTC)
+    if event_type == "runner_execution_budget_exhausted":
+        deadline = payload["deadline_at"]
+        assert isinstance(deadline, datetime)
+        event_timestamp = deadline
     return EventEnvelope(
         event_id=f"matrix-{event_type}-{position}",
         run_id="matrix-run",
@@ -85,7 +90,7 @@ def event(event_type: str, payload: dict[str, object], position: int) -> EventEn
         event_type=event_type,
         schema_version=1,
         actor=Actor(kind=ActorKind.CONTROLLER),
-        timestamp=datetime(2026, 1, 1, tzinfo=UTC),
+        timestamp=event_timestamp,
         payload=canonical,
     )
 
@@ -351,6 +356,7 @@ def _assert_event_outcome(event_type: str, before: GraphProjection, after: Graph
             attempts["execution-1"]["state"]
             == {
                 "runner_baseline_recorded": "baseline_captured",
+                "runner_execution_budget_exhausted": "baseline_captured",
                 "runner_submission_staged": "submission_staged",
                 "runner_completion_witnessed": "completion_witnessed",
                 "runner_boundary_mismatch": "submission_staged",
@@ -880,11 +886,19 @@ def behavior_cases() -> tuple[ProjectionBehaviorCase, ...]:
         "lease_generation": 1,
         "baseline_snapshot_id": "snapshot-1",
         "baseline_tree_sha": _RUNNER_TREE_SHA,
+        "execution_budget_seconds": 7200,
         "entries": _RUNNER_BASELINE_ENTRIES,
         "boundary_hash": boundary_manifest_hash(_RUNNER_TREE_SHA, _RUNNER_BASELINE_ENTRIES),
         "cache_roots": [".cache"],
     }
     runner_baseline = _event("runner_baseline_recorded", runner_baseline_payload, 2)
+    runner_budget_exhausted_payload = {
+        "execution_id": "execution-1",
+        "node_id": "worker-1",
+        "lease_id": "lease-1",
+        "lease_generation": 1,
+        "deadline_at": datetime(2026, 1, 1, 2, tzinfo=UTC),
+    }
     decision_rejection_payload = {
         "execution_id": "execution-1",
         "node_id": "worker-1",
@@ -1362,6 +1376,7 @@ def behavior_cases() -> tuple[ProjectionBehaviorCase, ...]:
     )
     runner_names = (
         "runner_baseline_recorded",
+        "runner_execution_budget_exhausted",
         "runner_submission_staged",
         "runner_completion_witnessed",
         "runner_boundary_mismatch",
@@ -1387,6 +1402,12 @@ def behavior_cases() -> tuple[ProjectionBehaviorCase, ...]:
             "runner_baseline_recorded",
             runner_context,
             runner_baseline_payload,
+            frozenset({"execution"}),
+        ),
+        (
+            "runner_execution_budget_exhausted",
+            (*runner_context, runner_baseline),
+            runner_budget_exhausted_payload,
             frozenset({"execution"}),
         ),
         (

@@ -31,6 +31,7 @@ from orchestrator.graph import (
     project_graph_completion_eligible,
     project_graph_outcome,
     project_graph_projection_snapshot,
+    runtime_retry_is_allowed,
 )
 from orchestrator.graph import Clock, IdGenerator
 from orchestrator.graph_runtime import (
@@ -70,7 +71,7 @@ logger = logging.getLogger(__name__)
 # resolves on the first re-dispatch, while a persistent cause fails the same
 # way every time — 3 attempts distinguishes the two without burning agent
 # spend on a node the kernel will not bound itself (no max_attempts).
-MAX_NODE_RECOVERIES_PER_DRIVE = 3
+MAX_NODE_RECOVERIES_PER_NODE = 3
 
 # Managed executions receive the shared runtime lease TTL because local model
 # sessions can run for many minutes without emitting a callback. Wake one minute
@@ -205,6 +206,63 @@ async def apply_graph_cancel_until_terminal(
             return
 
     logger.warning("Graph cancel for %s stayed stale after retries", run_id)
+
+
+async def apply_graph_pause_after_quiescence(
+    session_factory: async_sessionmaker[AsyncSession],
+    run_id: str,
+    *,
+    journal_max_bytes: int = 64 * 1024 * 1024,
+) -> None:
+    """Apply both graph pause transitions after the signal consumer quiesces writers."""
+    controller = GraphController(
+        session_factory,
+        SystemClock(),
+        UuidIdGenerator(),
+        auto_dispatch=False,
+        journal_max_bytes=journal_max_bytes,
+    )
+    delay_seconds = 0.05
+    for attempt in range(4):
+        projection = await controller.read_projection(run_id)
+        state = query_run_state(projection)
+        if state in {None, "draft", "queued", "paused", "completed", "failed", "cancelled"}:
+            return
+        if state not in {"active", "pausing"}:
+            return
+        position = await controller.current_position(run_id)
+        try:
+            result = await controller.handle_command(
+                run_id,
+                position,
+                "pause",
+                context=GraphCommandContext(
+                    run_id=run_id,
+                    current_graph_position=position,
+                ),
+            )
+        except StaleProjectionError:
+            continue
+        except OperationalError as exc:
+            if not is_retriable_sqlite_write_conflict(exc) or attempt == 3:
+                raise
+            await asyncio.sleep(delay_seconds)
+            delay_seconds *= 2
+            continue
+        if any(
+            event.event_type == "run_lifecycle_changed"
+            and event.payload.get("to_state") == "paused"
+            for event in result.events
+        ):
+            return
+        if any(
+            event.event_type == "command_rejected" and event.payload.get("command_type") == "pause"
+            for event in result.events
+        ):
+            latest = query_run_state(await controller.read_projection(run_id))
+            if latest in {"paused", "completed", "failed", "cancelled"}:
+                return
+    raise RuntimeError(f"graph pause for {run_id} did not converge after quiescence")
 
 
 async def apply_graph_server_shutdown_pause(
@@ -476,6 +534,7 @@ class GraphRunDriver:
                     "Graph execution requires an active runner; unsupported runner 'retired'."
                 ),
             )
+        resume_graph_after_recovery = run.status in {RunStatus.PAUSED, RunStatus.ACTIVE}
         if run.status == RunStatus.DRAFT:
             await self._apply_start(run_id)
             run = await self._get_run(run_id)
@@ -669,6 +728,12 @@ class GraphRunDriver:
                 logger.exception(
                     "GraphRunDriver: recovery for %s failed; proceeding to drive", run_id
                 )
+
+        if resume_graph_after_recovery:
+            # The workflow mirror has already accepted RESUME, but graph state
+            # remains paused until durable outbox/runtime recovery has had its
+            # opportunity to restore or revoke old execution authority.
+            await self._resume_graph_lifecycle_after_recovery(run_id)
 
         # Worktree-isolation guard: snapshot the repo's MAIN worktree dirty set
         # before driving, so any path the run leaks into it (an agent escaping its
@@ -880,20 +945,10 @@ class GraphRunDriver:
         # race that already resolved it) is never retried, so this loop
         # cannot live-lock on one stuck lease even if state never changes.
         recovered_lease_ids: set[str] = set()
-        # Per-node recovery budget, the fail-safe backstop behind the two
-        # bounds above. The kernel's max_attempts is the primary bound when
-        # present, but it is opportunistic: dynamically-created nodes (planner
-        # create_node/create_gate/... patch ops) carry no max_attempts, and
-        # without one the kernel's v1 policy requeues the node with a FRESH
-        # lease_id on every agent_died — defeating the lease_id dedup and,
-        # for a persistent orphaning cause, spinning this loop hot forever.
-        # Counting recoveries per node_id is immune to lease_id churn: once a
-        # node exceeds the budget the driver stops recovering it
-        # automatically and instead issues a terminal
-        # ``agent_died(recovery_exhausted=True)`` — the kernel revokes the
-        # lease and fails the node, and the run still pauses graph_blocked
-        # for an operator, but with zero active leases left unaccounted for.
-        node_recovery_counts: dict[str, int] = {}
+        # Canonical `runtime_retry_scheduled` projection facts bound retries
+        # across loop turns, driver replacement and process restart. This local
+        # set only prevents repeating a terminal disposition if a test adapter
+        # or stale view continues to show the same node during this invocation.
         # Nodes the driver has terminally revoked (recovery_exhausted=True)
         # during this drive call. A kernel or fake that hands out a fresh
         # lease_id for the same node after the terminal command must not be
@@ -1003,7 +1058,6 @@ class GraphRunDriver:
                 executor,
                 projection,
                 recovered_lease_ids,
-                node_recovery_counts,
                 concluded_node_ids,
                 orphan_states=frozenset({"leased"}),
             ):
@@ -1063,7 +1117,6 @@ class GraphRunDriver:
                     executor,
                     projection,
                     recovered_lease_ids,
-                    node_recovery_counts,
                     concluded_node_ids,
                 ):
                     previous_position = None
@@ -1122,6 +1175,21 @@ class GraphRunDriver:
             await self._handle_command_at_head(controller, run_id, "resume", actor=actor)
         await self._handle_command_at_head(controller, run_id, "resume", actor=actor)
         return True
+
+    async def _resume_graph_lifecycle_after_recovery(self, run_id: str) -> None:
+        """Resume a previously paused graph only after recovery reconciliation."""
+        run_state = await self._read_run_state(run_id)
+        if run_state not in {"paused", "resuming"}:
+            return
+        controller = GraphController(
+            self._session_factory,
+            self._clock,
+            self._id_gen,
+            journal_max_bytes=self._journal_max_bytes,
+        )
+        if run_state == "paused":
+            await self._handle_command_at_head(controller, run_id, "resume")
+        await self._handle_command_at_head(controller, run_id, "resume")
 
     async def _read_projection(self, run_id: str) -> GraphProjectionSnapshot:
         async with self._session_factory() as session:
@@ -1258,7 +1326,6 @@ async def _recover_orphaned_active_leases(
     executor: GraphLoopExecutor,
     projection: GraphProjectionSnapshot,
     recovered_lease_ids: set[str],
-    node_recovery_counts: dict[str, int],
     concluded_node_ids: set[str],
     *,
     orphan_states: frozenset[str] = frozenset({"running"}),
@@ -1286,12 +1353,14 @@ async def _recover_orphaned_active_leases(
        ``agent_died`` command handler fail the node terminally — same as the runtime's
        normal death path in ``graph_runtime.dispatch._agent_died``. This is
        the primary bound for compiled nodes.
-    3. ``node_recovery_counts`` (per node_id, owned by the caller) caps
-       recoveries at ``MAX_NODE_RECOVERIES_PER_DRIVE`` regardless of the
-       other two. Required because bound 2 is opportunistic — dynamically
-       created nodes (planner patch ops) carry no max_attempts, so the
-       kernel's v1 policy requeues them with a FRESH lease_id every time,
-       defeating bound 1. Once a node exhausts this budget the driver issues
+    3. The graph projection's durable ``runtime_orphan_recovery_count`` caps
+       orphan retries at ``MAX_NODE_RECOVERIES_PER_NODE`` across process
+       restarts. Clarification resumes have a separate canonical retry policy
+       and do not consume this budget. Required
+       because bound 2 is opportunistic — dynamically-created nodes (planner
+       patch ops) carry no max_attempts, so the kernel's v1 policy requeues
+       them with a FRESH lease_id every time, defeating bound 1. Once a node
+       exhausts this budget the driver issues
        a terminal ``agent_died(recovery_exhausted=True)`` command instead of another
        recovery attempt: the kernel revokes the lease and fails the node, so
        the run still pauses graph_blocked for an operator, but with the
@@ -1327,10 +1396,11 @@ async def _recover_orphaned_active_leases(
                 # Already conclusively revoked for this node during this drive
                 # call; a fresh lease_id for it is the kernel's business now.
                 continue
-            if node_recovery_counts.get(node_id, 0) >= MAX_NODE_RECOVERIES_PER_DRIVE:
+            if not runtime_retry_is_allowed(
+                projection.runtime_orphan_recovery_counts.get(node_id, 0),
+                MAX_NODE_RECOVERIES_PER_NODE,
+            ):
                 recovery_exhausted = True
-            else:
-                node_recovery_counts[node_id] = node_recovery_counts.get(node_id, 0) + 1
         recovered_lease_ids.add(lease_id)
         payload: dict[str, object] = {
             "lease_id": lease_id,
@@ -1350,7 +1420,7 @@ async def _recover_orphaned_active_leases(
                 "budget (%d); terminally revoking lease %s",
                 node_id,
                 run_id,
-                MAX_NODE_RECOVERIES_PER_DRIVE,
+                MAX_NODE_RECOVERIES_PER_NODE,
                 lease_id,
             )
         result = None

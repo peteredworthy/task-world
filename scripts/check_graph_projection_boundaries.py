@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from datetime import datetime
 import os
 import subprocess
 import tokenize
@@ -99,7 +100,7 @@ _MUTABLE_METHODS = frozenset().union(
     _SET_MUTABLE_METHODS,
     _INPLACE_DUNDER_MUTABLE_METHODS,
 )
-_IMMUTABLE_SCALARS = frozenset({str, int, float, bool, bytes, type(None)})
+_IMMUTABLE_SCALARS = frozenset({str, int, float, bool, bytes, type(None), datetime})
 _PUBLIC_PROJECTION_STAR_IMPORT_MODULES = frozenset(
     {
         "orchestrator.graph",

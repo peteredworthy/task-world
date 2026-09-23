@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from orchestrator.graph import (
     Actor,
     ActorKind,
+    boundary_manifest_hash,
     EventEnvelope,
     FakeClock,
     GraphCommandContext,
@@ -648,6 +649,60 @@ def test_lifecycle_complete_rejected_with_final_blocker_evidence() -> None:
                 "state": "pending",
             }
         ],
+    }
+
+
+def test_lifecycle_complete_rejects_open_runner_attempt() -> None:
+    baseline_entries = [
+        {
+            "path": "src/app.py",
+            "kind": "tracked",
+            "status": "clean",
+            "fingerprint": "sha256:" + "a" * 64,
+            "file_type": "file",
+        }
+    ]
+    tree_sha = "a" * 40
+    events = [
+        _event("run_lifecycle_changed", {"to_state": "active"}, 0),
+        _event(
+            "node_created",
+            {"node_id": "worker-1", "kind": "worker", "state": "running"},
+            1,
+        ),
+        _event(
+            "lease_granted",
+            {
+                "lease_id": "lease-1",
+                "node_id": "worker-1",
+                "generation": 1,
+                "execution_id": "execution-1",
+            },
+            2,
+        ),
+        _event(
+            "runner_baseline_recorded",
+            {
+                "execution_id": "execution-1",
+                "node_id": "worker-1",
+                "lease_id": "lease-1",
+                "lease_generation": 1,
+                "baseline_snapshot_id": "snapshot-1",
+                "baseline_tree_sha": tree_sha,
+                "entries": baseline_entries,
+                "boundary_hash": boundary_manifest_hash(tree_sha, baseline_entries),
+                "cache_roots": [],
+            },
+            3,
+        ),
+    ]
+
+    output = _apply(events, "complete")
+
+    assert [event.event_type for event in output] == ["command_rejected"]
+    assert output[0].payload == {
+        "command_type": "complete",
+        "reason": "runner execution attempts remain open",
     }
 
 

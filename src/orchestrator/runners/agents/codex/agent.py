@@ -90,6 +90,9 @@ from orchestrator.runners.types import (
     GradeCallback,
     LogLineCallback,
     RunnerRuntimeObservationCapability,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
     QuotaBucket,
     SubmitCallback,
     SubmissionInvocation,
@@ -552,6 +555,11 @@ class CodexServerAgent:
         self._command_completion_observer = command_completion_observer
         self._dynamic_tool_receipt_observer = dynamic_tool_receipt_observer
         self._active_thread_id: str | None = None
+        self._active_turn_id: str | None = None
+        self._active_execution_id: str | None = None
+        self._close_request_id: str | None = None
+        self._close_delivery: RunnerExecutionCloseDelivery | None = None
+        self._close_request_lock = asyncio.Lock()
         self._session_task: asyncio.Task[object] | None = None
         self._terminal_answer_requested = False
         self._terminal_answer_interrupt_sent = False
@@ -577,6 +585,15 @@ class CodexServerAgent:
                     else "injected Codex transport does not expose a host process identity"
                 ),
             ),
+        )
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
         )
 
     def get_quota(self, fetcher: Any = None) -> AgentQuota | None:
@@ -740,6 +757,10 @@ class CodexServerAgent:
         self._terminal_answer_interrupt_sent = False
         self._terminal_answer_completed_observed = False
         self._terminal_answer_stop_deadline = None
+        self._active_execution_id = context.execution_id
+        self._active_turn_id = None
+        self._close_request_id = None
+        self._close_delivery = None
 
         start_ms = int(time.monotonic() * 1000)
         is_verifier = on_grade is not None
@@ -906,6 +927,7 @@ class CodexServerAgent:
                     AgentRunnerType.CODEX_SERVER.value,
                     "turn/start response did not include a turn id",
                 )
+            self._active_turn_id = turn_id
 
             logger.info(
                 "CodexServerAgent: turn started — run=%s task=%s phase=%s thread_id=%s",
@@ -995,7 +1017,9 @@ class CodexServerAgent:
                 decision_submission = is_decision_submission(context.submission_contract)
                 try:
                     routed_submit_callback: SubmitCallback = on_submit
-                    if tool_name == "submit" and decision_submission:
+                    if tool_name == "submit" and (
+                        decision_submission or context.execution_id is not None
+                    ):
                         invocation = SubmissionInvocation(
                             execution_id=context.execution_id or context.task_id,
                             answer_attempt_id=(
@@ -1153,11 +1177,23 @@ class CodexServerAgent:
                     if receipt is not None and self._command_completion_observer is not None:
                         await self._command_completion_observer(receipt)
                 terminal, status = is_terminal_notification(msg)
+                raw_params = msg.get("params", {})
+                params = cast(dict[str, Any], raw_params) if isinstance(raw_params, dict) else {}
+                raw_terminal_turn = params.get("turn", {})
+                terminal_turn = (
+                    cast(dict[str, Any], raw_terminal_turn)
+                    if isinstance(raw_terminal_turn, dict)
+                    else {}
+                )
+                belongs_to_active_turn = terminal_turn.get("id") == turn_id
                 if (
                     terminal
                     and self._terminal_answer_requested
-                    and self._terminal_answer_interrupt_sent
-                    and status in {"completed", "interrupted"}
+                    and belongs_to_active_turn
+                    and (
+                        status == "completed"
+                        or (status == "interrupted" and self._terminal_answer_interrupt_sent)
+                    )
                 ):
                     self._terminal_answer_completed_observed = True
                     parser.parse_jsonrpc_message(msg)
@@ -1332,6 +1368,7 @@ class CodexServerAgent:
         )
         if self._terminal_answer_completed_observed:
             result.completion_cause = "terminal_answer_completed"
+            result.completion_close_request_id = self._close_request_id
         action_log = parser.finalize()
         action_log.agent_model = model
         action_log.total_duration_ms = duration_ms
@@ -1378,6 +1415,48 @@ class CodexServerAgent:
             )
             self._terminal_answer_interrupt_sent = True
             self._terminal_answer_stop_deadline = time.monotonic() + 180.0
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        """Interrupt the exact active Codex turn for a durable close request."""
+        async with self._close_request_lock:
+            if request.execution_id != self._active_execution_id:
+                raise ValueError("close request does not match the active Codex execution")
+            if self._close_request_id is not None:
+                if self._close_request_id != request.close_request_id:
+                    raise ValueError("active Codex turn already has a different close request")
+                if self._close_delivery is None:
+                    raise ValueError(
+                        "Codex close request has no delivery evidence; recovery is required"
+                    )
+                return self._close_delivery
+            thread_id, turn_id, transport = (
+                self._active_thread_id,
+                self._active_turn_id,
+                self._transport,
+            )
+            if thread_id is None or turn_id is None or transport is None:
+                raise ValueError("Codex does not own an active turn for staged closure")
+
+            # Reserve the canonical effect identity before writing. If the
+            # transport loses its acknowledgement, the write may have reached
+            # the server; only recovery may resolve that ambiguity. Re-sending
+            # even the same request could create a second stop effect.
+            self._close_request_id = request.close_request_id
+            self._terminal_answer_requested = True
+            self._terminal_answer_stop_deadline = time.monotonic() + request.remaining_seconds
+            await transport.send(
+                build_jsonrpc_request(98, "turn/interrupt", {"threadId": thread_id})
+            )
+            self._terminal_answer_interrupt_sent = True
+            self._close_delivery = RunnerExecutionCloseDelivery(
+                execution_id=request.execution_id,
+                close_request_id=request.close_request_id,
+                transport_session_id=f"{thread_id}:{turn_id}",
+                disposition="stop_sent",
+            )
+            return self._close_delivery
 
     # ------------------------------------------------------------------
     # Internal helpers (public for testing)

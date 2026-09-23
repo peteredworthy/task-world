@@ -12,7 +12,7 @@ from sqlalchemy.exc import OperationalError
 from orchestrator.workflow.graph_driver import (
     GraphRunDriver,
     MANAGED_LEASE_RENEWAL_LEAD_SECONDS,
-    MAX_NODE_RECOVERIES_PER_DRIVE,
+    MAX_NODE_RECOVERIES_PER_NODE,
     _drive_with_transient_retries,
     _graph_seed_run_config,
     _renew_running_leases_near_expiry,
@@ -26,6 +26,8 @@ from orchestrator.graph import (
     FakeClock,
     GraphCommandContext,
     GraphProjectionSnapshot,
+    earliest_overdue_execution_id,
+    runtime_retry_is_allowed,
     project_active_lease_wait_plan,
     project_graph_outcome,
     project_graph_projection_snapshot,
@@ -74,10 +76,95 @@ def test_snapshot_from_events_preserves_typed_environment_failures() -> None:
     assert failure.reason == "check tool unavailable while running: check command"
 
 
+def test_driver_snapshot_carries_canonical_runtime_retry_counts() -> None:
+    snapshot = project_graph_projection_snapshot(
+        [
+            _event(
+                "node_created",
+                {"node_id": "dynamic-worker-1", "kind": "worker", "state": "running"},
+                1,
+            ),
+            _event(
+                "runtime_retry_scheduled",
+                {
+                    "node_id": "dynamic-worker-1",
+                    "lease_id": "lease-1",
+                    "generation": 1,
+                    "policy": "v1_requeue_same_node_after_agent_death",
+                    "reason": "runner_died",
+                },
+                2,
+            ),
+        ]
+    )
+
+    assert snapshot.runtime_retry_counts == {"dynamic-worker-1": 1}
+    assert snapshot.runtime_orphan_recovery_counts == {"dynamic-worker-1": 1}
+
+
+def test_clarification_resume_does_not_consume_durable_orphan_recovery_budget() -> None:
+    events = [
+        _event(
+            "node_created",
+            {"node_id": "dynamic-worker-1", "kind": "worker", "state": "running"},
+            1,
+        ),
+        _event(
+            "runtime_retry_scheduled",
+            {
+                "node_id": "dynamic-worker-1",
+                "lease_id": "lease-clarification",
+                "generation": 1,
+                "policy": "v1_resume_same_attempt_after_clarification",
+                "reason": "awaiting_user_input",
+            },
+            2,
+        ),
+        _event(
+            "runtime_retry_scheduled",
+            {
+                "node_id": "dynamic-worker-1",
+                "lease_id": "lease-orphan",
+                "generation": 1,
+                "policy": "v1_requeue_same_node_after_agent_death",
+                "reason": "runtime_execution_missing_no_callback",
+            },
+            3,
+        ),
+    ]
+
+    snapshot = project_graph_projection_snapshot(events)
+
+    assert snapshot.runtime_retry_counts == {"dynamic-worker-1": 2}
+    assert snapshot.runtime_orphan_recovery_counts == {"dynamic-worker-1": 1}
+
+
 def test_workflow_graph_run_outcome_remains_the_public_graph_outcome() -> None:
     from orchestrator.graph import GraphRunOutcome
 
     assert WorkflowGraphRunOutcome is GraphRunOutcome
+
+
+def test_staged_supervisor_selects_earliest_deadline_not_execution_id() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime(2026, 9, 22, 12, 0, tzinfo=UTC)
+
+    selected = earliest_overdue_execution_id(
+        {
+            "exec-a-earlier-name": now - timedelta(seconds=2),
+            "exec-z-later-name": now - timedelta(seconds=8),
+        },
+        now,
+    )
+
+    assert selected == "exec-z-later-name"
+
+
+def test_runtime_retry_eligibility_uses_existing_durable_count() -> None:
+    assert runtime_retry_is_allowed(0, 3) is True
+    assert runtime_retry_is_allowed(2, 3) is True
+    assert runtime_retry_is_allowed(3, 3) is False
 
 
 class RecordingController:
@@ -1316,7 +1403,14 @@ async def test_driver_stops_retrying_a_lease_that_never_clears() -> None:
     assert outcome.completed is False
 
 
-def _dynamic_worker_orphan_snapshot(lease_id: str, execution_id: str) -> GraphProjectionSnapshot:
+def _dynamic_worker_orphan_snapshot(
+    lease_id: str,
+    execution_id: str,
+    retry_count: int = 0,
+    orphan_recovery_count: int | None = None,
+) -> GraphProjectionSnapshot:
+    if orphan_recovery_count is None:
+        orphan_recovery_count = retry_count
     return GraphProjectionSnapshot(
         run_state="active",
         ready_nodes=[],
@@ -1332,6 +1426,10 @@ def _dynamic_worker_orphan_snapshot(lease_id: str, execution_id: str) -> GraphPr
         schedulable_nodes=[],
         task_states={"s/t": "in_progress"},
         node_states={"dynamic-worker-1": "running"},
+        runtime_retry_counts={"dynamic-worker-1": retry_count} if retry_count > 0 else {},
+        runtime_orphan_recovery_counts=(
+            {"dynamic-worker-1": orphan_recovery_count} if orphan_recovery_count > 0 else {}
+        ),
     )
 
 
@@ -1352,8 +1450,10 @@ async def test_driver_terminally_revokes_lease_when_node_recovery_budget_is_exha
     executor = RecordingExecutor()
 
     snapshots: list[GraphProjectionSnapshot] = []
-    for index in range(MAX_NODE_RECOVERIES_PER_DRIVE + 1):
-        current = _dynamic_worker_orphan_snapshot(f"lease-{index}", f"exec-{index}")
+    for index in range(MAX_NODE_RECOVERIES_PER_NODE + 1):
+        current = _dynamic_worker_orphan_snapshot(
+            f"lease-{index}", f"exec-{index}", retry_count=index
+        )
         # Each drive iteration reads a preflight, wait, and post-wait
         # projection. Keep the same lease visible across two full iterations
         # so the no-progress recovery branch is exercised.
@@ -1375,17 +1475,45 @@ async def test_driver_terminally_revokes_lease_when_node_recovery_budget_is_exha
 
     # One more command than the budget: the budget-th orphan still gets a
     # plain recovery attempt; only the NEXT one is concluded terminally.
-    assert controller.commands.count("agent_died") == MAX_NODE_RECOVERIES_PER_DRIVE + 1
-    assert len(controller.agent_died_payloads) == MAX_NODE_RECOVERIES_PER_DRIVE + 1
-    recovering_payloads = controller.agent_died_payloads[:MAX_NODE_RECOVERIES_PER_DRIVE]
+    assert controller.commands.count("agent_died") == MAX_NODE_RECOVERIES_PER_NODE + 1
+    assert len(controller.agent_died_payloads) == MAX_NODE_RECOVERIES_PER_NODE + 1
+    recovering_payloads = controller.agent_died_payloads[:MAX_NODE_RECOVERIES_PER_NODE]
     terminal_payload = controller.agent_died_payloads[-1]
     assert {payload["lease_id"] for payload in recovering_payloads} == {
-        f"lease-{index}" for index in range(MAX_NODE_RECOVERIES_PER_DRIVE)
+        f"lease-{index}" for index in range(MAX_NODE_RECOVERIES_PER_NODE)
     }
     assert all(not payload.get("recovery_exhausted") for payload in recovering_payloads)
     assert terminal_payload["recovery_exhausted"] is True
-    assert terminal_payload["lease_id"] == f"lease-{MAX_NODE_RECOVERIES_PER_DRIVE}"
-    assert terminal_payload["execution_id"] == f"exec-{MAX_NODE_RECOVERIES_PER_DRIVE}"
+    assert terminal_payload["lease_id"] == f"lease-{MAX_NODE_RECOVERIES_PER_NODE}"
+    assert terminal_payload["execution_id"] == f"exec-{MAX_NODE_RECOVERIES_PER_NODE}"
+    assert outcome.completed is False
+
+
+@pytest.mark.asyncio
+async def test_new_driver_observes_persisted_orphan_retry_exhaustion() -> None:
+    controller = StablePositionAgentDiedRecordingController()
+    dispatcher = RecordingDispatcher()
+    executor = RecordingExecutor()
+    exhausted = _dynamic_worker_orphan_snapshot(
+        "lease-after-restart",
+        "exec-after-restart",
+        retry_count=MAX_NODE_RECOVERIES_PER_NODE + 7,
+        orphan_recovery_count=MAX_NODE_RECOVERIES_PER_NODE,
+    )
+    reader = ScriptedProjectionReader([exhausted] * 18, max_calls=24)
+
+    driver = GraphRunDriver.__new__(GraphRunDriver)
+    outcome = await driver.drive_to_quiescence(
+        "run-1",
+        controller=controller,
+        dispatcher=dispatcher,
+        executor=executor,
+        read_projection=reader.read,
+    )
+
+    assert controller.commands.count("agent_died") == 1
+    assert controller.agent_died_payloads[0]["recovery_exhausted"] is True
+    assert controller.agent_died_payloads[0]["lease_id"] == "lease-after-restart"
     assert outcome.completed is False
 
 
@@ -1411,8 +1539,10 @@ async def test_driver_reports_failed_node_after_terminal_revocation() -> None:
     )
 
     snapshots: list[GraphProjectionSnapshot] = []
-    for index in range(MAX_NODE_RECOVERIES_PER_DRIVE + 1):
-        current = _dynamic_worker_orphan_snapshot(f"lease-{index}", f"exec-{index}")
+    for index in range(MAX_NODE_RECOVERIES_PER_NODE + 1):
+        current = _dynamic_worker_orphan_snapshot(
+            f"lease-{index}", f"exec-{index}", retry_count=index
+        )
         snapshots.extend([current] * 6)
     # After the terminal command is issued for the last orphan above, every
     # subsequent read reflects the kernel's real post-conclusion projection
@@ -1430,7 +1560,7 @@ async def test_driver_reports_failed_node_after_terminal_revocation() -> None:
         read_projection=reader.read,
     )
 
-    assert controller.commands.count("agent_died") == MAX_NODE_RECOVERIES_PER_DRIVE + 1
+    assert controller.commands.count("agent_died") == MAX_NODE_RECOVERIES_PER_NODE + 1
     assert outcome.completed is False
     assert (
         outcome.blocked_reason
@@ -1451,10 +1581,12 @@ async def test_driver_concludes_a_node_only_once_per_drive_call() -> None:
     dispatcher = RecordingDispatcher()
     executor = RecordingExecutor()
 
-    total_iterations = MAX_NODE_RECOVERIES_PER_DRIVE + 5
+    total_iterations = MAX_NODE_RECOVERIES_PER_NODE + 5
     snapshots: list[GraphProjectionSnapshot] = []
     for index in range(total_iterations):
-        current = _dynamic_worker_orphan_snapshot(f"lease-{index}", f"exec-{index}")
+        current = _dynamic_worker_orphan_snapshot(
+            f"lease-{index}", f"exec-{index}", retry_count=index
+        )
         snapshots.extend([current] * 6)
     reader = ScriptedProjectionReader(snapshots, max_calls=len(snapshots) + 3)
 
@@ -1467,9 +1599,9 @@ async def test_driver_concludes_a_node_only_once_per_drive_call() -> None:
         read_projection=reader.read,
     )
 
-    assert controller.commands.count("agent_died") == MAX_NODE_RECOVERIES_PER_DRIVE + 1
+    assert controller.commands.count("agent_died") == MAX_NODE_RECOVERIES_PER_NODE + 1
     assert {payload["lease_id"] for payload in controller.agent_died_payloads} == {
-        f"lease-{index}" for index in range(MAX_NODE_RECOVERIES_PER_DRIVE + 1)
+        f"lease-{index}" for index in range(MAX_NODE_RECOVERIES_PER_NODE + 1)
     }
     assert outcome.completed is False
 

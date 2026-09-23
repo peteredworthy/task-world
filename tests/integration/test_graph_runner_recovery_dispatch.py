@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import sqlite3
 import subprocess
 import threading
 from collections.abc import AsyncGenerator
@@ -21,12 +22,18 @@ from typing import Any
 
 from httpx import ASGITransport, AsyncClient
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.api import create_app
-from orchestrator.config.enums import AgentRunnerType
+from orchestrator.config.enums import (
+    AgentRunnerType,
+    ChecklistStatus,
+    Priority,
+    RunStatus,
+    TaskStatus,
+)
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import GraphOutboxModel, create_engine, create_session_factory, init_db
 from orchestrator.git import (
@@ -37,6 +44,8 @@ from orchestrator.git import (
     snapshot,
 )
 from orchestrator.graph import (
+    Actor,
+    ActorKind,
     canonical_callback_payload_bytes,
     callback_payload_identity,
     node_states_view,
@@ -46,6 +55,7 @@ from orchestrator.graph import (
     cache_authority_binding,
     execution_attempts_view,
     recovery_proof_hash,
+    execution_admission,
 )
 from orchestrator.graph_runtime import (
     GraphController,
@@ -61,6 +71,9 @@ from orchestrator.graph_runtime import (
     recover,
     seed_run,
 )
+from orchestrator.state import ChecklistItem, Run, StepState, TaskState
+from orchestrator.workflow import ClarificationQuestion, WorkflowService
+from orchestrator.workflow import WorkflowSignal
 
 pytestmark = pytest.mark.slow
 
@@ -216,6 +229,243 @@ async def recovery_db(
     await init_db(engine)
     yield engine, create_session_factory(engine)
     await engine.dispose()
+
+
+async def test_stale_execution_cannot_write_clarification_after_stage_interleaving(
+    recovery_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    """Admission is rechecked under the same write lock as workflow writes."""
+    _, session_factory = recovery_db
+    run_id = "clarification-authority-race"
+    repo = tmp_path / "clarification-repo"
+    _init_repo(repo)
+    baseline = snapshot(repo, "clarification baseline")
+    clock = FixedClock()
+    ids = SequentialIds()
+    await seed_run(session_factory, _routine(), run_id=run_id, clock=clock, id_gen=ids)
+    controller = GraphController(session_factory, clock, ids, auto_dispatch=False)
+    await _command(controller, run_id, "accept_run")
+    await _command(controller, run_id, "start")
+    scheduled = await _command(
+        controller,
+        run_id,
+        "schedule_tick",
+        {"base_snapshot_id": baseline.id, "max_grants": 1, "lease_seconds": 60},
+    )
+    lease = next(event.payload for event in scheduled.events if event.event_type == "lease_granted")
+    identity = {
+        "execution_id": str(lease["execution_id"]),
+        "node_id": str(lease["node_id"]),
+        "lease_id": str(lease["lease_id"]),
+        "lease_generation": int(lease["generation"]),
+    }
+    baseline_entries = [_entry("README.md", "clean", _fingerprint("baseline\n"))]
+    await _command(
+        controller,
+        run_id,
+        "record_runner_baseline",
+        {
+            **identity,
+            "baseline_snapshot_id": baseline.id,
+            "baseline_snapshot_ref": baseline.ref,
+            "baseline_commit_sha": baseline.commit_sha,
+            "baseline_tree_sha": baseline.tree_sha,
+            "entries": baseline_entries,
+            "boundary_hash": boundary_manifest_hash(baseline.tree_sha, baseline_entries),
+            "cache_roots": [],
+        },
+    )
+    prechecked = await controller.read_projection(run_id)
+    precheck = execution_admission(
+        prechecked,
+        actor=Actor(kind=ActorKind.AGENT, node_id=identity["node_id"]),
+        operation="clarification",
+        **identity,
+        now=clock.now(),
+    )
+    assert precheck.outcome == "allowed"
+
+    staged = snapshot(repo, "clarification staged boundary")
+    staged_result = await _command(
+        controller,
+        run_id,
+        "stage_runner_submission",
+        {
+            **identity,
+            "base_snapshot_id": baseline.id,
+            "observed_graph_position": await controller.current_position(run_id),
+            "idempotency_key": "clarification-authority-race-stage",
+            "payload": {},
+            "is_mutating": False,
+            "complete_node": False,
+            "new_state": "completed",
+            "staged_snapshot_id": staged.id,
+            "staged_snapshot_ref": staged.ref,
+            "staged_commit_sha": staged.commit_sha,
+            "staged_tree_sha": staged.tree_sha,
+            "boundary_entries": baseline_entries,
+        },
+    )
+    assert any(event.event_type == "runner_submission_staged" for event in staged_result.events)
+
+    routine = _routine()
+    task = TaskState(
+        id="task-1",
+        config_id="task-1",
+        checklist=[
+            ChecklistItem(
+                req_id="req-1",
+                desc="Recovery is proven.",
+                priority=Priority.CRITICAL,
+                status=ChecklistStatus.OPEN,
+            )
+        ],
+    )
+    async with session_factory() as session:
+        service = WorkflowService(session)
+        await service.create_run(
+            Run(
+                id=run_id,
+                repo_name="test",
+                status=RunStatus.ACTIVE,
+                routine_id=routine.id,
+                routine_embedded=routine.model_dump(mode="json"),
+                steps=[StepState(id="step-1", config_id="step-1", tasks=[task])],
+            )
+        )
+
+    mutation_called = False
+
+    async def mutate_workflow(session: AsyncSession) -> None:
+        nonlocal mutation_called
+        mutation_called = True
+        service = WorkflowService(session)
+        await service.start_task(run_id, "task-1", _commit=False)
+        await service.request_clarification(
+            run_id,
+            "task-1",
+            [
+                ClarificationQuestion(
+                    id="question", question="Need input?", question_type="free_text"
+                )
+            ],
+            pause_run=True,
+            _commit=False,
+        )
+
+    with pytest.raises(ValueError, match="submission is already staged"):
+        await controller.run_agent_mutation_with_admission(
+            run_id=run_id,
+            **identity,
+            operation="clarification",
+            mutation=mutate_workflow,
+        )
+
+    assert mutation_called is False
+    async with session_factory() as session:
+        service = WorkflowService(session)
+        assert await service.get_pending_clarification(run_id, "task-1") is None
+        persisted = await service.get_run(run_id)
+        assert persisted.status == RunStatus.ACTIVE
+        assert persisted.steps[0].tasks[0].status == TaskStatus.PENDING
+        signals = await service._get_signal_queue().pending(run_id)
+        assert not any(
+            signal.signal_type == WorkflowSignal.PAUSE
+            and (signal.payload or {}).get("reason") == "awaiting_user_input"
+            for signal in signals
+        )
+
+
+@pytest.mark.asyncio
+async def test_clarification_admission_samples_deadline_after_sqlite_lock_wait(
+    recovery_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    """The deadline clock is sampled only after BEGIN IMMEDIATE is acquired."""
+    engine, session_factory = recovery_db
+    run_id = "clarification-deadline-lock-wait"
+    repo = tmp_path / "deadline-repo"
+    _init_repo(repo)
+    baseline = snapshot(repo, "deadline baseline")
+    clock = FixedClock()
+    ids = SequentialIds()
+    await seed_run(session_factory, _routine(), run_id=run_id, clock=clock, id_gen=ids)
+    controller = GraphController(session_factory, clock, ids, auto_dispatch=False)
+    await _command(controller, run_id, "accept_run")
+    await _command(controller, run_id, "start")
+    scheduled = await _command(
+        controller,
+        run_id,
+        "schedule_tick",
+        {"base_snapshot_id": baseline.id, "max_grants": 1, "lease_seconds": 60},
+    )
+    lease = next(event.payload for event in scheduled.events if event.event_type == "lease_granted")
+    identity = {
+        "execution_id": str(lease["execution_id"]),
+        "node_id": str(lease["node_id"]),
+        "lease_id": str(lease["lease_id"]),
+        "lease_generation": int(lease["generation"]),
+    }
+    entries = [_entry("README.md", "clean", _fingerprint("baseline\n"))]
+    await _command(
+        controller,
+        run_id,
+        "record_runner_baseline",
+        {
+            **identity,
+            "baseline_snapshot_id": baseline.id,
+            "baseline_snapshot_ref": baseline.ref,
+            "baseline_commit_sha": baseline.commit_sha,
+            "baseline_tree_sha": baseline.tree_sha,
+            "entries": entries,
+            "boundary_hash": boundary_manifest_hash(baseline.tree_sha, entries),
+            "cache_roots": [],
+        },
+    )
+
+    begin_immediate_attempted = threading.Event()
+
+    def observe_begin_immediate(
+        _connection: object,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        if statement.upper() == "BEGIN IMMEDIATE":
+            begin_immediate_attempted.set()
+
+    event.listen(engine.sync_engine, "before_cursor_execute", observe_begin_immediate)
+    lock_connection = sqlite3.connect(tmp_path / "runner-recovery.db", timeout=10)
+    lock_connection.execute("BEGIN IMMEDIATE")
+    mutation_called = False
+
+    async def record_mutation(session: AsyncSession) -> None:
+        nonlocal mutation_called
+        mutation_called = True
+
+    async def attempt_clarification_write() -> None:
+        await controller.run_agent_mutation_with_admission(
+            run_id=run_id,
+            **identity,
+            operation="clarification",
+            mutation=record_mutation,
+        )
+
+    try:
+        waiting_writer = asyncio.create_task(attempt_clarification_write())
+        assert await asyncio.to_thread(begin_immediate_attempted.wait, 5)
+        clock.advance(7_201)
+        lock_connection.commit()
+        with pytest.raises(ValueError, match="pre-submit execution budget exhausted"):
+            await waiting_writer
+    finally:
+        lock_connection.close()
+        event.remove(engine.sync_engine, "before_cursor_execute", observe_begin_immediate)
+
+    assert mutation_called is False
 
 
 @pytest.mark.asyncio
@@ -891,6 +1141,48 @@ async def test_restart_after_finalization_before_outbox_ack_does_not_refinalize(
 
 
 @pytest.mark.asyncio
+async def test_restart_with_staged_close_intent_and_no_live_runner_recovers_without_witness(
+    recovery_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
+) -> None:
+    """A new dispatcher cannot infer completion from a committed staged answer."""
+    _, session_factory = recovery_db
+    fixture = await _witnessed_fixture(session_factory, tmp_path, witness=False)
+    before = execution_attempts_view(
+        await fixture.controller.read_projection("recovery-finalize-race")
+    )[fixture.execution_id]
+    assert before.state == "submission_staged"
+    assert before.close_request_id is not None
+
+    restarted_executor = GraphDispatchExecutor(
+        session_factory,
+        fixture.controller,
+        StaticGraphAgentFactory(AgentRunnerType.CLI_SUBPROCESS),
+        worktree_path=fixture.repo,
+        artifact_store=FilesystemArtifactStore(tmp_path / "restart-artifacts"),
+    )
+    handled = await restarted_executor.reconcile_execution_attempts("recovery-finalize-race")
+
+    events = await _events(session_factory, "recovery-finalize-race")
+    after = execution_attempts_view(
+        await fixture.controller.read_projection("recovery-finalize-race")
+    )[fixture.execution_id]
+    assert fixture.execution_id in handled
+    assert after.state == "recovery_requested"
+    assert after.recovery_reason == "runner_died"
+    assert after.close_request_id == before.close_request_id
+    assert not any(
+        event.event_type in {"runner_completion_witnessed", "runner_execution_finalized"}
+        and event.payload.get("execution_id") == fixture.execution_id
+        for event in events
+    )
+    assert any(
+        event.event_type == "runner_recovery_requested"
+        and event.payload.get("execution_id") == fixture.execution_id
+        for event in events
+    )
+
+
+@pytest.mark.asyncio
 async def test_semantic_recovery_without_diagnostic_evidence_cannot_retry(
     recovery_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
 ) -> None:
@@ -1175,7 +1467,7 @@ async def _recovery_fixture(
 
 
 async def _witnessed_fixture(
-    session_factory: async_sessionmaker[AsyncSession], tmp_path: Path
+    session_factory: async_sessionmaker[AsyncSession], tmp_path: Path, *, witness: bool = True
 ) -> WitnessedFixture:
     run_id = "recovery-finalize-race"
     repo = tmp_path / run_id
@@ -1240,33 +1532,35 @@ async def _witnessed_fixture(
             "boundary_entries": entries,
         },
     )
-    final = snapshot(repo, "race final", snapshot_id="f" * 32)
     attempt = execution_attempts_view(await controller.read_projection(run_id))[execution_id]
-    await _command(
-        controller,
-        run_id,
-        "witness_runner_completion",
-        {
-            "execution_id": execution_id,
-            "node_id": node_id,
-            "lease_id": lease_id,
-            "lease_generation": generation,
-            "staged_payload_hash": attempt.payload_hash,
-            "staged_payload_size_bytes": attempt.payload_size_bytes,
-            "staged_snapshot_id": staged.id,
-            "staged_snapshot_ref": staged.ref,
-            "staged_commit_sha": staged.commit_sha,
-            "staged_tree_sha": staged.tree_sha,
-            "staged_boundary_hash": attempt.staged_boundary_hash,
-            "runner_return_kind": "successful_return",
-            "final_snapshot_id": final.id,
-            "final_snapshot_ref": final.ref,
-            "final_commit_sha": final.commit_sha,
-            "final_tree_sha": final.tree_sha,
-            "boundary_hash": boundary_manifest_hash(final.tree_sha, entries),
-            "boundary_entries": entries,
-        },
-    )
+    if witness:
+        final = snapshot(repo, "race final", snapshot_id="f" * 32)
+        await _command(
+            controller,
+            run_id,
+            "witness_runner_completion",
+            {
+                "execution_id": execution_id,
+                "node_id": node_id,
+                "lease_id": lease_id,
+                "lease_generation": generation,
+                "staged_payload_hash": attempt.payload_hash,
+                "staged_payload_size_bytes": attempt.payload_size_bytes,
+                "staged_snapshot_id": staged.id,
+                "staged_snapshot_ref": staged.ref,
+                "staged_commit_sha": staged.commit_sha,
+                "staged_tree_sha": staged.tree_sha,
+                "staged_boundary_hash": attempt.staged_boundary_hash,
+                "runner_return_kind": "successful_return",
+                "close_request_id": attempt.close_request_id,
+                "final_snapshot_id": final.id,
+                "final_snapshot_ref": final.ref,
+                "final_commit_sha": final.commit_sha,
+                "final_tree_sha": final.tree_sha,
+                "boundary_hash": boundary_manifest_hash(final.tree_sha, entries),
+                "boundary_entries": entries,
+            },
+        )
     await _complete_prior_agent_dispatches(session_factory, run_id)
     executor = GraphDispatchExecutor(
         session_factory,

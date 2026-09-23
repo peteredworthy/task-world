@@ -21,6 +21,7 @@ from orchestrator.workflow import (
 
 @dataclass
 class ServiceRun:
+    execution_mode: str = "legacy"
     agent_runner_type: Any = None
     agent_runner_config: dict[str, Any] = field(default_factory=dict)
 
@@ -29,6 +30,9 @@ class RecordingWorkflowService:
     def __init__(self) -> None:
         self.calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
         self.run = ServiceRun()
+
+    async def get_run(self, run_id: str) -> ServiceRun:
+        return self.run
 
     async def apply_start_run(self, run_id: str) -> ServiceRun:
         self.calls.append(("apply_start_run", (run_id,), {}))

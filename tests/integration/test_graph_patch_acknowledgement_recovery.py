@@ -262,7 +262,9 @@ async def test_reliable_plan_rejection_limit_survives_executor_reconstruction(
         }
         if malformed_command:
             request.pop("base_graph_position")
-        return await executor._submit_graph_patch_callback(context, request)
+        # This test exercises the legacy proposal budget without a dispatched
+        # managed attempt; managed patch ingress requires a real active lease.
+        return await executor._submit_graph_patch_callback(context, request, managed=False)
 
     try:
         first_executor = GraphDispatchExecutor(
@@ -492,7 +494,7 @@ async def test_managed_capped_planner_cancels_active_transport_and_terminalizes_
 async def test_managed_capped_planner_rejects_before_dispatch_without_starting_transport(
     tmp_path: Path,
 ) -> None:
-    """A proposal cap reached before model dispatch still records durable rejection."""
+    """Managed patch ingress without a dispatched lease is durably rejected."""
     engine = create_engine(tmp_path / "managed-proposal-pre-dispatch.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
@@ -568,12 +570,12 @@ async def test_managed_capped_planner_rejects_before_dispatch_without_starting_t
                 ],
             },
         )
-        assert "unknown_requirement_identity" in feedback
+        assert "active lease identity mismatch" in feedback
         async with sessions() as session:
             events = await GraphEventStore(session).read_run(run_id)
         assert any(
             event.event_type == "command_rejected"
-            and event.payload.get("patch_id") == "persisted-before-cancel"
+            and event.payload.get("reason") == "active lease identity mismatch"
             for event in events
         )
     finally:
@@ -632,7 +634,7 @@ async def test_valid_check_admission_crosses_mcp_controller_and_store(
     )
 
     async def on_patch(payload: dict[str, Any]) -> str:
-        return await executor._submit_graph_patch_callback(context, payload)
+        return await executor._submit_graph_patch_callback(context, payload, managed=False)
 
     mcp = build_graph_mcp_server(
         on_patch,
@@ -719,7 +721,7 @@ async def test_macro_mcp_callback_accepts_omitted_ops_through_controller(tmp_pat
     )
 
     async def on_patch(payload: dict[str, Any]) -> str:
-        return await executor._submit_graph_patch_callback(context, payload)
+        return await executor._submit_graph_patch_callback(context, payload, managed=False)
 
     mcp = build_graph_mcp_server(
         on_patch,
@@ -1097,7 +1099,7 @@ async def test_successor_macro_creates_next_horizon_through_mcp_controller_and_s
     )
 
     async def on_patch(payload: dict[str, Any]) -> str:
-        return await executor._submit_graph_patch_callback(context, payload)
+        return await executor._submit_graph_patch_callback(context, payload, managed=False)
 
     mcp = build_graph_mcp_server(
         on_patch,

@@ -861,6 +861,7 @@ def _available_tools_for_context(context: GraphDispatchContext) -> list[str] | N
     applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
     if applicability is not None and applicability.family in {
         "discovery_brief",
+        "implementation_plan",
         "batch_decision",
         "correction_decision",
     }:
@@ -2186,6 +2187,7 @@ def _can_submit_graph_patch(context: GraphDispatchContext) -> bool:
     applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
     if applicability is not None and applicability.family in {
         "discovery_brief",
+        "implementation_plan",
         "batch_decision",
         "correction_decision",
     }:

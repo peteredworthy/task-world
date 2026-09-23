@@ -9,6 +9,8 @@ from pydantic import ValidationError
 
 from orchestrator.config import RoutineConfig
 from orchestrator.graph import (
+    Actor,
+    ActorKind,
     DECISION_PLAN_SCHEMA_ID,
     DiscoveryBrief,
     FakeClock,
@@ -178,6 +180,7 @@ def _discovery_context() -> GraphDispatchContext:
             current_graph_position=initial.graph_position,
             proposed_by_node_id=initial.node_id,
             actor_role="planner",
+            actor=Actor(kind=ActorKind.CONTROLLER),
         ),
         FakeClock(),
         SequentialIdGenerator(),

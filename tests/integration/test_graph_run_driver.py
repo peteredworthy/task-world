@@ -1836,7 +1836,7 @@ class NoOpDispatcher:
 
 def _routine_with_retry_budget(max_attempts: int) -> RoutineConfig:
     """Same single-worker/verifier shape as ``_routine()``, but with an
-    explicit compiled retry budget well above ``MAX_NODE_RECOVERIES_PER_DRIVE``
+    explicit compiled retry budget well above ``MAX_NODE_RECOVERIES_PER_NODE``
     (decision D9's sanctioned fallback). Without this, the kernel's own
     default ``RetryConfig.max_attempts`` (3, ``config/models.py:187``) equals
     the driver's recovery budget (also 3), and — per branch precedence

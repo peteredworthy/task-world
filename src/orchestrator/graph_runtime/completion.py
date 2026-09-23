@@ -178,6 +178,7 @@ class GraphCompletionCoordinator:
         context: CompletionContext,
         *,
         runner_return_kind: RunnerReturnKind = "successful_return",
+        close_request_id: str | None = None,
         worktree_lock_held: bool = False,
     ) -> bool:
         if not worktree_lock_held:
@@ -185,6 +186,7 @@ class GraphCompletionCoordinator:
                 return await self.witness_runner_completion(
                     context,
                     runner_return_kind=runner_return_kind,
+                    close_request_id=close_request_id,
                     worktree_lock_held=True,
                 )
         projection = await self._services.read_projection(context.run_id)
@@ -218,6 +220,7 @@ class GraphCompletionCoordinator:
                 "staged_tree_sha": attempt.staged_tree_sha,
                 "staged_boundary_hash": attempt.staged_boundary_hash,
                 "runner_return_kind": runner_return_kind,
+                "close_request_id": close_request_id,
                 "final_snapshot_id": capture.snapshot.id,
                 "final_snapshot_ref": capture.snapshot.ref,
                 "final_commit_sha": capture.snapshot.commit_sha,

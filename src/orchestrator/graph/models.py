@@ -1140,6 +1140,7 @@ class RunnerBaselineRecordedPayload(StrictEventPayload):
     baseline_snapshot_ref: str | None = None
     baseline_commit_sha: str | None = None
     baseline_tree_sha: str
+    execution_budget_seconds: StrictInt | None = Field(default=None, ge=1, le=86400)
     entries: list[RunnerBoundaryEntry]
     boundary_hash: str
     cache_authority_hash: str | None = None
@@ -1166,6 +1167,14 @@ class RunnerBaselineRecordedPayload(StrictEventPayload):
         return self
 
 
+class RunnerExecutionBudgetExhaustedPayload(StrictEventPayload):
+    execution_id: str
+    node_id: str
+    lease_id: str
+    lease_generation: StrictInt
+    deadline_at: datetime
+
+
 class RunnerSubmissionStagedPayload(StrictEventPayload):
     execution_id: str
     node_id: str
@@ -1181,6 +1190,8 @@ class RunnerSubmissionStagedPayload(StrictEventPayload):
     # Schema-13/early-schema-14 streams omitted this metadata; zero makes the
     # absence explicit while new command emission always supplies the size.
     payload_size_bytes: StrictInt = 0
+    close_request_id: str | None = None
+    close_timeout_seconds: StrictInt | None = Field(default=None, ge=1, le=3600)
     staged_snapshot_id: str
     staged_snapshot_ref: str | None = None
     staged_commit_sha: str | None = None
@@ -1258,12 +1269,14 @@ class RunnerSubmissionStagedPayload(StrictEventPayload):
 
 
 class DecisionAnswerRejectionPayload(StrictEventPayload):
-    """A received decision answer that failed authoritative ingress validation.
+    """A received graph submission that failed authoritative ingress validation.
 
     This is deliberately separate from runner creation and execution usage.  A
     transport redelivery reuses ``delivery_id`` and is idempotent; a new
     trusted delivery identity is a new authored attempt even when its answer
-    hash is identical.
+    hash is identical. The event and projection retain their decision-specific
+    names for compatibility, but also account for typed non-decision graph
+    submission rejections.
     """
 
     execution_id: str
@@ -1503,6 +1516,7 @@ class RunnerCompletionWitnessedPayload(StrictEventPayload):
     staged_tree_sha: str
     staged_boundary_hash: str
     runner_return_kind: Literal["successful_return", "terminal_answer_completed"]
+    close_request_id: str | None = None
     disposition: Literal["completion_witnessed"] = "completion_witnessed"
     final_snapshot_id: str
     final_snapshot_ref: str

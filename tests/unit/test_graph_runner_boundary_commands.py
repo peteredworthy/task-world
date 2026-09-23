@@ -2,6 +2,8 @@
 
 import pytest
 from copy import deepcopy
+from datetime import timedelta
+from pydantic import ValidationError
 
 from orchestrator.graph import (
     node_states_view,
@@ -11,12 +13,14 @@ from orchestrator.graph import (
     EventEnvelope,
     FakeClock,
     GraphCommandContext,
+    PatchCommandContext,
     MAX_BOUNDARY_MANIFEST_ITEMS,
     SequentialIdGenerator,
     apply_command,
     boundary_manifest_hash,
     derive_recovery_paths,
     execution_attempts_view,
+    execution_admission,
     initial_projection,
     map_set,
     ProjectionReplayConflictError,
@@ -184,6 +188,19 @@ def _projection(
     else:
         events = [_event("node_created", node_payload, 1)]
         lease_position = 2
+    events.insert(
+        0,
+        _event(
+            "run_lifecycle_changed",
+            {
+                "command_type": "start",
+                "from_state": "draft",
+                "to_state": "active",
+                "trigger": "boundary-test",
+            },
+            0,
+        ),
+    )
     events.append(
         _event(
             "lease_granted",
@@ -261,7 +278,8 @@ def _apply(projection, command: str, payload: dict[str, object]):
                 "staged_commit_sha": attempt.staged_commit_sha,
                 "staged_tree_sha": attempt.staged_tree_sha,
                 "staged_boundary_hash": attempt.staged_boundary_hash,
-                "runner_return_kind": "successful_return",
+                "runner_return_kind": "terminal_answer_completed",
+                "close_request_id": attempt.close_request_id,
             }
             witnessed = _apply_raw(projection, "witness_runner_completion", witness_payload)
             if any(event.event_type == "runner_boundary_mismatch" for event in witnessed):
@@ -300,7 +318,8 @@ def _witness_payload(projection, **final_overrides: object) -> dict[str, object]
         "staged_commit_sha": attempt.staged_commit_sha,
         "staged_tree_sha": attempt.staged_tree_sha,
         "staged_boundary_hash": attempt.staged_boundary_hash,
-        "runner_return_kind": "successful_return",
+        "runner_return_kind": "terminal_answer_completed",
+        "close_request_id": attempt.close_request_id,
         "final_snapshot_id": "final",
         "final_snapshot_ref": "refs/orchestrator/snapshots/final",
         "final_commit_sha": OID,
@@ -317,7 +336,7 @@ def test_completion_witness_is_required_idempotent_and_replayable() -> None:
     staged = _staged_projection()
     final_payload = _witness_payload(staged)
     for key in tuple(final_payload):
-        if key.startswith("staged_") or key == "runner_return_kind":
+        if key.startswith("staged_") or key in {"runner_return_kind", "close_request_id"}:
             final_payload.pop(key)
     final_payload["boundary_hash"] = boundary_manifest_hash(
         final_payload["final_tree_sha"], final_payload["boundary_entries"]
@@ -327,8 +346,15 @@ def test_completion_witness_is_required_idempotent_and_replayable() -> None:
     assert "not durably witnessed" in str(rejected[0].payload["reason"])
 
     witness_payload = _witness_payload(staged)
+    mismatched_close = {**witness_payload, "close_request_id": "close:other-execution"}
+    rejected_close = _apply(staged, "witness_runner_completion", mismatched_close)
+    assert rejected_close[0].event_type == "command_rejected"
+    assert "staged payload or snapshot identity does not match" in str(
+        rejected_close[0].payload["reason"]
+    )
     witnessed_events = _apply(staged, "witness_runner_completion", witness_payload)
     assert [event.event_type for event in witnessed_events] == ["runner_completion_witnessed"]
+    assert witnessed_events[0].payload["close_request_id"] == witness_payload["close_request_id"]
     witnessed = reduce_event(staged, witnessed_events[0])
     attempt = execution_attempts_view(witnessed)["exec"]
     assert attempt.state == "completion_witnessed"
@@ -364,12 +390,151 @@ def test_post_submit_mutation_is_witnessed_then_restored_not_finalized() -> None
         after = reduce_event(after, event)
     attempt = execution_attempts_view(after)["exec"]
     assert attempt.state == "recovery_requested"
-    assert attempt.runner_return_kind == "successful_return"
+    assert attempt.runner_return_kind == "terminal_answer_completed"
     # Recovery is requested but not yet proven complete, so the last durable
     # completion fact remains the witness rather than claiming restoration.
     assert attempt.completion_disposition == "completion_witnessed"
     assert _apply(after, "witness_runner_completion", witness_payload) == []
     assert not any(event.event_type == "runner_execution_finalized" for event in events)
+
+
+def test_staged_planner_execution_cannot_submit_a_graph_patch() -> None:
+    staged = _staged_projection(
+        kind="planner",
+        role="planner",
+        explicit_legacy_authority=True,
+    )
+    patch = apply_command(
+        staged,
+        [],
+        "submit_patch",
+        {
+            "patch_id": "patch-after-stage",
+            "base_graph_position": 2,
+            "ops": [
+                {
+                    "op": "create_node",
+                    "node": {
+                        "node_id": "worker-after-stage",
+                        "kind": "worker",
+                        "role": "builder",
+                        "state": "planned",
+                        "task_region_id": "region-after-stage",
+                        "attempt_number": 1,
+                        "candidate_id": "candidate-after-stage",
+                        "objective": "A post-stage patch must not publish.",
+                        "access_mode": "write",
+                        "effect_contract": "effectful_write",
+                        "acceptance": ["The staged payload remains authoritative."],
+                    },
+                }
+            ],
+        },
+        PatchCommandContext(
+            run_id="run",
+            current_graph_position=2,
+            proposed_by_node_id="node",
+            actor_role="planner",
+            execution_id="exec",
+            lease_id="lease",
+            lease_generation=1,
+        ),
+        FakeClock(),
+        SequentialIdGenerator(),
+    )
+
+    assert patch[0].event_type == "command_rejected"
+    assert "staged" in str(patch[0].payload["reason"]).casefold()
+    assert not any(
+        event.event_type in {"graph_patch_accepted", "node_created", "output_record_accepted"}
+        for event in patch
+    )
+
+
+def test_replaced_execution_generation_cannot_publish_patch() -> None:
+    projection = _projection()
+    baseline = _apply(
+        projection,
+        "record_runner_baseline",
+        {
+            "execution_id": "exec",
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "baseline_snapshot_id": "snap",
+            "baseline_snapshot_ref": "refs/orchestrator/snapshots/snap",
+            "baseline_commit_sha": OID,
+            "baseline_tree_sha": OID,
+            "entries": [],
+        },
+    )[0]
+    projection = reduce_event(projection, baseline)
+    released = _event(
+        "lease_released",
+        {"lease_id": "lease", "node_id": "node", "generation": 1},
+        3,
+    )
+    replaced = reduce_event(projection, released)
+    replaced = reduce_event(
+        replaced,
+        _event(
+            "lease_granted",
+            {
+                "lease_id": "replacement-lease",
+                "node_id": "node",
+                "generation": 2,
+                "execution_id": "replacement-exec",
+                "base_snapshot_id": "snap",
+            },
+            4,
+        ),
+    )
+
+    patch = apply_command(
+        replaced,
+        [],
+        "submit_patch",
+        {
+            "patch_id": "retired-generation-patch",
+            "base_graph_position": 2,
+            "ops": [
+                {
+                    "op": "create_node",
+                    "node": {
+                        "node_id": "retired-worker",
+                        "kind": "worker",
+                        "role": "builder",
+                        "state": "planned",
+                        "task_region_id": "retired-region",
+                        "attempt_number": 1,
+                        "candidate_id": "retired-candidate",
+                        "objective": "A retired callback cannot add topology.",
+                        "access_mode": "write",
+                        "effect_contract": "effectful_write",
+                        "acceptance": ["No node is added."],
+                    },
+                }
+            ],
+        },
+        PatchCommandContext(
+            run_id="run",
+            current_graph_position=4,
+            proposed_by_node_id="node",
+            actor_role="planner",
+            execution_id="exec",
+            lease_id="lease",
+            lease_generation=1,
+        ),
+        FakeClock(),
+        SequentialIdGenerator(),
+    )
+
+    assert patch[0].event_type == "command_rejected"
+    assert "active lease identity" in str(patch[0].payload["reason"])
+    assert not any(
+        event.event_type in {"graph_patch_accepted", "node_created", "output_record_accepted"}
+        for event in patch
+    )
 
 
 def _staged_projection(
@@ -444,6 +609,499 @@ def _staged_projection(
         },
     )
     return reduce_event(projection, stage[0])
+
+
+def test_execution_admission_matrix_uses_attempt_lease_actor_and_deadline() -> None:
+    projection = _staged_projection()
+    actor = Actor(kind=ActorKind.AGENT, node_id="node")
+    common = {
+        "actor": actor,
+        "execution_id": "exec",
+        "node_id": "node",
+        "lease_id": "lease",
+        "lease_generation": 1,
+        "now": FakeClock().now(),
+    }
+
+    staged_mutation = execution_admission(projection, operation="graph_patch", **common)
+    assert staged_mutation.outcome == "rejected"
+    exact_receipt = execution_admission(
+        projection, operation="submit", exact_receipt_retry=True, **common
+    )
+    assert exact_receipt.outcome == "allowed"
+    paused = reduce_event(
+        projection,
+        _event(
+            "run_lifecycle_changed",
+            {
+                "command_type": "pause",
+                "from_state": "active",
+                "to_state": "paused",
+                "trigger": "permission-matrix",
+            },
+            100,
+        ),
+    )
+    assert execution_admission(paused, operation="graph_patch", **common).outcome == "rejected"
+    assert (
+        execution_admission(paused, operation="submit", exact_receipt_retry=True, **common).outcome
+        == "allowed"
+    )
+    assert execution_admission(projection, operation="observation", **common).outcome == "allowed"
+    assert execution_admission(projection, operation="recovery", **common).outcome == "rejected"
+    controller = Actor(kind=ActorKind.CONTROLLER)
+    for restricted_actor in (Actor(kind=ActorKind.SYSTEM), Actor(kind=ActorKind.SCHEDULER)):
+        for restricted_operation in ("recovery", "finalization"):
+            assert (
+                execution_admission(
+                    projection,
+                    actor=restricted_actor,
+                    operation=restricted_operation,
+                    execution_id="exec",
+                    node_id="node",
+                    lease_id="lease",
+                    lease_generation=1,
+                    now=FakeClock().now(),
+                ).outcome
+                == "rejected"
+            )
+    assert (
+        execution_admission(
+            projection,
+            actor=controller,
+            operation="recovery",
+            execution_id="exec",
+            node_id="node",
+            lease_id="lease",
+            lease_generation=1,
+            now=FakeClock().now(),
+        ).outcome
+        == "allowed"
+    )
+    assert (
+        execution_admission(
+            projection,
+            actor=controller,
+            operation="finalization",
+            execution_id="exec",
+            node_id="node",
+            lease_id="lease",
+            lease_generation=1,
+            now=FakeClock().now(),
+        ).outcome
+        == "rejected"
+    )
+
+    witnessed_event = _apply(projection, "witness_runner_completion", _witness_payload(projection))[
+        0
+    ]
+    witnessed = reduce_event(projection, witnessed_event)
+    assert (
+        execution_admission(
+            witnessed,
+            actor=controller,
+            operation="finalization",
+            execution_id="exec",
+            node_id="node",
+            lease_id="lease",
+            lease_generation=1,
+            now=FakeClock().now(),
+        ).outcome
+        == "allowed"
+    )
+
+    baseline = _projection()
+    baseline_event = _apply(
+        baseline,
+        "record_runner_baseline",
+        {
+            "execution_id": "exec",
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "baseline_snapshot_id": "snap",
+            "baseline_snapshot_ref": "refs/orchestrator/snapshots/snap",
+            "baseline_commit_sha": OID,
+            "baseline_tree_sha": OID,
+            "entries": [],
+        },
+    )[0]
+    baseline = reduce_event(baseline, baseline_event)
+    open_attempt = execution_attempts_view(baseline)["exec"]
+    before_deadline = execution_admission(
+        baseline,
+        operation="submit",
+        **{**common, "now": open_attempt.execution_deadline_at - timedelta(microseconds=1)},
+    )
+    at_deadline = execution_admission(
+        baseline,
+        operation="submit",
+        **{**common, "now": open_attempt.execution_deadline_at},
+    )
+    assert before_deadline.outcome == "allowed"
+    assert at_deadline.outcome == "rejected"
+    assert at_deadline.reason == "pre-submit execution budget exhausted"
+    stale_lease = execution_admission(
+        baseline,
+        operation="submit",
+        **{**common, "lease_generation": 2},
+    )
+    wrong_actor = execution_admission(
+        baseline,
+        operation="submit",
+        **{**common, "actor": Actor(kind=ActorKind.AGENT, node_id="other")},
+    )
+    assert stale_lease.outcome == "rejected"
+    assert wrong_actor.outcome == "rejected"
+    assert open_attempt.execution_budget_seconds == 7200
+    assert open_attempt.execution_deadline_at - open_attempt.execution_started_at == timedelta(
+        seconds=7200
+    )
+
+
+def test_staged_close_obligation_replays_and_checkpoint_decodes_immutably() -> None:
+    projection = _projection()
+    baseline_event = _apply(
+        projection,
+        "record_runner_baseline",
+        {
+            "execution_id": "exec",
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "baseline_snapshot_id": "snap",
+            "baseline_snapshot_ref": "refs/orchestrator/snapshots/snap",
+            "baseline_commit_sha": OID,
+            "baseline_tree_sha": OID,
+            "entries": [],
+        },
+    )[0]
+    baseline = reduce_event(projection, baseline_event)
+    stage_event = _apply(
+        baseline,
+        "stage_runner_submission",
+        {
+            "execution_id": "exec",
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "base_snapshot_id": "snap",
+            "observed_graph_position": 2,
+            "idempotency_key": "key",
+            "payload": {},
+            "is_mutating": False,
+            "complete_node": False,
+            "new_state": "completed",
+            "staged_snapshot_id": "staged",
+            "staged_snapshot_ref": "refs/orchestrator/snapshots/staged",
+            "staged_commit_sha": OID,
+            "staged_tree_sha": OID,
+            "boundary_hash": HASH,
+            "boundary_entries": [],
+        },
+    )[0]
+    staged = reduce_event(baseline, stage_event)
+    attempt = execution_attempts_view(staged)["exec"]
+    assert attempt.close_request_id == "close:exec:key"
+    assert attempt.close_timeout_seconds == 180
+    assert attempt.close_deadline_at - attempt.staged_at == timedelta(seconds=180)
+    assert attempt.staged_watchdog_deadline_at - attempt.staged_at == timedelta(seconds=300)
+    assert attempt.execution_started_at == attempt.staged_at
+
+    replayed_once = reduce_event(baseline, stage_event)
+    replayed_twice = reduce_event(replayed_once, stage_event)
+    restored = projection_from_checkpoint(projection_to_checkpoint(staged))
+    for candidate in (replayed_once, replayed_twice, restored):
+        replayed = execution_attempts_view(candidate)["exec"]
+        assert replayed.close_request_id == attempt.close_request_id
+        assert replayed.close_deadline_at == attempt.close_deadline_at
+        assert replayed.execution_deadline_at == attempt.execution_deadline_at
+    with pytest.raises(ValidationError):
+        attempt.close_request_id = "changed"
+
+    legacy_baseline_payload = dict(baseline_event.payload)
+    legacy_baseline_payload.pop("execution_budget_seconds", None)
+    legacy_baseline = reduce_event(
+        projection,
+        baseline_event.model_copy(update={"payload": legacy_baseline_payload}),
+    )
+    legacy_stage_payload = dict(stage_event.payload)
+    legacy_stage_payload.pop("close_request_id", None)
+    legacy_stage_payload.pop("close_timeout_seconds", None)
+    legacy_stage = reduce_event(
+        legacy_baseline,
+        stage_event.model_copy(update={"payload": legacy_stage_payload}),
+    )
+    legacy_attempt = execution_attempts_view(legacy_stage)["exec"]
+    assert legacy_attempt.execution_deadline_at is None
+    assert legacy_attempt.staged_at == stage_event.timestamp
+    assert legacy_attempt.staged_watchdog_deadline_at == stage_event.timestamp + timedelta(
+        seconds=300
+    )
+    assert legacy_attempt.close_request_id is None
+    assert legacy_attempt.close_deadline_at is None
+
+
+def test_baseline_idempotency_compares_execution_budget() -> None:
+    projection = _projection()
+    baseline_payload: dict[str, object] = {
+        "execution_id": "exec",
+        "node_id": "node",
+        "lease_id": "lease",
+        "lease_generation": 1,
+        "baseline_snapshot_id": "snap",
+        "baseline_snapshot_ref": "refs/orchestrator/snapshots/snap",
+        "baseline_commit_sha": OID,
+        "baseline_tree_sha": OID,
+        "entries": [],
+        "execution_budget_seconds": 7200,
+    }
+    baseline_event = _apply(projection, "record_runner_baseline", baseline_payload)[0]
+    captured = reduce_event(projection, baseline_event)
+    assert _apply(captured, "record_runner_baseline", baseline_payload) == []
+
+    conflicting = _apply(
+        captured,
+        "record_runner_baseline",
+        {**baseline_payload, "execution_budget_seconds": 3600},
+    )
+    assert conflicting[0].event_type == "command_rejected"
+    assert "baseline conflicts" in str(conflicting[0].payload["reason"])
+
+
+def test_exact_staged_receipt_remains_readable_after_lease_release() -> None:
+    staged = _staged_projection()
+    released = reduce_event(
+        staged,
+        _event(
+            "lease_released",
+            {"lease_id": "lease", "node_id": "node", "generation": 1},
+            100,
+        ),
+    )
+    attempt = execution_attempts_view(released)["exec"]
+    receipt_payload: dict[str, object] = {
+        "execution_id": "exec",
+        "node_id": "node",
+        "lease_id": "lease",
+        "lease_generation": 1,
+        "base_snapshot_id": attempt.callback_base_snapshot_id,
+        "observed_graph_position": attempt.observed_graph_position,
+        "idempotency_key": attempt.idempotency_key,
+        "payload": {},
+        "is_mutating": attempt.is_mutating,
+        "complete_node": attempt.complete_node,
+        "new_state": attempt.new_state,
+        "staged_snapshot_id": attempt.staged_snapshot_id,
+        "staged_snapshot_ref": attempt.staged_snapshot_ref,
+        "staged_commit_sha": attempt.staged_commit_sha,
+        "staged_tree_sha": attempt.staged_tree_sha,
+        "boundary_hash": attempt.staged_boundary_hash,
+        "boundary_entries": [
+            entry.model_dump(mode="json") for entry in attempt.staged_boundary_entries
+        ],
+    }
+
+    assert _apply_raw(released, "stage_runner_submission", receipt_payload) == []
+    conflicting = _apply_raw(
+        released,
+        "stage_runner_submission",
+        {**receipt_payload, "payload": {"changed": True}},
+    )
+    assert conflicting[0].event_type == "command_rejected"
+
+
+def test_expired_pre_submit_budget_is_a_duplicate_safe_canonical_event() -> None:
+    baseline = _projection()
+    clock = FakeClock()
+    ids = SequentialIdGenerator()
+    context = GraphCommandContext(run_id="run", current_graph_position=0)
+    baseline_event = apply_command(
+        baseline,
+        [],
+        "record_runner_baseline",
+        {
+            "execution_id": "exec",
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "baseline_snapshot_id": "snap",
+            "baseline_snapshot_ref": "refs/orchestrator/snapshots/snap",
+            "baseline_commit_sha": OID,
+            "baseline_tree_sha": OID,
+            "entries": [],
+            "boundary_hash": boundary_manifest_hash(OID, []),
+        },
+        context,
+        clock,
+        ids,
+    )[0]
+    captured = reduce_event(baseline, baseline_event)
+    clock.advance(7200)
+    budget_events = apply_command(
+        captured,
+        [],
+        "stage_runner_submission",
+        {
+            "execution_id": "exec",
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "base_snapshot_id": "snap",
+            "observed_graph_position": 2,
+            "idempotency_key": "key",
+            "payload": {},
+            "is_mutating": False,
+            "complete_node": False,
+            "new_state": "completed",
+            "staged_snapshot_id": "staged",
+            "staged_snapshot_ref": "refs/orchestrator/snapshots/staged",
+            "staged_commit_sha": OID,
+            "staged_tree_sha": OID,
+            "boundary_hash": boundary_manifest_hash(OID, []),
+            "boundary_entries": [],
+        },
+        context,
+        clock,
+        ids,
+    )
+    budget_event = budget_events[0]
+    assert budget_event.event_type == "runner_execution_budget_exhausted"
+    assert budget_events[1].event_type == "command_rejected"
+    exhausted = reduce_event(captured, budget_event)
+    assert execution_attempts_view(exhausted)["exec"].execution_budget_exhausted_at == (
+        budget_event.timestamp
+    )
+    assert reduce_event(exhausted, budget_event) == exhausted
+
+
+def test_controller_budget_expiry_command_checks_identity_deadline_and_replay() -> None:
+    projection = _projection()
+    clock = FakeClock()
+    ids = SequentialIdGenerator()
+    context = GraphCommandContext(run_id="run", current_graph_position=0)
+    baseline_event = apply_command(
+        projection,
+        [],
+        "record_runner_baseline",
+        {
+            "execution_id": "exec",
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "baseline_snapshot_id": "snap",
+            "baseline_snapshot_ref": "refs/orchestrator/snapshots/snap",
+            "baseline_commit_sha": OID,
+            "baseline_tree_sha": OID,
+            "entries": [],
+            "boundary_hash": boundary_manifest_hash(OID, []),
+        },
+        context,
+        clock,
+        ids,
+    )[0]
+    captured = reduce_event(projection, baseline_event)
+    attempt = execution_attempts_view(captured)["exec"]
+    payload = {
+        "execution_id": "exec",
+        "node_id": "node",
+        "lease_id": "lease",
+        "lease_generation": 1,
+        "deadline_at": attempt.execution_deadline_at,
+    }
+
+    early = apply_command(
+        captured,
+        [],
+        "record_execution_budget_exhaustion",
+        payload,
+        context,
+        clock,
+        ids,
+    )
+    assert early[0].event_type == "command_rejected"
+
+    clock.advance(7200)
+    wrong_lease = apply_command(
+        captured,
+        [],
+        "record_execution_budget_exhaustion",
+        {**payload, "lease_id": "other-lease"},
+        context,
+        clock,
+        ids,
+    )
+    assert wrong_lease[0].event_type == "command_rejected"
+
+    wrong_generation = apply_command(
+        captured,
+        [],
+        "record_execution_budget_exhaustion",
+        {**payload, "lease_generation": 2},
+        context,
+        clock,
+        ids,
+    )
+    assert wrong_generation[0].event_type == "command_rejected"
+
+    expired = apply_command(
+        captured,
+        [],
+        "record_execution_budget_exhaustion",
+        payload,
+        context,
+        clock,
+        ids,
+    )
+    assert [event.event_type for event in expired] == ["runner_execution_budget_exhausted"]
+    exhausted = reduce_event(captured, expired[0])
+    duplicate = apply_command(
+        exhausted,
+        [],
+        "record_execution_budget_exhaustion",
+        payload,
+        context,
+        clock,
+        ids,
+    )
+    assert duplicate == []
+
+    staged = _staged_projection()
+    staged_attempt = execution_attempts_view(staged)["exec"]
+    staged_expiry = _apply_raw(
+        staged,
+        "record_execution_budget_exhaustion",
+        {
+            "execution_id": "exec",
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "deadline_at": staged_attempt.execution_deadline_at,
+        },
+    )
+    assert staged_expiry[0].event_type == "command_rejected"
+
+    witness = _apply_raw(staged, "witness_runner_completion", _witness_payload(staged))[0]
+    witnessed = reduce_event(staged, witness)
+    finalized_event = _apply_raw(
+        witnessed,
+        "finalize_runner_execution",
+        _witness_payload(witnessed),
+    )[0]
+    finalized = reduce_event(witnessed, finalized_event)
+    finalized_attempt = execution_attempts_view(finalized)["exec"]
+    finalized_expiry = _apply_raw(
+        finalized,
+        "record_execution_budget_exhaustion",
+        {
+            "execution_id": "exec",
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "deadline_at": finalized_attempt.execution_deadline_at,
+        },
+    )
+    assert finalized_expiry[0].event_type == "command_rejected"
 
 
 def _cache_root(path: str, kind: str) -> dict[str, str]:
@@ -892,6 +1550,78 @@ def test_boundary_mismatch_recovery_fails_when_attempts_are_exhausted() -> None:
         "max_attempts": 3,
     }
     assert not any(event.event_type == "runtime_retry_scheduled" for event in completion_events)
+    assert node_states_view(projection).get("node") == "failed"
+
+
+def test_nonretryable_cancelled_recovery_fails_node_after_restoration() -> None:
+    projection = _staged_projection(attempt_number=1, max_attempts=3)
+    requested = _apply(
+        projection,
+        "request_runner_recovery",
+        {
+            "execution_id": "exec",
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "reason": "cancelled",
+            "max_attempts": 3,
+            "retry_after_recovery": False,
+            "final_tree_sha": OID,
+            "boundary_hash": boundary_manifest_hash(OID, []),
+            "boundary_entries": [],
+        },
+    )
+    projection = reduce_event(projection, requested[0])
+    request = requested[0].payload
+    proof = recovery_proof_hash(
+        execution_id="exec",
+        recovery_id=request["recovery_id"],
+        node_id="node",
+        lease_id="lease",
+        lease_generation=1,
+        baseline_snapshot_id=request["baseline_snapshot_id"],
+        baseline_tree_sha=request["baseline_tree_sha"],
+        requested_paths=tuple(request["paths"]),
+        restored_paths=tuple(request["paths"]),
+        removed_paths=(),
+    )
+
+    completed = _apply(
+        projection,
+        "complete_runner_recovery",
+        {
+            "execution_id": "exec",
+            "recovery_id": request["recovery_id"],
+            "node_id": "node",
+            "lease_id": "lease",
+            "lease_generation": 1,
+            "baseline_snapshot_id": request["baseline_snapshot_id"],
+            "baseline_tree_sha": request["baseline_tree_sha"],
+            "requested_paths": request["paths"],
+            "proof_hash": proof,
+            "restored_paths": request["paths"],
+            "removed_paths": [],
+        },
+    )
+    for event in completed:
+        projection = reduce_event(projection, event)
+
+    assert [event.event_type for event in completed[:3]] == [
+        "runner_recovery_completed",
+        "lease_revoked",
+        "output_record_accepted",
+    ]
+    assert not any(event.event_type == "runtime_retry_scheduled" for event in completed)
+    failure = completed[2]
+    assert failure.payload["value"]["failure_class"] == "infrastructure_failure"
+    assert failure.payload["value"]["error_class"] == "cancelled"
+    terminal = next(event for event in completed if event.event_type == "node_state_changed")
+    assert terminal.payload == {
+        "node_id": "node",
+        "new_state": "failed",
+        "trigger": "runner_recovery_terminal",
+        "reason": "cancelled",
+    }
     assert node_states_view(projection).get("node") == "failed"
 
 

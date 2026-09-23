@@ -12,11 +12,14 @@ from orchestrator.artifacts import ArtifactIntegrityError, ArtifactNotFoundError
 from orchestrator.config import FailureDiagnostic
 from orchestrator.graph import (
     BoundaryValidationError,
+    Actor,
+    ActorKind,
     DECISION_COMPILER_CONTRACT_VERSION,
     DecisionSubmissionEnvelope,
     DecisionSubmissionRequest,
     FakeClock,
     GraphProjection,
+    MAX_SUBMISSION_REJECTIONS_PER_ATTEMPT,
     PatchCommandContext,
     SequentialIdGenerator,
     apply_command,
@@ -172,7 +175,8 @@ class DecisionSubmissionRuntime(Protocol):
     ) -> Any: ...
 
 
-def _decision_delivery_id(submission: SubmissionInvocation) -> str:
+def submission_delivery_id(submission: SubmissionInvocation) -> str:
+    """Return the stable ingress identity shared by managed submission families."""
     return hashlib.sha256(
         "\x00".join(
             (
@@ -221,7 +225,7 @@ def decision_answer_rejection_is_countable(error: BaseException) -> bool:
     )
 
 
-DECISION_ANSWER_REJECTION_BUDGET = 2
+DECISION_ANSWER_REJECTION_BUDGET = MAX_SUBMISSION_REJECTIONS_PER_ATTEMPT
 
 
 class DecisionSubmissionOrchestrator:
@@ -405,7 +409,7 @@ class DecisionSubmissionOrchestrator:
                 question_context=context_payload,
                 request_model=request_model,
                 answer_attempt_id=submission.answer_attempt_id,
-                delivery_id=_decision_delivery_id(submission),
+                delivery_id=submission_delivery_id(submission),
                 graph_position=context.graph_position,
                 node_id=context.node_id,
                 rejection_outcome=rejection_outcome,
@@ -442,7 +446,7 @@ class DecisionSubmissionOrchestrator:
                 "lease_id": context.lease_id,
                 "lease_generation": context.lease_generation,
                 "answer_attempt_id": submission.answer_attempt_id,
-                "delivery_id": _decision_delivery_id(submission),
+                "delivery_id": submission_delivery_id(submission),
                 "transport_channel": submission.transport_channel,
                 "transport_session_id": submission.transport_session_id,
                 "transport_request_id": submission.transport_request_id,
@@ -456,6 +460,18 @@ class DecisionSubmissionOrchestrator:
             },
         )
         reason = self.runtime.callback_conflict_reason(result.events)
+        if reason == "submission rejection allowance exhausted":
+            projection = await self.runtime.controller.read_projection(context.run_id)
+            attempt = execution_attempts_view(projection).get(context.execution_id)
+            raise DecisionAnswerBudgetExhaustedError(
+                execution_id=context.execution_id,
+                budget=DECISION_ANSWER_REJECTION_BUDGET,
+                observed=(
+                    len(attempt.decision_answer_rejections)
+                    if attempt is not None
+                    else DECISION_ANSWER_REJECTION_BUDGET
+                ),
+            )
         if reason is not None:
             raise DecisionAnswerDeliveryConflictError(
                 f"decision answer rejection could not be recorded: {reason}"
@@ -480,7 +496,7 @@ class DecisionSubmissionOrchestrator:
             raise ValueError("submission invocation execution does not match dispatch")
         args = submission.arguments
         answer_sha256 = _decision_answer_payload_hash(args)
-        delivery_id = _decision_delivery_id(submission)
+        delivery_id = submission_delivery_id(submission)
         current_projection = await self.runtime.controller.read_projection(context.run_id)
         current_attempt = execution_attempts_view(current_projection).get(context.execution_id)
         if current_attempt is not None:
@@ -625,6 +641,11 @@ class DecisionSubmissionOrchestrator:
                     PatchCommandContext(
                         run_id=context.run_id,
                         current_graph_position=observed_position,
+                        actor=Actor(
+                            kind=ActorKind.CONTROLLER,
+                            id="decision-compiler",
+                            role="decision-compiler",
+                        ),
                         proposed_by_node_id=context.node_id,
                         actor_role="planner",
                     ),

@@ -110,6 +110,8 @@ def handle_schedule_tick(
     invocation: CommandInvocation,
     payload: ScheduleTickCommand,
 ) -> list[EventEnvelope]:
+    if invocation.context.lifecycle_stop_pending:
+        return []
     return _apply_schedule_tick(
         invocation.projection,
         invocation.events,

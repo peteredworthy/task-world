@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from enum import StrEnum
+from typing import Any, Protocol, runtime_checkable
 
 import psutil
 
@@ -39,6 +40,8 @@ class ExecutionCancellation:
     runner_loss: bool = False
     retry_after_recovery: bool = False
     runner_cancel: Callable[[], Awaitable[None]] | None = None
+    runner_process_identity: RunnerProcessIdentity | None = None
+    process_identity_required: bool = False
 
 
 @dataclass(frozen=True)
@@ -54,7 +57,7 @@ def read_runner_process_identity(pid: int) -> RunnerProcessIdentity | None:
     """Return a reusable-PID-safe identity for a live non-zombie process."""
     try:
         process = psutil.Process(pid)
-        if process.status() == psutil.STATUS_ZOMBIE:
+        if process.status() in {psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD}:
             return None
         command = "\0".join(process.cmdline())
         return RunnerProcessIdentity(
@@ -70,6 +73,72 @@ def runner_process_identity_is_alive(identity: RunnerProcessIdentity) -> bool:
     """Return whether the exact PID/create-time/command identity still exists."""
     observed = read_runner_process_identity(identity.pid)
     return observed == identity
+
+
+class RunnerProcessState(StrEnum):
+    """Whether the exact process identity is alive, gone, or uninspectable."""
+
+    ALIVE = "alive"
+    GONE = "gone"
+    UNKNOWN = "unknown"
+
+
+def observe_runner_process(identity: RunnerProcessIdentity) -> RunnerProcessState:
+    """Inspect the exact identity without treating access denial as process exit."""
+    try:
+        process = psutil.Process(identity.pid)
+        if process.status() in {psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD}:
+            return RunnerProcessState.GONE
+        command = "\0".join(process.cmdline())
+        observed = RunnerProcessIdentity(
+            pid=identity.pid,
+            create_time=process.create_time(),
+            command_sha256=hashlib.sha256(command.encode()).hexdigest(),
+        )
+    except (psutil.NoSuchProcess, psutil.ZombieProcess, ProcessLookupError):
+        return RunnerProcessState.GONE
+    except (psutil.AccessDenied, OSError):
+        return RunnerProcessState.UNKNOWN
+    return RunnerProcessState.ALIVE if observed == identity else RunnerProcessState.GONE
+
+
+def signal_exact_runner_process(identity: RunnerProcessIdentity, *, force: bool) -> bool:
+    """Signal only the process whose PID, start time, and command still match."""
+    try:
+        process = psutil.Process(identity.pid)
+        state = observe_runner_process(identity)
+        if state is RunnerProcessState.UNKNOWN:
+            raise ProcessQuiescenceError(
+                f"cannot inspect exact runner process identity (pid={identity.pid})"
+            )
+        if state is RunnerProcessState.GONE:
+            return False
+        if force:
+            process.kill()
+        else:
+            process.terminate()
+        return True
+    except (psutil.NoSuchProcess, psutil.ZombieProcess, ProcessLookupError):
+        return False
+
+
+def _wait_for_process_state(
+    identity: RunnerProcessIdentity,
+    timeout_seconds: float,
+) -> RunnerProcessState:
+    """Wait for the exact direct child to exit, then fall back to identity inspection."""
+    state = observe_runner_process(identity)
+    if state is not RunnerProcessState.ALIVE:
+        return state
+    try:
+        psutil.Process(identity.pid).wait(timeout=timeout_seconds)
+    except psutil.TimeoutExpired:
+        return observe_runner_process(identity)
+    except psutil.NoSuchProcess:
+        return RunnerProcessState.GONE
+    except psutil.Error:
+        return RunnerProcessState.UNKNOWN
+    return RunnerProcessState.GONE
 
 
 @runtime_checkable
@@ -110,7 +179,16 @@ class RunnerOwnedProcessRegistry:
     reattachment so reconciliation uses durable recovery instead.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        graceful_stop_timeout_seconds: float = 5.0,
+        terminate_timeout_seconds: float = 2.0,
+    ) -> None:
+        if graceful_stop_timeout_seconds <= 0 or terminate_timeout_seconds <= 0:
+            raise ValueError("runner process escalation timeouts must be positive")
+        self._graceful_stop_timeout_seconds = graceful_stop_timeout_seconds
+        self._terminate_timeout_seconds = terminate_timeout_seconds
         self._tasks: dict[str, tuple[str, asyncio.Task[None] | None, ExecutionCancellation]] = {}
 
     def reserve(
@@ -147,11 +225,21 @@ class RunnerOwnedProcessRegistry:
     def unregister(self, execution_id: str, task: asyncio.Task[None]) -> None:
         existing = self._tasks.get(execution_id)
         if existing is not None and existing[1] is task and task.done():
+            cancellation = existing[2]
+            if cancellation.process_identity_required:
+                identity = cancellation.runner_process_identity
+                if (
+                    identity is None
+                    or observe_runner_process(identity) is not RunnerProcessState.GONE
+                ):
+                    return
+                cancellation.process_identity_required = False
             self._tasks.pop(execution_id, None)
 
     def is_running(self, execution_id: str) -> bool:
-        owner = self._tasks.get(execution_id)
-        return owner is not None and (owner[1] is None or not owner[1].done())
+        # A completed wrapper is still a live owner when its reported child has
+        # not been proven gone. This is the worktree/recovery fence.
+        return execution_id in self._tasks
 
     def has_run_owners(self, run_id: str) -> bool:
         """Return whether any reserved or running execution remains owned by a run."""
@@ -218,28 +306,154 @@ class RunnerOwnedProcessRegistry:
         _, task, cancellation = owner
         if task is None:
             raise ProcessQuiescenceError(f"execution {execution_id} has no task for quiescence")
-        if task.done():
-            if self._tasks.get(execution_id) == owner:
-                self._tasks.pop(execution_id, None)
-            return
         if task is asyncio.current_task():
             raise ProcessQuiescenceError(
                 f"execution {execution_id} cannot quiesce from its own task"
             )
         cancellation.runner_loss = runner_loss
         cancellation.retry_after_recovery = retry_after_recovery
+        cancel_task: asyncio.Future[None] | None = None
         if cancellation.runner_cancel is not None:
-            await cancellation.runner_cancel()
-        task.cancel()
-        # Do not time out this wait. A runner that catches cancellation remains
-        # a worktree owner, so recovery must stay blocked rather than restore
-        # concurrently with its mutations.
-        waiter = asyncio.ensure_future(asyncio.gather(task, return_exceptions=True))
+            cancel_task = asyncio.ensure_future(cancellation.runner_cancel())
+        # Cancellation may race a blocked runner.cancel() transport write. Start
+        # both operations, then join both before releasing the worktree owner.
+        # A timeout here would permit recovery to restore files while either
+        # operation can still affect the execution.
+        if not task.done():
+            task.cancel()
+        waiters: list[asyncio.Future[Any]] = [task]
+        if cancel_task is not None:
+            waiters.append(cancel_task)
+        interrupted = False
+        _done, pending, was_interrupted = await _wait_tasks_through_cancellation(
+            waiters,
+            self._graceful_stop_timeout_seconds,
+        )
+        interrupted |= was_interrupted
+        identity = cancellation.runner_process_identity
+        if cancellation.process_identity_required and identity is None:
+            raise ProcessQuiescenceError(
+                f"execution {execution_id} requires a process identity but none was retained"
+            )
+        if identity is not None:
+            state, was_interrupted = await _await_through_cancellation(
+                asyncio.to_thread(observe_runner_process, identity)
+            )
+            interrupted |= was_interrupted
+            if state is RunnerProcessState.UNKNOWN:
+                raise ProcessQuiescenceError(
+                    f"cannot inspect exact runner process identity for execution {execution_id}"
+                )
+        else:
+            state = RunnerProcessState.GONE
+        if state is RunnerProcessState.ALIVE and identity is not None:
+            _signalled, was_interrupted = await _await_through_cancellation(
+                asyncio.to_thread(
+                    signal_exact_runner_process,
+                    identity,
+                    force=False,
+                )
+            )
+            interrupted |= was_interrupted
+            _done, pending, was_interrupted = await _wait_tasks_through_cancellation(
+                waiters,
+                self._terminate_timeout_seconds,
+            )
+            interrupted |= was_interrupted
+            state, was_interrupted = await _await_through_cancellation(
+                asyncio.to_thread(
+                    _wait_for_process_state,
+                    identity,
+                    self._terminate_timeout_seconds,
+                )
+            )
+            interrupted |= was_interrupted
+            if state is RunnerProcessState.UNKNOWN:
+                raise ProcessQuiescenceError(
+                    f"cannot verify runner process termination for execution {execution_id}"
+                )
+            if state is RunnerProcessState.ALIVE:
+                _signalled, was_interrupted = await _await_through_cancellation(
+                    asyncio.to_thread(
+                        signal_exact_runner_process,
+                        identity,
+                        force=True,
+                    )
+                )
+                interrupted |= was_interrupted
+                _done, pending, was_interrupted = await _wait_tasks_through_cancellation(
+                    waiters,
+                    self._terminate_timeout_seconds,
+                )
+                interrupted |= was_interrupted
+                state, was_interrupted = await _await_through_cancellation(
+                    asyncio.to_thread(
+                        _wait_for_process_state,
+                        identity,
+                        self._terminate_timeout_seconds,
+                    )
+                )
+                interrupted |= was_interrupted
+                if state is not RunnerProcessState.GONE:
+                    raise ProcessQuiescenceError(
+                        "runner process did not reach verified exit for execution "
+                        f"{execution_id} (pid={identity.pid}, state={state.value}, "
+                        f"kill_signalled={_signalled})"
+                    )
+        if pending:
+            raise ProcessQuiescenceError(
+                f"runner wrapper or cancellation did not quiesce for execution {execution_id}"
+            )
+        # The process is known gone, and both wrapper and runner-cancel callback
+        # have completed. Only now may the worktree owner be released.
+        await join_tasks_through_cancellation(waiters)
+        if identity is not None:
+            cancellation.process_identity_required = False
+        if self._tasks.get(execution_id) == owner:
+            self._tasks.pop(execution_id, None)
+        if interrupted:
+            raise asyncio.CancelledError
+
+
+async def _await_through_cancellation(awaitable: Any) -> tuple[Any, bool]:
+    """Complete an ownership cleanup operation despite repeated cancellation."""
+    task = asyncio.ensure_future(awaitable)
+    interrupted = False
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            interrupted = True
+    return task.result(), interrupted
+
+
+async def _wait_tasks_through_cancellation(
+    tasks: Sequence[asyncio.Future[Any]],
+    timeout_seconds: float,
+) -> tuple[set[asyncio.Future[Any]], set[asyncio.Future[Any]], bool]:
+    (done, pending), interrupted = await _await_through_cancellation(
+        asyncio.wait(tasks, timeout=timeout_seconds)
+    )
+    return done, pending, interrupted
+
+
+async def join_tasks_through_cancellation(tasks: Sequence[asyncio.Future[Any]]) -> None:
+    """Join owned tasks to completion even if this waiter is cancelled again.
+
+    The caller still receives cancellation after all children are quiescent.
+    This is for ownership cleanup only: it deliberately has no timeout and
+    never treats task completion as domain success.
+    """
+    if not tasks:
+        return
+    waiter = asyncio.ensure_future(asyncio.gather(*tasks, return_exceptions=True))
+    interrupted = False
+    while not waiter.done():
         try:
             await asyncio.shield(waiter)
         except asyncio.CancelledError:
-            await asyncio.shield(waiter)
-            raise
-        finally:
-            if task.done() and self._tasks.get(execution_id) == owner:
-                self._tasks.pop(execution_id, None)
+            interrupted = True
+    # Retrieve the gather result so child exceptions do not become unobserved.
+    waiter.result()
+    if interrupted:
+        raise asyncio.CancelledError

@@ -7,6 +7,8 @@ from typing import Any
 import pytest
 
 from orchestrator.graph import (
+    Actor,
+    ActorKind,
     DecisionContractResolutionError,
     FakeClock,
     PatchCommandContext,
@@ -363,6 +365,7 @@ def test_later_horizon_repair_patch_accepts_and_resolves_exact_verified_successo
             current_graph_position=999,
             proposed_by_node_id=gap_id,
             actor_role="planner",
+            actor=Actor(kind=ActorKind.CONTROLLER),
         ),
         FakeClock(),
         SequentialIdGenerator(),

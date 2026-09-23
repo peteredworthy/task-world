@@ -29,6 +29,7 @@ from orchestrator.graph_runtime.dispatch import (
     _prompt_summary_for_node,
     _submission_contract,
 )
+from orchestrator.graph_runtime.prompts import can_submit_graph_patch
 from orchestrator.graph_runtime import graph_mcp_tools
 from orchestrator.graph_runtime.graph_mcp_tools import build_graph_mcp_server
 from orchestrator.runners import (
@@ -166,6 +167,7 @@ def test_compiled_successor_uses_a_decision_packet_and_generated_batch_schema() 
     assert contract is not None
     assert contract.interaction_contract == "decision-v1"
     assert contract.outputs[0].content_json_schema == batch_decision_schema()
+    assert can_submit_graph_patch(context) is False
 
     prompt = _prompt_for_node(context)
     assert "Decision packet:" in prompt
@@ -618,3 +620,44 @@ async def test_decision_adapter_applies_schema_and_validation_through_mcp_protoc
         valid_result = await client.call_tool("submit", _VALID)
         assert valid_result.isError is False
         assert callback_calls == [{**_VALID, "unexpected": True}, _VALID]
+
+
+@pytest.mark.asyncio
+async def test_mcp_submission_identity_uses_transport_request_id() -> None:
+    invocations: list[SubmissionInvocation] = []
+
+    async def on_submit_graph_patch(_payload: dict[str, Any]) -> str:
+        return "unused"
+
+    async def on_submit(
+        submission: dict[str, Any] | SubmissionInvocation,
+    ) -> SubmissionAcknowledgement:
+        assert isinstance(submission, SubmissionInvocation)
+        invocations.append(submission)
+        return SubmissionAcknowledgement(disposition="durably_staged", message="staged")
+
+    mcp = build_graph_mcp_server(
+        on_submit_graph_patch,
+        None,
+        on_submit=on_submit,
+        submission_contract=_batch_decision_contract(),
+        submission_invocation_factory=lambda arguments: SubmissionInvocation(
+            execution_id="execution-1",
+            answer_attempt_id="placeholder",
+            transport_channel="claude_graph_mcp",
+            transport_session_id="graph-session-1",
+            transport_request_id="payload-derived-fallback",
+            arguments=arguments,
+        ),
+    )
+
+    async with create_connected_server_and_client_session(mcp) as client:
+        first = await client.call_tool("submit", _VALID)
+        second = await client.call_tool("submit", _VALID)
+
+    assert first.isError is False
+    assert second.isError is False
+
+    assert len(invocations) == 2
+    assert invocations[0].transport_request_id != invocations[1].transport_request_id
+    assert invocations[0].answer_attempt_id != invocations[1].answer_attempt_id

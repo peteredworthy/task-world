@@ -5,10 +5,32 @@ import sqlite3
 import pytest
 from sqlalchemy import event
 
-from orchestrator.db import create_engine, create_session_factory, init_db
-from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock, SequentialIdGenerator
-from orchestrator.graph_runtime import GraphController, StaleProjectionError
+from orchestrator.db import (
+    GraphOutboxModel,
+    SqliteEventStore,
+    create_engine,
+    create_session_factory,
+    init_db,
+)
+from orchestrator.graph import (
+    Actor,
+    ActorKind,
+    EventEnvelope,
+    FakeClock,
+    SequentialIdGenerator,
+    boundary_manifest_hash,
+    run_state,
+)
+from orchestrator.graph_runtime import (
+    GraphController,
+    OutboxDispatcher,
+    OutboxItem,
+    StaleProjectionError,
+    recover,
+)
 from orchestrator.graph_runtime.store import graph_aggregate_id
+from orchestrator.graph_runtime.controller import RuntimeBoundaryCapability
+from orchestrator.workflow import SignalEnqueued
 
 
 async def test_graph_controller_write_commands_begin_immediate(tmp_path: Path) -> None:
@@ -39,6 +61,151 @@ async def test_graph_controller_write_commands_begin_immediate(tmp_path: Path) -
     await engine.dispose()
 
     assert "BEGIN IMMEDIATE" in [statement.upper() for statement in statements]
+
+
+async def test_pending_stop_signal_blocks_runner_baseline_at_controller_boundary(
+    tmp_path: Path,
+) -> None:
+    """A durable stop intent denies baseline capture before a runner can start."""
+    engine = create_engine(tmp_path / "graph-controller-pending-pause.db")
+    await init_db(engine)
+    session_factory = create_session_factory(engine)
+    boundary_capability = RuntimeBoundaryCapability()
+    controller = GraphController(
+        session_factory,
+        FakeClock(),
+        SequentialIdGenerator(),
+        auto_dispatch=False,
+        runtime_boundary_capability=boundary_capability,
+    )
+    run_id = "run-pending-pause"
+    accepted = await controller.handle_command(run_id, 0, "accept_run")
+    started = await controller.handle_command(run_id, accepted.projection_position, "start")
+    async with session_factory() as session:
+        await SqliteEventStore(session).append(
+            [SignalEnqueued(run_id=run_id, signal_type="pause", payload={})]
+        )
+        await session.commit()
+
+    result = await controller.handle_runtime_boundary_command(
+        run_id,
+        started.projection_position,
+        "record_runner_baseline",
+        {
+            "execution_id": "execution-1",
+            "node_id": "node-1",
+            "lease_id": "lease-1",
+            "lease_generation": 1,
+            "lease_base_snapshot_id": "snapshot-1",
+            "baseline_snapshot_id": "baseline-1",
+            "baseline_snapshot_ref": "refs/orchestrator/snapshots/baseline-1",
+            "baseline_commit_sha": "a" * 40,
+            "baseline_tree_sha": "a" * 40,
+            "boundary_hash": boundary_manifest_hash("a" * 40, []),
+            "entries": [],
+            "cache_roots": [],
+        },
+        boundary_capability,
+    )
+    assert [item.event_type for item in result.events] == ["command_rejected"]
+    assert result.events[0].payload["reason"] == "run pause or cancel is pending"
+    await engine.dispose()
+
+
+async def test_pending_required_effect_blocks_graph_completion(tmp_path: Path) -> None:
+    """The canonical complete command rechecks required effects transactionally."""
+    engine = create_engine(tmp_path / "graph-controller-required-effect.db")
+    await init_db(engine)
+    session_factory = create_session_factory(engine)
+    controller = GraphController(
+        session_factory,
+        FakeClock(),
+        SequentialIdGenerator(),
+        auto_dispatch=False,
+    )
+    run_id = "run-required-effect"
+    accepted = await controller.handle_command(run_id, 0, "accept_run")
+    started = await controller.handle_command(run_id, accepted.projection_position, "start")
+    async with session_factory() as session:
+        session.add(
+            GraphOutboxModel(
+                event_id="required-effect-event",
+                run_id=run_id,
+                kind="runner_recovery",
+                payload={"execution_id": "execution-1"},
+                status="pending",
+                attempts=0,
+                created_at=FakeClock().now(),
+                updated_at=FakeClock().now(),
+            )
+        )
+        await session.commit()
+
+    result = await controller.handle_command(run_id, started.projection_position, "complete")
+    assert [event.event_type for event in result.events] == ["command_rejected"]
+    assert result.events[0].payload["reason"] == "required graph effects remain pending"
+    assert (await controller.read_projection(run_id)).lifecycle.run_state == "active"
+    await engine.dispose()
+
+
+async def test_paused_recovery_preserves_queued_agent_dispatch_until_resume(
+    tmp_path: Path,
+) -> None:
+    """Paused recovery drains safe effects but delivers agent work after resume."""
+    engine = create_engine(tmp_path / "graph-controller-paused-dispatch.db")
+    await init_db(engine)
+    session_factory = create_session_factory(engine)
+    clock = FakeClock()
+    controller = GraphController(
+        session_factory,
+        clock,
+        SequentialIdGenerator(),
+        auto_dispatch=False,
+    )
+    run_id = "run-paused-dispatch"
+    accepted = await controller.handle_command(run_id, 0, "accept_run")
+    started = await controller.handle_command(run_id, accepted.projection_position, "start")
+    paused_once = await controller.handle_command(run_id, started.projection_position, "pause")
+    paused = await controller.handle_command(run_id, paused_once.projection_position, "pause")
+    assert run_state(await controller.read_projection(run_id)) == "paused"
+    async with session_factory() as session:
+        session.add(
+            GraphOutboxModel(
+                event_id="queued-agent-dispatch-event",
+                run_id=run_id,
+                kind="agent_dispatch",
+                payload={"execution_id": "execution-1"},
+                status="pending",
+                attempts=0,
+                created_at=clock.now(),
+                updated_at=clock.now(),
+            )
+        )
+        await session.commit()
+
+    class RecordingEffects:
+        def __init__(self) -> None:
+            self.dispatched: list[str] = []
+
+        async def dispatch(self, item: OutboxItem) -> None:
+            self.dispatched.append(item.kind)
+
+    effects = RecordingEffects()
+    dispatcher = OutboxDispatcher(session_factory, effects, clock)
+    await recover(session_factory, dispatcher, run_id=run_id)
+    async with session_factory() as session:
+        row = await session.get(GraphOutboxModel, 1)
+        assert row is not None and row.status == "pending"
+    assert effects.dispatched == []
+
+    resumed_once = await controller.handle_command(run_id, paused.projection_position, "resume")
+    await controller.handle_command(run_id, resumed_once.projection_position, "resume")
+    await recover(session_factory, dispatcher, run_id=run_id)
+    async with session_factory() as session:
+        row = await session.get(GraphOutboxModel, 1)
+        assert row is not None and row.status == "completed"
+    assert effects.dispatched == ["agent_dispatch"]
+    await engine.dispose()
 
 
 async def test_graph_controller_reads_run_before_taking_write_lock(tmp_path: Path) -> None:

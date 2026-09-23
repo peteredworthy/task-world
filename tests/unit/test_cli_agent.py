@@ -16,6 +16,7 @@ from orchestrator.config.models import NudgerConfig
 from orchestrator.config import AgentRunnerType
 from orchestrator.runners import (
     CLIAgent,
+    RunnerExecutionCloseRequest,
     SubmissionContract,
     SubmissionOutputContract,
     create_cli_agent,
@@ -134,6 +135,7 @@ async def _run_terminal_stop_agent(
     )
     context = _make_context().model_copy(
         update={
+            "execution_id": "exec-terminal",
             "submission_contract": SubmissionContract(
                 interaction_contract="decision-v1",
                 outputs=(
@@ -146,7 +148,7 @@ async def _run_terminal_stop_agent(
                         content_json_schema={"type": "object"},
                     ),
                 ),
-            )
+            ),
         }
     )
 
@@ -165,14 +167,22 @@ async def _run_terminal_stop_agent(
     return agent, task
 
 
-async def test_cli_owned_terminal_answer_sigterm_is_success() -> None:
+async def test_cli_owned_typed_close_sigterm_is_success() -> None:
     agent, task = await _run_terminal_stop_agent("import time; time.sleep(30)")
 
-    await agent.request_terminal_answer_completion()
+    delivery = await agent.request_execution_close(
+        RunnerExecutionCloseRequest(
+            execution_id="exec-terminal",
+            close_request_id="close:exec-terminal",
+            remaining_seconds=180,
+        )
+    )
     result = await asyncio.wait_for(task, timeout=2.0)
 
+    assert delivery.close_request_id == "close:exec-terminal"
     assert result.success
     assert result.completion_cause == "terminal_answer_completed"
+    assert result.completion_close_request_id == delivery.close_request_id
 
 
 async def test_cli_unowned_exit_one_is_failure() -> None:

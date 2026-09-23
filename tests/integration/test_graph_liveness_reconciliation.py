@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -30,7 +31,7 @@ from orchestrator.graph_runtime import (
     OutboxDispatcher,
     RunnerOwnedProcessRegistry,
 )
-from orchestrator.graph import execution_attempts_view, leases_view
+from orchestrator.graph import execution_attempts_view, leases_view, run_state
 from orchestrator.runners import (
     AgentMetadataCallback,
     AgentRunnerInfo,
@@ -41,9 +42,17 @@ from orchestrator.runners import (
     GradeCallback,
     LogLineCallback,
     RunnerRuntimeObservationCapability,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
     SubmitCallback,
 )
-from orchestrator.workflow import GraphRunDriver, SignalConsumer, WorkflowService
+from orchestrator.workflow import (
+    GraphRunDriver,
+    SignalConsumer,
+    WorkflowService,
+    latest_runtime_observations,
+)
 from tests.integration.test_graph_run_driver import (
     GradingAgent,
     SubmitAgent,
@@ -58,7 +67,6 @@ from tests.integration.test_graph_startup_recovery import (
 )
 from tests.integration.test_graph_runner_e2e import (
     AgentFactory as GraphAgentFactory,
-    BlockingSubmitAgent,
     FixedClock,
     SequentialIds,
     StagedThenSuccessfulAgent,
@@ -71,6 +79,8 @@ class LostSubprocessAgent:
 
     def __init__(self) -> None:
         self.child_exited = asyncio.Event()
+        self.close_requested = asyncio.Event()
+        self.process: asyncio.subprocess.Process | None = None
 
     @property
     def info(self) -> AgentRunnerInfo:
@@ -81,6 +91,26 @@ class LostSubprocessAgent:
                 mode="host_process",
                 reason="test runner reports its real host subprocess identity",
             ),
+        )
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=1,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        self.close_requested.set()
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id="lost-subprocess-test-turn",
+            disposition="stop_sent",
         )
 
     async def execute(
@@ -95,19 +125,20 @@ class LostSubprocessAgent:
     ) -> ExecutionResult:
         del context, on_checklist_update, on_submit, on_output, on_grade, on_escalation
         process = await asyncio.create_subprocess_exec("/bin/sh", "-c", "sleep 0.05")
+        self.process = process
         assert on_agent_metadata is not None
         await on_agent_metadata({"pid": process.pid})
         try:
             await process.wait()
             self.child_exited.set()
-            await asyncio.Event().wait()
-            raise AssertionError("unreachable")
+            await self.close_requested.wait()
+            return ExecutionResult(success=False)
         finally:
             await process.wait()
             self.child_exited.set()
 
     async def cancel(self) -> None:
-        return None
+        self.close_requested.set()
 
 
 class BlockingObservedAgent:
@@ -162,6 +193,71 @@ class BlockingObservedAgent:
         self.cancelled.set()
 
 
+class NestedWriterObservedAgent(BlockingObservedAgent):
+    """The execute task owns a writing child that must stop before quiescence."""
+
+    def __init__(self, marker: Path) -> None:
+        super().__init__()
+        self.marker = marker
+        self.execution_cleaned = asyncio.Event()
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=1,
+            scope="owned_process",
+            observation="process_exit",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        if self.process is not None and self.process.returncode is None:
+            self.process.terminate()
+            await self.process.wait()
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id="nested-writer-test",
+            disposition="stop_sent",
+        )
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        del context, on_checklist_update, on_submit, on_output, on_grade, on_escalation
+        self.process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-c",
+            (
+                "import pathlib, sys, time; path = pathlib.Path(sys.argv[1]); "
+                "\nwhile True:\n"
+                " path.open('a', encoding='utf-8').write('write\\n')\n"
+                " time.sleep(0.01)\n"
+            ),
+            str(self.marker),
+        )
+        assert on_agent_metadata is not None
+        await on_agent_metadata({"pid": self.process.pid})
+        self.started.set()
+        try:
+            await asyncio.Event().wait()
+            raise AssertionError("unreachable")
+        finally:
+            if self.process.returncode is None:
+                self.process.terminate()
+            await self.process.wait()
+            self.execution_cleaned.set()
+
+
 class PausableObservedAgent(BlockingObservedAgent):
     """Real child held at either baseline-captured or submission-staged."""
 
@@ -169,8 +265,32 @@ class PausableObservedAgent(BlockingObservedAgent):
         super().__init__()
         self.stage_submission = stage_submission
         self.reached = asyncio.Event()
+        self.release = asyncio.Event()
         self.start_count = 0
         self.processes: list[asyncio.subprocess.Process] = []
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_process",
+            observation="process_exit",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        process = self.process
+        if process is not None and process.returncode is None:
+            process.terminate()
+            await process.wait()
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"pid:{process.pid}" if process is not None else "no-process",
+            disposition="stop_sent",
+        )
 
     async def execute(
         self,
@@ -196,8 +316,7 @@ class PausableObservedAgent(BlockingObservedAgent):
             await on_submit()
         self.reached.set()
         try:
-            await asyncio.Event().wait()
-            raise AssertionError("unreachable")
+            await self.release.wait()
         finally:
             if self.process.returncode is None:
                 self.process.terminate()
@@ -215,6 +334,87 @@ class CountingAgentFactory:
         del context
         self.create_count += 1
         return self.agent
+
+
+class _UnsupportedClosureAgent(SubmitAgent):
+    def __init__(self) -> None:
+        self.started = False
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        self.started = True
+        return await super().execute(
+            context,
+            on_checklist_update,
+            on_submit,
+            on_output,
+            on_grade,
+            on_agent_metadata,
+            on_escalation,
+        )
+
+
+class _SingleAgentFactory:
+    def __init__(self, agent: _UnsupportedClosureAgent) -> None:
+        self.agent = agent
+        self.create_count = 0
+
+    def create_runner(self, context: GraphDispatchContext) -> _UnsupportedClosureAgent:
+        del context
+        self.create_count += 1
+        return self.agent
+
+
+class _LostCloseAckAgent(SubmitAgent):
+    """Stages through the real callback, then loses the close-write ack."""
+
+    def __init__(self) -> None:
+        self.close_requests: list[RunnerExecutionCloseRequest] = []
+        self.execution_count = 0
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        self.close_requests.append(request)
+        raise OSError("close delivery acknowledgement lost")
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        self.execution_count += 1
+        return await super().execute(
+            context,
+            on_checklist_update,
+            on_submit,
+            on_output,
+            on_grade,
+            on_agent_metadata,
+            on_escalation,
+        )
 
 
 class RecordingProcessRegistry(RunnerOwnedProcessRegistry):
@@ -258,6 +458,7 @@ class BrokenMetadataAgent:
 
     def __init__(self, behavior: str) -> None:
         self.behavior = behavior
+        self.close_requested = asyncio.Event()
 
     @property
     def info(self) -> AgentRunnerInfo:
@@ -268,6 +469,26 @@ class BrokenMetadataAgent:
                 mode="host_process",
                 reason="adversarial runner promises exact process metadata",
             ),
+        )
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=1,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        self.close_requested.set()
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id="broken-metadata-test-turn",
+            disposition="stop_sent",
         )
 
     async def execute(
@@ -284,13 +505,12 @@ class BrokenMetadataAgent:
         assert on_agent_metadata is not None
         if self.behavior == "invalid_metadata":
             await on_agent_metadata({"pid": "not-a-pid"})
-            await asyncio.Event().wait()
-        if self.behavior == "unreported":
-            await asyncio.Event().wait()
+        if self.behavior in {"invalid_metadata", "unreported"}:
+            await self.close_requested.wait()
         return ExecutionResult(success=True)
 
     async def cancel(self) -> None:
-        return None
+        self.close_requested.set()
 
 
 def _routine() -> RoutineConfig:
@@ -337,6 +557,60 @@ async def _wait_for_owner_count(
 ) -> None:
     while registry.run_owner_count(run_id) != expected:
         await asyncio.sleep(0.01)
+
+
+@pytest.mark.asyncio
+async def test_runtime_observation_read_is_latest_per_active_execution_not_global_tail(
+    tmp_path: Path,
+) -> None:
+    engine = create_engine(tmp_path / "graph-runtime-observation-tail.db")
+    await init_db(engine)
+    session_factory = create_session_factory(engine)
+    run_id = "runtime-observation-tail"
+    events = [
+        EventV2Model(
+            aggregate_id=run_id,
+            event_type="graph_runner_runtime_observed",
+            payload=json.dumps(
+                {
+                    "execution_id": "exec-old-active",
+                    "state": "missing",
+                    "timestamp": "2026-09-22T12:00:00+00:00",
+                }
+            ),
+            timestamp="2026-09-22T12:00:00+00:00",
+            version=1,
+        )
+    ]
+    events.extend(
+        EventV2Model(
+            aggregate_id=run_id,
+            event_type="graph_runner_runtime_observed",
+            payload=json.dumps(
+                {
+                    "execution_id": "exec-noisy-active",
+                    "state": "exact_identity_available",
+                    "timestamp": f"2026-09-22T12:00:{index:02d}+00:00",
+                }
+            ),
+            timestamp=f"2026-09-22T12:00:{index:02d}+00:00",
+            version=index + 1,
+        )
+        for index in range(1, 46)
+    )
+    async with session_factory() as session:
+        session.add_all(events)
+        await session.commit()
+        latest = await latest_runtime_observations(
+            session,
+            run_id,
+            {"exec-old-active", "exec-noisy-active", "exec-without-observation"},
+        )
+
+    assert latest["exec-old-active"]["state"] == "missing"
+    assert latest["exec-noisy-active"]["state"] == "exact_identity_available"
+    assert "exec-without-observation" not in latest
+    await engine.dispose()
 
 
 @pytest.mark.asyncio
@@ -478,7 +752,8 @@ async def test_owned_driver_with_expired_baseline_execution_is_quiesced_and_rear
     run_id = "owned-expired-baseline"
     graph_clock = FixedClock()
     ids = SequentialIds()
-    agent = BlockingSubmitAgent()
+    agent = PausableObservedAgent(stage_submission=False)
+    process_registry = RunnerOwnedProcessRegistry()
     held_driver_release = asyncio.Event()
     driver_starts: list[str] = []
 
@@ -502,6 +777,8 @@ async def test_owned_driver_with_expired_baseline_execution_is_quiesced_and_rear
             GraphAgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
             worktree_path=repo,
             artifact_store=FilesystemArtifactStore(tmp_path / "artifacts-owned-expired"),
+            process_registry=process_registry,
+            utcnow=graph_clock.now,
         )
         dispatcher = OutboxDispatcher(session_factory, executor, graph_clock)
         await controller.handle_command(
@@ -517,11 +794,16 @@ async def test_owned_driver_with_expired_baseline_execution_is_quiesced_and_rear
             "baseline_captured"
         }
 
-        graph_clock.advance(4_000)
+        # Use the canonical 7,200-second baseline budget anchor captured by
+        # Slice 02, not an interval recomputed from runtime observation time.
+        graph_clock.advance(7_201)
         consumer = SignalConsumer(
             session_factory,
             create_service,
             graph_runner=held_driver,
+            graph_execution_quiescence_preparer=process_registry.prepare_run_quiescence,
+            graph_execution_quiescer=process_registry.quiesce_run,
+            graph_owner_checker=process_registry.has_run_owners,
             liveness_clock=graph_clock,
         )
         assert await consumer.arm_graph_run(run_id) is True
@@ -535,13 +817,18 @@ async def test_owned_driver_with_expired_baseline_execution_is_quiesced_and_rear
         async with session_factory() as session:
             durable = await GraphRuntimeSupervisionRepository(session).get(run_id)
         assert durable is not None
-        assert durable.last_action == "expired_runtime_lease_rearmed"
+        assert durable.last_action == "execution_budget_exhausted_rearmed"
         assert durable.no_progress_attempts == 1
         assert durable.active_lease_count == 1
         assert durable.expired_lease_count == 1
         assert durable.stalled_execution_id is not None
         assert durable.root_error is not None
-        assert "executor heartbeat" in durable.root_error
+        assert "canonical pre-submit budget" in durable.root_error
+        events = await _events(session_factory, run_id)
+        assert sum(event.event_type == "runner_execution_budget_exhausted" for event in events) == 1
+        assert not any(event.event_type == "agent_died" for event in events)
+        assert agent.process is not None
+        assert agent.process.returncode is not None
     finally:
         held_driver_release.set()
         if "consumer" in locals():
@@ -565,7 +852,8 @@ async def test_consumer_replaces_owned_driver_and_quiesces_exact_runner(
     run_id = "owned-driver-expired-exact-runner"
     graph_clock = FixedClock()
     ids = SequentialIds()
-    agent = BlockingObservedAgent()
+    marker = tmp_path / "owned-driver-child-writes.txt"
+    agent = NestedWriterObservedAgent(marker)
     process_registry = RunnerOwnedProcessRegistry()
     executors: list[GraphDispatchExecutor] = []
 
@@ -629,9 +917,13 @@ async def test_consumer_replaces_owned_driver_and_quiesces_exact_runner(
         )
         assert await consumer.arm_graph_run(run_id) is True
         await agent.started.wait()
+        async with asyncio.timeout(5):
+            while not marker.exists() or marker.stat().st_size == 0:
+                await asyncio.sleep(0.01)
         projection = await GraphController(
             session_factory, graph_clock, ids, auto_dispatch=False
         ).read_projection(run_id)
+        assert run_state(projection) == "active"
         active_before = [
             lease for lease in leases_view(projection).values() if lease.state == "active"
         ]
@@ -641,15 +933,20 @@ async def test_consumer_replaces_owned_driver_and_quiesces_exact_runner(
         assert process_registry.is_running(execution_id) is True
 
         graph_clock.advance(4_000)
-        result = await consumer.reconcile_graph_liveness_once()
-
-        assert result.rearmed_run_ids == (run_id,)
+        # The background driver may win the same expiry race before this
+        # explicit reconciliation call returns; the durable outcome below is
+        # the authority for either ordering.
+        await consumer.reconcile_graph_liveness_once()
         await agent.cancelled.wait()
+        await agent.execution_cleaned.wait()
         while consumer.graph_driver_ownership(run_id).owned:
             await asyncio.sleep(0.01)
 
         assert agent.cancel_count == 1
         assert agent.process is not None and agent.process.returncode is not None
+        writes_at_quiescence = marker.read_bytes()
+        await asyncio.sleep(0.05)
+        assert marker.read_bytes() == writes_at_quiescence
         assert process_registry.is_running(execution_id) is False
         assert all(not executor.is_running(execution_id) for executor in executors)
 
@@ -659,7 +956,9 @@ async def test_consumer_replaces_owned_driver_and_quiesces_exact_runner(
         assert all(lease.state != "active" for lease in leases_view(projection).values())
         attempt = execution_attempts_view(projection)[execution_id]
         assert attempt.state == "recovered"
-        assert attempt.recovery_reason == "runner_died"
+        # Lease expiry triggers quiescence, but does not prove that the
+        # process died; the child was still writing until cancellation joined.
+        assert attempt.recovery_reason == "cancelled"
 
         async with session_factory() as session:
             run = await WorkflowService(session).get_run(run_id)
@@ -740,6 +1039,7 @@ async def _exercise_manual_pause_recovery(tmp_path: Path, *, stage_submission: b
             agent_dispatch_admission=active_admission,
             runner_health_interval=30.0,
             runner_metadata_start_deadline=0.1,
+            utcnow=clock.now,
         )
         executors.append(executor)
         return controller, executor
@@ -774,7 +1074,8 @@ async def _exercise_manual_pause_recovery(tmp_path: Path, *, stage_submission: b
         execution_id, attempt = next(iter(execution_attempts_view(projection).items()))
         assert attempt.state == ("submission_staged" if stage_submission else "baseline_captured")
         assert process_registry.has_run_owners(run_id) is True
-        assert agent.process is not None and agent.process.returncode is None
+        assert agent.process is not None
+        assert (agent.process.returncode is not None) is stage_submission
 
         async with session_factory() as session:
             stopping = await WorkflowService(session).pause_run(
@@ -784,6 +1085,14 @@ async def _exercise_manual_pause_recovery(tmp_path: Path, *, stage_submission: b
         assert stopping.status == RunStatus.STOPPING
         assert stopping.pause_reason == "graph_pause_requested"
         assert process_registry.has_run_owners(run_id) is True
+
+        stop_controller = GraphController(session_factory, graph_clock, ids, auto_dispatch=False)
+        pending_stop_write = await stop_controller.handle_command(
+            run_id,
+            await stop_controller.current_position(run_id),
+            "schedule_tick",
+        )
+        assert pending_stop_write.events == []
 
         await consumer._process_run(run_id)
 
@@ -840,6 +1149,7 @@ async def _exercise_manual_pause_recovery(tmp_path: Path, *, stage_submission: b
         resumed_projection = await GraphController(
             session_factory, graph_clock, ids, auto_dispatch=False
         ).read_projection(run_id)
+        assert run_state(resumed_projection) == "active"
         assert (
             sum(lease.state == "active" for lease in leases_view(resumed_projection).values()) == 1
         )
@@ -851,6 +1161,10 @@ async def _exercise_manual_pause_recovery(tmp_path: Path, *, stage_submission: b
         async with session_factory() as session:
             repaused = await WorkflowService(session).get_run(run_id)
         assert repaused.status == RunStatus.PAUSED
+        repaused_projection = await GraphController(
+            session_factory, graph_clock, ids, auto_dispatch=False
+        ).read_projection(run_id)
+        assert run_state(repaused_projection) == "paused"
         assert restarted.graph_driver_ownership(run_id).owned is False
         assert all(process.returncode is not None for process in agent.processes)
     finally:
@@ -923,6 +1237,7 @@ async def _exercise_manual_cancel_recovery(tmp_path: Path, *, stage_submission: 
             agent_dispatch_admission=active_admission,
             runner_health_interval=30.0,
             runner_metadata_start_deadline=0.1,
+            utcnow=clock.now,
         )
         executors.append(executor)
         return controller, executor
@@ -957,7 +1272,8 @@ async def _exercise_manual_cancel_recovery(tmp_path: Path, *, stage_submission: 
         execution_id, attempt = next(iter(execution_attempts_view(projection).items()))
         assert attempt.state == ("submission_staged" if stage_submission else "baseline_captured")
         assert process_registry.run_owner_count(run_id) == 1
-        assert agent.process is not None and agent.process.returncode is None
+        assert agent.process is not None
+        assert (agent.process.returncode is not None) is stage_submission
 
         async with session_factory() as session:
             stopping = await WorkflowService(session).cancel_run(
@@ -1283,6 +1599,121 @@ async def _exercise_inactive_dispatch_rejection(
         if agent.process is not None and agent.process.returncode is None:
             agent.process.kill()
             await agent.process.wait()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_missing_close_capability_fails_preflight_before_runner_work(
+    tmp_path: Path,
+) -> None:
+    engine = create_engine(tmp_path / "graph-missing-close-capability.db")
+    await init_db(engine)
+    session_factory = create_session_factory(engine)
+    repo = tmp_path / "repo-missing-close-capability"
+    _init_repo(repo)
+    run_id = "missing-close-capability"
+    graph_clock = FixedClock()
+    ids = SequentialIds()
+    agent = _UnsupportedClosureAgent()
+    factory = _SingleAgentFactory(agent)
+
+    try:
+        controller = await _seed_active_run(session_factory, run_id, graph_clock, ids)
+        await controller.handle_command(
+            run_id,
+            await controller.current_position(run_id),
+            "schedule_tick",
+            {"lease_seconds": 60, "max_grants": 1},
+        )
+        executor = GraphDispatchExecutor(
+            session_factory,
+            controller,
+            factory,
+            worktree_path=repo,
+            artifact_store=FilesystemArtifactStore(tmp_path / "missing-close-artifacts"),
+            utcnow=graph_clock.now,
+        )
+        dispatcher = OutboxDispatcher(session_factory, executor, graph_clock)
+        await dispatcher.dispatch_pending(run_id=run_id)
+        await executor.wait_for_all()
+
+        events = await _events(session_factory, run_id)
+        assert factory.create_count == 1
+        assert agent.started is False
+        assert any(
+            event.event_type == "agent_died"
+            and "staged execution closure" in str(event.payload.get("reason", ""))
+            for event in events
+        )
+        assert not any(event.event_type == "runner_baseline_captured" for event in events)
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_lost_close_ack_leaves_staged_attempt_in_bounded_recovery(
+    tmp_path: Path,
+) -> None:
+    engine = create_engine(tmp_path / "graph-lost-close-ack.db")
+    await init_db(engine)
+    session_factory = create_session_factory(engine)
+    repo = tmp_path / "repo-lost-close-ack"
+    _init_repo(repo)
+    run_id = "lost-close-ack"
+    graph_clock = FixedClock()
+    ids = SequentialIds()
+    agent = _LostCloseAckAgent()
+
+    try:
+        await _create_graph_run(
+            session_factory,
+            _graph_routine(),
+            run_id=run_id,
+            repo=repo,
+        )
+        controller = await _seed_active_run(
+            session_factory, run_id, graph_clock, ids, routine=_graph_routine()
+        )
+        async with session_factory() as session:
+            await WorkflowService(session).apply_start_run(run_id)
+        executor = GraphDispatchExecutor(
+            session_factory,
+            controller,
+            GraphAgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
+            worktree_path=repo,
+            artifact_store=FilesystemArtifactStore(tmp_path / "lost-close-ack-artifacts"),
+            utcnow=graph_clock.now,
+        )
+        dispatcher = OutboxDispatcher(session_factory, executor, graph_clock)
+        await controller.handle_command(
+            run_id,
+            await controller.current_position(run_id),
+            "schedule_tick",
+            {"lease_seconds": 60, "max_grants": 1},
+        )
+        await dispatcher.dispatch_pending(run_id=run_id)
+        await executor.wait_for_all()
+
+        projection = await controller.read_projection(run_id)
+        attempt = next(iter(execution_attempts_view(projection).values()))
+        events = await _events(session_factory, run_id)
+        assert attempt.state == "recovery_requested"
+        assert attempt.close_request_id is not None
+        assert [request.close_request_id for request in agent.close_requests] == [
+            attempt.close_request_id
+        ]
+        assert agent.execution_count == 1
+        assert any(
+            event.event_type == "runner_recovery_requested"
+            and event.payload.get("execution_id") == attempt.execution_id
+            for event in events
+        )
+        assert not any(
+            event.event_type in {"runner_completion_witnessed", "runner_execution_finalized"}
+            and event.payload.get("execution_id") == attempt.execution_id
+            for event in events
+        )
+    finally:
         await engine.dispose()
 
 
@@ -1737,6 +2168,7 @@ async def test_owned_but_stalled_staged_submission_is_quiesced_and_rearmed(
             GraphAgentFactory({"worker": stalled_agent, "verifier": GradingAgent("A")}),
             worktree_path=repo,
             artifact_store=FilesystemArtifactStore(tmp_path / "artifacts-staged"),
+            utcnow=graph_clock.now,
         )
         dispatcher = OutboxDispatcher(session_factory, executor, graph_clock)
         await controller.handle_command(

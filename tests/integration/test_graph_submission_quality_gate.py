@@ -57,7 +57,12 @@ from orchestrator.runners.types import (
     LogLineCallback,
     SubmitCallback,
 )
-from orchestrator.runners import ReliablePlanToolPreflightError
+from orchestrator.runners import (
+    ReliablePlanToolPreflightError,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
+)
 from orchestrator.runners import RELIABLE_PLAN_REQUIRED_TOOL_NAMES
 from tests.integration.test_graph_runner_e2e import (
     AgentFactory,
@@ -668,6 +673,17 @@ class CorrectingGateAgent:
 
     def __init__(self) -> None:
         self.first_rejection: str | None = None
+        self._active_execution_id: str | None = None
+        self._close_request_id: str | None = None
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
 
     @property
     def info(self) -> AgentRunnerInfo:
@@ -687,6 +703,7 @@ class CorrectingGateAgent:
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
         del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
+        self._active_execution_id = context.execution_id
         try:
             await on_submit()
         except ValueError as exc:
@@ -695,7 +712,31 @@ class CorrectingGateAgent:
             raise AssertionError("submission unexpectedly passed its failing gate")
         Path(context.working_dir, "README.md").write_text("ready\n", encoding="utf-8")
         await on_submit()
-        return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        if request.execution_id != self._active_execution_id:
+            raise ValueError("close request does not match this correcting gate execution")
+        if (
+            self._close_request_id is not None
+            and self._close_request_id != request.close_request_id
+        ):
+            raise ValueError("conflicting correcting gate close request")
+        self._close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"correcting-gate:{request.execution_id}",
+            disposition="stop_sent",
+        )
 
     async def cancel(self) -> None:
         return None
@@ -708,6 +749,17 @@ class ContractGateAgent:
         self._mutation = mutation
         self.rejection: str | None = None
         self.execute_count = 0
+        self._active_execution_id: str | None = None
+        self._close_request_id: str | None = None
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
 
     @property
     def info(self) -> AgentRunnerInfo:
@@ -728,6 +780,7 @@ class ContractGateAgent:
     ) -> ExecutionResult:
         del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
         self.execute_count += 1
+        self._active_execution_id = context.execution_id
         worktree = Path(context.working_dir)
         if self._mutation == "readme":
             (worktree / "README.md").write_text("candidate\n", encoding="utf-8")
@@ -739,7 +792,31 @@ class ContractGateAgent:
             await on_submit()
         except ValueError as exc:
             self.rejection = str(exc)
-        return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        if request.execution_id != self._active_execution_id:
+            raise ValueError("close request does not match this gate execution")
+        if (
+            self._close_request_id is not None
+            and self._close_request_id != request.close_request_id
+        ):
+            raise ValueError("conflicting gate close request")
+        self._close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"gate:{request.execution_id}",
+            disposition="stop_sent",
+        )
 
     async def cancel(self) -> None:
         return None
@@ -957,6 +1034,17 @@ class HostileReadOnlySemanticAgent:
         self.block = block
         self.started = asyncio.Event()
         self.working_dir: Path | None = None
+        self._active_execution_id: str | None = None
+        self._close_request_id: str | None = None
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
 
     @property
     def info(self) -> AgentRunnerInfo:
@@ -976,6 +1064,7 @@ class HostileReadOnlySemanticAgent:
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
         del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
+        self._active_execution_id = context.execution_id
         self.working_dir = Path(context.working_dir)
         assert self.working_dir.name == "snapshot"
         assert "orchestrator-submission-gate-" in str(self.working_dir)
@@ -1000,7 +1089,31 @@ class HostileReadOnlySemanticAgent:
                 }
             }
         )
-        return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        if request.execution_id != self._active_execution_id:
+            raise ValueError("close request does not match this read-only execution")
+        if (
+            self._close_request_id is not None
+            and self._close_request_id != request.close_request_id
+        ):
+            raise ValueError("conflicting read-only close request")
+        self._close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"read-only:{request.execution_id}",
+            disposition="stop_sent",
+        )
 
     async def cancel(self) -> None:
         return None
@@ -1098,7 +1211,10 @@ async def test_gate_rejects_before_stage_then_persists_exact_witness_after_corre
         assert "grep -q ready README.md" in agent.first_rejection
         events = await _read_events(session_factory, run_id)
         staged = [event for event in events if event.event_type == "runner_submission_staged"]
-        assert len(staged) == 1
+        assert len(staged) == 1, " | ".join(
+            f"{event.event_type}:{event.payload.get('reason')}:{event.payload.get('error_detail')}"
+            for event in events[-10:]
+        )
         witness = staged[0].payload["validation_witness"]
         assert witness["run_id"] == run_id
         assert witness["node_id"] == "worker-step-1-task-1"

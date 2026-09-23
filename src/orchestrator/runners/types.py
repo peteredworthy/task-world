@@ -1,7 +1,7 @@
 """Agent-related types for the orchestrator."""
 
 from collections.abc import Awaitable, Callable
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -55,6 +55,50 @@ class SubmissionInvocation(BaseModel):
         if not value.strip():
             raise ValueError("submission invocation identity must contain non-whitespace text")
         return value
+
+
+class RunnerExecutionCloseCapability(BaseModel):
+    """Typed contract for closing a staged graph execution."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    supported: bool
+    timeout_seconds: int = Field(ge=1, le=180)
+    scope: Literal["owned_turn", "owned_process", "owned_conversation"]
+    observation: Literal["terminal_notification", "process_exit", "conversation_return"]
+
+
+class RunnerExecutionCloseRequest(BaseModel):
+    """Durable close obligation delivered to one currently bound runner."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    execution_id: str = Field(min_length=1)
+    close_request_id: str = Field(min_length=1)
+    remaining_seconds: float = Field(gt=0, le=180)
+
+
+class RunnerExecutionCloseDelivery(BaseModel):
+    """Evidence that the exact active runner received, or had completed, close."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    execution_id: str = Field(min_length=1)
+    close_request_id: str = Field(min_length=1)
+    transport_session_id: str = Field(min_length=1)
+    disposition: Literal["stop_sent", "already_completed"]
+
+
+@runtime_checkable
+class RunnerExecutionClosure(Protocol):
+    """Adapter surface required before a managed graph execution can start."""
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability: ...
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery: ...
 
 
 SubmissionRejectionCategory = Literal[
@@ -216,6 +260,7 @@ class ExecutionResult(BaseModel):
     gen_ai_response_finish_reasons: list[str] = Field(default_factory=list)
     gen_ai_usage_reasoning_output_tokens: int = Field(default=0, ge=0)
     completion_cause: Literal["terminal_answer_completed"] | None = None
+    completion_close_request_id: str | None = Field(default=None, min_length=1)
 
 
 class ExecutionContext(BaseModel):

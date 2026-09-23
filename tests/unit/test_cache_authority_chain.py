@@ -52,7 +52,13 @@ from orchestrator.graph_runtime import (
     policy_with_pattern_library,
     seed_run,
 )
-from orchestrator.runners import AgentRunner, ExecutionResult
+from orchestrator.runners import (
+    AgentRunner,
+    ExecutionResult,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
+)
 
 
 def _routine(
@@ -937,6 +943,17 @@ async def test_legacy_dispatch_uses_frozen_legacy_authority(tmp_path: Path) -> N
 class _BoundaryRunner:
     def __init__(self, *, fail: bool) -> None:
         self._fail = fail
+        self._execution_id: str | None = None
+        self._close_request_id: str | None = None
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
 
     @property
     def info(self) -> Any:
@@ -949,12 +966,37 @@ class _BoundaryRunner:
         on_submit: Any,
         **_callbacks: Any,
     ) -> ExecutionResult:
+        self._execution_id = context.execution_id
         learned_path = Path(context.working_dir) / "learned-cache" / "created.txt"
         learned_path.parent.mkdir(parents=True, exist_ok=True)
         learned_path.write_text("runtime learned cache\n", encoding="utf-8")
         if not self._fail:
             await on_submit()
-        return ExecutionResult(success=not self._fail)
+        return ExecutionResult(
+            success=not self._fail,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        if request.execution_id != self._execution_id:
+            raise ValueError("close request does not match this boundary execution")
+        if (
+            self._close_request_id is not None
+            and self._close_request_id != request.close_request_id
+        ):
+            raise ValueError("conflicting close request")
+        self._close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"boundary:{request.execution_id}",
+            disposition="stop_sent",
+        )
 
     async def cancel(self) -> None:
         return None
@@ -1095,6 +1137,7 @@ async def _run_runtime_boundary_case(tmp_path: Path, *, fail: bool) -> list[Even
         factory,
         worktree_path=repo,
         artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
+        utcnow=clock.now,
     )
     dispatcher = OutboxDispatcher(session_factory, executor, clock)
     await controller.handle_command(

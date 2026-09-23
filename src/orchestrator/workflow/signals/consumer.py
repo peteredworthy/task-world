@@ -19,7 +19,7 @@ import asyncio
 import hashlib
 import json
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Literal, Protocol
 
 from pydantic import BaseModel, Field
@@ -60,6 +60,65 @@ def _parse_utc_timestamp(value: str) -> datetime:
     return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
 
 
+def runtime_observation_progress_facts(
+    execution_id: str,
+    payload: dict[str, Any],
+) -> list[object]:
+    """Return stable observation facts; observation time is not work progress."""
+    return [
+        execution_id,
+        payload.get("runner_type"),
+        payload.get("state"),
+        payload.get("pid"),
+        payload.get("reason"),
+    ]
+
+
+async def latest_runtime_observations(
+    session: AsyncSession,
+    run_id: str,
+    execution_ids: set[str],
+) -> dict[str, dict[str, Any]]:
+    """Read one latest observation per requested execution, regardless of global volume."""
+    if not execution_ids:
+        return {}
+
+    from orchestrator.db import EventV2Model
+    from sqlalchemy import func
+
+    execution_id_expression = func.json_extract(EventV2Model.payload, "$.execution_id")
+    latest_positions = (
+        select(
+            EventV2Model.position.label("position"),
+            func.row_number()
+            .over(
+                partition_by=execution_id_expression,
+                order_by=EventV2Model.position.desc(),
+            )
+            .label("observation_rank"),
+        )
+        .where(
+            EventV2Model.aggregate_id == run_id,
+            EventV2Model.event_type == "graph_runner_runtime_observed",
+            execution_id_expression.in_(execution_ids),
+        )
+        .subquery()
+    )
+    rows = await session.scalars(
+        select(EventV2Model)
+        .join(latest_positions, EventV2Model.position == latest_positions.c.position)
+        .where(latest_positions.c.observation_rank == 1)
+        .order_by(EventV2Model.position.desc())
+    )
+    latest: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        payload = json.loads(row.payload)
+        execution_id = payload.get("execution_id")
+        if isinstance(execution_id, str):
+            latest[execution_id] = payload
+    return latest
+
+
 class GraphDriverOwnership(BaseModel):
     """Bounded public readback for one consumer-owned graph driver."""
 
@@ -93,10 +152,12 @@ class _GraphRuntimeStall(BaseModel):
         "stalled_submission_rearmed",
         "expired_runtime_lease_rearmed",
         "runner_runtime_missing_rearmed",
+        "execution_budget_exhausted_rearmed",
     ]
     execution_id: str | None
     deadline_at: datetime | None
     root_error: str
+    confirmed_process_exit: bool = False
 
 
 class SignalConsumer:
@@ -315,6 +376,19 @@ class SignalConsumer:
                 continue
 
             attempts = 0 if progress_changed else observation.no_progress_attempts
+            if (
+                runtime_stall is not None
+                and runtime_stall.action == "execution_budget_exhausted_rearmed"
+                and not await self._record_execution_budget_exhaustion(
+                    record.id,
+                    runtime_stall.execution_id,
+                )
+            ):
+                # A concurrent completion/recovery changed this attempt after
+                # observation. Re-read it on the next bounded reconciliation
+                # pass before transferring ownership.
+                failed.append(record.id)
+                continue
             if ownership.owned and runtime_stall is None:
                 already_owned += 1
                 continue
@@ -324,7 +398,7 @@ class SignalConsumer:
                     await self._quiesce_graph_lifecycle(
                         record.id,
                         reason=runtime_stall.root_error,
-                        runner_loss=True,
+                        runner_loss=runtime_stall.confirmed_process_exit,
                     )
                 except GraphLifecycleQuiescenceError:
                     failed.append(record.id)
@@ -415,13 +489,17 @@ class SignalConsumer:
     ) -> tuple[Any, bool, _GraphRuntimeStall | None]:
         """Persist bounded semantic progress and return stall/retry facts."""
         from orchestrator.db import (
-            EventV2Model,
             GraphRuntimeSupervisionRecord,
             GraphRuntimeSupervisionRepository,
         )
-        from orchestrator.graph import execution_attempts_view, leases_view
-        from orchestrator.graph_runtime import GraphEventStore, graph_aggregate_id
-        from sqlalchemy import func
+        from orchestrator.graph import (
+            attempt_supervision_deadline,
+            attempt_supervision_deadline_expired,
+            earliest_overdue_execution_id,
+            execution_attempts_view,
+            leases_view,
+        )
+        from orchestrator.graph_runtime import GraphEventStore
 
         now = self._liveness_clock.now()
         async with self._session_factory() as session:
@@ -431,26 +509,16 @@ class SignalConsumer:
                 execution_attempts_view(checkpoint.projection) if checkpoint is not None else {}
             )
             leases = leases_view(checkpoint.projection) if checkpoint is not None else {}
-            runtime_rows = list(
-                await session.scalars(
-                    select(EventV2Model)
-                    .where(
-                        EventV2Model.aggregate_id == run_id,
-                        EventV2Model.event_type == "graph_runner_runtime_observed",
-                    )
-                    .order_by(EventV2Model.position.desc())
-                    .limit(40)
-                )
+            relevant_execution_ids = {
+                lease.execution_id
+                for lease in leases.values()
+                if lease.state == "active" and isinstance(lease.execution_id, str)
+            }
+            latest_runtime_by_execution = await latest_runtime_observations(
+                session,
+                run_id,
+                relevant_execution_ids,
             )
-            latest_runtime_by_execution: dict[str, dict[str, Any]] = {}
-            for row in runtime_rows:
-                payload = json.loads(row.payload)
-                execution_id = payload.get("execution_id")
-                if (
-                    isinstance(execution_id, str)
-                    and execution_id not in latest_runtime_by_execution
-                ):
-                    latest_runtime_by_execution[execution_id] = payload
             semantic_facts = {
                 "run_state": (
                     checkpoint.projection.lifecycle.run_state if checkpoint is not None else None
@@ -464,14 +532,7 @@ class SignalConsumer:
                     for lease_id, value in sorted(leases.items())
                 ],
                 "runner_runtime": [
-                    [
-                        execution_id,
-                        payload.get("runner_type"),
-                        payload.get("state"),
-                        payload.get("timestamp"),
-                        payload.get("pid"),
-                        payload.get("reason"),
-                    ]
+                    runtime_observation_progress_facts(execution_id, payload)
                     for execution_id, payload in sorted(latest_runtime_by_execution.items())
                 ],
             }
@@ -483,9 +544,36 @@ class SignalConsumer:
                 existing is None or existing.progress_fingerprint != progress_fingerprint
             )
 
-            staged = sorted(
-                (value for value in attempts.values() if value.state == "submission_staged"),
-                key=lambda value: value.execution_id,
+            staged_deadlines = {
+                value.execution_id: deadline
+                for value in attempts.values()
+                if value.state == "submission_staged"
+                and (
+                    deadline := attempt_supervision_deadline(
+                        value,
+                        staged_watchdog_fallback_seconds=self._graph_staged_submission_deadline,
+                    )
+                )
+                is not None
+            }
+            overdue_staged_execution_id = earliest_overdue_execution_id(
+                staged_deadlines,
+                now,
+            )
+            overdue_staged = (
+                attempts.get(overdue_staged_execution_id)
+                if overdue_staged_execution_id is not None
+                else None
+            )
+            overdue_execution = min(
+                (
+                    value
+                    for value in attempts.values()
+                    if value.state == "baseline_captured"
+                    and attempt_supervision_deadline_expired(value, now)
+                ),
+                key=lambda value: value.execution_deadline_at or datetime.max.replace(tzinfo=UTC),
+                default=None,
             )
             witnessed = sum(value.state == "completion_witnessed" for value in attempts.values())
             finalized = sum(value.state == "finalized" for value in attempts.values())
@@ -522,35 +610,29 @@ class SignalConsumer:
                 key=lambda lease: _parse_utc_timestamp(lease.expires_at or now.isoformat()),
                 default=None,
             )
-            stalled_execution_id = (
-                staged[0].execution_id
-                if staged
-                else (
-                    missing_runtime_lease.execution_id
-                    if missing_runtime_lease is not None
-                    else expired_lease.execution_id
-                    if expired_lease is not None
-                    else None
-                )
+            missing_runtime_deadline = (
+                _parse_utc_timestamp(missing_runtime_lease.expires_at)
+                if missing_runtime_lease is not None
+                and missing_runtime_lease.expires_at is not None
+                else None
             )
-            staged_at = now
-            if stalled_execution_id is not None:
-                staged_timestamp = await session.scalar(
-                    select(EventV2Model.timestamp)
-                    .where(
-                        EventV2Model.aggregate_id == graph_aggregate_id(run_id),
-                        EventV2Model.event_type == "runner_submission_staged",
-                        func.json_extract(EventV2Model.payload, "$.payload.execution_id")
-                        == stalled_execution_id,
-                    )
-                    .order_by(EventV2Model.position.desc())
-                    .limit(1)
-                )
-                if isinstance(staged_timestamp, str):
-                    staged_at = _parse_utc_timestamp(staged_timestamp)
+            stalled_execution_id = (
+                overdue_staged.execution_id
+                if overdue_staged is not None
+                else overdue_execution.execution_id
+                if overdue_execution is not None
+                else missing_runtime_lease.execution_id
+                if missing_runtime_lease is not None
+                else expired_lease.execution_id
+                if expired_lease is not None
+                else None
+            )
             staged_deadline = (
-                staged_at + timedelta(seconds=self._graph_staged_submission_deadline)
-                if staged
+                attempt_supervision_deadline(
+                    overdue_staged,
+                    staged_watchdog_fallback_seconds=self._graph_staged_submission_deadline,
+                )
+                if overdue_staged is not None
                 else None
             )
             expired_deadline = (
@@ -558,9 +640,40 @@ class SignalConsumer:
                 if expired_lease is not None and expired_lease.expires_at is not None
                 else None
             )
-            stall_deadline = staged_deadline or expired_deadline
+            execution_deadline = (
+                overdue_execution.execution_deadline_at if overdue_execution is not None else None
+            )
+            stall_deadline = (
+                staged_deadline
+                if overdue_staged is not None
+                else execution_deadline
+                if overdue_execution is not None
+                else missing_runtime_deadline
+                if missing_runtime_lease is not None
+                else expired_deadline
+            )
             runtime_stall: _GraphRuntimeStall | None = None
-            if missing_runtime_lease is not None:
+            if overdue_staged is not None and staged_deadline is not None:
+                runtime_stall = _GraphRuntimeStall(
+                    action="stalled_submission_rearmed",
+                    execution_id=overdue_staged.execution_id,
+                    deadline_at=staged_deadline,
+                    root_error=(
+                        "runner submission remained staged without a completion witness "
+                        f"through {staged_deadline.isoformat()}"
+                    ),
+                )
+            elif overdue_execution is not None and execution_deadline is not None:
+                runtime_stall = _GraphRuntimeStall(
+                    action="execution_budget_exhausted_rearmed",
+                    execution_id=overdue_execution.execution_id,
+                    deadline_at=execution_deadline,
+                    root_error=(
+                        "runner execution exceeded its canonical pre-submit budget through "
+                        f"{execution_deadline.isoformat()}"
+                    ),
+                )
+            elif missing_runtime_lease is not None:
                 runtime_payload = latest_runtime_by_execution.get(
                     missing_runtime_lease.execution_id or "", {}
                 )
@@ -568,22 +681,13 @@ class SignalConsumer:
                 runtime_stall = _GraphRuntimeStall(
                     action="runner_runtime_missing_rearmed",
                     execution_id=missing_runtime_lease.execution_id,
-                    deadline_at=stall_deadline,
+                    deadline_at=missing_runtime_deadline,
                     root_error=(
                         str(detail)[:1_000]
                         if detail
                         else "the verified runner process identity is missing"
                     ),
-                )
-            elif staged and staged_deadline is not None and now >= staged_deadline:
-                runtime_stall = _GraphRuntimeStall(
-                    action="stalled_submission_rearmed",
-                    execution_id=staged[0].execution_id,
-                    deadline_at=staged_deadline,
-                    root_error=(
-                        "runner submission remained staged without a completion witness "
-                        f"through {staged_deadline.isoformat()}"
-                    ),
+                    confirmed_process_exit=runtime_payload.get("state") in {"missing", "exited"},
                 )
             elif expired_lease is not None:
                 runtime_stall = _GraphRuntimeStall(
@@ -618,7 +722,7 @@ class SignalConsumer:
                 last_action="progress_observed" if progress_changed else "observed",
                 stalled_execution_id=stalled_execution_id,
                 stall_deadline_at=stall_deadline,
-                staged_count=len(staged),
+                staged_count=sum(value.state == "submission_staged" for value in attempts.values()),
                 witnessed_count=witnessed,
                 finalized_count=finalized,
                 active_lease_count=len(active_leases),
@@ -630,6 +734,71 @@ class SignalConsumer:
             await repository.put(record)
             await session.commit()
         return record, progress_changed, runtime_stall
+
+    async def _record_execution_budget_exhaustion(
+        self,
+        run_id: str,
+        execution_id: str | None,
+    ) -> bool:
+        """Persist the existing typed budget fact before lifecycle recovery."""
+        if execution_id is None:
+            return False
+        from orchestrator.graph import execution_attempts_view
+        from orchestrator.graph_runtime import GraphController, GraphEventStore
+        from orchestrator.workflow.graph_driver import UuidIdGenerator
+        from orchestrator.graph_runtime import StaleProjectionError
+
+        async with self._session_factory() as session:
+            checkpoint = await GraphEventStore(session).read_current_projection_view(run_id)
+        if checkpoint is None:
+            return False
+        attempt = execution_attempts_view(checkpoint.projection).get(execution_id)
+        if attempt is None:
+            return False
+        if attempt.execution_budget_exhausted_at is not None:
+            return True
+        deadline = attempt.execution_deadline_at
+        if deadline is None or attempt.state != "baseline_captured":
+            return False
+
+        controller = GraphController(
+            self._session_factory,
+            self._liveness_clock,
+            UuidIdGenerator(),
+            auto_dispatch=False,
+            journal_max_bytes=self._journal_max_bytes,
+        )
+        payload: dict[str, object] = {
+            "execution_id": attempt.execution_id,
+            "node_id": attempt.node_id,
+            "lease_id": attempt.lease_id,
+            "lease_generation": attempt.lease_generation,
+            "deadline_at": deadline,
+        }
+        for _attempt in range(4):
+            position = await controller.current_position(run_id)
+            try:
+                result = await controller.handle_command(
+                    run_id,
+                    position,
+                    "record_execution_budget_exhaustion",
+                    payload,
+                )
+            except StaleProjectionError:
+                continue
+            if any(
+                event.event_type == "runner_execution_budget_exhausted" for event in result.events
+            ):
+                return True
+            if not any(event.event_type == "command_rejected" for event in result.events):
+                # Exact duplicate: the canonical reducer already holds the
+                # same exhaustion fact.
+                latest = execution_attempts_view(await controller.read_projection(run_id)).get(
+                    execution_id
+                )
+                return latest is not None and latest.execution_budget_exhausted_at is not None
+            return False
+        return False
 
     async def _set_graph_reconcile_action(
         self,
@@ -1131,6 +1300,21 @@ class SignalConsumer:
             reason=reason,
             retry_after_recovery=True,
         )
+
+        current_run = await service.get_run(run_id)
+        if getattr(current_run, "execution_mode", "legacy") == "graph":
+            from orchestrator.workflow.graph_driver import apply_graph_pause_after_quiescence
+
+            try:
+                await apply_graph_pause_after_quiescence(
+                    self._session_factory,
+                    run_id,
+                    journal_max_bytes=self._journal_max_bytes,
+                )
+            except Exception as exc:
+                raise GraphLifecycleQuiescenceError(
+                    f"graph lifecycle pause did not apply after quiescence: {exc}"
+                ) from exc
 
         await service.apply_pause_run(run_id, reason=reason, error_detail=error_detail)
         logger.info("SignalConsumer: PAUSE applied for %s (reason=%s)", run_id, reason)

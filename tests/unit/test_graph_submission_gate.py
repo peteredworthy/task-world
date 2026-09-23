@@ -9,6 +9,7 @@ from pathlib import Path
 import shlex
 import subprocess
 from time import perf_counter
+from zipfile import ZipFile
 
 import pytest
 
@@ -1081,20 +1082,30 @@ async def test_uv_installs_project_only_dependency_inside_disposable_environment
     tmp_path: Path,
 ) -> None:
     repo = tmp_path / "repo"
-    dependency = repo / "vendor" / "gate_dep"
-    package = dependency / "src" / "gate_dep"
-    package.mkdir(parents=True)
-    (package / "__init__.py").write_text('VALUE = "project-only"\n', encoding="utf-8")
-    (dependency / "pyproject.toml").write_text(
-        '[project]\nname = "gate-dep"\nversion = "0.1.0"\n'
-        '[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n'
-        '[tool.hatch.build.targets.wheel]\npackages = ["src/gate_dep"]\n',
-        encoding="utf-8",
-    )
+    dependency = repo / "vendor" / "gate_dep-0.1.0-py3-none-any.whl"
+    dependency.parent.mkdir(parents=True)
+    dist_info = "gate_dep-0.1.0.dist-info"
+    with ZipFile(dependency, "w") as wheel:
+        wheel.writestr("gate_dep/__init__.py", 'VALUE = "project-only"\n')
+        wheel.writestr(
+            f"{dist_info}/METADATA",
+            "Metadata-Version: 2.1\nName: gate-dep\nVersion: 0.1.0\n",
+        )
+        wheel.writestr(
+            f"{dist_info}/WHEEL",
+            "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        )
+        wheel.writestr(
+            f"{dist_info}/RECORD",
+            "gate_dep/__init__.py,,\n"
+            f"{dist_info}/METADATA,,\n"
+            f"{dist_info}/WHEEL,,\n"
+            f"{dist_info}/RECORD,,\n",
+        )
     (repo / "pyproject.toml").write_text(
         '[project]\nname = "gate-root"\nversion = "0.1.0"\n'
         'dependencies = ["gate-dep"]\n'
-        '[tool.uv.sources]\ngate-dep = { path = "vendor/gate_dep" }\n',
+        '[tool.uv.sources]\ngate-dep = { path = "vendor/gate_dep-0.1.0-py3-none-any.whl" }\n',
         encoding="utf-8",
     )
     commit, tree = _snapshot_identity(repo)

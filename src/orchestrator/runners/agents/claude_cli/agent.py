@@ -56,6 +56,9 @@ from orchestrator.runners.types import (
     GradeCallback,
     LogLineCallback,
     RunnerRuntimeObservationCapability,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
     QuotaBucket,
     SubmitCallback,
     SubmitCallbackResult,
@@ -222,6 +225,9 @@ class CLIAgent:
             raise ValueError("terminal_answer_stop_timeout must be in (0, 180]")
         self._terminal_answer_stop_timeout = terminal_answer_stop_timeout
         self._terminal_answer_stop_task: asyncio.Task[None] | None = None
+        self._active_execution_id: str | None = None
+        self._close_request_id: str | None = None
+        self._close_delivery: RunnerExecutionCloseDelivery | None = None
         self._process: asyncio.subprocess.Process | None = None
         self._parser = parser
         self._runner_monitor = runner_monitor
@@ -243,6 +249,15 @@ class CLIAgent:
                 mode="host_process",
                 reason="CLI runner reports the exact host subprocess PID at startup",
             ),
+        )
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_process",
+            observation="process_exit",
         )
 
     @staticmethod
@@ -928,6 +943,9 @@ class CLIAgent:
         self._terminal_answer_requested = False
         self._terminal_answer_stop_owned = False
         self._terminal_answer_stop_timed_out = False
+        self._active_execution_id = context.execution_id
+        self._close_request_id = None
+        self._close_delivery = None
         self._terminal_answer_stop_task = None
 
         nudger = Nudger(self._nudger_config, self._time_provider)
@@ -1104,7 +1122,16 @@ class CLIAgent:
                     if isinstance(self._parser, ClaudeStreamParser)
                     else []
                 ),
-                completion_cause=("terminal_answer_completed" if owned_terminal_stop else None),
+                completion_cause=(
+                    "terminal_answer_completed"
+                    if self._close_request_id is not None and (owned_terminal_stop or success)
+                    else None
+                ),
+                completion_close_request_id=(
+                    self._close_request_id
+                    if (owned_terminal_stop or (success and self._close_request_id is not None))
+                    else None
+                ),
             )
 
         except AgentCancelledError:
@@ -1290,6 +1317,42 @@ class CLIAgent:
             self._terminal_answer_stop_task = asyncio.create_task(
                 self._watch_terminal_answer_stop(self._process)
             )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        """Stop or observe completion of the exact owned CLI process."""
+        if request.execution_id != self._active_execution_id:
+            raise ValueError("close request does not match the active CLI execution")
+        if self._close_request_id is not None:
+            if self._close_request_id != request.close_request_id:
+                raise ValueError("active CLI execution already has a different close request")
+            if self._close_delivery is None:
+                raise ValueError("CLI close request is in progress without delivery evidence")
+            return self._close_delivery
+        process = self._process
+        if process is None:
+            raise ValueError("CLI does not own a process for staged closure")
+        if process.returncode == 0:
+            disposition = "already_completed"
+        elif process.returncode is not None:
+            raise ValueError("CLI process failed before close delivery")
+        else:
+            self._terminal_answer_requested = True
+            self._terminal_answer_stop_owned = True
+            process.terminate()
+            self._terminal_answer_stop_task = asyncio.create_task(
+                self._watch_terminal_answer_stop(process)
+            )
+            disposition = "stop_sent"
+        self._close_request_id = request.close_request_id
+        self._close_delivery = RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"process:{process.pid}",
+            disposition=disposition,
+        )
+        return self._close_delivery
 
     async def request_submission_rejection_stop(self) -> None:
         """Stop the exact CLI process after a non-correctable MCP rejection.

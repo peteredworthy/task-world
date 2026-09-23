@@ -212,8 +212,7 @@ def _codex_messages(valid_content: dict[str, Any]) -> list[dict[str, Any]]:
             "result": {"turn": {"id": "turn-joined", "status": "inProgress", "items": []}},
         },
         tool_call(10, {"outputs": {}}),
-        tool_call(11, {"outputs": {"semantic_artifact": {}}}),
-        tool_call(12, {"outputs": {"semantic_artifact": valid_content}}),
+        tool_call(11, {"outputs": {"semantic_artifact": valid_content}}),
         {
             "jsonrpc": "2.0",
             "method": "turn/completed",
@@ -453,10 +452,14 @@ async def test_codex_product_seam_composes_mixed_owned_outputs_and_unblocks_veri
             _SingleCodexFactory(CodexServerAgent(api_key=None, _transport=transport, _environ={})),
             worktree_path=worktree,
             artifact_store=artifact_store,
+            utcnow=clock.now,
         )
 
         await executor.dispatch(dispatch_item)
         await executor.wait_for_all()
+        assert any(message.get("method") == "turn/interrupt" for message in transport.sent), (
+            transport.sent
+        )
 
         async with sessions() as session:
             events = await GraphEventStore(session).read_bounded_runtime_events(run_id)
@@ -500,6 +503,10 @@ async def test_codex_product_seam_composes_mixed_owned_outputs_and_unblocks_veri
         assert len(attempts) == 1
         assert attempts[0].state == "finalized"
         assert sum(event.event_type == "runner_submission_staged" for event in events) == 1
+        witness = next(
+            event for event in events if event.event_type == "runner_completion_witnessed"
+        )
+        assert witness.payload["close_request_id"] == attempts[0].close_request_id
         assert sum(event.event_type == "runner_execution_finalized" for event in events) == 1
         assert not any(
             event.event_type in {"runner_recovery_requested", "runtime_retry_scheduled"}

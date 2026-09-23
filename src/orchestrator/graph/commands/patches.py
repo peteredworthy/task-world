@@ -47,6 +47,7 @@ from orchestrator.graph.models import (
     normalize_record_selector,
     record_selector_matches,
 )
+from orchestrator.graph.decisions import resolve_decision_applicability
 from orchestrator.graph.semantic_applicability import correction_superseded_task_region_id
 from orchestrator.graph.patch_validator import (
     iter_patch_node_payloads,
@@ -99,6 +100,32 @@ def apply_patch_command(
                 f"run_not_active:{run_state or 'unknown'}",
             )
         ]
+    if actor_role == "planner" and (
+        context.actor is None or context.actor.kind != ActorKind.CONTROLLER
+    ):
+        try:
+            applicability = resolve_decision_applicability(
+                projection,
+                context.proposed_by_node_id,
+            )
+        except ValueError:
+            # Legacy generic planners have no decision-v1 applicability
+            # contract. Keep their graph-patch path intact; managed ingress
+            # still requires the active execution lease separately.
+            applicability = None
+        if applicability is not None and applicability.family in {
+            "discovery_brief",
+            "implementation_plan",
+            "batch_decision",
+            "correction_decision",
+        }:
+            return [
+                _command_rejected(
+                    make_event,
+                    "submit_patch",
+                    "decision_v1_successor_planner_cannot_submit_graph_patch",
+                )
+            ]
     try:
         ops = expand_patch_macros(
             payload.ops,

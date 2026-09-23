@@ -20,7 +20,7 @@ import asyncio
 import logging
 import os
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import Any, Protocol
 
 import httpx
 
@@ -67,13 +67,17 @@ from orchestrator.runners.types import (
     GradeCallback,
     LogLineCallback,
     RunnerRuntimeObservationCapability,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
     QuotaBucket,
     SubmitCallback,
 )
 from orchestrator.config.enums import AgentRunnerType
 
-if TYPE_CHECKING:
-    from openhands.sdk.conversation.local import LocalConversation as _LocalConversation  # pyright: ignore[reportMissingImports,reportUnknownVariableType]
+
+class _PausableConversation(Protocol):
+    def pause(self) -> None: ...
 
 
 # ---------------------------------------------------------------------------
@@ -527,7 +531,11 @@ class OpenHandsAgent:
         self._max_actions = max_actions
         self._phase = phase
         self._cancelled = False
-        self._conversation: _LocalConversation | None = None  # pyright: ignore[reportUnknownVariableType]
+        self._conversation: _PausableConversation | None = None
+        self._active_execution_id: str | None = None
+        self._active_conversation_id: str | None = None
+        self._close_request_id: str | None = None
+        self._close_delivery: RunnerExecutionCloseDelivery | None = None
 
     @property
     def info(self) -> AgentRunnerInfo:
@@ -539,6 +547,15 @@ class OpenHandsAgent:
                 mode="non_process_owning",
                 reason="OpenHands local runs its agent loop in the orchestrator process",
             ),
+        )
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_conversation",
+            observation="conversation_return",
         )
 
     @staticmethod
@@ -639,6 +656,11 @@ class OpenHandsAgent:
 
         if self._cancelled:
             raise AgentCancelledError("openhands_local")
+
+        self._active_execution_id = context.execution_id
+        self._active_conversation_id = None
+        self._close_request_id = None
+        self._close_delivery = None
 
         loop = asyncio.get_running_loop()
 
@@ -907,6 +929,7 @@ class OpenHandsAgent:
                 visualizer=visualizer,
             )
             self._conversation = conversation
+            self._active_conversation_id = registry_key
 
             # Send message and run
             conversation.send_message(full_prompt)
@@ -930,7 +953,11 @@ class OpenHandsAgent:
             except Exception:
                 pass  # Action log is best-effort
 
-            return self.build_execution_result(metrics, collected_lines, action_log)
+            result = self.build_execution_result(metrics, collected_lines, action_log)
+            if self._close_request_id is not None and result.success:
+                result.completion_cause = "terminal_answer_completed"
+                result.completion_close_request_id = self._close_request_id
+            return result
 
         except AgentCancelledError:
             raise
@@ -962,3 +989,30 @@ class OpenHandsAgent:
         """Pause the owned conversation after a durable terminal callback."""
         if self._conversation is not None:  # pyright: ignore[reportUnknownMemberType]
             self._conversation.pause()  # pyright: ignore[reportUnknownMemberType]
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        """Pause the exact local conversation for a durable close obligation."""
+        if request.execution_id != self._active_execution_id:
+            raise ValueError("close request does not match the active OpenHands execution")
+        if self._close_request_id is not None:
+            if self._close_request_id != request.close_request_id:
+                raise ValueError("active OpenHands execution already has a different close request")
+            if self._close_delivery is None:
+                raise ValueError("OpenHands close request is in progress without delivery evidence")
+            return self._close_delivery
+        conversation = self._conversation
+        conversation_id = self._active_conversation_id
+        if conversation is None or conversation_id is None:
+            raise ValueError("OpenHands does not own an active conversation for staged closure")
+        conversation.pause()
+        self._cancelled = True
+        self._close_request_id = request.close_request_id
+        self._close_delivery = RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"conversation:{request.execution_id}:{conversation_id}",
+            disposition="stop_sent",
+        )
+        return self._close_delivery

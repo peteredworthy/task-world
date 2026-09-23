@@ -125,11 +125,31 @@ def _apply_lifecycle_command(
                 )
             ]
     if command_type == "complete":
+        if context.required_effects_pending:
+            return [
+                command_rejected(
+                    make_event,
+                    command_type,
+                    "required graph effects remain pending",
+                )
+            ]
+        open_attempt_states = {
+            "baseline_captured",
+            "submission_staged",
+            "completion_witnessed",
+            "recovery_requested",
+        }
         if any(
-            attempt.state == "recovery_requested"
+            attempt.state in open_attempt_states
             for attempt in execution_attempts_view(projection).values()
         ):
-            return [command_rejected(make_event, command_type, "runner recovery remains pending")]
+            return [
+                command_rejected(
+                    make_event,
+                    command_type,
+                    "runner execution attempts remain open",
+                )
+            ]
         blockers = final_invariant_blockers_for_events(events, projection)
         if blockers:
             return [

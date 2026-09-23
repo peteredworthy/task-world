@@ -25,6 +25,7 @@ from orchestrator.graph_runtime.outbox import (
 from orchestrator.graph_runtime.store import GRAPH_AGGREGATE_PREFIX, GraphEventStore
 
 _TERMINAL_RUN_STATES = {"cancelled", "completed", "failed"}
+_SAFE_PRE_RESUME_EFFECTS = frozenset({"snapshot_cleanup", "snapshot_publish", "runner_recovery"})
 RECOVERY_MAINTENANCE_RUN_PAGE_LIMIT = 100
 
 
@@ -78,6 +79,7 @@ async def recover(
     awaiting_callback: list[dict[str, object]] = []
     owned_attempts: list[dict[str, object]] = []
     terminal_run_ids: set[str] = set()
+    paused_run_ids: set[str] = set()
     async with session_factory() as session:
         store = GraphEventStore(session)
         if run_id is not None:
@@ -95,6 +97,8 @@ async def recover(
             terminal = run_state(projection) in _TERMINAL_RUN_STATES
             if terminal:
                 terminal_run_ids.add(current_run_id)
+            elif run_state(projection) in {"paused", "pausing", "resuming"}:
+                paused_run_ids.add(current_run_id)
             # Active lease attempts are already represented in the legacy
             # liveness report below.  Add only inactive/revoked ownership here:
             # otherwise a newly dispatched active runner can race startup
@@ -162,8 +166,8 @@ async def recover(
                 # Terminal recovery can only restore/delete owned snapshots.
                 # In particular, it never redelivers agent_dispatch.
                 allowed_kinds=(
-                    frozenset({"snapshot_cleanup", "snapshot_publish", "runner_recovery"})
-                    if current_run_id in terminal_run_ids
+                    _SAFE_PRE_RESUME_EFFECTS
+                    if current_run_id in terminal_run_ids or current_run_id in paused_run_ids
                     else None
                 ),
             )

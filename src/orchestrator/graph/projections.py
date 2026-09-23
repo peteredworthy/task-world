@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from hashlib import sha256
 from json import dumps
 from bisect import bisect_left
@@ -455,6 +456,10 @@ class GraphProjectionSnapshot:
         default_factory=_empty_environment_failures
     )
     node_max_attempts: dict[str, int] = dataclass_field(default_factory=_empty_int_dict)
+    runtime_retry_counts: dict[str, int] = dataclass_field(default_factory=_empty_int_dict)
+    runtime_orphan_recovery_counts: dict[str, int] = dataclass_field(
+        default_factory=_empty_int_dict
+    )
 
 
 @dataclass(frozen=True)
@@ -1185,6 +1190,11 @@ def _reduce_slice_a_node_update(state: GraphProjection, event: EventEnvelope) ->
                         "retry_not_before": payload.retry_not_before,
                         "recovery_blocker_record_id": None,
                         "runtime_retry_count": node.scheduling.runtime_retry_count + 1,
+                        "runtime_orphan_recovery_count": (
+                            node.scheduling.runtime_orphan_recovery_count + 1
+                            if payload.policy == "v1_requeue_same_node_after_agent_death"
+                            else node.scheduling.runtime_orphan_recovery_count
+                        ),
                     }
                 ),
             ),
@@ -2263,6 +2273,7 @@ def reduce_event(
 
 def _reduce_slice_c(state: GraphProjection, event: EventEnvelope) -> GraphProjection | None:
     if event.event_type in {
+        "runner_execution_budget_exhausted",
         "decision_answer_rejected",
         "runner_baseline_recorded",
         "runner_submission_staged",
@@ -2420,6 +2431,7 @@ def _reduce_runner_execution(state: GraphProjection, event: EventEnvelope) -> Gr
     from orchestrator.graph.models import (
         DecisionAnswerRejectionPayload,
         RunnerBaselineRecordedPayload,
+        RunnerExecutionBudgetExhaustedPayload,
         RunnerExecutionFinalizedPayload,
         RunnerCompletionWitnessedPayload,
         RunnerRecoveryCompletedPayload,
@@ -2433,7 +2445,28 @@ def _reduce_runner_execution(state: GraphProjection, event: EventEnvelope) -> Gr
     )
 
     attempts = state.execution.attempts_by_execution_id
-    if event.event_type == "decision_answer_rejected":
+    if event.event_type == "runner_execution_budget_exhausted":
+        payload = RunnerExecutionBudgetExhaustedPayload.model_validate(event.payload)
+        existing = attempts.get(payload.execution_id)
+        if (
+            existing is None
+            or existing.node_id != payload.node_id
+            or existing.lease_id != payload.lease_id
+            or existing.lease_generation != payload.lease_generation
+            or existing.execution_deadline_at is None
+            or existing.execution_deadline_at != payload.deadline_at
+            or event.timestamp < existing.execution_deadline_at
+            or existing.state != "baseline_captured"
+        ):
+            raise ProjectionReplayConflictError(
+                "execution budget exhaustion conflicts with attempt"
+            )
+        if existing.execution_budget_exhausted_at is not None:
+            if existing.execution_budget_exhausted_at == event.timestamp:
+                return state
+            raise ProjectionReplayConflictError("execution budget exhaustion duplicate conflicts")
+        candidate = existing.model_copy(update={"execution_budget_exhausted_at": event.timestamp})
+    elif event.event_type == "decision_answer_rejected":
         payload = DecisionAnswerRejectionPayload.model_validate(event.payload)
         existing = attempts.get(payload.execution_id)
         if (
@@ -2536,6 +2569,13 @@ def _reduce_runner_execution(state: GraphProjection, event: EventEnvelope) -> Gr
         baseline_data["baseline_cache_status_evidence"] = (
             baseline_data.pop("cache_status_evidence", []) or []
         )
+        budget_seconds = payload.execution_budget_seconds
+        if budget_seconds is not None:
+            baseline_data["execution_started_at"] = event.timestamp
+            baseline_data["execution_deadline_at"] = event.timestamp + timedelta(
+                seconds=budget_seconds
+            )
+            baseline_data["execution_budget_seconds"] = budget_seconds
         candidate = ExecutionAttemptValue.model_validate(
             {
                 **baseline_data,
@@ -2587,6 +2627,9 @@ def _reduce_runner_execution(state: GraphProjection, event: EventEnvelope) -> Gr
                 and existing.complete_node == payload.complete_node
                 and existing.new_state == payload.new_state
                 and existing.payload_size_bytes == payload.payload_size_bytes
+                and existing.close_request_id == payload.close_request_id
+                and existing.close_timeout_seconds == payload.close_timeout_seconds
+                and existing.staged_at == event.timestamp
                 and existing.staged_cache_roots == replay_roots
                 and existing.cache_authority_hash == payload.cache_authority_hash
                 and thaw_json(existing.validation_witness) == payload.validation_witness
@@ -2626,6 +2669,16 @@ def _reduce_runner_execution(state: GraphProjection, event: EventEnvelope) -> Gr
                 "complete_node": payload.complete_node,
                 "new_state": payload.new_state,
                 "completion_disposition": "durably_staged",
+                "staged_at": event.timestamp,
+                "staged_watchdog_deadline_at": event.timestamp + timedelta(seconds=300),
+                "close_request_id": payload.close_request_id,
+                "close_deadline_at": (
+                    event.timestamp + timedelta(seconds=payload.close_timeout_seconds)
+                    if payload.close_request_id is not None
+                    and payload.close_timeout_seconds is not None
+                    else None
+                ),
+                "close_timeout_seconds": payload.close_timeout_seconds,
                 "staged_cache_roots": replay_roots,
                 "staged_cache_status_evidence": tuple(payload.cache_status_evidence or ()),
                 "validation_witness": freeze_json(payload.validation_witness)
@@ -2660,6 +2713,7 @@ def _reduce_runner_execution(state: GraphProjection, event: EventEnvelope) -> Gr
                 and existing.staged_tree_sha == payload.staged_tree_sha
                 and existing.staged_boundary_hash == payload.staged_boundary_hash
                 and existing.runner_return_kind == payload.runner_return_kind
+                and existing.close_request_id == payload.close_request_id
                 and existing.final_snapshot_id == payload.final_snapshot_id
                 and existing.final_snapshot_ref == payload.final_snapshot_ref
                 and existing.final_commit_sha == payload.final_commit_sha
@@ -2685,6 +2739,7 @@ def _reduce_runner_execution(state: GraphProjection, event: EventEnvelope) -> Gr
             or existing.staged_commit_sha != payload.staged_commit_sha
             or existing.staged_tree_sha != payload.staged_tree_sha
             or existing.staged_boundary_hash != payload.staged_boundary_hash
+            or existing.close_request_id != payload.close_request_id
         ):
             raise ProjectionReplayConflictError(
                 "runner completion witness conflicts with staged execution"
@@ -5301,6 +5356,16 @@ def project_graph_projection_snapshot(
             for task_region_id, failure in projection.execution.environment_failures_by_task.items()
         },
         node_max_attempts=project_node_max_attempts(projection),
+        runtime_retry_counts={
+            node_id: node.scheduling.runtime_retry_count
+            for node_id, node in projection.nodes.items()
+            if node.scheduling.runtime_retry_count > 0
+        },
+        runtime_orphan_recovery_counts={
+            node_id: node.scheduling.runtime_orphan_recovery_count
+            for node_id, node in projection.nodes.items()
+            if node.scheduling.runtime_orphan_recovery_count > 0
+        },
     )
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, cast
@@ -11,9 +12,17 @@ import pytest
 
 from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.config import AgentRunnerType
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
-from orchestrator.db import EventV2Model, create_engine, create_session_factory, init_db
+from orchestrator.db import (
+    EventV2Model,
+    GraphOutboxModel,
+    GraphProjectionCheckpointModel,
+    SqliteEventStore,
+    create_engine,
+    create_session_factory,
+    init_db,
+)
 from orchestrator.graph import (
     FakeClock,
     SequentialIdGenerator,
@@ -25,6 +34,7 @@ from orchestrator.graph import (
 )
 from orchestrator.graph_runtime import (
     CrashBarrierPoint,
+    DisabledCrashBarrier,
     GraphController,
     GraphDispatchExecutor,
     GraphEventStore,
@@ -34,10 +44,14 @@ from orchestrator.graph_runtime import (
     replay_decision_answer_receipt,
     resolve_orchestrator_source_root,
     StaticGraphAgentFactory,
+    StaleProjectionError,
 )
 from orchestrator.runners import (
     AgentExecutionError,
     ExecutionResult,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
     SubmissionAcknowledgement,
     SubmissionInvocation,
     SubmissionRejectedError,
@@ -46,12 +60,53 @@ from tests.integration.test_graph_decision_runtime import (
     _DecisionRunner,
     _init_repo,
 )
+from orchestrator.workflow import SignalEnqueued
 from tests.unit.graph_test_utils import event as graph_event
 from tests.unit.test_graph_decisions import decision_successor_events
 
 
 class _ProcessCrash(BaseException):
     """Stand-in for the child disappearing at an exact durable boundary."""
+
+
+class _CrashAfterCloseDeliveryRunner(_DecisionRunner):
+    """Persist a real stage and stop delivery, then die before terminal observation."""
+
+    async def execute(
+        self, context: Any, _on_checklist_update: Any, on_submit: Any, **_kwargs: Any
+    ):
+        invocation = SubmissionInvocation(
+            execution_id=self._execution_id,
+            answer_attempt_id="close-crash-answer",
+            transport_channel="scripted-crash-transport",
+            transport_session_id="close-crash-session",
+            transport_request_id="close-crash-delivery",
+            arguments={
+                "outputs": {
+                    "decision": {
+                        "disposition": "proceed",
+                        "implementation_notes": "Persist before the scripted crash.",
+                    }
+                }
+            },
+        )
+        await on_submit(invocation)
+        assert self._close_request_id is not None
+        assert self.terminal_close_calls == 1
+        raise _ProcessCrash("after successful close delivery, before terminal observation")
+
+
+class _WaitForCancellationDecisionRunner(_DecisionRunner):
+    """Do not report completion until the racing cancellation has committed."""
+
+    def __init__(self, *args: Any, cancellation_committed: asyncio.Event, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._cancellation_committed = cancellation_committed
+
+    async def execute(self, *args: Any, **kwargs: Any) -> ExecutionResult:
+        result = await super().execute(*args, **kwargs)
+        await self._cancellation_committed.wait()
+        return result
 
 
 class _CrashAtBoundary:
@@ -104,6 +159,25 @@ class _RejectionBudgetDecisionRunner(_DecisionRunner):
         self.acknowledgements: list[SubmissionAcknowledgement] = []
         self.authored_delivery_count = 0
         self.rejection_stop_calls = 0
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=30,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id="unused-test-close-session",
+            disposition="stop_sent",
+        )
 
     async def request_submission_rejection_stop(self) -> None:
         self.rejection_stop_calls += 1
@@ -196,6 +270,90 @@ class _ConflictingDeliveryDecisionRunner(_DecisionRunner):
         return ExecutionResult(success=True)
 
 
+class _ConcurrentRejectionCommandRunner(_DecisionRunner):
+    """Race distinct durable rejection commands at the canonical writer."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.accepted_delivery_count = 0
+        self.rejected_delivery_count = 0
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=30,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id="unused-test-close-session",
+            disposition="stop_sent",
+        )
+
+    async def execute(
+        self,
+        context: Any,
+        _on_checklist_update: Any,
+        _on_submit: Any,
+        **_kwargs: Any,
+    ) -> ExecutionResult:
+        attempt = execution_attempts_view(await self._controller.read_projection(context.run_id))[
+            self._execution_id
+        ]
+        gate = asyncio.Barrier(3)
+
+        async def record_distinct_rejection(index: int) -> bool:
+            await gate.wait()
+            payload = {
+                "execution_id": self._execution_id,
+                "node_id": attempt.node_id,
+                "lease_id": attempt.lease_id,
+                "lease_generation": attempt.lease_generation,
+                "answer_attempt_id": f"race-attempt-{index}",
+                "delivery_id": hashlib.sha256(f"race-delivery-{index}".encode()).hexdigest(),
+                "transport_channel": "concurrent-test-ingress",
+                "transport_session_id": "race-session",
+                "transport_request_id": f"race-request-{index}",
+                "answer_sha256": hashlib.sha256(f"payload-{index}".encode()).hexdigest(),
+                "failure_diagnostic": {
+                    "schema_version": 1,
+                    "category": "answer_validation",
+                    "code": "answer.invalid",
+                    "message": "invalid answer from concurrent caller",
+                    "next_action": "correct_answer",
+                    "correction_allowed": True,
+                    "protected_evidence_refs": [],
+                },
+            }
+            for _ in range(5):
+                position = await self._controller.current_position(context.run_id)
+                try:
+                    result = await self._controller.handle_command(
+                        context.run_id,
+                        position,
+                        "record_decision_answer_rejection",
+                        payload,
+                    )
+                    return any(
+                        event.event_type == "decision_answer_rejected" for event in result.events
+                    )
+                except StaleProjectionError:
+                    continue
+            raise AssertionError("concurrent rejection command exhausted stale retries")
+
+        outcomes = await asyncio.gather(*(record_distinct_rejection(index) for index in range(3)))
+        self.accepted_delivery_count = sum(outcomes)
+        self.rejected_delivery_count = len(outcomes) - self.accepted_delivery_count
+        return ExecutionResult(success=True)
+
+
 def _decision_seed(run_id: str) -> list[Any]:
     """Use the same generated successor graph as the production decision test."""
     source_events = decision_successor_events()
@@ -285,15 +443,20 @@ def _decision_seed(run_id: str) -> list[Any]:
     return final
 
 
-async def _exercise_decision_v1_crash_matrix(tmp_path: Path, point: str) -> None:
+async def _exercise_decision_v1_crash_matrix(
+    tmp_path: Path,
+    point: str,
+    *,
+    lose_projection_checkpoint: bool = False,
+    crash_after_close_delivery: bool = False,
+) -> None:
     worktree = tmp_path / "worktree"
     _init_repo(worktree)
     engine = create_engine(tmp_path / "decision-crash.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
-    controller = GraphController(
-        sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
-    )
+    clock = FakeClock()
+    controller = GraphController(sessions, clock, SequentialIdGenerator(), auto_dispatch=False)
     run_id = f"decision-crash-{point}"
     try:
         seeded = await controller.handle_command(
@@ -319,8 +482,11 @@ async def _exercise_decision_v1_crash_matrix(tmp_path: Path, point: str) -> None
         )
         assert lease.execution_id is not None
         artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
-        runner = _DecisionRunner(controller, sessions, artifacts, lease.execution_id)
-        barrier = _CrashAtBoundary(point)
+        runner_type = (
+            _CrashAfterCloseDeliveryRunner if crash_after_close_delivery else _DecisionRunner
+        )
+        runner = runner_type(controller, sessions, artifacts, lease.execution_id)
+        barrier = DisabledCrashBarrier() if crash_after_close_delivery else _CrashAtBoundary(point)
 
         def build_runner(
             _runner_type: AgentRunnerType,
@@ -339,17 +505,84 @@ async def _exercise_decision_v1_crash_matrix(tmp_path: Path, point: str) -> None
             worktree_path=worktree,
             artifact_store=artifacts,
             crash_barrier=barrier,
+            utcnow=clock.now,
         )
         await executor.dispatch(dispatch_item)
         await executor.wait_for_all(timeout_seconds=10)
-        assert barrier.reached.is_set()
+        if point in {"after_witness_pre_finalization", "after_commit_pre_ack"}:
+            async with sessions() as session:
+                events_at_failure = await GraphEventStore(session).read_run(run_id)
+                outbox_at_failure = await session.scalars(
+                    select(GraphOutboxModel).where(GraphOutboxModel.run_id == run_id)
+                )
+                outbox_diagnostics = [
+                    (row.kind, row.status, row.attempts, row.last_error)
+                    for row in outbox_at_failure
+                ]
+            assert runner.duplicate_acknowledgement is not None, (
+                "submission did not return to the scripted runner",
+                runner.submission_rejected,
+                runner.conflict_rejected,
+                [
+                    (
+                        event.event_type,
+                        event.payload.get("reason"),
+                        event.payload.get("error_detail"),
+                        event.payload.get("command_type"),
+                    )
+                    for event in events_at_failure[-8:]
+                ],
+                outbox_diagnostics,
+            )
+            assert runner.terminal_close_calls == 1, (
+                "scripted completion requires one observed durable close request",
+                runner.terminal_close_calls,
+                runner.duplicate_acknowledgement,
+            )
+        if not crash_after_close_delivery:
+            assert barrier.reached.is_set()
+        else:
+            staged_attempt = execution_attempts_view(await controller.read_projection(run_id))[
+                lease.execution_id
+            ]
+            assert staged_attempt.state == "submission_staged"
+            assert staged_attempt.close_request_id == runner._close_request_id
+            async with sessions() as session:
+                pre_restart_events = await GraphEventStore(session).read_run(run_id)
+            assert (
+                sum(
+                    event.event_type == "runner_submission_staged"
+                    and event.payload.get("execution_id") == lease.execution_id
+                    for event in pre_restart_events
+                )
+                == 1
+            )
+            assert not any(
+                event.event_type
+                in {
+                    "runner_completion_witnessed",
+                    "runner_execution_finalized",
+                }
+                and event.payload.get("execution_id") == lease.execution_id
+                for event in pre_restart_events
+            )
 
         final_projection = projection
         events: list[Any] = []
         stable_counts: dict[str, int] | None = None
         for _restart_index in range(3):
+            if lose_projection_checkpoint and _restart_index == 0:
+                # A disposable test database may lose its cache. The event log
+                # remains the only authority used to reconstruct this attempt.
+                async with sessions() as session:
+                    await session.execute(
+                        delete(GraphProjectionCheckpointModel).where(
+                            GraphProjectionCheckpointModel.run_id == run_id
+                        )
+                    )
+                    await session.commit()
             restarted_controller = GraphController(
-                sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
+                sessions, clock, SequentialIdGenerator(), auto_dispatch=False
             )
             restarted_executor = GraphDispatchExecutor(
                 sessions,
@@ -362,8 +595,9 @@ async def _exercise_decision_v1_crash_matrix(tmp_path: Path, point: str) -> None
                 ),
                 worktree_path=worktree,
                 artifact_store=artifacts,
+                utcnow=clock.now,
             )
-            outbox = OutboxDispatcher(sessions, restarted_executor, FakeClock())
+            outbox = OutboxDispatcher(sessions, restarted_executor, clock)
             report = await recover(sessions, outbox, run_id=run_id)
             await reconcile_runtime(restarted_controller, restarted_executor, report, outbox)
             final_projection = await restarted_controller.read_projection(run_id)
@@ -442,13 +676,328 @@ async def _exercise_decision_v1_crash_matrix(tmp_path: Path, point: str) -> None
                 if record.record_type == "decision_answer"
             ]
         ) == (1 if point in {"after_witness_pre_finalization", "after_commit_pre_ack"} else 0)
+        if lose_projection_checkpoint:
+            staged = next(
+                event
+                for event in events
+                if event.event_type == "runner_submission_staged"
+                and event.payload.get("execution_id") == lease.execution_id
+            )
+            assert staged.payload.get("close_request_id") is not None
+            assert attempt.close_request_id == staged.payload["close_request_id"]
+            assert staged.payload.get("decision_answer_receipt_ref") is not None
     finally:
+        await engine.dispose()
+
+
+async def _exercise_cancellation_commit_race(tmp_path: Path, *, race_command: str) -> None:
+    worktree = tmp_path / "worktree"
+    _init_repo(worktree)
+    engine = create_engine(tmp_path / "cancellation-commit-race.db")
+    await init_db(engine)
+    sessions = create_session_factory(engine)
+    clock = FakeClock()
+    run_id = f"cancel-races-{race_command}"
+    cancellation_started = asyncio.Event()
+    cancellation_committed = asyncio.Event()
+    committed_commands: list[str] = []
+    commands_committed_before_cancel: tuple[str, ...] | None = None
+    finalized_visible_to_cancel_writer = False
+    signal_task: asyncio.Task[None] | None = None
+
+    async def enqueue_cancel() -> None:
+        nonlocal commands_committed_before_cancel, finalized_visible_to_cancel_writer
+        cancellation_started.set()
+        async with sessions() as session:
+            await SqliteEventStore(session).append(
+                [
+                    SignalEnqueued(
+                        run_id=run_id,
+                        signal_type="cancel",
+                        payload={"source": "controlled-commit-race"},
+                    )
+                ]
+            )
+            finalized_visible_to_cancel_writer = any(
+                event.event_type == "runner_execution_finalized"
+                and event.payload.get("execution_id") == lease.execution_id
+                for event in await GraphEventStore(session).read_run(run_id)
+            )
+            await session.commit()
+        commands_committed_before_cancel = tuple(committed_commands)
+        cancellation_committed.set()
+
+    async def observe_commit(
+        phase: str,
+        observed_run_id: str,
+        command_type: str,
+        _events: tuple[Any, ...],
+    ) -> None:
+        nonlocal signal_task
+        if phase == "after_commit" and observed_run_id == run_id:
+            committed_commands.append(command_type)
+            if command_type == race_command and signal_task is not None:
+                await signal_task
+        if (
+            phase == "before_commit"
+            and observed_run_id == run_id
+            and command_type == race_command
+            and signal_task is None
+        ):
+            signal_task = asyncio.create_task(enqueue_cancel())
+            await cancellation_started.wait()
+            # Give the other connection a turn to contend for SQLite's writer
+            # lock while this canonical command is still inside its transaction.
+            await asyncio.sleep(0)
+
+    controller = GraphController(
+        sessions,
+        clock,
+        SequentialIdGenerator(),
+        auto_dispatch=False,
+        command_commit_observer=observe_commit,
+    )
+    try:
+        seeded = await controller.handle_command(
+            run_id,
+            0,
+            "seed_compiled_events",
+            {"events": _decision_seed(run_id)},
+        )
+        accepted = await controller.handle_command(run_id, seeded.projection_position, "accept_run")
+        started = await controller.handle_command(run_id, accepted.projection_position, "start")
+        scheduled = await controller.handle_command(
+            run_id,
+            started.projection_position,
+            "schedule_tick",
+            {"base_snapshot_id": "cancel-race-base", "max_grants": 1},
+        )
+        dispatch_item = next(
+            item for item in scheduled.outbox_items if item.kind == "agent_dispatch"
+        )
+        lease = next(
+            lease
+            for lease in leases_view(await controller.read_projection(run_id)).values()
+            if lease.node_id == "planner-plan"
+        )
+        assert lease.execution_id is not None
+        artifacts = FilesystemArtifactStore(tmp_path / "cancel-race-artifacts")
+        if race_command == "stage_runner_submission":
+            runner: _DecisionRunner = _WaitForCancellationDecisionRunner(
+                controller,
+                sessions,
+                artifacts,
+                lease.execution_id,
+                cancellation_committed=cancellation_committed,
+            )
+        else:
+            runner = _DecisionRunner(controller, sessions, artifacts, lease.execution_id)
+
+        def build_runner(
+            _runner_type: AgentRunnerType,
+            _runner_config: dict[str, Any],
+            *,
+            run_id: str,
+            phase: str,
+        ) -> _DecisionRunner:
+            del run_id, phase
+            return runner
+
+        executor = GraphDispatchExecutor(
+            sessions,
+            controller,
+            StaticGraphAgentFactory(AgentRunnerType.CODEX_SERVER, runner_builder=build_runner),
+            worktree_path=worktree,
+            artifact_store=artifacts,
+            utcnow=clock.now,
+        )
+        await executor.dispatch(dispatch_item)
+        await executor.wait_for_all(timeout_seconds=10)
+        assert signal_task is not None
+        await signal_task
+
+        attempt = execution_attempts_view(await controller.read_projection(run_id))[
+            lease.execution_id
+        ]
+        async with sessions() as session:
+            graph_events = await GraphEventStore(session).read_run(run_id)
+            cancel_rows = list(
+                await session.scalars(
+                    select(EventV2Model).where(
+                        EventV2Model.aggregate_id == run_id,
+                        EventV2Model.event_type == "signal_enqueued",
+                    )
+                )
+            )
+        next(
+            event
+            for event in graph_events
+            if event.event_type == "runner_submission_staged"
+            and event.payload.get("execution_id") == lease.execution_id
+        )
+        assert len(cancel_rows) == 1
+        next(
+            event
+            for event in graph_events
+            if event.event_type == "runner_completion_witnessed"
+            and event.payload.get("execution_id") == lease.execution_id
+        )
+        next(
+            event
+            for event in graph_events
+            if event.event_type == "runner_execution_finalized"
+            and event.payload.get("execution_id") == lease.execution_id
+        )
+        assert attempt.state == "finalized"
+        assert attempt.close_request_id == runner._close_request_id
+        assert runner.terminal_close_calls == 1
+        assert commands_committed_before_cancel is not None
+        if race_command == "stage_runner_submission":
+            assert "stage_runner_submission" in commands_committed_before_cancel
+            assert "witness_runner_completion" not in commands_committed_before_cancel
+            assert "finalize_runner_execution" not in commands_committed_before_cancel
+            assert (
+                committed_commands.index("stage_runner_submission")
+                < committed_commands.index("witness_runner_completion")
+                < committed_commands.index("finalize_runner_execution")
+            )
+        else:
+            # The SQL writer sees the finalized event even if the controller's
+            # post-commit observer runs after this other connection commits.
+            assert finalized_visible_to_cancel_writer
+    finally:
+        if signal_task is not None and not signal_task.done():
+            signal_task.cancel()
+            await asyncio.gather(signal_task, return_exceptions=True)
         await engine.dispose()
 
 
 @pytest.mark.asyncio
 async def test_decision_v1_replays_after_commit_without_duplicate_effects(tmp_path: Path) -> None:
+    """A committed finalization survives loss of the caller acknowledgement."""
     await _exercise_decision_v1_crash_matrix(tmp_path, "after_commit_pre_ack")
+
+
+@pytest.mark.asyncio
+async def test_decision_v1_crash_before_stage_commit_recovers_without_authored_outputs(
+    tmp_path: Path,
+) -> None:
+    await _exercise_decision_v1_crash_matrix(tmp_path, "pre_stage")
+
+
+@pytest.mark.asyncio
+async def test_decision_v1_crash_after_stage_commit_preserves_receipt_without_witness(
+    tmp_path: Path,
+) -> None:
+    await _exercise_decision_v1_crash_matrix(tmp_path, "after_staging_pre_witness")
+
+
+@pytest.mark.asyncio
+async def test_fresh_sql_restart_after_close_delivery_before_terminal_observation_recovers(
+    tmp_path: Path,
+) -> None:
+    """Stop delivery is not completion evidence when the runner dies before observation."""
+    await _exercise_decision_v1_crash_matrix(
+        tmp_path,
+        "after_staging_pre_witness",
+        crash_after_close_delivery=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_cancel_signal_commit_is_serialized_with_stage_commit(tmp_path: Path) -> None:
+    """A cancel writer racing stage commit receives one durable SQL order."""
+    await _exercise_cancellation_commit_race(tmp_path, race_command="stage_runner_submission")
+
+
+@pytest.mark.asyncio
+async def test_cancel_signal_commit_is_serialized_with_finalization_commit(tmp_path: Path) -> None:
+    """A cancel writer racing finalization receives one durable SQL order."""
+    await _exercise_cancellation_commit_race(tmp_path, race_command="finalize_runner_execution")
+
+
+@pytest.mark.asyncio
+async def test_decision_v1_crash_after_witness_replays_finalization_once(tmp_path: Path) -> None:
+    await _exercise_decision_v1_crash_matrix(tmp_path, "after_witness_pre_finalization")
+
+
+@pytest.mark.asyncio
+async def test_decision_v1_lost_checkpoint_rebuilds_stage_and_close_authority(
+    tmp_path: Path,
+) -> None:
+    await _exercise_decision_v1_crash_matrix(
+        tmp_path,
+        "after_staging_pre_witness",
+        lose_projection_checkpoint=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_concurrent_rejection_commands_cannot_exceed_attempt_allowance(
+    tmp_path: Path,
+) -> None:
+    """Three concurrent canonical writes yield exactly two rejection facts."""
+    worktree = tmp_path / "worktree"
+    _init_repo(worktree)
+    engine = create_engine(tmp_path / "concurrent-rejection-limit.db")
+    await init_db(engine)
+    sessions = create_session_factory(engine)
+    controller = GraphController(
+        sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
+    )
+    run_id = "concurrent-rejection-limit"
+    try:
+        seeded = await controller.handle_command(
+            run_id,
+            0,
+            "seed_compiled_events",
+            {"events": _decision_seed(run_id)},
+        )
+        accepted = await controller.handle_command(run_id, seeded.projection_position, "accept_run")
+        started = await controller.handle_command(run_id, accepted.projection_position, "start")
+        scheduled = await controller.handle_command(
+            run_id,
+            started.projection_position,
+            "schedule_tick",
+            {"base_snapshot_id": "concurrent-rejection-base", "max_grants": 1},
+        )
+        dispatch_item = next(
+            item for item in scheduled.outbox_items if item.kind == "agent_dispatch"
+        )
+        projection = await controller.read_projection(run_id)
+        lease = next(
+            lease for lease in leases_view(projection).values() if lease.node_id == "planner-plan"
+        )
+        assert lease.execution_id is not None
+        artifacts = FilesystemArtifactStore(tmp_path / "concurrent-rejection-artifacts")
+        runner = _ConcurrentRejectionCommandRunner(
+            controller, sessions, artifacts, lease.execution_id
+        )
+        executor = GraphDispatchExecutor(
+            sessions,
+            controller,
+            StaticGraphAgentFactory(
+                AgentRunnerType.CODEX_SERVER,
+                runner_builder=lambda *_args, **_kwargs: runner,
+            ),
+            worktree_path=worktree,
+            artifact_store=artifacts,
+        )
+
+        await executor.dispatch(dispatch_item)
+        await executor.wait_for_all(timeout_seconds=10)
+
+        restarted = GraphController(
+            sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
+        )
+        attempt = execution_attempts_view(await restarted.read_projection(run_id))[
+            lease.execution_id
+        ]
+        assert runner.accepted_delivery_count == 2
+        assert runner.rejected_delivery_count == 1
+        assert len(attempt.decision_answer_rejections) == 2
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.asyncio

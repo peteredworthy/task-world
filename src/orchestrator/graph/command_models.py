@@ -6,6 +6,7 @@ import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Annotated, Any, Literal, cast
 
 from pydantic import (
@@ -70,12 +71,33 @@ class GraphCommandContext(BaseModel):
     run_id: CommandIdentifier
     current_graph_position: int = Field(ge=-1)
     actor: Actor | None = None
+    # The controller derives this from the durable signal queue while holding
+    # the graph write transaction. It prevents a schedule/baseline command
+    # planned before a PAUSE/CANCEL enqueue from crossing that intent.
+    lifecycle_stop_pending: bool = False
+    # Graph outbox rows represent required effects, not telemetry. The
+    # controller derives this immediately before planning and rechecks under
+    # its write transaction before accepting terminal completion.
+    required_effects_pending: bool = False
 
 
 class PatchCommandContext(GraphCommandContext):
     proposed_by_node_id: CommandIdentifier
     actor_role: str
     reliable_plan_rejection_count: int = Field(default=0, ge=0)
+    # Present only for a managed runner callback. These values are installed by
+    # the dispatcher from its immutable per-execution binding; patch arguments
+    # never choose their own execution, lease, or generation.
+    execution_id: CommandIdentifier | None = None
+    lease_id: CommandIdentifier | None = None
+    lease_generation: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def managed_execution_binding_is_complete(self) -> PatchCommandContext:
+        binding = (self.execution_id, self.lease_id, self.lease_generation)
+        if any(value is not None for value in binding) and any(value is None for value in binding):
+            raise ValueError("managed patch execution binding must be complete")
+        return self
 
 
 @dataclass(frozen=True)
@@ -220,6 +242,7 @@ class RecordRunnerBaselineCommand(StrictCommandPayload):
     baseline_snapshot_ref: CommandIdentifier
     baseline_commit_sha: CommandIdentifier
     baseline_tree_sha: CommandIdentifier
+    execution_budget_seconds: int = Field(default=7200, ge=1, le=86400)
     entries: list[RunnerBoundaryEntry]
     boundary_hash: CommandIdentifier
     cache_authority_hash: CommandIdentifier | None = None
@@ -271,6 +294,14 @@ class RecordRunnerBaselineCommand(StrictCommandPayload):
         validate_snapshot_ref(self.baseline_snapshot_ref, self.baseline_snapshot_id)
         validate_git_oid(self.baseline_commit_sha)
         return self
+
+
+class RecordExecutionBudgetExhaustionCommand(StrictCommandPayload):
+    execution_id: CommandIdentifier
+    node_id: CommandIdentifier
+    lease_id: CommandIdentifier
+    lease_generation: int = Field(ge=0)
+    deadline_at: datetime
 
 
 class RecordDecisionAnswerRejectionCommand(StrictCommandPayload):
@@ -517,6 +548,7 @@ class WitnessRunnerCompletionCommand(FinalizeRunnerExecutionCommand):
     staged_tree_sha: CommandIdentifier
     staged_boundary_hash: CommandIdentifier
     runner_return_kind: Literal["successful_return", "terminal_answer_completed"]
+    close_request_id: CommandIdentifier | None = None
 
     @field_validator("staged_payload_hash", "staged_boundary_hash")
     @classmethod
@@ -1002,6 +1034,7 @@ __all__ = [
     "RecordCleanupAppliedCommand",
     "RecordManagedSnapshotCleanupAppliedCommand",
     "RecordRunnerBaselineCommand",
+    "RecordExecutionBudgetExhaustionCommand",
     "RecordDecisionAnswerRejectionCommand",
     "RecordDecisionCommand",
     "RecordGatekeeperVerdictsCommand",

@@ -67,6 +67,9 @@ from orchestrator.runners import (
     SubmissionAcknowledgement,
     SubmissionInvocation,
     SubmissionRejectedError,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
     AgentMetadataCallback,
     ChecklistUpdateCallback,
     EscalationCallback,
@@ -137,12 +140,8 @@ async def _exercise_runtime_check_verifier(
     await init_db(engine)
     sessions = create_session_factory(engine)
     ids = SequentialIdGenerator()
-    controller = GraphController(
-        sessions,
-        FakeClock(),
-        ids,
-        auto_dispatch=False,
-    )
+    clock = FakeClock()
+    controller = GraphController(sessions, clock, ids, auto_dispatch=False)
     run_id = "runtime-check-verifier"
     seed_events = [
         event.model_copy(
@@ -207,6 +206,7 @@ async def _exercise_runtime_check_verifier(
         ),
         worktree_path=worktree,
         artifact_store=artifacts,
+        utcnow=clock.now,
     )
     await worker_executor.dispatch(worker_item)
     await worker_executor.wait_for_all(timeout_seconds=10)
@@ -305,13 +305,14 @@ async def _exercise_runtime_check_verifier(
         ),
         worktree_path=worktree,
         artifact_store=artifacts,
+        utcnow=clock.now,
     )
     await check_executor.dispatch(check_item)
     await check_executor.wait_for_all(timeout_seconds=10)
 
     restarted = GraphController(
         sessions,
-        FakeClock(),
+        clock,
         ids,
         auto_dispatch=False,
     )
@@ -368,6 +369,7 @@ async def _exercise_runtime_check_verifier(
         graph_mcp_registry=registry,
         worktree_path=worktree,
         artifact_store=artifacts,
+        utcnow=clock.now,
     )
     await verifier_executor.dispatch(verifier_item)
     await verifier_executor.wait_for_all(timeout_seconds=10)
@@ -1967,6 +1969,7 @@ class _DecisionRunner:
         self.duplicate_acknowledgement: SubmissionAcknowledgement | None = None
         self.conflict_rejected = False
         self.terminal_close_calls = 0
+        self._close_request_id: str | None = None
         self.execution_context: ExecutionContext | None = None
         self.graph_mcp_was_registered = False
         self.submission_rejected = False
@@ -2185,7 +2188,34 @@ class _DecisionRunner:
             )
         return ExecutionResult(
             success=True,
-            completion_cause="terminal_answer_completed",
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=30,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        if self._close_request_id is None:
+            self._close_request_id = request.close_request_id
+            self.terminal_close_calls += 1
+        elif self._close_request_id != request.close_request_id:
+            raise ValueError("test runner received conflicting close request identity")
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id="decision-test-session",
+            disposition="stop_sent",
         )
 
     async def request_terminal_answer_completion(self) -> None:
@@ -2207,6 +2237,17 @@ class _PlanVerifierRunner:
         self._grade = grade
         self._mutate_path_after_submit = mutate_path_after_submit
         self.terminal_close_calls = 0
+        self._active_execution_id: str | None = None
+        self._close_request_id: str | None = None
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
 
     @property
     def info(self) -> AgentRunnerInfo:
@@ -2227,6 +2268,7 @@ class _PlanVerifierRunner:
     ) -> ExecutionResult:
         del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
         self.execution_context = context
+        self._active_execution_id = context.execution_id
         aliases = list(dict.fromkeys(re.findall(r'"alias"\s*:\s*"(o[1-9][0-9]*)"', context.prompt)))
         assert aliases
         typed_submit = cast(
@@ -2268,7 +2310,33 @@ class _PlanVerifierRunner:
             (Path(context.working_dir) / self._mutate_path_after_submit.name).write_text(
                 "post-answer authoritative mutation\n", encoding="utf-8"
             )
-        return ExecutionResult(success=True, completion_cause="terminal_answer_completed")
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        if request.execution_id != self._active_execution_id:
+            raise ValueError("close request does not match this verifier execution")
+        if (
+            self._close_request_id is not None
+            and self._close_request_id != request.close_request_id
+        ):
+            raise ValueError("conflicting verifier close request")
+        if self._close_request_id is None:
+            self.terminal_close_calls += 1
+        self._close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"verifier:{request.execution_id}",
+            disposition="stop_sent",
+        )
 
     async def request_terminal_answer_completion(self) -> None:
         self.terminal_close_calls += 1
@@ -2279,6 +2347,19 @@ class _PlanVerifierRunner:
 
 class _LegacyWorkerRunner:
     """Produce a real captured candidate through the established worker boundary."""
+
+    def __init__(self) -> None:
+        self._active_execution_id: str | None = None
+        self._close_request_id: str | None = None
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
 
     @property
     def info(self) -> AgentRunnerInfo:
@@ -2297,10 +2378,35 @@ class _LegacyWorkerRunner:
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
-        del context, on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
+        del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
+        self._active_execution_id = context.execution_id
         acknowledgement = await on_submit()
         assert acknowledgement.disposition == "durably_staged"
-        return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request_id is not None else None
+            ),
+            completion_close_request_id=self._close_request_id,
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        if request.execution_id != self._active_execution_id:
+            raise ValueError("close request does not match this worker execution")
+        if (
+            self._close_request_id is not None
+            and self._close_request_id != request.close_request_id
+        ):
+            raise ValueError("conflicting worker close request")
+        self._close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"worker:{request.execution_id}",
+            disposition="stop_sent",
+        )
 
     async def cancel(self) -> None:
         return None
@@ -2332,10 +2438,21 @@ class _WorkResultRunner:
         self._authority_change = authority_change
         self._revise_after_answer = revise_after_answer
         self._codex: CodexServerAgent | None = None
+        self._active_execution_id: str | None = None
+        self._close_request_id: str | None = None
         self.submission_rejected = False
         self.terminal_close_calls = 0
         self.execute_calls = 0
         self.execution_context: ExecutionContext | None = None
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
 
     @property
     def info(self) -> AgentRunnerInfo:
@@ -2356,6 +2473,7 @@ class _WorkResultRunner:
     ) -> ExecutionResult:
         self.execute_calls += 1
         self.execution_context = context
+        self._active_execution_id = context.execution_id
         if self._answer_factory is not None:
             self._answer = self._answer_factory(context)
         decision = cast(dict[str, Any], self._answer.get("decision", self._answer))
@@ -2420,12 +2538,40 @@ class _WorkResultRunner:
                     return ExecutionResult(success=True)
                 assert not self._expect_rejection
                 assert acknowledgement.disposition == "durably_staged"
-            result = ExecutionResult(success=True, completion_cause="terminal_answer_completed")
+            result = ExecutionResult(
+                success=True,
+                completion_cause=(
+                    "terminal_answer_completed" if self._close_request_id is not None else None
+                ),
+                completion_close_request_id=self._close_request_id,
+            )
         if self._authority_change is not None and self._revise_after_answer:
             await self._authority_change(context)
         if self._mutate_after_answer:
             source_path.write_text("post-answer mutation\n", encoding="utf-8")
         return result
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        if request.execution_id != self._active_execution_id:
+            raise ValueError("close request does not match this work-result execution")
+        if (
+            self._close_request_id is not None
+            and self._close_request_id != request.close_request_id
+        ):
+            raise ValueError("conflicting work-result close request")
+        if self._close_request_id is None:
+            self.terminal_close_calls += 1
+        self._close_request_id = request.close_request_id
+        if self._codex is not None:
+            return await self._codex.request_execution_close(request)
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"work-result:{request.execution_id}",
+            disposition="stop_sent",
+        )
 
     async def request_terminal_answer_completion(self) -> None:
         self.terminal_close_calls += 1

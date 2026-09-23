@@ -7,6 +7,7 @@ becoming reachable projected state.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal, cast
 
 from pydantic import (
@@ -241,6 +242,7 @@ class NodeSchedulingProjection(ProjectionModel):
     retry_not_before: StrictStr | None = None
     recovery_blocker_record_id: StrictStr | None = None
     runtime_retry_count: StrictInt = 0
+    runtime_orphan_recovery_count: StrictInt = 0
 
 
 class NodeProjection(ProjectionModel):
@@ -724,6 +726,10 @@ class ExecutionAttemptValue(ProjectionModel):
     node_id: StrictStr
     lease_id: StrictStr
     lease_generation: StrictInt
+    execution_started_at: datetime | None = None
+    execution_deadline_at: datetime | None = None
+    execution_budget_seconds: StrictInt | None = None
+    execution_budget_exhausted_at: datetime | None = None
     lease_base_snapshot_id: StrictStr | None = None
     baseline_snapshot_id: StrictStr | None = None
     baseline_snapshot_ref: StrictStr | None = None
@@ -771,6 +777,11 @@ class ExecutionAttemptValue(ProjectionModel):
         ]
         | None
     ) = None
+    staged_at: datetime | None = None
+    staged_watchdog_deadline_at: datetime | None = None
+    close_request_id: StrictStr | None = None
+    close_deadline_at: datetime | None = None
+    close_timeout_seconds: StrictInt | None = None
     runner_return_kind: Literal["successful_return", "terminal_answer_completed"] | None = None
     recovery_id: StrictStr | None = None
     recovery_reason: StrictStr | None = None
@@ -831,6 +842,28 @@ class ExecutionAttemptValue(ProjectionModel):
     @classmethod
     def freeze_attempt_sequences(cls, value: object) -> tuple[object, ...]:
         return _freeze_sequence(value, "execution attempt values must be sequences")
+
+    @field_validator(
+        "execution_started_at",
+        "execution_deadline_at",
+        "execution_budget_exhausted_at",
+        "staged_at",
+        "staged_watchdog_deadline_at",
+        "close_deadline_at",
+        mode="before",
+    )
+    @classmethod
+    def decode_checkpoint_datetimes(cls, value: object, info: ValidationInfo) -> object:
+        if (
+            isinstance(value, str)
+            and info.context is not None
+            and info.context.get("canonical_checkpoint") is True
+        ):
+            try:
+                return datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ValueError("checkpoint datetime is invalid") from exc
+        return value
 
     @field_validator("payload", "validation_witness", mode="before")
     @classmethod

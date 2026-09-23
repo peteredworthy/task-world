@@ -3338,6 +3338,8 @@ class GraphEventStore:
     async def load_projection_with_tail(
         self,
         run_id: str,
+        *,
+        persist_checkpoint: bool = True,
     ) -> tuple[GraphProjection, list[EventEnvelope], int]:
         """Load the latest valid snapshot and fold only events after it.
 
@@ -3351,7 +3353,7 @@ class GraphEventStore:
             events = await self._read_runtime_event_window(run_id, from_position=0)
             projection = _projection_from_events(events)
             position = _events_position(events)
-            if position > 0:
+            if position > 0 and persist_checkpoint:
                 await self.persist_projection_snapshot(run_id, projection, position)
                 await self._session.commit()
             return projection, events, position
@@ -3363,7 +3365,7 @@ class GraphEventStore:
                 projection, _projection_event(event), enforce_relationships=True
             )
         position = max(checkpoint.position, _events_position(tail))
-        if position != checkpoint.position:
+        if position != checkpoint.position and persist_checkpoint:
             await self.persist_projection_snapshot(run_id, projection, position)
             await self._session.commit()
         return projection, tail, position

@@ -1139,7 +1139,10 @@ class RecordingExecutor(GraphDispatchExecutor):
         self,
         context: GraphDispatchContext,
         patch_payload: dict[str, Any],
+        *,
+        managed: bool = True,
     ) -> str:
+        del managed
         self.graph_patches.append((context, patch_payload))
         return self.graph_patch_feedback
 
@@ -1406,8 +1409,8 @@ async def test_graph_mcp_route_mounted_during_execute_and_unmounted_after() -> N
 
     await executor._run_agent(context, agent)
 
-    assert executor.submitted == [context]
     assert executor.failures == []
+    assert executor.submitted == [context]
     assert len(captured_tokens) == 1
     assert registry.get(captured_tokens[0]) is None, "route must be unmounted after execute()"
 
@@ -1435,10 +1438,9 @@ async def test_per_execution_sessions_isolate_flags_mcp_routes_and_acknowledgeme
     await executor._run_agent(second_context, second)
 
     assert executor.submitted == [first_context, second_context]
-    assert executor.failures == [
-        "planner nodes must call submit_graph_patch before submit; "
-        "submit an accepted graph patch first"
-    ]
+    assert len(executor.failures) == 1
+    assert "submission_format_rejected" in executor.failures[0]
+    assert "planner nodes must call submit_graph_patch before submit" in executor.failures[0]
     assert [ack.execution_id for ack in [*first.acknowledgements, *second.acknowledgements]] == [
         "exec-1",
         "exec-second",
@@ -1841,10 +1843,12 @@ async def test_nonfinal_reliable_plan_horizon_requires_successor_before_submit()
     await executor._run_agent(context, PatchThenSubmitAgent([]))
 
     assert executor.submitted == []
-    assert executor.failures == [
-        "nonfinal reliable-plan horizon must create an accepted successor planner, "
-        "pass-gated by this batch verifier, before submit"
-    ]
+    assert len(executor.failures) == 1
+    assert "submission_format_rejected" in executor.failures[0]
+    assert (
+        "nonfinal reliable-plan horizon must create an accepted successor planner"
+        in (executor.failures[0])
+    )
 
 
 @pytest.mark.asyncio
@@ -1884,10 +1888,9 @@ async def test_final_reliable_plan_horizon_requires_finalization_before_submit()
     await executor._run_agent(context, PatchThenSubmitAgent([]))
 
     assert executor.submitted == []
-    assert executor.failures == [
-        "final reliable-plan horizon must atomically create the batch, dynamic acceptance "
-        "check, final audit, and final gate before submit"
-    ]
+    assert len(executor.failures) == 1
+    assert "submission_format_rejected" in executor.failures[0]
+    assert "final reliable-plan horizon must atomically create the batch" in executor.failures[0]
 
 
 @pytest.mark.asyncio
@@ -1929,10 +1932,9 @@ async def test_planner_rejected_graph_patch_does_not_allow_submit() -> None:
         )
     ]
     assert executor.submitted == []
-    assert executor.failures == [
-        "planner nodes must have an accepted submit_graph_patch before submit; "
-        "use patch rejection feedback to submit a corrected patch"
-    ]
+    assert len(executor.failures) == 1
+    assert "submission_format_rejected" in executor.failures[0]
+    assert "planner nodes must have an accepted submit_graph_patch" in executor.failures[0]
 
 
 @pytest.mark.asyncio
@@ -4371,10 +4373,9 @@ async def test_generic_planner_submit_without_patch_is_rejected() -> None:
 
     assert executor.submitted == []
     assert executor.graph_patches == []
-    assert executor.failures == [
-        "planner nodes must call submit_graph_patch before submit; "
-        "submit an accepted graph patch first"
-    ]
+    assert len(executor.failures) == 1
+    assert "submission_format_rejected" in executor.failures[0]
+    assert "planner nodes must call submit_graph_patch before submit" in executor.failures[0]
 
 
 @pytest.mark.asyncio
@@ -4387,10 +4388,9 @@ async def test_gap_planner_submit_without_patch_is_rejected() -> None:
 
     assert executor.submitted == []
     assert executor.graph_patches == []
-    assert executor.failures == [
-        "planner nodes must call submit_graph_patch before submit; "
-        "submit an accepted graph patch first"
-    ]
+    assert len(executor.failures) == 1
+    assert "submission_format_rejected" in executor.failures[0]
+    assert "planner nodes must call submit_graph_patch before submit" in executor.failures[0]
 
 
 @pytest.mark.asyncio
@@ -4480,6 +4480,7 @@ async def test_handle_command_retry_stale_retries_locked_operational_error_then_
         cast(Any, object()),
         worktree_path="/tmp/worktree",
         artifact_store=FilesystemArtifactStore(Path("/tmp/test-graph-artifacts")),
+        utcnow=FakeClock().now,
     )
 
     result = await executor._handle_command_retry_stale(
@@ -4504,6 +4505,7 @@ async def test_handle_command_retry_stale_reraises_non_locked_operational_error_
         cast(Any, object()),
         worktree_path="/tmp/worktree",
         artifact_store=FilesystemArtifactStore(Path("/tmp/test-graph-artifacts")),
+        utcnow=FakeClock().now,
     )
 
     with pytest.raises(OperationalError):

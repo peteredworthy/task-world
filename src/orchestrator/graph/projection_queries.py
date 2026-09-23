@@ -4,7 +4,8 @@ Each query owns the physical projection access and returns values that cannot
 mutate projection containers.
 """
 
-from typing import Any, Literal, TypedDict, cast
+from datetime import datetime, timedelta
+from typing import Any, Literal, Mapping, TypedDict, cast
 
 from pydantic import BaseModel, ConfigDict
 
@@ -641,6 +642,70 @@ def runtime_retry_counts_view(projection: GraphProjection) -> dict[str, int]:
         for node_id, node in projection.nodes.items()
         if node.scheduling.runtime_retry_count > 0
     }
+
+
+def runtime_retry_is_allowed(current_retry_count: int, retry_limit: int) -> bool:
+    """Return whether another runtime recovery retry fits its graph-owned budget."""
+    if current_retry_count < 0:
+        raise ValueError("current_retry_count must be non-negative")
+    if retry_limit < 1:
+        raise ValueError("retry_limit must be positive")
+    return current_retry_count < retry_limit
+
+
+def attempt_supervision_deadline(
+    attempt: ExecutionAttemptValue,
+    *,
+    staged_watchdog_fallback_seconds: float | None = None,
+) -> datetime | None:
+    """Return the canonical deadline that can trigger supervision recovery."""
+    if attempt.state == "baseline_captured":
+        return attempt.execution_deadline_at
+    if attempt.state == "submission_staged":
+        if attempt.staged_watchdog_deadline_at is not None:
+            return attempt.staged_watchdog_deadline_at
+        if attempt.staged_at is not None and staged_watchdog_fallback_seconds is not None:
+            return attempt.staged_at + timedelta(seconds=staged_watchdog_fallback_seconds)
+    return None
+
+
+def attempt_supervision_deadline_expired(
+    attempt: ExecutionAttemptValue,
+    now: datetime,
+    *,
+    staged_watchdog_fallback_seconds: float | None = None,
+) -> bool:
+    """Pure deadline eligibility for pre-submit budget or staged watchdog recovery."""
+    deadline = attempt_supervision_deadline(
+        attempt,
+        staged_watchdog_fallback_seconds=staged_watchdog_fallback_seconds,
+    )
+    return deadline is not None and _deadline_has_expired(deadline, now)
+
+
+def _deadline_has_expired(deadline: datetime, now: datetime) -> bool:
+    if deadline.tzinfo is None and now.tzinfo is not None:
+        deadline = deadline.replace(tzinfo=now.tzinfo)
+    elif deadline.tzinfo is not None and now.tzinfo is None:
+        now = now.replace(tzinfo=deadline.tzinfo)
+    return now >= deadline
+
+
+def earliest_overdue_execution_id(
+    deadlines: Mapping[str, datetime],
+    now: datetime,
+) -> str | None:
+    """Select the execution with the earliest expired canonical deadline."""
+    overdue = {
+        execution_id: deadline
+        for execution_id, deadline in deadlines.items()
+        if _deadline_has_expired(deadline, now)
+    }
+    return min(
+        overdue,
+        key=lambda execution_id: (overdue[execution_id], execution_id),
+        default=None,
+    )
 
 
 def node_max_attempts_view(projection: GraphProjection) -> dict[str, int]:

@@ -39,6 +39,7 @@ from orchestrator.graph.command_models import (
     submit_patch_operation_fingerprint,
     submit_patch_operation_key,
     RecordRunnerBaselineCommand,
+    RecordExecutionBudgetExhaustionCommand,
     StageRunnerSubmissionCommand,
     WitnessRunnerCompletionCommand,
     FinalizeRunnerExecutionCommand,
@@ -63,11 +64,14 @@ from orchestrator.graph.commands.final_gate_policy import (
     authoritative_batch_verification_report_ids,
 )
 from orchestrator.graph.commands.boundary import (
+    ExecutionAdmissionResult,
+    execution_admission,
     handle_complete_runner_recovery,
     handle_complete_validation_environment_blockage_resolution,
     handle_finalize_runner_execution,
     handle_record_decision_answer_rejection,
     handle_record_runner_baseline,
+    handle_record_execution_budget_exhaustion,
     handle_record_managed_snapshot_cleanup_applied,
     handle_request_runner_recovery,
     handle_resolve_validation_environment_blockage,
@@ -106,7 +110,7 @@ from orchestrator.graph.event_emission import (
     event_factory,
     serialize_event_payload,
 )
-from orchestrator.graph.models import EventEnvelope
+from orchestrator.graph.models import Actor, ActorKind, EventEnvelope
 from orchestrator.graph.projection_models import GraphProjection
 
 
@@ -125,6 +129,10 @@ COMMAND_SPECS: dict[str, CommandSpec] = {
     "submit_callback": CommandSpec(SubmitCallbackCommand, handle_submit_callback),
     "record_runner_baseline": CommandSpec(
         RecordRunnerBaselineCommand, handle_record_runner_baseline
+    ),
+    "record_execution_budget_exhaustion": CommandSpec(
+        RecordExecutionBudgetExhaustionCommand,
+        handle_record_execution_budget_exhaustion,
     ),
     "record_decision_answer_rejection": CommandSpec(
         RecordDecisionAnswerRejectionCommand, handle_record_decision_answer_rejection
@@ -257,6 +265,31 @@ def apply_command(
             if isinstance(raw_patch_id, str):
                 rejection_payload["patch_id"] = raw_patch_id
         return [make_event("command_rejected", rejection_payload)]
+    if (
+        command_type == "submit_patch"
+        and isinstance(context, PatchCommandContext)
+        and context.execution_id is not None
+        and context.lease_id is not None
+        and context.lease_generation is not None
+    ):
+        admission = execution_admission(
+            projection,
+            actor=Actor(kind=ActorKind.AGENT, node_id=context.proposed_by_node_id),
+            operation="graph_patch",
+            execution_id=context.execution_id,
+            node_id=context.proposed_by_node_id,
+            lease_id=context.lease_id,
+            lease_generation=context.lease_generation,
+            now=clock.now(),
+        )
+        if admission.outcome == "rejected":
+            return [
+                command_rejected(
+                    make_event,
+                    command_type,
+                    admission.reason or "execution does not permit graph patch",
+                )
+            ]
     return spec.handler(invocation, validated)
 
 
@@ -266,6 +299,8 @@ __all__ = [
     "EventEnvelope",
     "GraphProjection",
     "IdGenerator",
+    "ExecutionAdmissionResult",
+    "execution_admission",
     "RUN_LIFECYCLE_TRANSITIONS",
     "TERMINAL_RUN_STATES",
     "NONTERMINAL_RUN_STATES",

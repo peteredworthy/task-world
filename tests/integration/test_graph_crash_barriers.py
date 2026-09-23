@@ -31,10 +31,10 @@ from orchestrator.graph_runtime import (
 from orchestrator.graph import compile_routine, execution_attempts_view, leases_view
 from tests.integration.test_graph_runner_e2e import (
     AgentFactory,
+    ClosingSubmitAgent,
     FixedClock,
     GradingAgent,
     SequentialIds,
-    SubmitAgent,
     _init_repo,
     _read_events,
     _seed_active_run,
@@ -75,7 +75,7 @@ async def _exercise_dispatch_barrier_boundary(tmp_path: Path, point: CrashBarrie
         executor = GraphDispatchExecutor(
             session_factory,
             controller,
-            AgentFactory({"worker": SubmitAgent(), "verifier": GradingAgent("A")}),
+            AgentFactory({"worker": ClosingSubmitAgent(), "verifier": GradingAgent("A")}),
             worktree_path=repo,
             artifact_store=FilesystemArtifactStore(tmp_path / f"artifacts-{point}"),
             crash_barrier=barrier,
@@ -179,7 +179,7 @@ from pathlib import Path
 from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.db import create_engine, create_session_factory
 from orchestrator.graph_runtime import GraphController, GraphDispatchExecutor, OutboxDispatcher, crash_barrier_from_environment
-from tests.integration.test_graph_runner_e2e import AgentFactory, FixedClock, GradingAgent, SequentialIds, SubmitAgent
+from tests.integration.test_graph_runner_e2e import AgentFactory, ClosingSubmitAgent, FixedClock, GradingAgent, SequentialIds
 async def main():
     engine = create_engine(Path(os.environ['DATABASE']))
     sessions = create_session_factory(engine)
@@ -194,7 +194,7 @@ async def main():
             if kwargs.get('point') == 'after_witness_pre_finalization':
                 assert observation is not None and observation.recovered_attempts, observation
             await barrier.wait_if_armed(**kwargs)
-    executor = GraphDispatchExecutor(sessions, controller, AgentFactory({'worker': SubmitAgent(), 'verifier': GradingAgent('A')}), worktree_path=Path(os.environ['REPO']), artifact_store=FilesystemArtifactStore(Path(os.environ['ARTIFACTS'])), crash_barrier=ObservedBarrier())
+    executor = GraphDispatchExecutor(sessions, controller, AgentFactory({'worker': ClosingSubmitAgent(), 'verifier': GradingAgent('A')}), worktree_path=Path(os.environ['REPO']), artifact_store=FilesystemArtifactStore(Path(os.environ['ARTIFACTS'])), crash_barrier=ObservedBarrier())
     dispatcher = OutboxDispatcher(sessions, executor, clock)
     await dispatcher.dispatch_pending(run_id=os.environ['RUN_ID'])
     await executor.wait_for_all()
@@ -246,7 +246,7 @@ asyncio.run(main())
         restarted_executor = GraphDispatchExecutor(
             sessions,
             restarted_controller,
-            AgentFactory({"worker": SubmitAgent(), "verifier": GradingAgent("A")}),
+            AgentFactory({"worker": ClosingSubmitAgent(), "verifier": GradingAgent("A")}),
             worktree_path=repo,
             artifact_store=FilesystemArtifactStore(artifacts),
             crash_barrier=FileCrashBarrier(config, state_dir=barrier_dir),

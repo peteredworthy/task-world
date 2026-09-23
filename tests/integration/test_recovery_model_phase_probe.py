@@ -348,7 +348,7 @@ async def test_planner_probe_uses_real_dispatch_schema_and_stops_before_downstre
 
     evidence = await probe.run_planner_probe(tmp_path, runner_builder=builder)
 
-    assert evidence.status == "passed"
+    assert evidence.status == "passed", evidence.observations
     assert evidence.observations["accepted_patch_id"] == "stage2-test-patch"
     assert evidence.observations["downstream_lease_count"] == 0
     assert evidence.observations["downstream_dispatch_count"] == 0

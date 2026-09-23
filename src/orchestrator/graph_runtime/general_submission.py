@@ -6,22 +6,30 @@ and finalization intentionally remain with dispatch.
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any, Protocol
+from datetime import datetime
+from typing import Any, Protocol, cast
 
 from orchestrator.artifacts import ArtifactStore
+from orchestrator.config import FailureDiagnostic
 from orchestrator.graph import (
+    BoundaryValidationError,
     GraphProjection,
+    MAX_CALLBACK_BYTES,
     boundary_manifest_hash,
     callback_payload_identity,
     canonical_callback_payload_bytes,
+    execution_attempts_view,
     non_gap_planner_completion_contract_satisfied,
     routine_snapshot_dynamic_feature_view,
 )
 from orchestrator.graph_runtime.decision_submission import (
+    DECISION_ANSWER_REJECTION_BUDGET,
     DecisionSubmissionOrchestrator,
     decision_answer_rejection_is_countable,
+    submission_delivery_id,
 )
 from orchestrator.graph_runtime.errors import (
     CompromisedFileStateError,
@@ -50,7 +58,9 @@ from orchestrator.runners import (
     SubmissionRejectedError,
     SubmissionRejectionCategory,
     SubmissionRejectionEvidence,
-    is_advisory_submission,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
 )
 
 
@@ -88,7 +98,6 @@ class GeneralSubmissionContext(Protocol):
 class SubmissionState(Protocol):
     grades: list[tuple[str, str, str | None]]
     submitted_callback: bool
-    terminal_typed_submission_accepted: bool
     submission_acknowledgement: SubmissionAcknowledgement | None
     first_submission_rejection_category: SubmissionRejectionCategory | None
     first_submission_rejection_detail: str | None
@@ -99,14 +108,11 @@ class SubmissionState(Protocol):
     graph_patch_accepted: bool
     graph_successor_accepted: bool
     graph_finalization_accepted: bool
+    close_delivery: RunnerExecutionCloseDelivery | None
 
     async def stop_runner_after_noncorrectable_rejection(
         self, acknowledgement: SubmissionAcknowledgement
     ) -> None: ...
-
-
-class TerminalSubmissionRunner(Protocol):
-    def request_terminal_answer_completion(self) -> Awaitable[object]: ...
 
 
 class GeneralSubmissionRuntime(Protocol):
@@ -120,8 +126,15 @@ class GeneralSubmissionRuntime(Protocol):
     async def read_submission_acknowledgement(
         self, context: GeneralSubmissionContext
     ) -> SubmissionAcknowledgement | None: ...
+    async def resolve_staged_callback_payload(
+        self, run_id: str, execution_id: str, *, worktree_lock_held: bool
+    ) -> dict[str, Any]: ...
     async def current_position(self, run_id: str) -> int: ...
     async def read_projection(self, run_id: str) -> GraphProjection: ...
+    def utcnow(self) -> datetime: ...
+    async def staged_close_request(
+        self, context: GeneralSubmissionContext
+    ) -> RunnerExecutionCloseRequest: ...
     async def run_worktree_boundary(
         self, operation: Callable[..., Any], *args: Any, **kwargs: Any
     ) -> Any: ...
@@ -212,17 +225,11 @@ class GeneralSubmissionOrchestrator:
         *,
         worktree_lock_held: bool | None = None,
     ) -> SubmissionAcknowledgement:
-        overridden, override = await self.runtime.submit_override(context, grades, output_records)
-        if overridden:
-            return override or _staged_ack(context)
         if worktree_lock_held is None:
             worktree_lock_held = context.execution_id in self.runtime.file_state_baselines
         if not worktree_lock_held:
             async with self.runtime.worktree_execution_lock:
                 return await self.submit(context, grades, output_records, worktree_lock_held=True)
-        existing = await self.runtime.read_submission_acknowledgement(context)
-        if existing is not None:
-            return existing
         submitted = (
             list(output_records)
             if output_records is not None
@@ -231,6 +238,9 @@ class GeneralSubmissionOrchestrator:
         contract_error = self.runtime.declared_output_contract_error(context, submitted)
         if contract_error is not None:
             raise ValueError(contract_error)
+        overridden, override = await self.runtime.submit_override(context, grades, output_records)
+        if overridden:
+            return override or _staged_ack(context)
         observed_position = await self.runtime.current_position(context.run_id)
         submitted = await self.runtime.run_worktree_boundary(
             self.runtime.controller_ready_semantic_records,
@@ -240,6 +250,30 @@ class GeneralSubmissionOrchestrator:
             lock_held=True,
             offload=False,
         )
+        existing = await self.runtime.read_submission_acknowledgement(context)
+        if existing is not None:
+            staged_payload = await self.runtime.resolve_staged_callback_payload(
+                context.run_id,
+                context.execution_id,
+                worktree_lock_held=True,
+            )
+            frozen_records = staged_payload.get("output_records")
+            if not isinstance(frozen_records, list):
+                raise ValueError("staged submission has no canonical output records")
+            frozen_record_items = cast(list[object], frozen_records)
+            if any(not isinstance(record, dict) for record in frozen_record_items):
+                raise ValueError("staged submission has no canonical output records")
+            typed_frozen_records = [cast(dict[str, Any], record) for record in frozen_record_items]
+            frozen_authored = [
+                record
+                for record in typed_frozen_records
+                if record.get("record_kind") != "file_state"
+            ]
+            if canonical_callback_payload_bytes(
+                {"output_records": frozen_authored}
+            ) != canonical_callback_payload_bytes({"output_records": submitted}):
+                raise ValueError("a different submission is already durably staged")
+            return existing
         boundary = await self.runtime.run_worktree_boundary(
             capture_file_state_boundary,
             worktree_path=context.worktree_path,
@@ -439,20 +473,30 @@ class ExecutionSubmissionCoordinator:
         *,
         managed: bool,
     ) -> SubmissionAcknowledgement:
-        decision_submission = _is_decision(context)
-        advisory_submission = is_advisory_submission(self.runtime.submission_contract(context))
-        terminal_typed = decision_submission or (advisory_submission and submission is not None)
-        first_terminal = terminal_typed and not state.submitted_callback
-        if state.submitted_callback and not decision_submission:
-            canonical = (
-                await self.runtime.read_submission_acknowledgement(context) if managed else None
-            )
-            state.submission_acknowledgement = (
-                canonical or state.submission_acknowledgement or _staged_ack(context)
-            )
+        # Direct, non-managed callers have no durable attempt to reconcile.
+        # Their legacy callback contract returns the session receipt on repeat.
+        if not managed and state.submission_acknowledgement is not None:
             return state.submission_acknowledgement
-        await self._require_planner_patch(context, state, decision_submission, managed)
+        decision_submission = _is_decision(context)
         try:
+            if managed and not decision_submission and isinstance(submission, SubmissionInvocation):
+                await self._check_general_rejection_budget(context, submission, state)
+            raw_envelope = (
+                submission.arguments if isinstance(submission, SubmissionInvocation) else submission
+            )
+            if raw_envelope is not None:
+                envelope_size = len(canonical_callback_payload_bytes(raw_envelope))
+                if envelope_size > MAX_CALLBACK_BYTES:
+                    raise BoundaryValidationError(
+                        f"submit envelope exceeds the {MAX_CALLBACK_BYTES}-byte callback limit"
+                    )
+            existing_general_ack = (
+                await self.runtime.read_submission_acknowledgement(context)
+                if managed and not decision_submission
+                else None
+            )
+            if existing_general_ack is None:
+                await self._require_planner_patch(context, state, decision_submission, managed)
             if decision_submission:
                 acknowledgement = await self.decision.submit(context, submission)
             else:
@@ -488,9 +532,30 @@ class ExecutionSubmissionCoordinator:
             await self._reject(state, acknowledgement)
             raise SubmissionRejectedError(acknowledgement) from None
         state.submitted_callback = True
-        state.terminal_typed_submission_accepted = terminal_typed
         state.submission_acknowledgement = acknowledgement or _staged_ack(context)
-        if first_terminal:
+        if managed and state.submission_acknowledgement.disposition == "durably_staged":
+            request = await self.runtime.staged_close_request(context)
+            close_method = getattr(runner, "request_execution_close", None)
+            capability = getattr(runner, "execution_close_capability", None)
+            if (
+                not callable(close_method)
+                or not isinstance(capability, RunnerExecutionCloseCapability)
+                or not capability.supported
+            ):
+                raise ValueError("selected runner does not support staged execution closure")
+            result = close_method(request)
+            if not inspect.isawaitable(result):
+                raise ValueError("runner execution-close adapter is not awaitable")
+            delivery = await cast(Awaitable[RunnerExecutionCloseDelivery], result)
+            if (
+                delivery.execution_id != context.execution_id
+                or delivery.close_request_id != request.close_request_id
+            ):
+                raise ValueError("runner close delivery did not match the durable obligation")
+            state.close_delivery = delivery
+        elif not managed and decision_submission:
+            # Legacy workflows retain their existing runner behavior. They do not
+            # have a graph attempt from which a durable close request can be read.
             complete = getattr(runner, "request_terminal_answer_completion", None)
             if callable(complete):
                 result = complete()
@@ -572,6 +637,55 @@ class ExecutionSubmissionCoordinator:
             state.decision_answer_budget_exhausted = True
         await state.stop_runner_after_noncorrectable_rejection(acknowledgement)
 
+    async def _check_general_rejection_budget(
+        self,
+        context: GeneralSubmissionContext,
+        submission: SubmissionInvocation,
+        state: SubmissionState,
+    ) -> None:
+        """Apply receipt-first retry and rejection-budget rules to typed workers."""
+        projection = await self.runtime.read_projection(context.run_id)
+        attempt = execution_attempts_view(projection).get(context.execution_id)
+        if attempt is None:
+            return
+        delivery_id = submission_delivery_id(submission)
+        payload_hash = hashlib.sha256(
+            canonical_callback_payload_bytes(submission.arguments)
+        ).hexdigest()
+        existing = next(
+            (
+                item
+                for item in attempt.decision_answer_rejections
+                if item.delivery_id == delivery_id
+            ),
+            None,
+        )
+        if existing is not None:
+            if existing.answer_sha256 != payload_hash:
+                raise DecisionAnswerDeliveryConflictError(
+                    "a trusted submission delivery identity carried different content"
+                )
+            raise SubmissionRejectedError(
+                SubmissionAcknowledgement(
+                    disposition="rejected",
+                    message=existing.failure_diagnostic.message,
+                    execution_id=context.execution_id,
+                    rejection_category="submission_format_rejected",
+                    rejection_evidence=SubmissionRejectionEvidence(
+                        category="submission_format_rejected",
+                        final_diagnostic=existing.failure_diagnostic.message,
+                    ),
+                    failure_diagnostic=existing.failure_diagnostic,
+                )
+            )
+        if len(attempt.decision_answer_rejections) >= DECISION_ANSWER_REJECTION_BUDGET:
+            state.decision_answer_budget_exhausted = True
+            raise DecisionAnswerBudgetExhaustedError(
+                execution_id=context.execution_id,
+                budget=DECISION_ANSWER_REJECTION_BUDGET,
+                observed=len(attempt.decision_answer_rejections),
+            )
+
     async def _value_error_ack(
         self,
         context: GeneralSubmissionContext,
@@ -617,25 +731,88 @@ class ExecutionSubmissionCoordinator:
                 semantic_failure_fingerprint=gate.semantic_failure_fingerprint,
                 durable_audit_reference=getattr(exc, "durable_audit_reference", None),
             )
-        diagnostic = classify_failure(
-            exc,
-            protected_evidence_refs=(
-                (evidence.durable_audit_reference,) if evidence.durable_audit_reference else ()
-            ),
-        )
-        if (
-            decision
-            and isinstance(submission, SubmissionInvocation)
-            and decision_answer_rejection_is_countable(exc)
-        ):
-            diagnostic = await self.decision.prepare_rejection(
-                context,
-                submission,
-                exc,
-                detail=detail,
-                rejection_category=category,
-                rejection_evidence=evidence,
+        transport_envelope_error = isinstance(exc, BoundaryValidationError)
+        if transport_envelope_error:
+            # This rejection occurred at the bounded ingress validator, before
+            # semantic decoding. Do not re-canonicalize or persist the rejected
+            # envelope as an answer receipt, and do not consume answer repair.
+            diagnostic = FailureDiagnostic(
+                category="infrastructure_environment",
+                code="submission.transport_envelope_rejected",
+                message=(f"submission envelope rejected at transport boundary: {detail}"[-2_048:]),
+                next_action="resolve_environment",
+                correction_allowed=False,
             )
+            evidence = SubmissionRejectionEvidence(
+                category="submission_format_rejected",
+                final_diagnostic=diagnostic.message,
+                evidence_truncated=len(detail) > 1_900,
+            )
+        else:
+            diagnostic = classify_failure(
+                exc,
+                protected_evidence_refs=(
+                    (evidence.durable_audit_reference,) if evidence.durable_audit_reference else ()
+                ),
+            )
+        if isinstance(submission, SubmissionInvocation) and decision_answer_rejection_is_countable(
+            exc
+        ):
+            if transport_envelope_error:
+                return SubmissionAcknowledgement(
+                    disposition="rejected",
+                    message=(f"{category}: {evidence.final_diagnostic}")[-4_096:],
+                    execution_id=context.execution_id,
+                    rejection_category=category,
+                    rejection_evidence=evidence,
+                    failure_diagnostic=diagnostic,
+                )
+            if decision:
+                try:
+                    diagnostic = await self.decision.prepare_rejection(
+                        context,
+                        submission,
+                        exc,
+                        detail=detail,
+                        rejection_category=category,
+                        rejection_evidence=evidence,
+                    )
+                except DecisionAnswerBudgetExhaustedError as exhausted:
+                    diagnostic = classify_failure(exhausted)
+                    state.decision_answer_budget_exhausted = True
+            else:
+                # Reuse the existing per-attempt durable rejection allowance.
+                # Its event/projection names retain decision-v1 terminology
+                # for replay compatibility, while this path accounts for all
+                # typed managed graph submissions.
+                current_projection = await self.runtime.read_projection(context.run_id)
+                current_attempt = execution_attempts_view(current_projection).get(
+                    context.execution_id
+                )
+                if (
+                    current_attempt is not None
+                    and len(current_attempt.decision_answer_rejections) + 1
+                    >= DECISION_ANSWER_REJECTION_BUDGET
+                ):
+                    diagnostic = classify_failure(
+                        DecisionAnswerBudgetExhaustedError(
+                            execution_id=context.execution_id,
+                            budget=DECISION_ANSWER_REJECTION_BUDGET,
+                            observed=len(current_attempt.decision_answer_rejections) + 1,
+                        )
+                    )
+                try:
+                    await self.decision.record_rejection(
+                        context,
+                        submission,
+                        hashlib.sha256(
+                            canonical_callback_payload_bytes(submission.arguments)
+                        ).hexdigest(),
+                        diagnostic,
+                    )
+                except DecisionAnswerBudgetExhaustedError as exhausted:
+                    diagnostic = classify_failure(exhausted)
+                    state.decision_answer_budget_exhausted = True
             if diagnostic.category == "budget_exhaustion":
                 state.decision_answer_budget_exhausted = True
         return SubmissionAcknowledgement(

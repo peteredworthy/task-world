@@ -22,6 +22,7 @@ from typing import Any, cast
 import pytest
 
 from orchestrator.git import WorktreeCommitError
+from orchestrator.graph_runtime.dispatch import _AgentExecutionSession
 from orchestrator.config import ChecklistStatus, MCPServerConfig, RoutineConfig, StepConfig
 from orchestrator.runners import (
     AgentNotAvailableError,
@@ -37,6 +38,8 @@ from orchestrator.runners import (
     SubmissionRejectedError,
     SubmissionRejectionEvidence,
     SubmissionRepairExhaustedError,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseRequest,
 )
 from orchestrator.graph import (
     batch_decision_schema,
@@ -102,6 +105,38 @@ class _AckFailingStdioTransport(_FakeStdioTransport):
         if message.get("id") == self._request_id and "result" in message:
             self.failed_responses.append(message)
             raise BrokenPipeError("response pipe closed")
+        await super().send(message)
+
+
+class _LostCloseAckTransport(_FakeStdioTransport):
+    """Records an interrupt write but loses its acknowledgement."""
+
+    def __init__(self, recv_sequence: list[dict[str, Any]]) -> None:
+        super().__init__(recv_sequence)
+        self.close_writes = 0
+
+    async def send(self, message: dict[str, Any]) -> None:
+        if message.get("method") == "turn/interrupt":
+            self.close_writes += 1
+            self.sent.append(message)
+            raise OSError("interrupt write acknowledgement was lost")
+        await super().send(message)
+
+
+class _GatedCloseTransport(_FakeStdioTransport):
+    """Hold an interrupt write open so concurrent duplicate requests overlap."""
+
+    def __init__(self, recv_sequence: list[dict[str, Any]]) -> None:
+        super().__init__(recv_sequence)
+        self.close_write_started = asyncio.Event()
+        self.release_close_write = asyncio.Event()
+        self.close_writes = 0
+
+    async def send(self, message: dict[str, Any]) -> None:
+        if message.get("method") == "turn/interrupt":
+            self.close_writes += 1
+            self.close_write_started.set()
+            await self.release_close_write.wait()
         await super().send(message)
 
 
@@ -317,6 +352,7 @@ def _make_agent(
     notifications: list[dict[str, Any]],
     *,
     local_provider: str = "openai",
+    transport_class: type[_FakeStdioTransport] = _FakeStdioTransport,
 ) -> tuple[CodexServerAgent, _FakeStdioTransport]:
     """Return (agent, transport) with an injected fake transport.
 
@@ -331,7 +367,7 @@ def _make_agent(
         _turn_start_response(req_id=3),
         *notifications,
     ]
-    transport = _FakeStdioTransport(recv_sequence)
+    transport = transport_class(recv_sequence)
     agent = CodexServerAgent(
         api_key=None,
         local_provider=local_provider,
@@ -572,6 +608,59 @@ async def test_execute_routes_submit_graph_patch_to_callback_with_feedback() -> 
     claims = raw_op_schema["properties"]["resource_claims"]["anyOf"][0]["items"]
     assert claims["additionalProperties"] is False
     assert claims["required"] == ["mode", "scope"]
+
+
+async def test_codex_dynamic_patch_tool_rechecks_retired_execution_admission() -> None:
+    notifications = [
+        _tool_call_request(
+            "submit_graph_patch",
+            {
+                "patch_id": "retired-patch",
+                "base_graph_position": 4,
+                "ops": [{"op": "create_node", "node": {"node_id": "retired-worker"}}],
+            },
+            req_id=13,
+        ),
+        _turn_completed(),
+    ]
+    agent, transport = _make_agent(notifications, local_provider="lmstudio")
+    mutations: list[dict[str, Any]] = []
+
+    async def deny_retired(_operation: str) -> None:
+        raise ValueError("active lease identity mismatch")
+
+    async def patch_handler(payload: dict[str, Any]) -> str:
+        mutations.append(payload)
+        return "accepted"
+
+    async def clarification(*_args: Any) -> str:
+        return "pending"
+
+    session = _AgentExecutionSession(
+        context=object(),
+        runner=object(),
+        managed=True,
+        execution_task=None,
+        request_clarification=clarification,
+        on_agent_output=None,
+        admission_check=deny_retired,
+        submit_graph_patch_handler=patch_handler,
+    )
+    result = await agent.execute(
+        context=_ctx(
+            graph_patch_callback=session.on_submit_graph_patch,
+            node_kind="planner",
+            node_role="planner",
+        ),
+        on_checklist_update=_noop_checklist,
+        on_submit=_noop_submit,
+    )
+
+    response = next(message for message in transport.sent if message.get("id") == 13)
+    assert response["result"]["success"] is False
+    assert response["result"]["contentItems"][0]["text"] == "active lease identity mismatch"
+    assert mutations == []
+    assert result.success
 
 
 async def test_execute_routes_item_started_submit_graph_patch_to_callback() -> None:
@@ -1090,6 +1179,150 @@ async def test_decision_completion_requires_observed_owned_interrupt_terminal() 
 
     assert result.completion_cause == "terminal_answer_completed"
     assert any(message.get("method") == "turn/interrupt" for message in transport.sent)
+
+
+async def test_typed_close_binds_natural_terminal_and_duplicate_delivery_to_exact_turn() -> None:
+    agent, transport = _make_agent(
+        [
+            _tool_call_request("submit", {"outputs": {"decision": {}}}, 41),
+            _turn_completed(status="completed"),
+        ]
+    )
+    context = _ctx().model_copy(update={"execution_id": "execution-close-test"})
+    context.submission_contract = _decision_submission_contract()
+    close_request = RunnerExecutionCloseRequest(
+        execution_id="execution-close-test",
+        close_request_id="close:execution-close-test:1",
+        remaining_seconds=30,
+    )
+    deliveries = []
+
+    async def stage_and_stop(_invocation: object) -> None:
+        deliveries.append(await agent.request_execution_close(close_request))
+        deliveries.append(await agent.request_execution_close(close_request))
+
+    result = await agent.execute(
+        context=context,
+        on_checklist_update=_noop_checklist,
+        on_submit=stage_and_stop,
+    )
+
+    assert agent.execution_close_capability == RunnerExecutionCloseCapability(
+        supported=True,
+        timeout_seconds=180,
+        scope="owned_turn",
+        observation="terminal_notification",
+    )
+    assert deliveries[0] == deliveries[1]
+    assert result.completion_cause == "terminal_answer_completed"
+    assert result.completion_close_request_id == close_request.close_request_id
+    assert [message for message in transport.sent if message.get("method") == "turn/interrupt"]
+    assert (
+        len([message for message in transport.sent if message.get("method") == "turn/interrupt"])
+        == 1
+    )
+
+
+async def test_typed_close_serializes_concurrent_duplicate_delivery() -> None:
+    agent, transport = _make_agent(
+        [
+            _tool_call_request("submit", {"outputs": {"decision": {}}}, 41),
+            _turn_completed(status="completed"),
+        ],
+        transport_class=_GatedCloseTransport,
+    )
+    context = _ctx().model_copy(update={"execution_id": "execution-close-test"})
+    context.submission_contract = _decision_submission_contract()
+    close_request = RunnerExecutionCloseRequest(
+        execution_id="execution-close-test",
+        close_request_id="close:execution-close-test:1",
+        remaining_seconds=30,
+    )
+    deliveries = []
+
+    async def stage_and_stop(_invocation: object) -> None:
+        first = asyncio.create_task(agent.request_execution_close(close_request))
+        second = asyncio.create_task(agent.request_execution_close(close_request))
+        await transport.close_write_started.wait()
+        transport.release_close_write.set()
+        deliveries.extend(await asyncio.gather(first, second))
+
+    result = await agent.execute(
+        context=context,
+        on_checklist_update=_noop_checklist,
+        on_submit=stage_and_stop,
+    )
+
+    assert deliveries[0] == deliveries[1]
+    assert transport.close_writes == 1
+    assert result.completion_close_request_id == close_request.close_request_id
+
+
+async def test_typed_close_lost_ack_is_not_retried_as_a_new_effect() -> None:
+    agent, transport = _make_agent(
+        [
+            _tool_call_request("submit", {"outputs": {"decision": {}}}, 41),
+            _turn_completed(status="completed"),
+        ],
+        transport_class=_LostCloseAckTransport,
+    )
+    context = _ctx().model_copy(update={"execution_id": "execution-close-test"})
+    context.submission_contract = _decision_submission_contract()
+    close_request = RunnerExecutionCloseRequest(
+        execution_id="execution-close-test",
+        close_request_id="close:execution-close-test:1",
+        remaining_seconds=30,
+    )
+
+    async def stage_and_stop(_invocation: object) -> None:
+        with pytest.raises(OSError, match="acknowledgement was lost"):
+            await agent.request_execution_close(close_request)
+        with pytest.raises(ValueError, match="no delivery evidence"):
+            await agent.request_execution_close(close_request)
+        with pytest.raises(ValueError, match="different close request"):
+            await agent.request_execution_close(
+                close_request.model_copy(update={"close_request_id": "close:other"})
+            )
+
+    result = await agent.execute(
+        context=context,
+        on_checklist_update=_noop_checklist,
+        on_submit=stage_and_stop,
+    )
+
+    assert transport.close_writes == 1
+    assert result.completion_close_request_id == close_request.close_request_id
+
+
+async def test_typed_close_does_not_accept_unrelated_terminal_turn() -> None:
+    unrelated_terminal = _turn_completed(status="completed")
+    unrelated_terminal["params"]["turn"]["id"] = "another-turn"
+    agent, _transport = _make_agent(
+        [
+            _tool_call_request("submit", {"outputs": {"decision": {}}}, 41),
+            unrelated_terminal,
+        ]
+    )
+    context = _ctx().model_copy(update={"execution_id": "execution-close-test"})
+    context.submission_contract = _decision_submission_contract()
+
+    async def stage_and_stop(_invocation: object) -> None:
+        await agent.request_execution_close(
+            RunnerExecutionCloseRequest(
+                execution_id="execution-close-test",
+                close_request_id="close:execution-close-test:1",
+                remaining_seconds=30,
+            )
+        )
+
+    result = await agent.execute(
+        context=context,
+        on_checklist_update=_noop_checklist,
+        on_submit=stage_and_stop,
+    )
+
+    assert result.completion_cause is None
+    assert result.completion_close_request_id is None
 
 
 async def test_decision_ack_loss_after_staging_continues_to_owned_terminal() -> None:

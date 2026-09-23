@@ -181,6 +181,7 @@ async def test_multiple_runs_signals_isolated(session: AsyncSession) -> None:
 
 @dataclass
 class _FakeRun:
+    execution_mode: str = "legacy"
     agent_runner_type: Any = None
     agent_runner_config: dict[str, Any] = field(default_factory=dict)
 
@@ -189,6 +190,10 @@ class _RecordingService:
     def __init__(self) -> None:
         self.calls: list[str] = []
         self._run = _FakeRun()
+
+    async def get_run(self, run_id: str) -> _FakeRun:
+        self.calls.append(f"get:{run_id}")
+        return self._run
 
     async def apply_pause_run(
         self, run_id: str, *, reason: str, error_detail: str | None = None

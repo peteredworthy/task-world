@@ -12,6 +12,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from functools import partial
 import json
 from pathlib import Path
@@ -52,6 +53,7 @@ from orchestrator.graph import (
     leases_view,
     node_kinds_view,
     node_payload_view,
+    node_states_view,
     non_gap_planner_completion_contract_satisfied,
     output_record_payloads_view,
     projection_from_checkpoint,
@@ -74,7 +76,13 @@ from orchestrator.graph_runtime import (
     issue_reliable_plan_qualification,
     run_reliable_plan_product_path_scenarios,
 )
-from orchestrator.runners import AgentRunner, SubmissionRejectedError
+from orchestrator.runners import (
+    AgentRunner,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
+    SubmissionRejectedError,
+)
 from orchestrator.runners.types import (
     AgentMetadataCallback,
     AgentRunnerInfo,
@@ -101,6 +109,13 @@ ROUTINE_PATH = (
 QUALIFICATION_FIXTURE = (
     Path(__file__).resolve().parents[1] / "fixtures" / "graph" / "reliable_plan_fff4f6b7.json"
 )
+
+
+class _FastForwardLivenessClock:
+    """Observe the staged watchdog horizon without sleeping for its duration."""
+
+    def now(self) -> datetime:
+        return datetime.now(UTC) + timedelta(seconds=360)
 
 
 def _assert_reliable_plan_checkpoint_parity(events: list[Any]) -> None:
@@ -201,10 +216,27 @@ class _ScriptedAgent:
         execute: Callable[..., Awaitable[ExecutionResult]],
         execution_contexts: list[ExecutionContext],
         cancel_callback: Callable[[], None] | None = None,
+        close_observations: list[tuple[str, str]] | None = None,
+        silent_after_close: asyncio.Event | None = None,
+        silence_entered: asyncio.Event | None = None,
     ) -> None:
         self._execute = execute
         self._execution_contexts = execution_contexts
         self._cancel_callback = cancel_callback
+        self._close_observations = close_observations
+        self._silent_after_close = silent_after_close
+        self._silence_entered = silence_entered
+        self._close_request: RunnerExecutionCloseRequest | None = None
+        self._active_execution_id: str | None = None
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
 
     @property
     def info(self) -> AgentRunnerInfo:
@@ -224,10 +256,38 @@ class _ScriptedAgent:
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
         self._execution_contexts.append(context)
-        return await self._execute(
+        self._active_execution_id = context.execution_id
+        self._close_request = None
+        result = await self._execute(
             context,
             on_submit,
             on_grade,
+        )
+        if self._close_request is not None and self._silent_after_close is not None:
+            if self._silence_entered is not None:
+                self._silence_entered.set()
+            await self._silent_after_close.wait()
+            return ExecutionResult(success=False)
+        if self._close_request is not None and result.success:
+            result.completion_cause = "terminal_answer_completed"
+            result.completion_close_request_id = self._close_request.close_request_id
+        return result
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        if request.execution_id != self._active_execution_id:
+            raise ValueError("close request does not match this scripted execution")
+        if self._close_request is not None and self._close_request != request:
+            raise ValueError("scripted execution already has a different close request")
+        self._close_request = request
+        if self._close_observations is not None:
+            self._close_observations.append((request.execution_id, request.close_request_id))
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"scripted:{request.execution_id}",
+            disposition="stop_sent",
         )
 
     async def cancel(self) -> None:
@@ -243,10 +303,30 @@ class _DecisionScriptedAgent:
         self,
         answer_factory: Callable[[ExecutionContext], Awaitable[dict[str, Any]]],
         execution_contexts: list[ExecutionContext],
+        *,
+        cancel_callback: Callable[[], None] | None = None,
+        silent_after_close: asyncio.Event | None = None,
+        silence_entered: asyncio.Event | None = None,
+        close_observations: list[tuple[str, str]] | None = None,
     ) -> None:
         self._answer_factory = answer_factory
         self._execution_contexts = execution_contexts
+        self._cancel_callback = cancel_callback
+        self._silent_after_close = silent_after_close
+        self._silence_entered = silence_entered
+        self._close_observations = close_observations
         self.terminal_close_calls = 0
+        self._active_execution_id: str | None = None
+        self._close_request: RunnerExecutionCloseRequest | None = None
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
 
     @property
     def info(self) -> AgentRunnerInfo:
@@ -267,6 +347,8 @@ class _DecisionScriptedAgent:
     ) -> ExecutionResult:
         del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
         self._execution_contexts.append(context)
+        self._active_execution_id = context.execution_id
+        self._close_request = None
         invocation = SubmissionInvocation(
             execution_id=context.execution_id,
             answer_attempt_id=f"decision-attempt-{context.execution_id}",
@@ -278,12 +360,45 @@ class _DecisionScriptedAgent:
         acknowledgement = await on_submit(invocation)
         assert acknowledgement is not None
         assert acknowledgement.disposition == "durably_staged", acknowledgement
-        return ExecutionResult(success=True, completion_cause="terminal_answer_completed")
+        if self._close_request is not None and self._silent_after_close is not None:
+            if self._silence_entered is not None:
+                self._silence_entered.set()
+            await self._silent_after_close.wait()
+            return ExecutionResult(success=False)
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self._close_request is not None else None
+            ),
+            completion_close_request_id=(
+                self._close_request.close_request_id if self._close_request is not None else None
+            ),
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        if request.execution_id != self._active_execution_id:
+            raise ValueError("close request does not match this decision execution")
+        if self._close_request is not None and self._close_request != request:
+            raise ValueError("decision execution already has a different close request")
+        self._close_request = request
+        self.terminal_close_calls += 1
+        if self._close_observations is not None:
+            self._close_observations.append((request.execution_id, request.close_request_id))
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"decision-scripted:{request.execution_id}",
+            disposition="stop_sent",
+        )
 
     async def request_terminal_answer_completion(self) -> None:
         self.terminal_close_calls += 1
 
     async def cancel(self) -> None:
+        if self._cancel_callback is not None:
+            self._cancel_callback()
         return None
 
 
@@ -295,10 +410,12 @@ class _RecordingFactory:
         self.effective_configs: dict[str, dict[str, Any]] = {}
         self.latched = asyncio.Event()
         self.cancelled = asyncio.Event()
+        self.staged_close_silence_entered = asyncio.Event()
         self.discovery_attempts = 0
         self.environment_worker_executions = 0
         self.environment_worker_mutations = 0
         self.environment_rejection: Any | None = None
+        self.close_observations: list[tuple[str, str]] = []
         self._building_context: GraphDispatchContext | None = None
         self._tool_catalog = SelectedRunnerGraphToolCatalog(
             AgentRunnerType.CODEX_SERVER,
@@ -346,6 +463,11 @@ class _RecordingFactory:
         assert context is not None
         self.effective_configs[context.node_id] = dict(runner_config)
         if context.node_kind == "planner":
+            silence_after_close = (
+                self.cancelled
+                if self.scenario == "silent_close" and context.node_id == "planner-h1"
+                else None
+            )
             return _ScriptedAgent(
                 partial(
                     _plan_reliable_horizon,
@@ -354,6 +476,12 @@ class _RecordingFactory:
                     scenario=self.scenario,
                 ),
                 self.execution_contexts,
+                close_observations=self.close_observations,
+                cancel_callback=(self.cancelled.set if silence_after_close is not None else None),
+                silent_after_close=silence_after_close,
+                silence_entered=(
+                    self.staged_close_silence_entered if silence_after_close is not None else None
+                ),
             )
         if context.node_kind == "worker":
             if context.node_payload.get("semantic_stage") == "discovery":
@@ -410,9 +538,20 @@ class _DecisionRecordingFactory(_RecordingFactory):
         assert context is not None
         self.effective_configs[context.node_id] = dict(runner_config)
         stage = context.node_payload.get("semantic_stage")
+        silence_after_close = (
+            self.cancelled
+            if self.decision_case == "silent_close" and stage == "successor_planning"
+            else None
+        )
         return _DecisionScriptedAgent(
             partial(self._answer, stage=stage),
             self.execution_contexts,
+            cancel_callback=self.cancelled.set if silence_after_close is not None else None,
+            silent_after_close=silence_after_close,
+            silence_entered=(
+                self.staged_close_silence_entered if silence_after_close is not None else None
+            ),
+            close_observations=self.close_observations,
         )
 
     async def _answer(self, context: ExecutionContext, *, stage: object) -> dict[str, Any]:
@@ -1280,6 +1419,11 @@ async def _make_joined_harness(
         graph_owner_checker=process_registry.has_run_owners,
         workflow_preparer=make_workflow_preparer(app.state.runner_executor),
         poll_interval=100.0,
+        liveness_clock=(
+            _FastForwardLivenessClock()
+            if scenario in {"silent_close", "decision-silent_close"}
+            else None
+        ),
     )
     client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")  # type: ignore[arg-type]
     return _JoinedHarness(
@@ -1348,6 +1492,7 @@ async def test_api_start_serializes_two_bounded_horizons_with_durable_signals(
             factory,
             worktree_path=Path(worktree_path),
             artifact_store=artifact_store,
+            utcnow=clock.now,
         )
         return controller, executor
 
@@ -1470,6 +1615,30 @@ async def test_api_start_serializes_two_bounded_horizons_with_durable_signals(
             "reasoning_effort": "low",
         }
         assert durable_signals == ["signal_enqueued", "signal_processed"]
+        successor_execution_ids = {
+            context.execution_id
+            for context in factory.contexts
+            if context.node_id in {"planner-h1", "planner-h2"}
+        }
+        assert len(successor_execution_ids) == 2
+        close_observations = dict(factory.close_observations)
+        assert successor_execution_ids <= set(close_observations)
+        assert all(
+            sum(execution_id == seen_id for seen_id, _ in factory.close_observations) == 1
+            for execution_id in successor_execution_ids
+        )
+        witnessed_close_ids = {
+            event.payload.get("execution_id"): event.payload.get("close_request_id")
+            for event in graph_events
+            if event.event_type == "runner_completion_witnessed"
+        }
+        assert {
+            execution_id: close_observations[execution_id]
+            for execution_id in successor_execution_ids
+        } == {
+            execution_id: witnessed_close_ids[execution_id]
+            for execution_id in successor_execution_ids
+        }
         projection = await controllers[0].read_projection(run_id)
         records = output_record_payloads_view(projection).values()
         plan = next(
@@ -2235,6 +2404,105 @@ async def test_api_cancel_waits_for_runner_recovery_before_terminal_state(
             and recovery_completed < event.position < graph_cancelled
             for event in events
         )
+    finally:
+        await harness.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(90)
+async def test_alive_silent_successor_planner_is_recovered_before_worker_dispatch(
+    tmp_path: Path,
+    canonical_qualification: Any,
+) -> None:
+    """A sent close is not terminal evidence while the successor turn stays alive."""
+    harness = await _make_joined_harness(
+        tmp_path,
+        canonical_qualification,
+        scenario="decision-silent_close",
+    )
+    try:
+        run_id = await harness.create_and_start()
+        await harness.consumer._process_run(run_id)
+        await asyncio.wait_for(harness.factory.staged_close_silence_entered.wait(), timeout=60)
+
+        planner_context = next(
+            context
+            for context in harness.factory.contexts
+            if context.node_payload.get("semantic_stage") == "successor_planning"
+        )
+        assert planner_context.execution_id is not None
+        events = await harness.events(run_id)
+        staged_event = next(
+            event
+            for event in events
+            if event.event_type == "runner_submission_staged"
+            and event.payload.get("execution_id") == planner_context.execution_id
+        )
+        close_request_id = staged_event.payload["close_request_id"]
+        assert (
+            harness.factory.close_observations.count(
+                (planner_context.execution_id, close_request_id)
+            )
+            == 1
+        )
+        assert not any(
+            event.event_type in {"runner_completion_witnessed", "runner_execution_finalized"}
+            and event.payload.get("execution_id") == planner_context.execution_id
+            for event in events
+        )
+        assert not any(
+            event.event_type == "lease_granted"
+            and event.position > staged_event.position
+            and str(event.payload.get("node_id", "")).startswith("worker-")
+            for event in events
+        )
+
+        reconciliation = await harness.consumer.reconcile_graph_liveness_once()
+        assert reconciliation.rearmed_run_ids == (run_id,)
+        assert harness.factory.cancelled.is_set()
+        assert harness.process_registry.run_owner_count(run_id) == 0
+        task = harness.consumer._graph_driver_tasks.get(run_id)
+        if task is not None:
+            await asyncio.wait_for(task, timeout=30)
+
+        final_events = await harness.events(run_id)
+        projection = await harness.controllers[-1].read_projection(run_id)
+        attempt = execution_attempts_view(projection)[planner_context.execution_id]
+        assert attempt.state == "recovered"
+        assert attempt.recovery_reason == "cancelled"
+        assert not leases_view(projection) or all(
+            lease.state != "active" for lease in leases_view(projection).values()
+        )
+        assert not any(
+            node_id == planner_context.node_id and state == "running"
+            for node_id, state in node_states_view(projection).items()
+        )
+        assert node_states_view(projection)[planner_context.node_id] == "failed"
+        recovery_completed = next(
+            event
+            for event in final_events
+            if event.event_type == "runner_recovery_completed"
+            and event.payload.get("execution_id") == planner_context.execution_id
+        )
+        assert recovery_completed.position > staged_event.position
+        downstream_worker_grants = [
+            event
+            for event in final_events
+            if event.event_type == "lease_granted"
+            and event.position > staged_event.position
+            and str(event.payload.get("node_id", "")).startswith("worker-")
+        ]
+        assert not downstream_worker_grants
+        assert not any(
+            event.event_type in {"runner_completion_witnessed", "runner_execution_finalized"}
+            and event.payload.get("execution_id") == planner_context.execution_id
+            for event in final_events
+        )
+        readback = await harness.client.get(f"/api/runs/{run_id}")
+        assert readback.status_code == 200
+        assert readback.json()["status"] == "paused"
+        assert readback.json()["pause_reason"] == "graph_blocked"
+        assert planner_context.node_id in readback.json()["last_error"]
     finally:
         await harness.close()
 

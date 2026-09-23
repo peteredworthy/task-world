@@ -24,6 +24,7 @@ from orchestrator.graph_runtime import GraphEventStore
 from orchestrator.workflow import (
     RunWorkflow,
     SignalConsumer,
+    runtime_observation_progress_facts,
     WorkflowSignal,
 )
 from orchestrator.config import AgentRunnerType
@@ -258,6 +259,7 @@ async def test_fifo_ordering_per_run_id(session_factory) -> None:
     await consumer._process_run("run-1")
 
     assert [name for name, _, _ in service.calls] == [
+        "get_run",
         "apply_pause_run",
         "get_run",
         "apply_cancel_run",
@@ -906,3 +908,22 @@ async def test_pause_default_reason(session_factory) -> None:
     assert _calls(service, "apply_pause_run") == [
         (("run-1",), {"reason": "signal_pause", "error_detail": None})
     ]
+
+
+def test_runtime_observation_timestamp_is_not_semantic_progress() -> None:
+    common = {
+        "runner_type": "codex_server",
+        "state": "exact_identity_available",
+        "pid": 123,
+        "reason": "runner identity observed",
+    }
+    first = runtime_observation_progress_facts(
+        "exec-1",
+        {**common, "timestamp": "2026-09-22T12:00:00+00:00"},
+    )
+    later = runtime_observation_progress_facts(
+        "exec-1",
+        {**common, "timestamp": "2026-09-22T12:01:00+00:00"},
+    )
+
+    assert first == later

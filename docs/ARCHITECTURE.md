@@ -588,6 +588,28 @@ fence. A failed proof leaves the row in `STOPPING` with
 retry. Liveness replacement uses the same ordering, with runner-loss recovery
 instead of manual-cancellation recovery.
 
+Lifecycle REST responses with status `202 Accepted` confirm that a durable
+signal was enqueued; they do not claim that the graph transition has applied.
+For graph runs, the workflow row is the existing product-facing mirror and the
+graph lifecycle projection is the applied execution state: `STOPPING` and a
+pending `PAUSE`/`CANCEL` signal are intent, while `PAUSED`/`CANCELLED` are
+written only after quiescence and the corresponding graph lifecycle command.
+Admission checks both the mirror and graph state. Schedule and baseline writes
+also recheck unapplied stop signals under the same SQLite `BEGIN IMMEDIATE`
+transaction used to append graph events, closing the enqueue-versus-dispatch
+race. Resume first applies workflow intent, performs bounded outbox/runtime
+recovery, and only then advances graph `paused`/`resuming` to `active`.
+Startup recovery while the graph is paused/resuming drains only safe snapshot
+and runner-recovery effects; queued `agent_dispatch` remains pending until the
+graph is active and the normal driver dispatch pass can legally admit it.
+Clarification answers remain bound to the pending request and task action; a
+stale or duplicate answer cannot consume a later action. A graph run can
+complete only with accepted task outcomes, no open execution attempt or
+recovery, and no outstanding required graph-outbox effect. Graph outbox rows
+are required effects (dispatch, publication, cleanup, recovery, and validation
+environment work); token/output telemetry is not a graph-outbox obligation and
+cannot indefinitely hold terminal completion.
+
 Graceful server shutdown uses that same full fence rather than cancelling only
 the outer driver task. It binds `server_shutdown` recovery semantics before
 cancellation, awaits every runner-owned execution, drains the safe recovery and

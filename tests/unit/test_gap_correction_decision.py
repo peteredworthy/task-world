@@ -9,6 +9,8 @@ import pytest
 from pydantic import TypeAdapter
 
 from orchestrator.graph import (
+    Actor,
+    ActorKind,
     CorrectionDecision,
     DecisionContractResolutionError,
     FakeClock,
@@ -608,6 +610,7 @@ def test_correction_compiles_all_checks_from_one_failure_report() -> None:
             current_graph_position=999,
             proposed_by_node_id="planner-plan",
             actor_role="planner",
+            actor=Actor(kind=ActorKind.CONTROLLER),
         ),
         FakeClock(),
         SequentialIdGenerator(),
@@ -695,6 +698,7 @@ def test_corrective_patch_uses_execution_promised_gap_identity() -> None:
             current_graph_position=999,
             proposed_by_node_id="planner-plan",
             actor_role="planner",
+            actor=Actor(kind=ActorKind.CONTROLLER),
         ),
         FakeClock(),
         SequentialIdGenerator(),

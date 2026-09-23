@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+from typing import Literal
 from typing import Any, cast
+
+from pydantic import BaseModel, ConfigDict
 
 from orchestrator.graph.commands.patches import apply_patch_command
 from orchestrator.graph.commands.callbacks import apply_callback_command
 from orchestrator.graph.command_models import (
     CommandInvocation,
+    RecordExecutionBudgetExhaustionCommand,
     CompleteValidationEnvironmentBlockageResolutionCommand,
     CompleteRunnerRecoveryCommand,
     RecordDecisionAnswerRejectionCommand,
@@ -32,11 +37,13 @@ from orchestrator.graph.decisions import (
     decision_recovery_uses_legacy_contract,
 )
 from orchestrator.graph.models import EventEnvelope, FileStateRecord, LeaseRevokedPayload
+from orchestrator.graph.models import Actor, ActorKind
 from orchestrator.graph.projection_collections import thaw_json
 from orchestrator.graph.projection_models import GraphProjection
 from orchestrator.graph.projections import reduce_event
 from orchestrator.graph.recovery_policy import failure_record_payload
 from orchestrator.graph.projection_queries import (
+    attempt_supervision_deadline_expired,
     cleanup_applied_ids_view,
     cleanup_requested_events_view,
     execution_attempts_view,
@@ -55,12 +62,157 @@ from orchestrator.graph.projection_queries import (
 )
 from orchestrator.graph.cache_authority import RunnerCacheRoot, validate_authorized_cache_roots
 from orchestrator.graph.boundary_types import (
+    MAX_SUBMISSION_REJECTIONS_PER_ATTEMPT,
     derive_recovery_paths,
     recovery_proof_hash,
     validate_callback_json,
 )
 from orchestrator.graph.callbacks import callback_payload_identity
 from orchestrator.graph.event_emission import command_rejected
+
+
+class ExecutionAdmissionResult(BaseModel):
+    """Typed result of the shared, side-effect-free execution permission check."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+    outcome: Literal["allowed", "rejected"]
+    reason: str | None = None
+
+
+def execution_admission(
+    projection: GraphProjection,
+    *,
+    actor: Actor,
+    operation: Literal[
+        "dispatch_baseline",
+        "submit",
+        "graph_patch",
+        "grade",
+        "clarification",
+        "observation",
+        "stop_observation",
+        "recovery",
+        "finalization",
+        "human_repair",
+    ],
+    execution_id: str,
+    node_id: str,
+    lease_id: str,
+    lease_generation: int,
+    now: datetime,
+    exact_receipt_retry: bool = False,
+) -> ExecutionAdmissionResult:
+    """Resolve attempt permission from current immutable state and injected time."""
+    if actor.kind == ActorKind.HUMAN:
+        return ExecutionAdmissionResult(
+            outcome="allowed" if operation == "human_repair" else "rejected",
+            reason=None
+            if operation == "human_repair"
+            else "human actor cannot use agent authority",
+        )
+    attempt = execution_attempts_view(projection).get(execution_id)
+    if actor.kind != ActorKind.AGENT:
+        if operation in {"recovery", "finalization"} and actor.kind != ActorKind.CONTROLLER:
+            return ExecutionAdmissionResult(
+                outcome="rejected", reason="operation requires controller authority"
+            )
+        if (
+            attempt is None
+            or attempt.node_id != node_id
+            or attempt.lease_id != lease_id
+            or attempt.lease_generation != lease_generation
+        ):
+            return ExecutionAdmissionResult(
+                outcome="rejected", reason="execution identity mismatch"
+            )
+        if operation in {"observation", "stop_observation"}:
+            return ExecutionAdmissionResult(outcome="allowed")
+        if operation == "recovery":
+            allowed = attempt.state in {
+                "baseline_captured",
+                "submission_staged",
+                "completion_witnessed",
+            }
+            return ExecutionAdmissionResult(
+                outcome="allowed" if allowed else "rejected",
+                reason=None if allowed else "attempt does not permit recovery",
+            )
+        if operation == "finalization":
+            allowed = attempt.state == "completion_witnessed"
+            return ExecutionAdmissionResult(
+                outcome="allowed" if allowed else "rejected",
+                reason=None if allowed else "completion is not witnessed",
+            )
+        return ExecutionAdmissionResult(outcome="rejected", reason="actor lacks this operation")
+    if actor.node_id != node_id:
+        return ExecutionAdmissionResult(outcome="rejected", reason="actor does not match proposer")
+    if (
+        operation == "submit"
+        and exact_receipt_retry
+        and attempt is not None
+        and attempt.node_id == node_id
+        and attempt.lease_id == lease_id
+        and attempt.lease_generation == lease_generation
+        and attempt.state
+        in {
+            "submission_staged",
+            "completion_witnessed",
+            "recovery_requested",
+            "recovered",
+            "finalized",
+        }
+    ):
+        return ExecutionAdmissionResult(outcome="allowed")
+    if projection.lifecycle.run_state != "active":
+        return ExecutionAdmissionResult(outcome="rejected", reason="graph run is not active")
+    lease = lease_by_id(projection, lease_id)
+    if (
+        lease is None
+        or lease.state != "active"
+        or lease.execution_id != execution_id
+        or lease.node_id != node_id
+        or lease.generation != lease_generation
+    ):
+        return ExecutionAdmissionResult(outcome="rejected", reason="active lease identity mismatch")
+    if operation == "dispatch_baseline":
+        if attempt is not None:
+            return ExecutionAdmissionResult(
+                outcome="rejected", reason="execution already has an attempt"
+            )
+        return ExecutionAdmissionResult(outcome="allowed")
+    if (
+        attempt is None
+        or attempt.node_id != node_id
+        or attempt.lease_id != lease_id
+        or attempt.lease_generation != lease_generation
+    ):
+        return ExecutionAdmissionResult(outcome="rejected", reason="execution identity mismatch")
+    if operation in {"observation", "stop_observation"}:
+        return ExecutionAdmissionResult(outcome="allowed")
+    if operation in {"recovery", "finalization", "human_repair", "dispatch_baseline"}:
+        return ExecutionAdmissionResult(outcome="rejected", reason="actor lacks this operation")
+    if attempt.state == "baseline_captured":
+        if attempt.execution_budget_exhausted_at is not None or (
+            attempt.execution_deadline_at is not None and now >= attempt.execution_deadline_at
+        ):
+            return ExecutionAdmissionResult(
+                outcome="rejected", reason="pre-submit execution budget exhausted"
+            )
+        return ExecutionAdmissionResult(outcome="allowed")
+    reason = (
+        "submission is already staged; execution does not permit further mutation"
+        if attempt.state
+        in {
+            "submission_staged",
+            "completion_witnessed",
+            "recovery_requested",
+            "recovered",
+            "finalized",
+        }
+        else "attempt state does not permit mutation"
+    )
+    return ExecutionAdmissionResult(outcome="rejected", reason=reason)
 
 
 def _decision_staleness_reason(
@@ -193,7 +345,13 @@ def handle_record_runner_baseline(
     make_event = invocation.make_event
     clock = invocation.clock
     id_gen = invocation.id_gen
-    del events, command_type, context, clock, id_gen
+    del events, command_type, clock, id_gen
+    if context.lifecycle_stop_pending:
+        return _conflict(
+            make_event,
+            "record_runner_baseline",
+            "run pause or cancel is pending",
+        )
     if reason := _authority_reason(projection, payload):
         return _conflict(make_event, "record_runner_baseline", reason)
     attempt = execution_attempts_view(projection).get(payload.execution_id)
@@ -210,12 +368,27 @@ def handle_record_runner_baseline(
             and attempt.baseline_commit_sha == payload.baseline_commit_sha
             and attempt.baseline_tree_sha == payload.baseline_tree_sha
             and attempt.baseline_boundary_hash == payload.boundary_hash
+            and attempt.execution_budget_seconds == payload.execution_budget_seconds
             and tuple(item.model_dump(mode="json") for item in attempt.baseline_entries)
             == tuple(event_payload["entries"])
             and tuple(attempt.baseline_cache_roots) == tuple(payload.cache_roots)
         ):
             return []
         return _conflict(make_event, "record_runner_baseline", "execution baseline conflicts")
+    admission = execution_admission(
+        projection,
+        actor=Actor(kind=ActorKind.AGENT, node_id=payload.node_id),
+        operation="dispatch_baseline",
+        execution_id=payload.execution_id,
+        node_id=payload.node_id,
+        lease_id=payload.lease_id,
+        lease_generation=payload.lease_generation,
+        now=invocation.clock.now(),
+    )
+    if admission.outcome == "rejected":
+        return _conflict(
+            make_event, "record_runner_baseline", admission.reason or "execution denied"
+        )
     lease = lease_by_id(projection, payload.lease_id)
     if (
         lease is None
@@ -230,6 +403,62 @@ def handle_record_runner_baseline(
             make_event, "record_runner_baseline", "unknown or incompatible active lease"
         )
     return [make_event("runner_baseline_recorded", event_payload)]
+
+
+def handle_record_execution_budget_exhaustion(
+    invocation: CommandInvocation,
+    payload: RecordExecutionBudgetExhaustionCommand,
+) -> list[EventEnvelope]:
+    """Persist controller-observed expiry of a canonical pre-submit deadline."""
+    make_event = invocation.make_event
+    actor = invocation.context.actor
+    if actor is not None and actor.kind != ActorKind.CONTROLLER:
+        return _conflict(
+            make_event,
+            "record_execution_budget_exhaustion",
+            "only the controller may record execution budget expiry",
+        )
+    attempt = execution_attempts_view(invocation.projection).get(payload.execution_id)
+    if (
+        attempt is None
+        or attempt.state != "baseline_captured"
+        or attempt.node_id != payload.node_id
+        or attempt.lease_id != payload.lease_id
+        or attempt.lease_generation != payload.lease_generation
+        or attempt.execution_deadline_at != payload.deadline_at
+    ):
+        return _conflict(
+            make_event,
+            "record_execution_budget_exhaustion",
+            "execution budget identity or deadline conflicts with the attempt",
+        )
+    if attempt.execution_budget_exhausted_at is not None:
+        return []
+    if not attempt_supervision_deadline_expired(attempt, invocation.clock.now()):
+        return _conflict(
+            make_event,
+            "record_execution_budget_exhaustion",
+            "execution budget deadline has not elapsed",
+        )
+    lease = lease_by_id(invocation.projection, payload.lease_id)
+    if (
+        lease is None
+        or lease.state != "active"
+        or lease.execution_id != payload.execution_id
+        or lease.node_id != payload.node_id
+        or lease.generation != payload.lease_generation
+    ):
+        return _conflict(
+            make_event,
+            "record_execution_budget_exhaustion",
+            "execution budget lease is no longer active",
+        )
+    return [
+        make_event(
+            "runner_execution_budget_exhausted",
+            payload.model_dump(mode="json"),
+        )
+    ]
 
 
 def handle_record_decision_answer_rejection(
@@ -284,6 +513,12 @@ def handle_record_decision_answer_rejection(
             "record_decision_answer_rejection",
             "decision answer rejection arrived after staging",
         )
+    if len(attempt.decision_answer_rejections) >= MAX_SUBMISSION_REJECTIONS_PER_ATTEMPT:
+        return _conflict(
+            make_event,
+            "record_decision_answer_rejection",
+            "submission rejection allowance exhausted",
+        )
     return [make_event("decision_answer_rejected", event_payload)]
 
 
@@ -308,8 +543,6 @@ def handle_stage_runner_submission(
             "stage_runner_submission",
             "validation_witness run_id does not match graph run",
         )
-    if reason := _authority_reason(projection, payload):
-        return _conflict(make_event, "stage_runner_submission", reason)
     attempt = execution_attempts_view(projection).get(payload.execution_id)
     if attempt is None or not _same_identity(attempt, payload):
         return _conflict(
@@ -359,10 +592,66 @@ def handle_stage_runner_submission(
             and attempt.cache_authority_hash == payload.cache_authority_hash
             and thaw_json(attempt.validation_witness) == payload.validation_witness
         )
-        return (
-            []
-            if same
-            else _conflict(make_event, "stage_runner_submission", "execution submission conflicts")
+        if same:
+            admission = execution_admission(
+                projection,
+                actor=Actor(kind=ActorKind.AGENT, node_id=payload.node_id),
+                operation="submit",
+                execution_id=payload.execution_id,
+                node_id=payload.node_id,
+                lease_id=payload.lease_id,
+                lease_generation=payload.lease_generation,
+                now=invocation.clock.now(),
+                exact_receipt_retry=True,
+            )
+            if admission.outcome == "allowed":
+                return []
+            return _conflict(
+                make_event, "stage_runner_submission", admission.reason or "receipt lookup denied"
+            )
+        return _conflict(make_event, "stage_runner_submission", "execution submission conflicts")
+    if reason := _authority_reason(projection, payload):
+        return _conflict(make_event, "stage_runner_submission", reason)
+    admission = execution_admission(
+        projection,
+        actor=Actor(kind=ActorKind.AGENT, node_id=payload.node_id),
+        operation="submit",
+        execution_id=payload.execution_id,
+        node_id=payload.node_id,
+        lease_id=payload.lease_id,
+        lease_generation=payload.lease_generation,
+        now=invocation.clock.now(),
+    )
+    if admission.outcome == "rejected":
+        if admission.reason == "pre-submit execution budget exhausted":
+            if attempt.execution_budget_exhausted_at is not None:
+                return _conflict(
+                    make_event,
+                    "stage_runner_submission",
+                    "pre-submit execution budget exhausted",
+                )
+            budget_event = make_event(
+                "runner_execution_budget_exhausted",
+                {
+                    "execution_id": payload.execution_id,
+                    "node_id": payload.node_id,
+                    "lease_id": payload.lease_id,
+                    "lease_generation": payload.lease_generation,
+                    "deadline_at": attempt.execution_deadline_at,
+                },
+            )
+            return [
+                budget_event,
+                make_event(
+                    "command_rejected",
+                    {
+                        "command_type": "stage_runner_submission",
+                        "reason": "pre-submit execution budget exhausted",
+                    },
+                ),
+            ]
+        return _conflict(
+            make_event, "stage_runner_submission", admission.reason or "execution denied"
         )
     decision_envelope = None
     try:
@@ -581,6 +870,11 @@ def handle_stage_runner_submission(
                         PatchCommandContext(
                             run_id=context.run_id,
                             current_graph_position=context.current_graph_position,
+                            actor=Actor(
+                                kind=ActorKind.CONTROLLER,
+                                id="decision-compiler",
+                                role="decision-compiler",
+                            ),
                             proposed_by_node_id=payload.node_id,
                             actor_role="planner",
                         ),
@@ -667,6 +961,8 @@ def handle_stage_runner_submission(
         ),
         "payload_hash": digest,
         "payload_size_bytes": payload_size_bytes,
+        "close_request_id": f"close:{payload.execution_id}:{payload.idempotency_key}",
+        "close_timeout_seconds": 180,
         "staged_snapshot_id": payload.staged_snapshot_id,
         "staged_snapshot_ref": payload.staged_snapshot_ref,
         "staged_commit_sha": payload.staged_commit_sha,
@@ -1071,6 +1367,11 @@ def handle_finalize_runner_execution(
                     PatchCommandContext(
                         run_id=context.run_id,
                         current_graph_position=context.current_graph_position,
+                        actor=Actor(
+                            kind=ActorKind.CONTROLLER,
+                            id="decision-compiler",
+                            role="decision-compiler",
+                        ),
                         proposed_by_node_id=attempt.node_id,
                         actor_role="planner",
                     ),
@@ -1331,6 +1632,7 @@ def handle_witness_runner_completion(
         and attempt.staged_commit_sha == payload.staged_commit_sha
         and attempt.staged_tree_sha == payload.staged_tree_sha
         and attempt.staged_boundary_hash == payload.staged_boundary_hash
+        and attempt.close_request_id == payload.close_request_id
     )
     if not staged_identity_matches:
         return _conflict(
@@ -1436,6 +1738,7 @@ def _witness_matches_attempt(attempt: Any, payload: WitnessRunnerCompletionComma
         and attempt.staged_tree_sha == payload.staged_tree_sha
         and attempt.staged_boundary_hash == payload.staged_boundary_hash
         and attempt.runner_return_kind == payload.runner_return_kind
+        and attempt.close_request_id == payload.close_request_id
         and _final_boundary_matches_attempt(attempt, payload)
     )
 
@@ -1834,6 +2137,7 @@ def handle_complete_runner_recovery(
             "runner_died",
             "staged_artifact_missing",
             "staged_artifact_corrupt",
+            "cancelled",
         }
         and not retryable_recovery
     ):

@@ -18,6 +18,8 @@ from orchestrator.runners import (
     submission_tool_input_schema,
 )
 from orchestrator.graph import (
+    Actor,
+    ActorKind,
     BatchDecision,
     CorrectionDecision,
     DECISION_PLAN_SCHEMA_ID,
@@ -548,6 +550,36 @@ def decision_successor_events(requirement_count: int = 1) -> list[Any]:
             )
         )
     return events
+
+
+def test_decision_v1_successor_graph_patch_is_rejected_at_canonical_ingress() -> None:
+    events = decision_successor_events()
+    projection = build_projection(events)
+    current_position = max(event.position for event in events)
+
+    rejected = apply_command(
+        projection,
+        events,
+        "submit_patch",
+        {
+            "patch_id": "decision-successor-forbidden-patch",
+            "base_graph_position": current_position,
+            "ops": [],
+        },
+        PatchCommandContext(
+            run_id="run-1",
+            current_graph_position=current_position,
+            proposed_by_node_id="planner-plan",
+            actor_role="planner",
+        ),
+        FakeClock(),
+        SequentialIdGenerator(),
+    )
+
+    assert [event.event_type for event in rejected] == ["command_rejected"]
+    assert rejected[0].payload["reason"] == (
+        "decision_v1_successor_planner_cannot_submit_graph_patch"
+    )
 
 
 def _decision_successor_projection(requirement_count: int = 1):
@@ -2815,6 +2847,14 @@ def test_work_result_boundaries_reject_changed_read_authority(
     phase: str, requirement_id: str
 ) -> None:
     projection = _work_result_projection()
+    projection = reduce_event(
+        projection,
+        graph_event(
+            "run_lifecycle_changed",
+            {"from_state": "draft", "to_state": "active", "trigger": "test_start"},
+            position=99,
+        ),
+    )
     root = node_payload_view(projection, "root")
     assert root is not None
     cache_hash = cast(str, root["cache_authority_hash"])
@@ -2965,6 +3005,7 @@ def test_work_result_boundaries_reject_changed_read_authority(
                 "staged_tree_sha": attempt.staged_tree_sha,
                 "staged_boundary_hash": attempt.staged_boundary_hash,
                 "runner_return_kind": "terminal_answer_completed",
+                "close_request_id": attempt.close_request_id,
             },
             position=102,
         )
@@ -2993,6 +3034,14 @@ def test_work_result_boundaries_reject_changed_read_authority(
 
 def test_decision_stage_is_effect_free_finalization_atomic_and_recovery_terminal() -> None:
     projection = _decision_successor_projection()
+    projection = reduce_event(
+        projection,
+        graph_event(
+            "run_lifecycle_changed",
+            {"from_state": "draft", "to_state": "active", "trigger": "test_start"},
+            position=99,
+        ),
+    )
     root = node_payload_view(projection, "root")
     assert root is not None
     cache_authority_hash = cast(str, root["cache_authority_hash"])
@@ -3062,6 +3111,7 @@ def test_decision_stage_is_effect_free_finalization_atomic_and_recovery_terminal
             current_graph_position=101,
             proposed_by_node_id="planner-plan",
             actor_role="planner",
+            actor=Actor(kind=ActorKind.CONTROLLER),
         ),
         FakeClock(),
         SequentialIdGenerator(),
@@ -3213,6 +3263,7 @@ def test_decision_stage_is_effect_free_finalization_atomic_and_recovery_terminal
         "staged_commit_sha": attempt.staged_commit_sha,
         "staged_tree_sha": attempt.staged_tree_sha,
         "staged_boundary_hash": attempt.staged_boundary_hash,
+        "close_request_id": attempt.close_request_id,
     }
     wrong_witness_events = _apply_decision_boundary(
         staged,

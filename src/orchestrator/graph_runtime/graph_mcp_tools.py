@@ -11,11 +11,13 @@ shared ``graph_tool_routing.route_tool_call`` so the normalization logic
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Annotated, Any, cast
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.lowlevel.server import request_ctx
 from mcp.server.fastmcp.tools import Tool
 from mcp.types import ContentBlock, TextContent, Tool as MCPTool
 from pydantic import WithJsonSchema
@@ -84,27 +86,32 @@ async def _noop_submit(*_args: Any, **_kwargs: Any) -> None:
     return None
 
 
-class _DecisionSubmissionFastMCP(FastMCP):
-    """FastMCP adapter for the canonical decision submission boundary."""
+class _SubmissionFastMCP(FastMCP):
+    """FastMCP adapter that routes the raw submit envelope to canonical ingress."""
 
     def __init__(
         self,
         submission_contract: SubmissionContract,
         *,
+        preserve_generated_schema: bool,
         name: str,
         instructions: str,
     ) -> None:
         self._submission_contract = submission_contract
-        self._submission_input_schema = SUBMIT_TOOL.input_schema(submission_contract)
-        self._decision_submit_ingress: Callable[[dict[str, Any]], Awaitable[str]] | None = None
-        self._decision_submission_closed_reason: str | None = None
+        self._submission_input_schema = (
+            None if preserve_generated_schema else SUBMIT_TOOL.input_schema(submission_contract)
+        )
+        self._submission_ingress: Callable[[dict[str, Any], str | None], Awaitable[str]] | None = (
+            None
+        )
+        self._submission_closed_reason: str | None = None
         super().__init__(name=name, instructions=instructions)
 
-    def bind_decision_submit_ingress(
+    def bind_submission_ingress(
         self,
-        ingress: Callable[[dict[str, Any]], Awaitable[str]],
+        ingress: Callable[[dict[str, Any], str | None], Awaitable[str]],
     ) -> None:
-        self._decision_submit_ingress = ingress
+        self._submission_ingress = ingress
 
     async def list_tools(self) -> list[MCPTool]:
         tools = await super().list_tools()
@@ -119,7 +126,7 @@ class _DecisionSubmissionFastMCP(FastMCP):
                     "outputSchema": None,
                 }
             )
-            if tool.name == "submit"
+            if tool.name == "submit" and self._submission_input_schema is not None
             else tool
             for tool in tools
         ]
@@ -129,15 +136,22 @@ class _DecisionSubmissionFastMCP(FastMCP):
         name: str,
         arguments: dict[str, Any],
     ) -> Sequence[ContentBlock] | dict[str, Any]:
-        if name != "submit" or self._decision_submit_ingress is None:
+        if name != "submit" or self._submission_ingress is None:
             return await super().call_tool(name, arguments)
-        if self._decision_submission_closed_reason is not None:
-            raise ToolError(self._decision_submission_closed_reason)
+        if self._submission_closed_reason is not None:
+            raise ToolError(self._submission_closed_reason)
         try:
-            rendered = await self._decision_submit_ingress(arguments)
+            try:
+                request_id = str(request_ctx.get().request_id)
+            except LookupError:
+                request_id = None
+            # Direct in-process calls have no MCP request envelope. The
+            # payload-derived fallback remains deterministic for these tests
+            # and local compatibility callers.
+            rendered = await self._submission_ingress(arguments, request_id)
         except SubmissionRejectedError as exc:
             if submission_rejection_requires_stop(exc.acknowledgement):
-                self._decision_submission_closed_reason = str(exc)
+                self._submission_closed_reason = str(exc)
             raise ToolError(str(exc)) from exc
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
@@ -231,9 +245,10 @@ def build_graph_mcp_server(
         else "Graph tools for this single execution. Use submit_graph_patch "
         "or one of the macro tools to propose graph mutations."
     )
-    if (decision_submission or advisory_submission) and submission_contract is not None:
-        mcp: FastMCP = _DecisionSubmissionFastMCP(
+    if submission_contract is not None:
+        mcp: FastMCP = _SubmissionFastMCP(
             submission_contract,
+            preserve_generated_schema=not (decision_submission or advisory_submission),
             name="orchestrator-graph-exec",
             instructions=instructions,
         )
@@ -289,7 +304,7 @@ def build_graph_mcp_server(
             if output.content_json_schema is not None
         )
 
-        async def submit_raw(arguments: dict[str, Any]) -> str:
+        async def submit_raw(arguments: dict[str, Any], request_id: str | None) -> str:
             callback = on_submit or _noop_submit
             typed_callback = cast(
                 Callable[
@@ -298,11 +313,29 @@ def build_graph_mcp_server(
                 ],
                 callback,
             )
-            invocation: dict[str, Any] | SubmissionInvocation = (
-                submission_invocation_factory(arguments)
-                if submission_invocation_factory is not None
-                else arguments
-            )
+            invocation: dict[str, Any] | SubmissionInvocation = arguments
+            if submission_invocation_factory is not None:
+                submission_invocation = submission_invocation_factory(arguments)
+                if request_id is not None:
+                    attempt_id = (
+                        "answer-attempt-"
+                        + hashlib.sha256(
+                            "\x00".join(
+                                (
+                                    submission_invocation.execution_id,
+                                    submission_invocation.transport_session_id,
+                                    request_id,
+                                )
+                            ).encode("utf-8")
+                        ).hexdigest()[:24]
+                    )
+                    submission_invocation = submission_invocation.model_copy(
+                        update={
+                            "transport_request_id": request_id,
+                            "answer_attempt_id": attempt_id,
+                        }
+                    )
+                invocation = submission_invocation
             acknowledgement = await typed_callback(invocation)
             return (
                 acknowledgement.model_dump_json()
@@ -310,9 +343,9 @@ def build_graph_mcp_server(
                 else '{"disposition":"durably_staged","message":"submission is durably staged and pending runner completion; it is not yet accepted"}'
             )
 
-        async def submit(outputs: dict[str, Any]) -> str:
+        async def submit(outputs: dict[str, Any], context: Context[Any, Any, Any]) -> str:
             """Submit model-authored content keyed by the required output port."""
-            return await submit_raw({"outputs": outputs})
+            return await submit_raw({"outputs": outputs}, context.request_id)
 
         input_schema = SUBMIT_TOOL.input_schema(submission_contract)
         outputs_schema = cast(
@@ -332,8 +365,8 @@ def build_graph_mcp_server(
                 else f"Submit required graph outputs. Contract: {contract_summary}"
             ),
         )
-        if decision_submission and isinstance(mcp, _DecisionSubmissionFastMCP):
-            mcp.bind_decision_submit_ingress(submit_raw)
+        if isinstance(mcp, _SubmissionFastMCP):
+            mcp.bind_submission_ingress(submit_raw)
 
     async def route_submit_graph_patch(arguments: dict[str, Any]) -> str:
         return await _route(SUBMIT_GRAPH_PATCH_TOOL.name, arguments)

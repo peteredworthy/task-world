@@ -60,6 +60,9 @@ from orchestrator.runners.types import (
     ExecutionResult,
     GradeCallback,
     LogLineCallback,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
     SubmitCallback,
 )
 
@@ -115,6 +118,57 @@ class SubmitAgent:
 
     async def cancel(self) -> None:
         return None
+
+
+class ClosingSubmitAgent(SubmitAgent):
+    """Scripted runner that observes the exact staged close before returning."""
+
+    def __init__(self) -> None:
+        self.execution_id: str | None = None
+        self.close_request_id: str | None = None
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        if request.execution_id != self.execution_id:
+            raise ValueError("close request does not match this execution")
+        self.close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"closing-submit:{request.execution_id}",
+            disposition="stop_sent",
+        )
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
+        self.execution_id = context.execution_id
+        await on_submit()
+        return ExecutionResult(
+            success=True,
+            completion_cause=(
+                "terminal_answer_completed" if self.close_request_id is not None else None
+            ),
+            completion_close_request_id=self.close_request_id,
+        )
 
 
 class RejectedSubmitThenReturnAgent(SubmitAgent):
@@ -464,6 +518,25 @@ class StagedThenSuccessfulAgent(SubmitAgent):
     def __init__(self) -> None:
         self.staged = asyncio.Event()
         self.finish = asyncio.Event()
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id="staged-test-turn",
+            disposition="stop_sent",
+        )
 
     async def execute(
         self,

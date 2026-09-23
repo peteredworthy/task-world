@@ -266,6 +266,13 @@ COMMAND_EXAMPLES: dict[str, dict[str, Any]] = {
         "entries": [],
         "boundary_hash": "sha256:" + "0" * 64,
     },
+    "record_execution_budget_exhaustion": {
+        "execution_id": "exec-1",
+        "node_id": "worker-1",
+        "lease_id": "lease-1",
+        "lease_generation": 1,
+        "deadline_at": FakeClock().now(),
+    },
     "record_decision_answer_rejection": {
         "execution_id": "exec-1",
         "node_id": "decision-1",
@@ -450,6 +457,11 @@ IDENTITY_FIELDS: dict[str, tuple[str, ...]] = {
         "transport_session_id",
         "transport_request_id",
         "answer_sha256",
+    ),
+    "record_execution_budget_exhaustion": (
+        "execution_id",
+        "node_id",
+        "lease_id",
     ),
     "witness_runner_completion": (
         "execution_id",

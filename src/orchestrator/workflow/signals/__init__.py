@@ -28,6 +28,8 @@ from orchestrator.workflow.signals.consumer import (
     GraphLifecycleQuiescenceError,
     GraphLivenessReconciliation,
     SignalConsumer,
+    latest_runtime_observations,
+    runtime_observation_progress_facts,
 )
 
 __all__ = [
@@ -42,6 +44,8 @@ __all__ = [
     "PendingSignal",
     "RunWorkflow",
     "SignalConsumer",
+    "latest_runtime_observations",
+    "runtime_observation_progress_facts",
     "SignalForInactiveRunError",
     "SignalQueue",
     "SignalTransport",

@@ -15,6 +15,7 @@ from orchestrator.graph import (
     canonical_decision_answer,
 )
 from orchestrator.graph_runtime.graph_mcp_tools import build_graph_mcp_server
+from orchestrator.graph_runtime.dispatch import _AgentExecutionSession
 from orchestrator.runners import (
     SubmissionAcknowledgement,
     SubmissionContract,
@@ -79,6 +80,55 @@ async def test_worker_server_routes_clarification_through_execution_callback() -
     )
     assert questions == ["Which audience?"]
     assert any("awaiting_user_input" in str(item) for item in result)
+
+
+async def test_fastmcp_patch_and_grade_calls_honor_execution_admission() -> None:
+    mutations: list[str] = []
+
+    async def deny_mutation(operation: str) -> None:
+        raise ValueError(f"submission is already staged; {operation} is not permitted")
+
+    async def patch_handler(_payload: dict[str, Any]) -> str:
+        mutations.append("patch")
+        return "accepted"
+
+    async def clarify(*_args: Any) -> str:
+        mutations.append("clarification")
+        return "pending"
+
+    session = _AgentExecutionSession(
+        context=object(),
+        runner=object(),
+        managed=True,
+        execution_task=None,
+        request_clarification=clarify,
+        on_agent_output=None,
+        admission_check=deny_mutation,
+        submit_graph_patch_handler=patch_handler,
+    )
+    mcp = build_graph_mcp_server(
+        session.on_submit_graph_patch,
+        session.on_grade,
+        allowed_tools=[
+            "submit_graph_patch",
+            GRADE_TOOL.aliases[0],
+            REQUEST_CLARIFICATION_TOOL.name,
+        ],
+        on_request_clarification=session.on_request_clarification,
+    )
+
+    with pytest.raises(ToolError, match="already staged"):
+        await mcp.call_tool(
+            "submit_graph_patch",
+            {"patch_id": "late", "base_graph_position": 1, "ops": []},
+        )
+    with pytest.raises(ToolError, match="already staged"):
+        await mcp.call_tool("graph_grade", {"req_id": "R-01", "grade": "A"})
+    with pytest.raises(ToolError, match="already staged"):
+        await mcp.call_tool("request_clarification", {"question": "Late question"})
+
+    assert session.grades == []
+    assert mutations == []
 
 
 @pytest.mark.parametrize(
@@ -153,7 +203,12 @@ async def test_semantic_worker_server_exposes_three_way_submit_acknowledgement(
             "legacy_extra": True,
         },
     )
-    assert calls == [{"outputs": {"semantic_artifact": {"batches": [{"batch_id": "b1"}]}}}]
+    assert calls == [
+        {
+            "outputs": {"semantic_artifact": {"batches": [{"batch_id": "b1"}]}},
+            "legacy_extra": True,
+        }
+    ]
     rendered = " ".join(str(item) for item in result)
     assert disposition in rendered
     assert message in rendered

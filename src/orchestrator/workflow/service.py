@@ -487,14 +487,20 @@ class WorkflowService:
         return None
 
     async def _persist(
-        self, state: SessionStateManager, run_id: str, buffer: BufferingEmitter
+        self,
+        state: SessionStateManager,
+        run_id: str,
+        buffer: BufferingEmitter,
+        *,
+        commit: bool = True,
     ) -> Run:
         """Append buffered events, let projectors update read models, then commit."""
         events = self._attach_task_projection_payloads(state, run_id, buffer.drain())
         if events:
             await self._store_v2.append(events)
             self._event_emitter.notify_persisted_batch(events)
-        await commit_with_event_outbox(self._session)
+        if commit:
+            await commit_with_event_outbox(self._session)
         return await self._repo.get(run_id)
 
     async def save_run_with_completion_transition(self, run: Run) -> Run:
@@ -2619,7 +2625,15 @@ class WorkflowService:
 
         await commit_with_event_outbox(self._session)
 
-    async def start_task(self, run_id: str, task_id: str) -> TransitionResult:
+    async def start_task(
+        self,
+        run_id: str,
+        task_id: str,
+        *,
+        _commit: bool = True,
+        _start_commit: str | None = None,
+        _start_commit_prepared: bool = False,
+    ) -> TransitionResult:
         """Start building a task (PENDING -> BUILDING)."""
         run = await self._repo.get(run_id)
         if run.status != RunStatus.ACTIVE:
@@ -2629,7 +2643,11 @@ class WorkflowService:
         # Capture start commit before the engine transition so it's available for the event
         start_commit: str | None = None
         if run.worktree_path:
-            start_commit = get_head_commit(Path(run.worktree_path))
+            start_commit = (
+                _start_commit
+                if _start_commit_prepared
+                else get_head_commit(Path(run.worktree_path))
+            )
 
         result = engine.start_task(run_id, task_id, start_commit=start_commit)
 
@@ -2639,7 +2657,7 @@ class WorkflowService:
             if task.attempts:
                 task.attempts[-1].start_commit = start_commit
 
-        await self._persist(state, run_id, buffer)
+        await self._persist(state, run_id, buffer, commit=_commit)
 
         # Call env_lifecycle hook if configured and worktree is available
         if (
@@ -4244,6 +4262,7 @@ class WorkflowService:
         questions: list[ClarificationQuestion],
         *,
         pause_run: bool = False,
+        _commit: bool = True,
     ) -> ClarificationRequest:
         """Request clarification from human.
 
@@ -4293,7 +4312,8 @@ class WorkflowService:
                 WorkflowSignal.PAUSE,
                 {"reason": "awaiting_user_input"},
             )
-        await commit_with_event_outbox(self._session)
+        if _commit:
+            await commit_with_event_outbox(self._session)
 
         return request
 

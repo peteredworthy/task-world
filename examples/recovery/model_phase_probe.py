@@ -329,6 +329,7 @@ async def run_planner_probe(
             artifact_store=artifact_store,
             process_registry=registry,
             on_agent_usage=capture_usage,
+            utcnow=clock.now,
         )
         dispatcher = OutboxDispatcher(sessions, executor, clock)
         setup_duration_ms = int((time.monotonic() - setup_started) * 1000)

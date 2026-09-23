@@ -6,8 +6,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy import update
 
-from orchestrator.db import create_engine, create_session_factory, init_db
+from orchestrator.db import GraphOutboxModel, create_engine, create_session_factory, init_db
 from orchestrator.graph import (
     FakeClock,
     PatchCommandContext,
@@ -410,7 +411,23 @@ async def test_two_effectful_horizons_materialize_only_after_accepted_evidence(
                 "lease_generation": gate_lease["generation"],
             },
         )
-        completed = await controller.handle_command(run_id, gated.projection_position, "complete")
+        pending = await controller.handle_command(run_id, gated.projection_position, "complete")
+        assert any(
+            event.event_type == "command_rejected"
+            and event.payload.get("reason") == "required graph effects remain pending"
+            for event in pending.events
+        )
+        # This fixture manually executes every planned node instead of
+        # dispatching its outbox intents. Reconcile that test-only bookkeeping
+        # after proving the controller refuses completion while it is pending.
+        async with sessions() as session:
+            await session.execute(
+                update(GraphOutboxModel)
+                .where(GraphOutboxModel.run_id == run_id)
+                .values(status="completed")
+            )
+            await session.commit()
+        completed = await controller.handle_command(run_id, pending.projection_position, "complete")
         assert any(event.event_type == "run_lifecycle_changed" for event in completed.events), [
             event.payload.get("value", event.payload.get("reason"))
             for event in [*gated.events, *completed.events]

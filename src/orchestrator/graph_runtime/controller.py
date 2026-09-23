@@ -7,7 +7,8 @@ import json
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, cast
+from datetime import datetime
+from typing import TYPE_CHECKING, Literal, TypeVar, cast
 
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
@@ -23,6 +24,7 @@ from orchestrator.graph import (
     GraphProjection,
     validate_emitted_event_type,
     apply_command,
+    execution_admission,
     build_projection,
     serialize_event_payload,
     StoredArtifactRef,
@@ -38,6 +40,8 @@ from orchestrator.artifacts import ArtifactIntegrityError, ArtifactNotFoundError
 from orchestrator.state import ModelTokenUsage
 from orchestrator.db import (
     CommittedSecondaryOutputError,
+    EventV2Model,
+    GraphOutboxModel,
     commit_with_event_outbox,
     is_retriable_sqlite_write_conflict,
     retry_committed_secondary_output,
@@ -72,6 +76,47 @@ ReliablePlanRejectionRecorder = Callable[
 
 MAX_NODE_USAGE_WRITE_RETRIES = 5
 logger = logging.getLogger(__name__)
+MutationResult = TypeVar("MutationResult")
+
+
+async def _has_pending_lifecycle_stop_signal(session: AsyncSession, run_id: str) -> bool:
+    """Check the durable queue for an unapplied PAUSE/CANCEL without replaying it."""
+    from sqlalchemy import func, select
+
+    processed_positions = (
+        select(func.json_extract(EventV2Model.payload, "$.enqueued_position"))
+        .where(
+            EventV2Model.aggregate_id == run_id,
+            EventV2Model.event_type == "signal_processed",
+        )
+        .scalar_subquery()
+    )
+    pending_position = await session.scalar(
+        select(EventV2Model.position)
+        .where(
+            EventV2Model.aggregate_id == run_id,
+            EventV2Model.event_type == "signal_enqueued",
+            func.json_extract(EventV2Model.payload, "$.signal_type").in_(("pause", "cancel")),
+            EventV2Model.position.not_in(processed_positions),
+        )
+        .limit(1)
+    )
+    return pending_position is not None
+
+
+async def _has_pending_required_effects(session: AsyncSession, run_id: str) -> bool:
+    """Graph outbox contains required effects; telemetry uses another channel."""
+    from sqlalchemy import select
+
+    pending_id = await session.scalar(
+        select(GraphOutboxModel.outbox_id)
+        .where(
+            GraphOutboxModel.run_id == run_id,
+            GraphOutboxModel.status != "completed",
+        )
+        .limit(1)
+    )
+    return pending_id is not None
 
 
 def _is_reliable_plan_macro_request(payload: dict[str, object]) -> bool:
@@ -130,6 +175,10 @@ class GraphController:
         self._command_commit_observer = command_commit_observer
         self._reliable_plan_rejection_recorder = reliable_plan_rejection_recorder
 
+    def now(self) -> datetime:
+        """Sample the clock that timestamps graph events and deadlines."""
+        return self._clock.now()
+
     async def handle_command(
         self,
         run_id: str,
@@ -162,6 +211,49 @@ class GraphController:
         return await self._handle_command(
             run_id, expected_position, command_type, payload, context=context
         )
+
+    async def run_agent_mutation_with_admission(
+        self,
+        *,
+        run_id: str,
+        execution_id: str,
+        node_id: str,
+        lease_id: str,
+        lease_generation: int,
+        operation: Literal["clarification"],
+        mutation: Callable[[AsyncSession], Awaitable[MutationResult]],
+    ) -> MutationResult:
+        """Serialize an agent-owned external mutation with graph authority.
+
+        The current projection is read after acquiring the database's write
+        transaction. ``mutation`` must use this same session and defer its own
+        commit, so a lease replacement or stage event cannot commit between
+        admission and the workflow-owned write.
+        """
+        async with self._session_factory() as session:
+            await session.execute(text("BEGIN IMMEDIATE"))
+            try:
+                projection, _, _ = await GraphEventStore(session).load_projection_with_tail(
+                    run_id, persist_checkpoint=False
+                )
+                admission = execution_admission(
+                    projection,
+                    actor=Actor(kind=ActorKind.AGENT, node_id=node_id),
+                    operation=operation,
+                    execution_id=execution_id,
+                    node_id=node_id,
+                    lease_id=lease_id,
+                    lease_generation=lease_generation,
+                    now=self._clock.now(),
+                )
+                if admission.outcome == "rejected":
+                    raise ValueError(admission.reason or "execution mutation is not permitted")
+                result = await mutation(session)
+                await commit_with_event_outbox(session)
+                return result
+            except Exception:
+                await session.rollback()
+                raise
 
     async def _handle_command(
         self,
@@ -219,6 +311,9 @@ class GraphController:
                 context,
             )
         if reconciled is not None:
+            # This is receipt lookup only: an identical historical operation
+            # returns its durable result without planning events or granting
+            # new mutation authority to the stale execution identity.
             patch_id, successor_node_ids = reconciled
             return GraphCommandResult(
                 events=[],
@@ -267,6 +362,18 @@ class GraphController:
         ):
             msg = "command context does not match the loaded graph head"
             raise ValueError(msg)
+        if command_type in {"schedule_tick", "record_runner_baseline"}:
+            async with self._session_factory() as signal_session:
+                pending_stop = await _has_pending_lifecycle_stop_signal(signal_session, run_id)
+            command_context = command_context.model_copy(
+                update={"lifecycle_stop_pending": pending_stop}
+            )
+        elif command_type == "complete":
+            async with self._session_factory() as effect_session:
+                pending_effects = await _has_pending_required_effects(effect_session, run_id)
+            command_context = command_context.model_copy(
+                update={"required_effects_pending": pending_effects}
+            )
         command_events = existing_events
         patch_base_position = _patch_base_graph_position(command_type, command_payload)
         if patch_base_position is not None and patch_base_position < current_position:
@@ -343,6 +450,50 @@ class GraphController:
                         f"expected {expected_position}, found {head_position}"
                     )
                     raise StaleProjectionError(msg)
+
+                # Signal enqueue and graph commands share SQLite's writer
+                # lock. Recheck after BEGIN IMMEDIATE so a stop intent written
+                # after command planning cannot admit another schedule/baseline.
+                if command_type in {"schedule_tick", "record_runner_baseline"}:
+                    pending_stop = await _has_pending_lifecycle_stop_signal(session, run_id)
+                    if pending_stop and not command_context.lifecycle_stop_pending:
+                        command_context = command_context.model_copy(
+                            update={"lifecycle_stop_pending": True}
+                        )
+                        planned_events = apply_command(
+                            projection,
+                            command_events,
+                            command_type,
+                            command_payload,
+                            command_context,
+                            self._clock,
+                            self._id_gen,
+                        )
+                        planned_events = self._add_dispatch_intent_events(
+                            planned_events,
+                            command_type,
+                            run_id,
+                        )
+                elif command_type == "complete":
+                    pending_effects = await _has_pending_required_effects(session, run_id)
+                    if pending_effects != command_context.required_effects_pending:
+                        command_context = command_context.model_copy(
+                            update={"required_effects_pending": pending_effects}
+                        )
+                        planned_events = apply_command(
+                            projection,
+                            command_events,
+                            command_type,
+                            command_payload,
+                            command_context,
+                            self._clock,
+                            self._id_gen,
+                        )
+                        planned_events = self._add_dispatch_intent_events(
+                            planned_events,
+                            command_type,
+                            run_id,
+                        )
 
                 stored_events = await store.append_events(
                     run_id,
