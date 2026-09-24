@@ -239,7 +239,7 @@ database deletion/recreation.
 
 **Event sourcing for recovery.** SQL events are canonical for normal writes. JSONL is a secondary sink and an empty-DB bootstrap source; reconstruct from history on startup.
 
-**Graph projections are grouped and deeply immutable.** Schema-14 `GraphProjection`
+**Graph projections are grouped and deeply immutable.** Schema-20 `GraphProjection`
 uses frozen Pydantic groups, `FrozenMap` dynamic indexes, recursively frozen JSON,
 and tuples for ordered values. Reducers must never mutate a reachable value:
 create replacement models with `model_copy(update={...})` and persistent maps with

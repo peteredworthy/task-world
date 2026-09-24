@@ -5,7 +5,11 @@ from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from orchestrator.config import FailureDiagnostic
+from orchestrator.config import (
+    FailureDiagnostic,
+    SubmissionRejectionCategory,
+    SubmissionRejectionEvidence,
+)
 from orchestrator.config.enums import AgentRunnerType, ChecklistStatus
 from orchestrator.config.models import MCPServerConfig
 
@@ -99,39 +103,6 @@ class RunnerExecutionClosure(Protocol):
     async def request_execution_close(
         self, request: RunnerExecutionCloseRequest
     ) -> RunnerExecutionCloseDelivery: ...
-
-
-SubmissionRejectionCategory = Literal[
-    "submission_format_rejected",
-    "candidate_check_failed",
-    "validation_environment_blocked",
-]
-
-
-class SubmissionRejectionEvidence(BaseModel):
-    """Bounded structured evidence explaining why a submit was rejected."""
-
-    model_config = {"frozen": True}
-
-    category: SubmissionRejectionCategory
-    command: str | None = Field(default=None, max_length=512)
-    command_source: str | None = Field(default=None, max_length=128)
-    command_sha256: str | None = Field(default=None, max_length=64)
-    exit_code: int | None = None
-    timed_out: bool = False
-    failed_test_ids: tuple[str, ...] = ()
-    failed_test_ids_truncated: bool = False
-    final_diagnostic: str = Field(min_length=1, max_length=2_048)
-    stdout_sha256: str | None = Field(default=None, max_length=64)
-    stderr_sha256: str | None = Field(default=None, max_length=64)
-    stdout_bytes: int | None = Field(default=None, ge=0)
-    stderr_bytes: int | None = Field(default=None, ge=0)
-    stdout_truncated: bool = False
-    stderr_truncated: bool = False
-    evidence_truncated: bool = False
-    failure_identity_status: Literal["established", "unknown"] = "unknown"
-    semantic_failure_fingerprint: str | None = Field(default=None, max_length=64)
-    durable_audit_reference: str | None = Field(default=None, max_length=256)
 
 
 class SubmissionAcknowledgement(BaseModel):

@@ -24,6 +24,7 @@ from orchestrator.graph import (
     execution_attempts_view,
     initial_projection,
     iter_final_invariant_blockers,
+    project_graph_projection_snapshot,
     projection_from_checkpoint,
     projection_to_checkpoint,
     reduce_event,
@@ -311,6 +312,160 @@ def test_failed_correction_supersession_replays_identically_at_every_split() -> 
     )
     with_unrelated_member = reduce_event(full, unrelated)
     assert task_states_view(with_unrelated_member)["recovery-original"] == "pending"
+
+
+def test_latest_check_result_controls_final_blocker_across_replay_modes() -> None:
+    stream = [
+        graph_event(
+            "node_created",
+            {"node_id": "check-node", "kind": "check", "state": "completed"},
+            position=0,
+        ),
+        graph_event(
+            "output_record_accepted",
+            {
+                "record_id": "check-failed",
+                "record_type": "check_result",
+                "producer_node_id": "check-node",
+                "task_region_id": "region-1",
+                "value": {
+                    "status": "failed",
+                    "classification": "environment_error",
+                    "command_text": "uv run pytest",
+                    "stderr_tail": "missing dependency",
+                    "exit_code": 1,
+                },
+            },
+            position=1,
+        ),
+        graph_event(
+            "output_record_accepted",
+            {
+                "record_id": "check-passed",
+                "record_type": "check_result",
+                "producer_node_id": "check-node",
+                "task_region_id": "region-1",
+                "value": {
+                    "status": "passed",
+                    "classification": "passed",
+                    "command_text": "uv run pytest",
+                    "stderr_tail": "",
+                    "exit_code": 0,
+                },
+            },
+            position=2,
+        ),
+    ]
+    full = build_projection(stream)
+    expected = list(iter_final_invariant_blockers(stream, full))
+    assert not [blocker for blocker in expected if blocker["kind"] == "failed_check_result"]
+
+    assert list(iter_final_invariant_blockers(stream, full)) == expected
+    assert list(iter_final_invariant_blockers([], full)) == expected
+
+    for split in range(len(stream) + 1):
+        prefix = build_projection(stream[:split])
+        restored = projection_from_checkpoint(
+            deepcopy(projection_to_checkpoint(prefix)),
+        )
+        replayed = _fold(restored, stream[split:])
+        assert list(iter_final_invariant_blockers(stream, replayed)) == expected, split
+        assert list(iter_final_invariant_blockers(stream[split:], replayed)) == expected, split
+
+
+def test_failed_node_reason_survives_projection_only_and_checkpoint_replay() -> None:
+    stream = [
+        graph_event(
+            "node_created",
+            {"node_id": "worker-failed", "kind": "worker", "state": "running"},
+            position=0,
+        ),
+        graph_event(
+            "agent_died",
+            {
+                "lease_id": "lease-1",
+                "node_id": "worker-failed",
+                "reason": "runner exited with status 17",
+            },
+            position=1,
+        ),
+        graph_event(
+            "node_state_changed",
+            {
+                "node_id": "worker-failed",
+                "new_state": "failed",
+            },
+            position=2,
+        ),
+    ]
+    full = build_projection(stream)
+    expected = {"worker-failed": "runner exited with status 17"}
+    assert (
+        project_graph_projection_snapshot(stream, projection=full).failed_node_reasons == expected
+    )
+    assert project_graph_projection_snapshot([], projection=full).failed_node_reasons == expected
+
+    for split in range(len(stream) + 1):
+        prefix = build_projection(stream[:split])
+        restored = projection_from_checkpoint(
+            deepcopy(projection_to_checkpoint(prefix)),
+        )
+        replayed = _fold(restored, stream[split:])
+        assert (
+            project_graph_projection_snapshot([], projection=replayed).failed_node_reasons
+            == expected
+        ), split
+
+
+def test_check_environment_failure_reason_matches_history_and_projection_views() -> None:
+    stream = [
+        graph_event(
+            "node_created",
+            {"node_id": "check-node", "kind": "check", "state": "completed"},
+            position=0,
+        ),
+        graph_event(
+            "output_record_accepted",
+            {
+                "record_id": "check-tool-unavailable",
+                "record_type": "check_result",
+                "producer_node_id": "check-node",
+                "task_region_id": "region-1",
+                "value": {
+                    "status": "failed",
+                    "classification": "tool_unavailable",
+                    "command_text": "orchestrator check run",
+                    "stderr_tail": "provider detail",
+                    "exit_code": None,
+                },
+            },
+            position=1,
+        ),
+    ]
+    full = build_projection(stream)
+    expected = [
+        blocker
+        for blocker in iter_final_invariant_blockers(stream, full)
+        if blocker["kind"] == "failed_check_result"
+    ]
+    assert expected[0]["reason"] == "check tool unavailable while running: orchestrator check run"
+
+    assert [
+        blocker
+        for blocker in iter_final_invariant_blockers([], full)
+        if blocker["kind"] == "failed_check_result"
+    ] == expected
+    for split in range(len(stream) + 1):
+        prefix = build_projection(stream[:split])
+        restored = projection_from_checkpoint(
+            deepcopy(projection_to_checkpoint(prefix)),
+        )
+        replayed = _fold(restored, stream[split:])
+        assert [
+            blocker
+            for blocker in iter_final_invariant_blockers(stream[split:], replayed)
+            if blocker["kind"] == "failed_check_result"
+        ] == expected, split
 
 
 def test_canonical_gatekeeper_stream_preserves_ordinary_and_external_entry_subtypes() -> None:

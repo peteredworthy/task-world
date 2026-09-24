@@ -22,7 +22,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from orchestrator.config import AgentRunnerType
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.graph import FakeClock, SequentialIdGenerator
-from orchestrator.graph_runtime.controller import GraphController
+from orchestrator.graph_runtime.controller import (
+    DEFAULT_GRAPH_JOURNAL_MAX_BYTES,
+    GraphController,
+)
 from orchestrator.graph_runtime.dispatch import (
     GraphDispatchContext,
     SelectedRunnerGraphToolCatalog,
@@ -38,6 +41,10 @@ from orchestrator.runners import (
     ExecutionResult,
     GradeCallback,
     LogLineCallback,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
+    RunnerRuntimeObservationCapability,
     SubmissionInvocation,
     SubmitCallback,
     ensure_gitignore,
@@ -86,6 +93,7 @@ class SqliteGraphProbe:
             self.clock,
             self.ids,
             auto_dispatch=False,
+            journal_max_bytes=DEFAULT_GRAPH_JOURNAL_MAX_BYTES,
         )
 
     async def initialize(self) -> None:
@@ -243,12 +251,41 @@ class _JoinedScriptedRunner:
     def __init__(self, factory: JoinedScriptedAgentFactory, dispatch: GraphDispatchContext) -> None:
         self._factory = factory
         self._dispatch = dispatch
+        self._close_requested: set[str] = set()
+        self._close_request_id: str | None = None
 
     @property
     def info(self) -> AgentRunnerInfo:
         return AgentRunnerInfo(
             agent_runner_type=AgentRunnerType.CODEX_SERVER,
             name="joined-decision-v1-scripted",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="Scripted work runs as a joined graph-executor coroutine.",
+            ),
+        )
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=10,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        if request.execution_id != self._dispatch.execution_id:
+            raise JoinedQualificationError("close request did not match joined execution")
+        self._close_requested.add(request.execution_id)
+        self._close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"joined-scripted-{request.execution_id}",
+            disposition="stop_sent",
         )
 
     async def execute(
@@ -284,7 +321,11 @@ class _JoinedScriptedRunner:
         )
         if acknowledgement.disposition != "durably_staged":
             raise JoinedQualificationError(acknowledgement.message)
-        return ExecutionResult(success=True, completion_cause="terminal_answer_completed")
+        return ExecutionResult(
+            success=True,
+            completion_cause="terminal_answer_completed",
+            completion_close_request_id=self._close_request_id,
+        )
 
     async def _answer(self, context: ExecutionContext, family: str | None) -> dict[str, Any]:
         if family == "discovery_brief":

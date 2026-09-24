@@ -37,6 +37,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.db import (
+    ClarificationRequestModel,
     EventV2Model,
     GraphArchivalViewCheckpointModel,
     GraphEventSummaryModel,
@@ -49,10 +50,17 @@ from orchestrator.db import (
     GraphRegionViewEntryModel,
     GraphTopologyViewEntryModel,
     JsonlOutboxObserver,
+    RunModel,
     StoredEvent,
     queue_event_outbox,
     resolve_default_journal_path_from_session,
 )
+from orchestrator.graph_runtime.run_budget import (
+    GraphExecutionBudget,
+    RepeatedRunFailure,
+    RunEffortAccounting,
+)
+from orchestrator.state import ModelTokenUsage
 from orchestrator.graph import (
     node_states_view,
     ready_nodes_view,
@@ -88,7 +96,6 @@ from orchestrator.graph import (
     reduce_event,
 )
 from orchestrator.graph_runtime.errors import GraphEventEnvelopeTooLargeError, StaleProjectionError
-from orchestrator.db import RunModel
 
 if TYPE_CHECKING:
     from orchestrator.graph_runtime.maintained_writers import MaintainedReadModelWriter
@@ -2391,6 +2398,156 @@ class GraphEventStore:
             )
         )
         return int(result or 0)
+
+    async def run_effort_accounting(self, run_id: str) -> RunEffortAccounting:
+        """Read durable run-wide effort facts without replaying the event stream.
+
+        Counts are aggregated by SQLite from canonical event payloads. Missing
+        typed evidence remains an explicit unknown bucket; absent run-wide
+        policy is represented as an unset allowance rather than a guessed cap.
+        """
+        aggregate_id = graph_aggregate_id(run_id)
+        rejection_category = func.json_extract(
+            EventV2Model.payload, "$.payload.rejection_evidence.category"
+        )
+        grouped_event_rows = (
+            await self._session.execute(
+                select(
+                    EventV2Model.event_type,
+                    rejection_category,
+                    func.count(EventV2Model.version),
+                )
+                .where(EventV2Model.aggregate_id == aggregate_id)
+                .where(
+                    EventV2Model.event_type.in_(
+                        (
+                            "runner_baseline_recorded",
+                            "runner_recovery_requested",
+                            "decision_answer_rejected",
+                            "node_usage_recorded",
+                        )
+                    )
+                )
+                .group_by(EventV2Model.event_type, rejection_category)
+            )
+        ).all()
+        event_counts: dict[str, int] = {}
+        categories: dict[str | None, int] = {}
+        for event_type, category, count in grouped_event_rows:
+            event_counts[str(event_type)] = event_counts.get(str(event_type), 0) + int(count)
+            if event_type == "decision_answer_rejected":
+                categories[category] = int(count)
+
+        run_model = await self._session.get(RunModel, run_id)
+        usage_read_model_available = run_model is not None
+        run_usage = [
+            ModelTokenUsage.model_validate(item)
+            for item in (run_model.token_usage_by_model or [] if run_model is not None else [])
+            if isinstance(item.get("graph_usage_key"), str)
+        ]
+        usage_event_count = len(run_usage)
+        usage_execution_count = len(
+            {
+                str(item.graph_usage_key).rsplit(":", maxsplit=1)[0]
+                for item in run_usage
+                if item.graph_usage_key is not None
+            }
+        )
+        total_reported_tokens = sum(
+            item.gen_ai_usage_input_tokens + item.gen_ai_usage_output_tokens for item in run_usage
+        )
+        unpriced_usage_event_count = sum(item.rate_missing for item in run_usage)
+        reported_cost_usd = sum(item.cost_usd for item in run_usage if not item.rate_missing)
+
+        repeated_category = func.json_extract(
+            EventV2Model.payload, "$.payload.rejection_evidence.category"
+        )
+        repeated_command = func.json_extract(
+            EventV2Model.payload, "$.payload.rejection_evidence.command_sha256"
+        )
+        repeated_tests = func.json_extract(
+            EventV2Model.payload, "$.payload.rejection_evidence.failed_test_ids"
+        )
+        repeated_rows = (
+            await self._session.execute(
+                select(
+                    repeated_category,
+                    repeated_command,
+                    repeated_tests,
+                    func.count(EventV2Model.version),
+                )
+                .where(EventV2Model.aggregate_id == aggregate_id)
+                .where(EventV2Model.event_type == "decision_answer_rejected")
+                .where(repeated_category == "candidate_check_failed")
+                .where(repeated_command.is_not(None))
+                .where(func.json_array_length(repeated_tests) > 0)
+                .group_by(repeated_category, repeated_command, repeated_tests)
+                .having(func.count(EventV2Model.version) > 1)
+            )
+        ).all()
+
+        clarification_count = await self._session.scalar(
+            select(func.count(ClarificationRequestModel.id)).where(
+                ClarificationRequestModel.run_id == run_id
+            )
+        )
+        runner_execution_count = event_counts.get("runner_baseline_recorded", 0)
+        run_allowance_configured = False
+        remaining_run_allowance: int | None = None
+        if run_model is not None and "graph_execution_budget" in run_model.config:
+            run_allowance_configured = True
+            try:
+                budget = GraphExecutionBudget.model_validate(
+                    run_model.config["graph_execution_budget"]
+                )
+            except ValidationError:
+                # Invalid persisted policy never authorizes a guess at unused
+                # allowance. The driver rejects this configuration pre-start.
+                remaining_run_allowance = None
+            else:
+                remaining_run_allowance = max(0, budget.max_runner_starts - runner_execution_count)
+        repeated_failures = tuple(
+            RepeatedRunFailure(
+                category=str(category),
+                command_sha256=str(command_hash),
+                failed_test_ids=tuple(json.loads(str(test_ids))),
+                count=int(count),
+                disposition="repeated_failure_observed_no_run_policy",
+            )
+            for category, command_hash, test_ids, count in repeated_rows
+        )
+        return RunEffortAccounting(
+            run_id=run_id,
+            runner_execution_count=runner_execution_count,
+            recovery_request_count=event_counts.get("runner_recovery_requested", 0),
+            decision_rejection_count=event_counts.get("decision_answer_rejected", 0),
+            semantic_correction_rejection_count=categories.get("candidate_check_failed", 0),
+            environment_blockage_rejection_count=categories.get(
+                "validation_environment_blocked", 0
+            ),
+            format_rejection_count=categories.get("submission_format_rejected", 0),
+            rejection_category_unknown_count=max(
+                0,
+                event_counts.get("decision_answer_rejected", 0)
+                - categories.get("candidate_check_failed", 0)
+                - categories.get("validation_environment_blocked", 0)
+                - categories.get("submission_format_rejected", 0),
+            ),
+            clarification_request_count=int(clarification_count or 0),
+            usage_read_model_available=usage_read_model_available,
+            usage_event_count=usage_event_count,
+            usage_execution_count=usage_execution_count,
+            runner_executions_without_usage_fact=max(
+                0, runner_execution_count - usage_execution_count
+            ),
+            total_reported_tokens=total_reported_tokens,
+            priced_usage_event_count=usage_event_count - unpriced_usage_event_count,
+            unpriced_usage_event_count=unpriced_usage_event_count,
+            reported_cost_usd=float(reported_cost_usd),
+            repeated_failures=repeated_failures,
+            run_allowance_configured=run_allowance_configured,
+            remaining_run_allowance=remaining_run_allowance,
+        )
 
     async def append_events(
         self,

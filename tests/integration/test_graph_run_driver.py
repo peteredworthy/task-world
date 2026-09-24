@@ -196,6 +196,35 @@ class HoldingSubmitAgent(SubmitAgent):
         return await self._submit_and_result(on_submit)
 
 
+class NearExpiryHoldingSubmitAgent(HoldingSubmitAgent):
+    """Advance an injected clock while holding the real worktree owner open."""
+
+    def __init__(self, clock: FixedClock) -> None:
+        super().__init__()
+        self._clock = clock
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        self._clock.advance(MANAGED_LEASE_TTL_SECONDS - 59)
+        return await super().execute(
+            context,
+            on_checklist_update,
+            on_submit,
+            on_output,
+            on_grade,
+            on_agent_metadata,
+            on_escalation,
+        )
+
+
 class WritingSubmitAgent(SubmitAgent):
     """A real graph worker that leaves a finalization-worthy worktree change."""
 
@@ -409,11 +438,13 @@ async def _create_graph_run(
     repo: Path,
     agent_runner_type: AgentRunnerType = AgentRunnerType.CODEX_SERVER,
     agent_runner_config: dict[str, Any] | None = None,
+    config: dict[str, Any] | None = None,
 ) -> None:
     run = create_run_from_routine(routine, repo_name=repo.name, source_branch="main")
     run.id = run_id
     run.execution_mode = "graph"
     run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
+    run.config = config or {}
     run.worktree_path = str(repo)
     run.agent_runner_type = agent_runner_type
     if agent_runner_config is not None:
@@ -596,6 +627,213 @@ async def test_live_execution_is_renewed_before_expiry_sweep(
     finally:
         agent.release.set()
         await executor.wait_for_all()
+
+
+@pytest.mark.asyncio
+async def test_driver_does_not_queue_unowned_leases_behind_worktree_lock(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, session_factory = file_db
+    repo = tmp_path / "repo-serialized-leases"
+    _init_repo(repo)
+    routine = RoutineConfig.model_validate(
+        {
+            "id": "parallel-lease-check",
+            "name": "Parallel lease check",
+            "execution_mode": "graph",
+            "steps": [
+                {
+                    "id": "step-1",
+                    "title": "Parallel tasks",
+                    "tasks": [
+                        {
+                            "id": "task-1",
+                            "title": "First task",
+                            "task_context": "Create the first artifact.",
+                            "artifacts": [{"path": "docs/first.md"}],
+                        },
+                        {
+                            "id": "task-2",
+                            "title": "Second task",
+                            "task_context": "Create the second artifact.",
+                            "artifacts": [{"path": "docs/second.md"}],
+                        },
+                    ],
+                }
+            ],
+        }
+    )
+    run_id = "graph-driver-serialized-leases"
+    await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo)
+
+    driver_clock = FixedClock()
+    agent = NearExpiryHoldingSubmitAgent(driver_clock)
+
+    class RecordingController(GraphController):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self.schedule_grants: list[int] = []
+
+        async def handle_command(
+            self,
+            run_id: str,
+            expected_position: int,
+            command_type: str,
+            payload: dict[str, Any] | None = None,
+            **kwargs: Any,
+        ) -> Any:
+            if command_type == "schedule_tick" and payload is not None:
+                self.schedule_grants.append(int(payload["max_grants"]))
+            return await super().handle_command(
+                run_id, expected_position, command_type, payload, **kwargs
+            )
+
+    controller_holder: list[RecordingController] = []
+
+    def runtime_builder(
+        session_factory_arg: async_sessionmaker[AsyncSession],
+        clock_arg: Any,
+        id_gen_arg: Any,
+        *,
+        worktree_path: str | Path,
+        runner_type: AgentRunnerType,
+        runner_config: dict[str, Any] | None = None,
+        artifact_store: ArtifactStore,
+    ) -> tuple[GraphController, GraphDispatchExecutor]:
+        del runner_type, runner_config
+        controller = RecordingController(
+            session_factory_arg, clock_arg, id_gen_arg, auto_dispatch=False
+        )
+        controller_holder.append(controller)
+        executor = GraphDispatchExecutor(
+            session_factory_arg,
+            controller,
+            AgentFactory({"worker": agent, "verifier": GradingAgent("A")}, []),
+            worktree_path=worktree_path,
+            artifact_store=artifact_store,
+        )
+        return controller, executor
+
+    class StartGateDispatcher(OutboxDispatcher):
+        async def dispatch_pending(
+            self,
+            *,
+            run_id: str | None = None,
+            allowed_kinds: frozenset[str] | None = None,
+        ) -> Any:
+            result = await super().dispatch_pending(run_id=run_id, allowed_kinds=allowed_kinds)
+            if not agent.started.is_set():
+                await asyncio.wait_for(agent.started.wait(), timeout=3.0)
+            return result
+
+    driver = GraphRunDriver(
+        session_factory,
+        _create_service,
+        clock=driver_clock,
+        id_gen=SequentialIds(),
+        runtime_builder=runtime_builder,
+        dispatcher_factory=StartGateDispatcher,
+    )
+    drive_task = asyncio.create_task(driver.run(run_id))
+    try:
+        await asyncio.wait_for(agent.started.wait(), timeout=3.0)
+        controller = controller_holder[0]
+        for _ in range(300):
+            if len(controller.schedule_grants) >= 2:
+                break
+            await asyncio.sleep(0.01)
+        else:
+            raise AssertionError(
+                "driver did not reach a second schedule tick: "
+                f"grants={controller.schedule_grants}, clock={driver_clock.now()}"
+            )
+        assert controller.schedule_grants[:2] == [1, 0]
+
+        await asyncio.sleep(0.05)
+        events = await _events(session_factory, run_id)
+        projection = project_graph_projection_snapshot(events)
+        active_leases = tuple(projection.active_leases.values())
+        assert len(active_leases) == 1, projection.active_leases
+        assert active_leases[0]["node_id"] == "worker-step-1-task-1"
+        assert projection.node_states["worker-step-1-task-2"] == "ready"
+        assert not any(
+            event.event_type == "node_state_changed"
+            and event.payload.get("reason") == "lease_expired_without_callback"
+            for event in events
+        )
+    finally:
+        agent.release.set()
+    await asyncio.wait_for(drive_task, timeout=15.0)
+
+
+@pytest.mark.asyncio
+async def test_queued_lease_cannot_heartbeat_and_expires_before_worktree_owner_releases(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    """Exercise the short-TTL boundary with real SQLite, Git, and dispatch objects."""
+    _, session_factory = file_db
+    repo = tmp_path / "repo-queued-lease-expiry"
+    _init_repo(repo)
+    routine = RoutineConfig.model_validate(
+        {
+            "id": "parallel-lease-check",
+            "name": "Parallel lease check",
+            "execution_mode": "graph",
+            "steps": [
+                {
+                    "id": "step-1",
+                    "title": "Parallel tasks",
+                    "tasks": [
+                        {
+                            "id": "task-1",
+                            "title": "First task",
+                            "task_context": "Create the first artifact.",
+                            "artifacts": [{"path": "docs/first.md"}],
+                        },
+                        {
+                            "id": "task-2",
+                            "title": "Second task",
+                            "task_context": "Create the second artifact.",
+                            "artifacts": [{"path": "docs/second.md"}],
+                        },
+                    ],
+                }
+            ],
+        }
+    )
+    run_id = "graph-driver-queued-lease-expiry"
+    clock = FixedClock()
+    ids = SequentialIds()
+    await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo)
+    await seed_run(session_factory, routine, run_id=run_id, clock=clock, id_gen=ids)
+    controller = GraphController(session_factory, clock, ids, auto_dispatch=False)
+    await controller.handle_command(run_id, await controller.current_position(run_id), "accept_run")
+    await controller.handle_command(run_id, await controller.current_position(run_id), "start")
+
+    await controller.handle_command(
+        run_id,
+        await controller.current_position(run_id),
+        "schedule_tick",
+        {"lease_seconds": 30, "max_grants": 10, "base_snapshot_id": "S0"},
+    )
+    initially_leased = tuple(leases_view(await controller.read_projection(run_id)).values())
+    assert len(initially_leased) == 2
+
+    # Before any runner starts, neither lease has a physical owner that can
+    # heartbeat. Advancing the injected clock over the short deadline proves
+    # queued grants really expire in the durable graph state.
+    clock.advance(30.001)
+    await controller.handle_command(
+        run_id,
+        await controller.current_position(run_id),
+        "schedule_tick",
+        {"lease_seconds": 30, "max_grants": 0, "base_snapshot_id": "S0"},
+    )
+    expired = leases_view(await controller.read_projection(run_id))
+    assert len(expired) == 2
+    assert all(lease.state == "expired" for lease in expired.values())
 
 
 @pytest.mark.asyncio
@@ -864,6 +1102,73 @@ async def test_driver_durably_finalizes_worktree_before_completed(
             and event["payload"]["commit_type"] == "graph_run_finalization"
         )
     ) < workflow_events.index(status_events[-1])
+
+
+@pytest.mark.asyncio
+async def test_finalization_rejects_commit_hook_rewriting_accepted_content(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    """A clean commit with hook-modified content is not the accepted graph tree."""
+    _, session_factory = file_db
+    repo = tmp_path / "repo-finalization-hook-rewrite"
+    _init_repo(repo)
+    subprocess.run(
+        ["git", "config", "user.name", "Test User"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.com"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    run_id = "graph-driver-hook-rewrite"
+    await _create_graph_run(session_factory, _routine(), run_id=run_id, repo=repo)
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.write_text(
+        "#!/bin/sh\nprintf 'rewritten\\n' > graph-finalized.txt\ngit add graph-finalized.txt\n"
+    )
+    hook.chmod(0o755)
+    driver = _driver(
+        session_factory,
+        repo=repo,
+        agents={"worker": WritingSubmitAgent(), "verifier": GradingAgent("A")},
+        dispatch_order=[],
+    )
+
+    outcome = await driver.run(run_id)
+
+    assert outcome.completed is False
+    assert await _run_status(session_factory, run_id) == RunStatus.PAUSED
+    accepted_tree = next(
+        event.payload["final_tree_sha"]
+        for event in reversed(await _events(session_factory, run_id))
+        if event.event_type == "runner_execution_finalized"
+    )
+    committed_tree = subprocess.run(
+        ["git", "rev-parse", "HEAD^{tree}"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert committed_tree != accepted_tree
+    workflow_events = await _workflow_events(session_factory, run_id)
+    assert any(
+        event["event_type"] == "run_worktree_commit_failed"
+        and event["payload"]["commit_type"] == "graph_run_finalization"
+        for event in workflow_events
+    )
+    assert not any(
+        event["event_type"] == "run_worktree_commit_completed"
+        and event["payload"]["commit_type"] == "graph_run_finalization"
+        for event in workflow_events
+    )
 
 
 @pytest.mark.asyncio
@@ -2198,3 +2503,70 @@ async def test_missing_callback_never_pauses_with_an_active_lease(
         run_row = await RunRepository(session).get(run_id)
     assert run_row.status == RunStatus.PAUSED
     assert run_row.pause_reason == "graph_blocked"
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(120)
+async def test_configured_runner_start_budget_blocks_seventeenth_start(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, session_factory = file_db
+    repo = tmp_path / "repo-runner-start-budget"
+    _init_repo(repo)
+    run_id = "graph-runner-start-budget"
+    routine_data = _routine().model_dump(mode="json", by_alias=True)
+    tasks: list[dict[str, Any]] = []
+    for index in range(1, 18):
+        tasks.append(
+            {
+                "id": f"task-{index}",
+                "title": f"Task {index}",
+                "task_context": "Produce one implementation candidate.",
+                "requirements": [{"id": f"req-{index}", "desc": "Requirement passes."}],
+                "verifier": {
+                    "rubric": [{"id": f"req-{index}", "text": "Does this requirement pass?"}]
+                },
+            }
+        )
+    routine_data["steps"][0]["tasks"] = tasks
+    routine = RoutineConfig.model_validate(routine_data)
+    await _create_graph_run(
+        session_factory,
+        routine,
+        run_id=run_id,
+        repo=repo,
+        config={
+            "graph_execution_budget": {
+                "max_runner_starts": 16,
+            }
+        },
+    )
+
+    dispatched: list[str] = []
+    driver = _shared_driver(
+        session_factory,
+        repo=repo,
+        agents={"worker": SubmitAgent(), "verifier": GradingAgent("pass")},
+        dispatch_order=dispatched,
+        clock=FixedClock(),
+        ids=SequentialIds(),
+    )
+    outcome = await driver.run(run_id)
+
+    events = await _events(session_factory, run_id)
+    starts = sum(event.event_type == "runner_baseline_recorded" for event in events)
+    assert starts == 16
+    assert len(dispatched) == 16
+    assert project_graph_projection_snapshot(events).active_leases == {}
+    async with session_factory() as session:
+        accounting = await GraphEventStore(session).run_effort_accounting(run_id)
+    assert accounting.run_allowance_configured is True
+    assert accounting.remaining_run_allowance == 0
+    assert outcome.completed is False
+    assert outcome.blocked_reason == "graph_execution_budget_exhausted: runner starts 16/16"
+    async with session_factory() as session:
+        run_row = await RunRepository(session).get(run_id)
+    assert run_row.status == RunStatus.PAUSED
+    assert run_row.pause_reason == "graph_execution_budget_exhausted"
+    assert run_row.last_error == outcome.blocked_reason

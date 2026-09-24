@@ -57,9 +57,17 @@ from orchestrator.graph_runtime import (
 )
 from orchestrator.runners import (
     AgentRunner,
+    AgentRunnerInfo,
     CodexDynamicToolReceipt,
     CodexServerAgent,
     ExecutionContext,
+    ExecutionResult,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
+    RunnerRuntimeObservationCapability,
+    SubmissionAcknowledgement,
+    SubmitCallback,
     build_dynamic_tool_specs,
 )
 from orchestrator.state import create_run_from_routine
@@ -74,7 +82,7 @@ MAX_TIMEOUT_SECONDS = 180.0
 MAX_REJECTIONS = 2
 MAX_EXECUTIONS = 1
 _AGENT_OUTBOX = frozenset({"agent_dispatch"})
-_MAINTENANCE_OUTBOX = frozenset({"snapshot_publish", "snapshot_cleanup"})
+_MAINTENANCE_OUTBOX = frozenset({"runner_close", "snapshot_publish", "snapshot_cleanup"})
 _FORBIDDEN_RECOVERY_EVENTS = frozenset(
     {
         "agent_died",
@@ -401,7 +409,7 @@ class _HybridFactory(lifecycle.ScriptedLifecycleFactory):
 
     def create_runner(self, context: GraphDispatchContext) -> AgentRunner:
         if context.node_payload.get("semantic_stage") != "successor_planning":
-            return super().create_runner(context)
+            return _ScriptedTerminalCloseAdapter(super().create_runner(context))
         if self.successor_context is not None:
             raise SuccessorProbeFailure("more than one successor execution was created")
         self.dispatch_contexts.append(context)
@@ -411,16 +419,120 @@ class _HybridFactory(lifecycle.ScriptedLifecycleFactory):
         self.transport = _SuccessorTransport(self.oracle, scenario=self.scenario)
         return cast(
             AgentRunner,
-            CodexServerAgent(
-                model=MODEL,
-                reasoning_effort=EFFORT,
-                restrictions="managed",
-                api_key=None,
-                _transport=self.transport,
-                _environ={},
-                dynamic_tool_receipt_observer=self._record_dynamic_tool_receipt,
+            _ScriptedTerminalCloseAdapter(
+                cast(
+                    AgentRunner,
+                    CodexServerAgent(
+                        model=MODEL,
+                        reasoning_effort=EFFORT,
+                        restrictions="managed",
+                        api_key=None,
+                        _transport=self.transport,
+                        _environ={},
+                        dynamic_tool_receipt_observer=self._record_dynamic_tool_receipt,
+                    ),
+                ),
+                non_process_owning=True,
             ),
         )
+
+
+class _ScriptedTerminalCloseAdapter:
+    """Make setup runners witness the exact staged close used by this probe.
+
+    The shared lifecycle runner predates managed staged-answer completion and
+    intentionally remains untouched by this probe. This adapter only upgrades
+    its successful setup submissions: the underlying scripted execute call has
+    returned, the exact close request was delivered to that runner, and the
+    submit callback returned the durable staged acknowledgement.
+    """
+
+    def __init__(self, runner: AgentRunner, *, non_process_owning: bool = False) -> None:
+        self._runner = runner
+        self._close_delivery: RunnerExecutionCloseDelivery | None = None
+        self._non_process_owning = non_process_owning
+
+    @property
+    def info(self) -> AgentRunnerInfo:
+        info = self._runner.info
+        if not self._non_process_owning:
+            return info
+        return info.model_copy(
+            update={
+                "runtime_observation": RunnerRuntimeObservationCapability(
+                    mode="non_process_owning",
+                    reason="Deterministic successor transport runs in the joined executor.",
+                )
+            }
+        )
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return cast(
+            RunnerExecutionCloseCapability,
+            getattr(self._runner, "execution_close_capability"),
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        close = cast(
+            Callable[..., Coroutine[Any, Any, RunnerExecutionCloseDelivery]],
+            getattr(self._runner, "request_execution_close"),
+        )
+        delivery = await close(request)
+        self._close_delivery = delivery
+        return delivery
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: Any,
+        on_submit: SubmitCallback,
+        on_output: Any = None,
+        on_grade: Any = None,
+        on_agent_metadata: Any = None,
+        on_escalation: Any = None,
+    ) -> ExecutionResult:
+        acknowledgement: SubmissionAcknowledgement | None = None
+
+        async def observe_submit(*args: Any) -> SubmissionAcknowledgement | None:
+            nonlocal acknowledgement
+            callback = cast(Callable[..., Coroutine[Any, Any, Any]], on_submit)
+            value = await callback(*args)
+            if isinstance(value, SubmissionAcknowledgement):
+                acknowledgement = value
+            return value
+
+        result = await self._runner.execute(
+            context,
+            on_checklist_update,
+            cast(SubmitCallback, observe_submit),
+            on_output,
+            on_grade,
+            on_agent_metadata,
+            on_escalation,
+        )
+        delivery = self._close_delivery
+        if (
+            result.success
+            and acknowledgement is not None
+            and acknowledgement.disposition == "durably_staged"
+            and delivery is not None
+        ):
+            return result.model_copy(
+                update={
+                    "completion_cause": "terminal_answer_completed",
+                    "completion_close_request_id": delivery.close_request_id,
+                }
+            )
+        return result
+
+    async def cancel(self) -> None:
+        await self._runner.cancel()
+
+    def get_quota(self, fetcher: Any = None) -> Any:
+        return self._runner.get_quota(fetcher)
 
 
 @dataclass

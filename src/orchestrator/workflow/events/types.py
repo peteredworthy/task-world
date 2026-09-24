@@ -711,6 +711,7 @@ class RunWorktreeCommitCompleted(WorkflowEvent):
     head_before: str | None = None
     head_after: str | None = None
     commit_sha: str | None = None
+    accepted_tree_sha: str | None = None
 
 
 class RunWorktreeCommitFailed(WorkflowEvent):

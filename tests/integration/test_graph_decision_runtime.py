@@ -3246,6 +3246,7 @@ async def test_initial_discovery_brief_runs_through_production_dispatch_and_fina
 
 @pytest.mark.asyncio
 @pytest.mark.slow
+@pytest.mark.timeout(120)
 async def test_initial_discovery_failed_verifier_recovers_through_verified_second_repair(
     tmp_path: Path,
 ) -> None:

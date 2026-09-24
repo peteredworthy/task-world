@@ -615,7 +615,7 @@ _COMMON_EXEC_INPUTS = (
     _port("base_snapshot", "routine_snapshot", schemas=("RoutineSnapshot",), required=False),
     _port("root_snapshot", "routine_snapshot", schemas=("RoutineSnapshot",), required=False),
     _port("prior_step_completion", "completion", schemas=("NodeCompletion",), required=False),
-    _port("approval", "decision_record", schemas=("ApprovalDecision",), required=False),
+    _port("approval", "decision_record", schemas=("DecisionRecord",), required=False),
     _port("authority", "authority_decision", schemas=("AuthorityDecision",), required=False),
     _port("file_state", "file_state", schemas=("FileStateRecord",), required=False),
 )
@@ -637,7 +637,7 @@ DEFAULT_NODE_CONTRACTS = _registry(
         _node_contract(
             "routine_snapshot",
             "controller",
-            roles=("routine_snapshot",),
+            roles=("routine_snapshot", "context_source"),
             outputs=(
                 _port("snapshot", "routine_snapshot", schemas=("RoutineSnapshot",)),
                 _port("routine_snapshot", "routine_snapshot", schemas=("RoutineSnapshot",)),
@@ -660,8 +660,16 @@ DEFAULT_NODE_CONTRACTS = _registry(
                 _port("analysis_summary", "analysis_summary", schemas=("AnalysisSummary",)),
             ),
             outputs=(
-                _port("requirement_record", "requirement_record", schemas=("Requirement",)),
-                _port("requirement", "requirement_record", schemas=("Requirement",)),
+                _port(
+                    "requirement_record",
+                    "requirement_record",
+                    schemas=("Requirement", "RequirementRecord"),
+                ),
+                _port(
+                    "requirement",
+                    "requirement_record",
+                    schemas=("Requirement", "RequirementRecord"),
+                ),
             ),
         ),
         _node_contract(
@@ -684,7 +692,11 @@ DEFAULT_NODE_CONTRACTS = _registry(
             roles=("planner", "fan_out_reader", "fan_out_join"),
             inputs=(
                 *_COMMON_EXEC_INPUTS,
-                _port("requirement_record", "requirement_record", schemas=("Requirement",)),
+                _port(
+                    "requirement_record",
+                    "requirement_record",
+                    schemas=("Requirement", "RequirementRecord"),
+                ),
                 _port("analysis_summary", "analysis_summary", schemas=("AnalysisSummary",)),
                 _port("graph_status_summary", "analysis_summary", schemas=("GraphStatusSummary",)),
                 _port(
@@ -829,7 +841,11 @@ DEFAULT_NODE_CONTRACTS = _registry(
                 _port("check_result", "check_result", schemas=("CheckResult",)),
                 _port("candidate", "candidate", schemas=("ImplementationCandidate",)),
                 _port("file_state", "file_state", schemas=("FileStateRecord",)),
-                _port("requirement_record", "requirement_record", schemas=("Requirement",)),
+                _port(
+                    "requirement_record",
+                    "requirement_record",
+                    schemas=("Requirement", "RequirementRecord"),
+                ),
                 _port("graph_status_summary", "analysis_summary", schemas=("GraphStatusSummary",)),
             ),
             outputs=(
@@ -1007,7 +1023,11 @@ DEFAULT_NODE_CONTRACTS = _registry(
                 *_COMMON_EXEC_INPUTS,
                 _port("candidate_under_test", "candidate", schemas=("ImplementationCandidate",)),
                 _port("candidate", "candidate", schemas=("ImplementationCandidate",)),
-                _port("requirement_record", "requirement_record", schemas=("Requirement",)),
+                _port(
+                    "requirement_record",
+                    "requirement_record",
+                    schemas=("Requirement", "RequirementRecord"),
+                ),
                 _port("check_result", "check_result", schemas=("CheckResult",), required=False),
                 _port("artifact_reference", "artifact_reference", required=False),
                 _port(
@@ -1094,7 +1114,7 @@ DEFAULT_NODE_CONTRACTS = _registry(
                 _port(
                     "requirement_record",
                     "requirement_record",
-                    schemas=("Requirement",),
+                    schemas=("Requirement", "RequirementRecord"),
                     required=False,
                 ),
             ),
@@ -1146,10 +1166,13 @@ DEFAULT_NODE_CONTRACTS = _registry(
             "human_gate",
             "human",
             roles=None,
-            inputs=(_port("decision_request", "decision_request", schemas=("DecisionRequest",)),),
+            inputs=(
+                _port("decision_request", "decision_request", schemas=("DecisionRequest",)),
+                _port("routine_snapshot", "routine_snapshot", schemas=("RoutineSnapshot",)),
+            ),
             outputs=(
                 _port("decision_record", "decision_record", schemas=("DecisionRecord",)),
-                _port("approval", "decision_record", schemas=("ApprovalDecision",)),
+                _port("approval", "decision_record", schemas=("DecisionRecord",)),
                 _port("decision", "decision_record", schemas=("DecisionRecord",)),
             ),
             aliases=("gate",),

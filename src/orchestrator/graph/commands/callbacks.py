@@ -12,6 +12,7 @@ from orchestrator.graph.callbacks import (
 from orchestrator.graph.command_types import IdGenerator
 from orchestrator.graph.commands.lifecycle import DEFAULT_OVERSIGHT_MAX_ATTEMPTS
 from orchestrator.graph.command_models import (
+    DECISION_NODE_KINDS,
     AcknowledgeStartCommand,
     CommandInvocation,
     GatekeeperCostCommandRow,
@@ -2102,20 +2103,13 @@ def _apply_record_decision(
         return [command_rejected(make_event, "record_decision", f"unknown target node: {node_id}")]
 
     node_kind = node_kinds_view(projection).get(node_id)
-    if decision_type == "authority" and node_kind != "authority_request":
+    if node_kind not in DECISION_NODE_KINDS[decision_type]:
+        expected = " or ".join(sorted(DECISION_NODE_KINDS[decision_type]))
         return [
             command_rejected(
                 make_event,
                 "record_decision",
-                "authority decisions require authority_request target",
-            )
-        ]
-    if decision_type == "approval" and node_kind not in {"gate", "human_gate"}:
-        return [
-            command_rejected(
-                make_event,
-                "record_decision",
-                "approval decisions require gate or human_gate target",
+                f"{decision_type} decisions require {expected} target",
             )
         ]
 
@@ -2162,7 +2156,25 @@ def _apply_record_decision(
     output = [
         make_event(event_type, payload_model.model_validate(event_payload).model_dump(mode="json"))
     ]
+    # Deferral records the operator's current disposition while leaving the
+    # request open for a later decision. It has no output record and does not
+    # release any lease because the node has not reached a terminal state.
+    if payload.decision == "deferred":
+        return output
     if decision_type == "approval" and payload.decision == "rejected":
+        output.append(
+            make_event(
+                "node_state_changed",
+                {
+                    "node_id": node_id,
+                    "new_state": "failed",
+                    "trigger": f"{event_type}_rejected",
+                },
+            )
+        )
+        output.extend(_release_active_node_leases(projection, node_id, make_event))
+        return output
+    if decision_type == "oversight" and payload.decision == "rejected":
         output.append(
             make_event(
                 "node_state_changed",

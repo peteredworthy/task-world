@@ -170,7 +170,7 @@ EVENT_PAYLOAD_SPECS: MappingProxyType[str, EventPayloadSpec] = MappingProxyType(
         ),
         "cleanup_requested": _spec(
             "cleanup_requested",
-            projection="authority cleanup_id execution_id file_state_record_id producer_node_id snapshot_id snapshot_ref commit_sha tree_sha node_id lease_id lease_generation snapshot_role reason",
+            projection="authority cleanup_id execution_id file_state_record_id producer_node_id snapshot_id snapshot_ref commit_sha tree_sha node_id lease_id lease_generation snapshot_role reason paths",
             light="authority cleanup_id execution_id file_state_record_id producer_node_id reason",
             summary="authority cleanup_id execution_id file_state_record_id producer_node_id reason snapshot_id",
             node_detail="authority execution_id producer_node_id reason",
@@ -185,10 +185,10 @@ EVENT_PAYLOAD_SPECS: MappingProxyType[str, EventPayloadSpec] = MappingProxyType(
         ),
         "decision_answer_rejected": _spec(
             "decision_answer_rejected",
-            projection="answer_attempt_id answer_sha256 decision_answer_receipt_ref delivery_id execution_id failure_diagnostic lease_generation lease_id node_id transport_channel transport_request_id transport_session_id",
-            light="answer_attempt_id decision_answer_receipt_ref delivery_id execution_id failure_diagnostic node_id",
-            summary="answer_attempt_id answer_sha256 decision_answer_receipt_ref delivery_id execution_id failure_diagnostic lease_generation lease_id node_id transport_channel transport_request_id transport_session_id",
-            node_detail="answer_attempt_id answer_sha256 decision_answer_receipt_ref delivery_id execution_id failure_diagnostic node_id",
+            projection="answer_attempt_id answer_sha256 decision_answer_receipt_ref delivery_id execution_id failure_diagnostic lease_generation lease_id node_id rejection_evidence transport_channel transport_request_id transport_session_id",
+            light="answer_attempt_id decision_answer_receipt_ref delivery_id execution_id failure_diagnostic node_id rejection_evidence",
+            summary="answer_attempt_id answer_sha256 decision_answer_receipt_ref delivery_id execution_id failure_diagnostic lease_generation lease_id node_id rejection_evidence transport_channel transport_request_id transport_session_id",
+            node_detail="answer_attempt_id answer_sha256 decision_answer_receipt_ref delivery_id execution_id failure_diagnostic node_id rejection_evidence",
         ),
         "dead_input_detected": _same(
             "dead_input_detected",
@@ -238,7 +238,7 @@ EVENT_PAYLOAD_SPECS: MappingProxyType[str, EventPayloadSpec] = MappingProxyType(
         ),
         "graph_patch_rejected": _spec(
             "graph_patch_rejected",
-            projection="patch_id reason",
+            projection="base_graph_position patch_id proposed_by_node_id reason",
             light="patch_id proposed_by_node_id reason rejection_evidence",
             summary="actor_role patch_id proposed_by_node_id reason rejection_reason rejection_evidence",
             node_detail="reason",
@@ -304,7 +304,7 @@ EVENT_PAYLOAD_SPECS: MappingProxyType[str, EventPayloadSpec] = MappingProxyType(
         ),
         "output_record_accepted": _spec(
             "output_record_accepted",
-            projection="attempt_number base_snapshot_id candidate_id candidate_record_id candidate_record_ids evaluated_record_ids evidence file_state_record_id file_state_record_ids outcome paths port producer_node_id provenance record_id record_kind record_type schema snapshot_id supersedes_record_id supersedes_task_region_id supersedes_task_region_ids task_region_id value verdict",
+            projection="attempt_number base_snapshot_id candidate_id candidate_record_id candidate_record_ids evaluated_record_ids evidence file_state_record_id file_state_record_ids outcome paths port producer_node_id provenance record_id record_kind record_type schema snapshot_id supersedes_record_id supersedes_task_region_id supersedes_task_region_ids task_region_id value verdict verification_report_record_ids",
             light="attempt_number base_snapshot_id candidate_id candidate_record_id candidate_record_ids cleanup_id evaluated_record_ids file_state_record_id file_state_record_ids outcome port producer_node_id record_id record_kind record_type schema supersedes_record_id supersedes_task_region_id supersedes_task_region_ids task_region_id verdict",
             summary="attempt_number base_snapshot_id candidate_id candidate_record_id candidate_record_ids cleanup_id evaluated_record_ids evidence file_state_record_id file_state_record_ids outcome payload port producer_node_id provenance record_id record_kind record_type run_id schema snapshot_id supersedes_record_id supersedes_task_region_id supersedes_task_region_ids task_region_id value verdict",
             node_detail="attempt_number base_snapshot_id candidate_id candidate_record_id candidate_record_ids evaluated_record_ids file_state_record_ids outcome patch_bundle_id paths port producer_node_id record_id record_kind schema supersedes_record_id task_region_id verdict",

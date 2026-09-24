@@ -41,6 +41,10 @@ from orchestrator.runners.types import (
     ExecutionResult,
     GradeCallback,
     LogLineCallback,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
+    RunnerRuntimeObservationCapability,
     SubmitCallback,
 )
 
@@ -99,10 +103,59 @@ class RecordingClassifier:
         ]
 
 
-class ResidueWorker:
+class _InProcessGraphRunner:
+    def __init__(self) -> None:
+        self._close_request_id: str | None = None
+
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CLI_SUBPROCESS, name="worker")
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+            name="gatekeeper-test-runner",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning", reason="in-process integration fixture"
+            ),
+        )
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=30,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        self._close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"gatekeeper-test:{request.execution_id}",
+            disposition="stop_sent",
+        )
+
+    async def _submit_and_result(self, on_submit: SubmitCallback) -> ExecutionResult:
+        self._close_request_id = None
+        await on_submit()
+        if self._close_request_id is not None:
+            return ExecutionResult(
+                success=True,
+                completion_cause="terminal_answer_completed",
+                completion_close_request_id=self._close_request_id,
+            )
+        return ExecutionResult(success=True)
+
+    async def cancel(self) -> None:
+        return None
+
+
+class ResidueWorker(_InProcessGraphRunner):
+    @property
+    def info(self) -> AgentRunnerInfo:
+        return super().info.model_copy(update={"name": "worker"})
 
     async def execute(
         self,
@@ -118,17 +171,13 @@ class ResidueWorker:
         reports = worktree / "reports"
         reports.mkdir(exist_ok=True)
         (reports / "first.xml").write_text("<testsuite />\n")
-        await on_submit()
-        return ExecutionResult(success=True)
-
-    async def cancel(self) -> None:
-        return None
+        return await self._submit_and_result(on_submit)
 
 
-class PatternVerifier:
+class PatternVerifier(_InProcessGraphRunner):
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CLI_SUBPROCESS, name="verifier")
+        return super().info.model_copy(update={"name": "verifier"})
 
     async def execute(
         self,
@@ -146,11 +195,7 @@ class PatternVerifier:
         (reports / "second.xml").write_text("<testsuite />\n")
         if on_grade is not None:
             await on_grade("req-1", "A", None)
-        await on_submit()
-        return ExecutionResult(success=True)
-
-    async def cancel(self) -> None:
-        return None
+        return await self._submit_and_result(on_submit)
 
 
 class ManyResidueWorker(ResidueWorker):
@@ -167,8 +212,7 @@ class ManyResidueWorker(ResidueWorker):
         worktree = Path(context.working_dir)
         for index in range(25):
             (worktree / f"item-{index}.xml").write_text("<testsuite />\n")
-        await on_submit()
-        return ExecutionResult(success=True)
+        return await self._submit_and_result(on_submit)
 
 
 class SecretWorker(ResidueWorker):
@@ -185,8 +229,7 @@ class SecretWorker(ResidueWorker):
         worktree = Path(context.working_dir)
         (worktree / "residue.txt").write_text("ordinary residue\n")
         (worktree / "fake_key.pem").write_bytes(bytes(range(128)))
-        await on_submit()
-        return ExecutionResult(success=True)
+        return await self._submit_and_result(on_submit)
 
 
 class RetroactiveSecretWorker(ResidueWorker):
@@ -202,8 +245,7 @@ class RetroactiveSecretWorker(ResidueWorker):
     ) -> ExecutionResult:
         worktree = Path(context.working_dir)
         (worktree / "residue.txt").write_text("missed by deterministic classifier\n")
-        await on_submit()
-        return ExecutionResult(success=True)
+        return await self._submit_and_result(on_submit)
 
 
 @pytest.fixture
@@ -240,6 +282,12 @@ async def test_gatekeeper_flow_metadata_only_pattern_reuse_and_replay(
     dispatcher = OutboxDispatcher(session_factory, executor, clock)
 
     await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
+    events = await _read_events(session_factory, run_id)
+    if not fake.calls:
+        pytest.fail(
+            "classifier was not consulted; dispatch outcomes: "
+            + repr([(event.event_type, event.payload) for event in events[-8:]])
+        )
     assert len(fake.calls) == 1
     assert [item.path for item in fake.calls[0]] == ["reports/first.xml"]
     assert [set(item.__dict__) for item in fake.calls[0]] == [

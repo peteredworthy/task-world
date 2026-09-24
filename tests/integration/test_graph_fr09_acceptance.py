@@ -194,10 +194,11 @@ async def test_fr09_execution_packets_and_prompt_hydration_are_readable_for_less
     assert "create_corrective_work_region" in gap_context.prompt
     assert "create_successor_planner" not in gap_context.prompt
     assert gap_context.available_tools == [
-        "attach_check",
-        "attach_verifier",
         "create_corrective_region",
+        "attach_verifier",
+        "attach_check",
         "request_gate",
+        "construct_reliable_plan_region",
         "submit_graph_patch",
     ]
 
@@ -267,6 +268,7 @@ async def test_fr09_execution_packets_and_prompt_hydration_are_readable_for_less
             "record_id": "candidate-source",
             "record_kind": "output",
             "hydration_policy": "structured_json",
+            "prompt_disposition": "hydrated",
             "status": "accepted",
             "record_type": "candidate",
             "schema": "ImplementationCandidate",
@@ -282,6 +284,7 @@ async def test_fr09_execution_packets_and_prompt_hydration_are_readable_for_less
     assert gap_summary["available_tools"] == [
         "attach_check",
         "attach_verifier",
+        "construct_reliable_plan_region",
         "create_corrective_region",
         "request_gate",
         "submit_graph_patch",
@@ -292,6 +295,7 @@ async def test_fr09_execution_packets_and_prompt_hydration_are_readable_for_less
             "record_id": "verification-source",
             "record_kind": "verification",
             "hydration_policy": "artifact_reference",
+            "prompt_disposition": "referenced",
             "status": "accepted",
             "record_reference": {
                 "record_id": "verification-source",

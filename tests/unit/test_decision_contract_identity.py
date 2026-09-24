@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import ast
+from pathlib import Path
 
 from orchestrator.graph import DECISION_FAMILY_CATALOG, decision_answer_schema
 
@@ -96,3 +98,37 @@ def test_authored_decision_family_catalog_preserves_literal_identity() -> None:
             )
             == canonical_schema_json
         )
+
+
+def test_catalog_membership_consumers_use_the_catalog_policy() -> None:
+    """New catalog families must flow through generic runtime consumers."""
+    root = Path(__file__).parents[2] / "src/orchestrator"
+    required_consumers = {
+        root / "graph_runtime/general_submission.py": {"_is_decision"},
+        root / "graph_runtime/dispatch.py": {
+            "_submission_contract",
+            "_witness_and_finalize_agent_result",
+        },
+        root / "graph_runtime/decision_submission.py": {
+            "capture_rejection_receipt",
+            "submit",
+        },
+        root / "graph_runtime/rejection_evidence.py": {"_decision_contract_identity"},
+    }
+    for path, function_names in required_consumers.items():
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        functions = {
+            node.name: node
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+        for function_name in function_names:
+            function = functions[function_name]
+            called_names = {
+                node.func.id
+                for node in ast.walk(function)
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            }
+            assert "is_decision_family_name" in called_names, (
+                f"{path.relative_to(root)}:{function_name} must use canonical catalog membership"
+            )

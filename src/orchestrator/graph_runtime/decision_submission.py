@@ -30,6 +30,7 @@ from orchestrator.graph import (
     compile_decision,
     compile_implementation_plan,
     decision_answer_schema,
+    is_decision_family_name,
     execution_attempts_view,
     resolve_decision_applicability,
     resolve_decision_context,
@@ -40,6 +41,7 @@ from orchestrator.graph_runtime.errors import (
     DecisionAnswerBudgetExhaustedError,
     DecisionAnswerDeliveryConflictError,
     DecisionBindingConflictError,
+    StaleProjectionError,
     SubmissionQualityGateError,
     classify_failure,
 )
@@ -48,6 +50,7 @@ from orchestrator.graph_runtime.file_state import (
     file_state_output_record,
 )
 from orchestrator.graph_runtime.rejection_evidence import (
+    DecisionAnswerReceiptArtifact,
     DecisionAnswerReceiptPublicRef,
     DecisionAnswerRejectionOutcome,
     capture_decision_answer_receipt,
@@ -205,24 +208,23 @@ def decision_answer_rejection_is_countable(error: BaseException) -> bool:
     if isinstance(
         error,
         CompromisedFileStateError
+        | StaleProjectionError
         | DecisionBindingConflictError
         | DecisionAnswerBudgetExhaustedError
         | DecisionAnswerDeliveryConflictError,
     ):
         return False
-    detail = str(error).casefold()
-    return not any(
-        marker in detail
-        for marker in (
-            "stale",
-            "authority changed",
-            "projection conflict",
-            "execution conflicts",
-            "execution submission conflicts",
-            "expected graph position",
-            "does not match frozen authority",
-        )
-    )
+    cause = error.__cause__
+    while cause is not None:
+        if isinstance(
+            cause,
+            StaleProjectionError
+            | DecisionBindingConflictError
+            | DecisionAnswerDeliveryConflictError,
+        ):
+            return False
+        cause = cause.__cause__
+    return True
 
 
 DECISION_ANSWER_REJECTION_BUDGET = MAX_SUBMISSION_REJECTIONS_PER_ATTEMPT
@@ -299,6 +301,7 @@ class DecisionSubmissionOrchestrator:
                 _decision_answer_payload_hash(submission.arguments),
                 failure_diagnostic,
                 receipt_ref=receipt_ref,
+                rejection_evidence=rejection_evidence,
             )
         return failure_diagnostic
 
@@ -318,14 +321,7 @@ class DecisionSubmissionOrchestrator:
             applicability = resolve_decision_applicability(
                 context.graph_projection, context.node_id
             )
-            if applicability is None or applicability.family not in {
-                "discovery_brief",
-                "implementation_plan",
-                "batch_decision",
-                "correction_decision",
-                "verification_decision",
-                "work_result",
-            }:
+            if applicability is None or not is_decision_family_name(applicability.family):
                 return None, "applicability-unavailable"
             resolved = resolve_decision_context(context.graph_projection, context.node_id)
             schema_id, schema_version, schema_sha256, _schema = decision_answer_schema(
@@ -435,6 +431,7 @@ class DecisionSubmissionOrchestrator:
         failure_diagnostic: FailureDiagnostic,
         *,
         receipt_ref: DecisionAnswerReceiptPublicRef | None = None,
+        rejection_evidence: SubmissionRejectionEvidence | None = None,
     ) -> None:
         result = await self.runtime.handle_command_retry_stale(
             context.run_id,
@@ -455,6 +452,11 @@ class DecisionSubmissionOrchestrator:
                 "decision_answer_receipt_ref": (
                     receipt_ref.artifact_ref.model_dump(mode="json")
                     if receipt_ref is not None
+                    else None
+                ),
+                "rejection_evidence": (
+                    rejection_evidence.model_dump(mode="json")
+                    if rejection_evidence is not None
                     else None
                 ),
             },
@@ -519,16 +521,32 @@ class DecisionSubmissionOrchestrator:
                     raise DecisionAnswerDeliveryConflictError(
                         "a trusted decision delivery identity carried different answer content"
                     )
+                rejection_evidence = existing_rejection.rejection_evidence
+                receipt_ref = existing_rejection.decision_answer_receipt_ref
+                if receipt_ref is not None and rejection_evidence is None:
+                    try:
+                        receipt_bytes = await self.runtime.artifact_store.read(receipt_ref)
+                        receipt = DecisionAnswerReceiptArtifact.model_validate_json(receipt_bytes)
+                        outcome = receipt.rejection_outcome
+                        if outcome is not None:
+                            rejection_evidence = outcome.rejection_evidence
+                    except (ArtifactIntegrityError, ArtifactNotFoundError, ValueError):
+                        # Keep the original durable diagnostic if protected
+                        # receipt bytes are unavailable; do not invent evidence.
+                        pass
                 raise SubmissionRejectedError(
                     SubmissionAcknowledgement(
                         disposition="rejected",
-                        message=existing_rejection.failure_diagnostic.message,
-                        execution_id=context.execution_id,
-                        rejection_category="submission_format_rejected",
-                        rejection_evidence=SubmissionRejectionEvidence(
-                            category="submission_format_rejected",
-                            final_diagnostic=existing_rejection.failure_diagnostic.message,
+                        message=(
+                            rejection_evidence.final_diagnostic
+                            if rejection_evidence is not None
+                            else existing_rejection.failure_diagnostic.message
                         ),
+                        execution_id=context.execution_id,
+                        rejection_category=(
+                            rejection_evidence.category if rejection_evidence is not None else None
+                        ),
+                        rejection_evidence=rejection_evidence,
                         failure_diagnostic=existing_rejection.failure_diagnostic,
                     )
                 )
@@ -540,14 +558,7 @@ class DecisionSubmissionOrchestrator:
         typed_outputs = cast(dict[str, Any], raw_outputs)
         semantic_records: list[dict[str, object]] = []
         applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
-        if applicability is None or applicability.family not in {
-            "discovery_brief",
-            "implementation_plan",
-            "batch_decision",
-            "correction_decision",
-            "verification_decision",
-            "work_result",
-        }:
+        if applicability is None or not is_decision_family_name(applicability.family):
             raise ValueError("decision submit family is not activated")
         output_port = applicability.output_port
         if applicability.family == "work_result":

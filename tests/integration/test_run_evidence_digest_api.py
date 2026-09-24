@@ -4,13 +4,18 @@ from typing import Any
 from uuid import uuid4
 
 from httpx import AsyncClient
-from sqlalchemy import delete, event
+from sqlalchemy import delete, event, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.config.enums import TaskStatus
 from orchestrator.config.models import RoutineConfig
 from orchestrator.api import build_run_evidence_digest_response
-from orchestrator.db import EventV2Model, GraphNodeDetailSummaryModel, GraphProjectionSnapshotModel
+from orchestrator.db import (
+    EventV2Model,
+    GraphNodeDetailSummaryModel,
+    GraphProjectionSnapshotModel,
+    RunModel,
+)
 from orchestrator.db.access.mutations import save_run
 from orchestrator.graph import (
     Actor,
@@ -200,6 +205,11 @@ async def test_evidence_digest_legacy_run_is_empty_for_graph_fields(
     body = response.json()
     assert body["run_id"] == run_id
     assert body["is_graph_backed"] is False
+    assert body["graph_position"] == 0
+    assert body["graph_state"] is None
+    assert body["runner_capability_status"] == "unavailable"
+    assert body["effort_accounting"] is None
+    assert body["pending_control_signals"] == []
     assert body["scheduler"] == {
         "graph_event_count": 0,
         "ready_count": 0,
@@ -244,6 +254,100 @@ async def test_evidence_digest_graph_run_limits_nodes_and_hides_evidence(
     assert body["metrics"]["total_duration_ms"] == run_resp["total_duration_ms"]
     assert body["metrics"]["total_num_actions"] == run_resp["total_num_actions"]
     assert body["metrics"]["estimated_cost_usd"] == run_resp["estimated_cost_usd"]
+
+
+async def test_operator_digest_distinguishes_queued_lifecycle_intent_and_graph_facts(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"operator-digest-{uuid4().hex[:8]}"
+    await _seed_graph_run(app, run_id)
+    session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
+    async with session_factory() as session:
+        await session.execute(
+            update(RunModel)
+            .where(RunModel.id == run_id)
+            .values(status="active", runner_type="openhands_docker")
+        )
+        await GraphEventStore(session).append_events(
+            run_id,
+            7,
+            [
+                _event(
+                    "run_lifecycle_changed",
+                    {
+                        "command_type": "start_run",
+                        "from_state": "planned",
+                        "to_state": "active",
+                        "trigger": "operator",
+                    },
+                    8,
+                )
+            ],
+        )
+        await session.commit()
+
+    initial = (await client.get(f"/api/runs/{run_id}/evidence-digest")).json()
+    app.state.signal_transport = None
+    pause_response = await client.post(f"/api/runs/{run_id}/pause")
+    assert pause_response.status_code == 202
+    assert pause_response.json()["status"] == "stopping"
+
+    response = await client.get(f"/api/runs/{run_id}/evidence-digest")
+
+    assert response.status_code == 200
+    digest = response.json()
+    assert digest["status"] == "stopping"
+    assert digest["graph_state"] == "active"
+    assert digest["graph_position"] == initial["graph_position"]
+    assert [signal["signal_type"] for signal in digest["pending_control_signals"]] == ["pause"]
+    assert digest["pending_control_signals_truncated"] is False
+    assert isinstance(digest["pending_control_signals"][0]["signal_id"], int)
+    assert isinstance(digest["pending_control_signals"][0]["created_at"], str)
+    assert digest["runner_capability_status"] == "unsupported"
+    assert "scheduler:blocked:node-review:blocked" in digest["blockers"]
+    assert digest["effort_accounting"]["run_allowance_configured"] is False
+    assert digest["effort_accounting"]["remaining_run_allowance"] is None
+
+    stale_view_position = digest["graph_position"]
+    async with session_factory() as session:
+        await GraphEventStore(session).append_events(
+            run_id,
+            stale_view_position,
+            [
+                _event(
+                    "node_created",
+                    {"node_id": "late-node", "kind": "worker", "state": "planned"},
+                    stale_view_position + 1,
+                )
+            ],
+        )
+        await session.commit()
+    refreshed = (await client.get(f"/api/runs/{run_id}/evidence-digest")).json()
+    assert refreshed["graph_position"] > stale_view_position
+    stale_write = await client.post(
+        f"/api/runs/{run_id}/graph/decisions",
+        json={
+            "decision_type": "authority",
+            "node_id": "missing-node",
+            "expected_graph_position": stale_view_position,
+            "decision": "granted",
+            "decider": {"kind": "human", "id": "operator"},
+            "scope": {"tools": ["graph_write"]},
+            "expires_at": "2026-09-25T12:00:00+00:00",
+            "reason": "Operator status stale-token check.",
+        },
+    )
+    assert stale_write.status_code == 409
+    assert "stale graph position" in stale_write.json()["detail"]
+
+    async with session_factory() as session:
+        await session.execute(
+            update(RunModel).where(RunModel.id == run_id).values(runner_type="retired")
+        )
+        await session.commit()
+    retired = (await client.get(f"/api/runs/{run_id}/evidence-digest")).json()
+    assert retired["runner_capability_status"] == "unavailable"
 
 
 async def test_evidence_digest_validates_query_params(
@@ -342,10 +446,13 @@ async def test_evidence_digest_uses_current_snapshot_and_bounded_node_windows(
     assert node_a["evidence_status"] == "partial"
     assert "outputs=19" in node_a["evidence_summary"]
     assert body["graph_facts_status"] == "partial"
-    # The endpoint made only limited payload reads for selected node IDs.  In
-    # particular, it did not issue GraphEventStore.read_run's unbounded query.
+    # Payload rows are read only through limited selected-node windows. Compact
+    # indexed count/group aggregates are allowed; full history is not returned.
     assert statements
-    assert all("limit" in statement for statement in statements)
+    assert all(
+        "limit" in statement or "group by" in statement or "count(" in statement
+        for statement in statements
+    ), statements
     assert not any("graph_projection_snapshots" in statement for statement in all_statements)
 
 

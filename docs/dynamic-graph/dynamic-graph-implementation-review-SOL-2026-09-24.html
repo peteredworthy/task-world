@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dynamic graph implementation review — SOL</title>
+  <style>
+    :root { color-scheme: light; --ink:#17243b; --muted:#52627a; --line:#d9e1ea; --paper:#f5f7fa; --card:#fff; --navy:#163657; --blue:#196b9b; --green:#116c58; --amber:#916009; --red:#a83e3e; }
+    * { box-sizing:border-box; }
+    html { scroll-behavior:smooth; }
+    body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.58 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+    a { color:#075f91; text-underline-offset:2px; }
+    a:hover { color:#003f67; }
+    .wrap { max-width:1120px; margin:auto; padding:0 30px; }
+    header { background:linear-gradient(125deg,#102c4a,#1d5878); color:white; padding:55px 0 50px; }
+    header .eyebrow { color:#aee1ea; text-transform:uppercase; letter-spacing:.16em; font-weight:750; font-size:.8rem; }
+    h1 { font-size:clamp(2.3rem,5vw,3.65rem); line-height:1.1; letter-spacing:-.035em; margin:13px 0 19px; }
+    header p { max-width:800px; font-size:1.18rem; margin:0; color:#e4eef7; }
+    header .meta { margin-top:25px; font-size:.9rem; color:#bbd4e5; }
+    nav { background:white; border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; }
+    nav .wrap { display:flex; flex-wrap:wrap; gap:8px 22px; padding-top:11px; padding-bottom:11px; }
+    nav a { font-size:.9rem; text-decoration:none; font-weight:650; }
+    main { padding:35px 0 80px; }
+    section { margin:0 0 47px; scroll-margin-top:76px; }
+    h2 { font-size:1.7rem; line-height:1.2; letter-spacing:-.02em; margin:0 0 17px; }
+    h3 { font-size:1.11rem; line-height:1.3; margin:0 0 9px; }
+    p { margin:0 0 13px; }
+    .lead { font-size:1.1rem; }
+    .callout { border-left:5px solid var(--blue); background:#e9f3f8; padding:20px 23px; border-radius:0 9px 9px 0; margin:18px 0; }
+    .callout.alert { border-color:var(--red); background:#fbefef; }
+    .callout p:last-child, .card p:last-child { margin-bottom:0; }
+    .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:15px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:21px 23px; box-shadow:0 2px 9px #16365708; }
+    .card h3 { display:flex; align-items:baseline; gap:9px; }
+    .tag { display:inline-block; border-radius:999px; font-size:.72rem; font-weight:800; line-height:1; padding:6px 9px; letter-spacing:.04em; white-space:nowrap; }
+    .tag.good { background:#e0f2ec; color:var(--green); }
+    .tag.warn { background:#fff0d2; color:var(--amber); }
+    .tag.risk { background:#fbe1e1; color:var(--red); }
+    .flow { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; margin:22px 0; }
+    .flow div { background:#eaf0f6; border:1px solid #cdd9e5; border-radius:8px; padding:14px 12px; font-weight:650; font-size:.85rem; text-align:center; }
+    .flow div:not(:last-child)::after { content:"→"; float:right; margin-right:-20px; color:#53728f; }
+    .tablewrap { overflow-x:auto; background:white; border:1px solid var(--line); border-radius:9px; }
+    table { width:100%; border-collapse:collapse; min-width:700px; }
+    th,td { text-align:left; padding:12px 14px; vertical-align:top; border-bottom:1px solid var(--line); }
+    tr:last-child td { border-bottom:0; }
+    th { background:#eaf0f6; color:var(--navy); font-size:.83rem; text-transform:uppercase; letter-spacing:.055em; }
+    td:first-child { font-weight:700; }
+    ol { padding-left:22px; }
+    li { margin:0 0 12px; }
+    .recommendation { border-top:1px solid var(--line); padding:19px 0 4px; }
+    .recommendation:first-of-type { border-top:0; padding-top:0; }
+    .recommendation .proof { background:#eff4f8; border-radius:6px; padding:8px 12px; font-size:.91rem; margin-top:9px; }
+    .small { font-size:.9rem; color:var(--muted); }
+    code { font: .89em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; background:#edf1f5; padding:1px 4px; border-radius:3px; overflow-wrap:anywhere; }
+    pre { background:#132d47; color:#eef6fb; padding:14px 18px; border-radius:7px; overflow-x:auto; font-size:.84rem; }
+    pre code { background:none; padding:0; color:inherit; }
+    footer { border-top:1px solid var(--line); padding:24px 0 40px; color:var(--muted); font-size:.86rem; }
+    @media(max-width:760px) { .wrap{padding:0 18px} .grid{grid-template-columns:1fr} .flow{grid-template-columns:1fr} .flow div:not(:last-child)::after{display:none} nav{position:static} }
+    @media print { nav{position:static} body{background:white} .card{box-shadow:none} a{color:var(--ink)} section{break-inside:avoid} }
+  </style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="eyebrow">Independent source review · SOL · 24 September 2026</div>
+  <h1>Dynamic graph implementation</h1>
+  <p>Strengths, weaknesses, and a practical improvement path for better run outcomes and safer changes.</p>
+  <div class="meta">Scope: current checkout; graph kernel, runtime, driver, runner boundary, selected tests, and recorded run evidence. No live server or model run was started.</div>
+</div></header>
+<nav aria-label="Report sections"><div class="wrap">
+  <a href="#assessment">Assessment</a><a href="#architecture">Architecture</a><a href="#strengths">Strengths</a><a href="#weaknesses">Weaknesses</a><a href="#results">Run results</a><a href="#change">Change risk</a><a href="#sequence">Sequence</a><a href="#method">Method</a>
+</div></nav>
+<main class="wrap">
+  <section id="assessment">
+    <h2>Assessment</h2>
+    <p class="lead">The dynamic graph has strong machinery for controlling <em>what can be accepted</em>: typed contracts, an immutable projection, optimistic command transactions, durable side effects, bounded recovery, and exact candidate checks. Its unresolved question is <em>whether the model produces useful completed work at acceptable cost</em>. Scripted cases establish infrastructure behavior; the current decision-v1 real-model evaluation is prepared but unexecuted.</p>
+    <div class="callout alert">
+      <h3>Fresh qualification failure</h3>
+      <p>The documented no-model lifecycle command currently fails on the first planner with <code>selected graph runner does not implement staged execution closure</code>. Both opt-in lifecycle tests also fail. The scripted runner lacks the close capability and runtime observation declaration now required by production dispatch. This is a broken validation fixture, not proof of a defect in the production Codex Server adapter. <a href="../../src/orchestrator/graph_runtime/dispatch.py#L2691">Dispatch admission</a> · <a href="../../examples/recovery/deterministic_lifecycle.py#L223">Scripted runner</a> · <a href="../../tests/integration/test_recovery_deterministic_lifecycle.py#L26">Tests</a></p>
+    </div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Dimension</th><th>Judgment</th><th>Evidence and limit</th></tr></thead>
+      <tbody>
+        <tr><td>Safety and durability</td><td><span class="tag good">Strong</span></td><td>Command planning and short locked append; events and outbox committed together; staged work requires a witnessed final boundary. <a href="../../src/orchestrator/graph_runtime/controller.py#L267">Controller</a> · <a href="../../src/orchestrator/graph/commands/boundary.py#L83">Admission</a></td></tr>
+        <tr><td>Model outcome quality</td><td><span class="tag warn">Unproven for decision-v1</span></td><td>Joined deterministic cases exist, while the fixed paid evaluation remains unexecuted. Earlier live graph arms failed under the older interaction and cannot be treated as a decision-v1 result. <a href="../../docs/intent/31-decision-runtime/slice-6f-rollout-card.md#prepared-paid-evaluation-not-executed">Evaluation card</a> · <a href="dogfood-reliable-plan-evaluation.md#live-results--2026-08-28">Earlier live trial</a></td></tr>
+        <tr><td>Change surface</td><td><span class="tag risk">High</span></td><td>The main projection reducer, dispatcher, store, and prompt modules are respectively about 6.7k, 5.9k, 4.2k, and 2.7k lines. Size alone is not a defect; coupled state and compatibility rules raise review cost. <a href="../../src/orchestrator/graph/projections.py">Projection</a> · <a href="../../src/orchestrator/graph_runtime/dispatch.py">Dispatch</a></td></tr>
+        <tr><td>Operational scale</td><td><span class="tag warn">Measure before redesign</span></td><td>The driver repeatedly schedules, dispatches, waits, and rereads; outbox delivery is bounded and sequential. This is a plausible cost source, not a measured current bottleneck. <a href="../../src/orchestrator/workflow/graph_driver.py#L987">Driver loop</a> · <a href="../../src/orchestrator/graph_runtime/outbox.py#L226">Outbox loop</a></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="architecture">
+    <h2>How the implementation fits together</h2>
+    <div class="flow" aria-label="Execution path"><div>Frozen routine and graph contract</div><div>Scheduler and leased runner</div><div>Typed answer or authored artifact</div><div>Staged candidate and independent checks</div><div>Witnessed events, outbox, completion</div></div>
+    <p>Routine compilation and patch validation own topology and authority. The model-facing decision contract asks for semantic answers; code derives graph identities and consequences. A controller applies pure commands against a projection, then atomically appends accepted events and outbox intents. The driver and dispatcher turn those intents into runner work and recovery. <a href="../../src/orchestrator/graph/compiler.py">Compiler</a> · <a href="../../src/orchestrator/graph/decision_contracts.py#L57">Decision contracts</a> · <a href="../../src/orchestrator/graph/patch_validator.py#L48">Patch validation</a> · <a href="../../src/orchestrator/graph_runtime/controller.py#L438">Commit boundary</a></p>
+    <p>The current graph path is deliberately narrower than all legacy routines: graph compilation has no demonstrated equivalent for legacy conditions, <code>repeat_for</code>, or script-only tasks. The new decision-v1 contract is also opt-in for new routines, while old snapshots retain legacy interpretation. <a href="../../docs/reviews/architecture-simplification-2026-09-16-legacy-engine-decision.md#sourced-parity-matrix">Parity inventory</a> · <a href="../../docs/intent/31-decision-runtime/slice-6f-rollout-card.md#release-scope">Rollout scope</a></p>
+  </section>
+
+  <section id="strengths">
+    <h2>Strengths to preserve</h2>
+    <div class="grid">
+      <div class="card"><h3><span class="tag good">S1</span> Mechanical work has a code owner</h3><p>Decision-v1 accepts one typed answer and lets the runtime select known inputs, construct graph identities, execute checks, and finalize. This removes a major source of model patch mistakes while retaining judgment about plan, correction, and verification. <a href="../../src/orchestrator/graph/decision_contracts.py#L86">Answer models</a> · <a href="../../src/orchestrator/graph_runtime/decision_submission.py#L231">Submission</a></p></div>
+      <div class="card"><h3><span class="tag good">S2</span> Acceptance is durable and auditable</h3><p>The controller plans outside the write lock, checks graph position under <code>BEGIN IMMEDIATE</code>, and appends events and required outbox rows in one transaction. Repeated delivery has an idempotency path; a secondary journal failure does not replay an already committed command. <a href="../../src/orchestrator/graph_runtime/controller.py#L267">Transaction</a> · <a href="../../src/orchestrator/graph_runtime/controller.py#L498">Commit and observer</a></p></div>
+      <div class="card"><h3><span class="tag good">S3</span> Projection authority is explicit</h3><p>Frozen grouped models prevent reachable state mutation; checksummed, versioned checkpoints are disposable. Runtime reads use a checkpoint plus bounded tail and pause if the required read model is unavailable. This limits replay cost and silent state drift. <a href="../../src/orchestrator/graph/projection_models.py#L36">Immutable models</a> · <a href="../../src/orchestrator/graph/projection_codec.py#L133">Checkpoint codec</a> · <a href="../../src/orchestrator/graph_runtime/store.py#L3441">Bounded reads</a></p></div>
+      <div class="card"><h3><span class="tag good">S4</span> Failure and isolation are first-class</h3><p>Scheduling considers input evidence and resource claims; the runner boundary requires an observed close contract. Worker submission runs declared and project checks in an isolated checkout. Typed rejection evidence supports a distinct environment blockage path rather than repeating unchanged candidate work. <a href="../../src/orchestrator/graph/scheduler.py#L86">Scheduler</a> · <a href="../../src/orchestrator/graph_runtime/dispatch.py#L2691">Runner capability</a> · <a href="../../src/orchestrator/graph_runtime/submission_gate.py#L321">Gate policy</a></p></div>
+    </div>
+  </section>
+
+  <section id="weaknesses">
+    <h2>Weaknesses and exposure</h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Finding</th><th>Why it matters</th><th>Evidence</th></tr></thead>
+      <tbody>
+        <tr><td>W1 · Broken no-model smoke</td><td>The simple end-to-end probe no longer qualifies the current runner contract. Both <code>--run-slow</code> lifecycle cases fail, so this regression can be missed by the ordinary test selection. The failure occurs before any authored answer or candidate check.</td><td><a href="../../examples/recovery/deterministic_lifecycle.py#L223">Fixture runner</a> lacks the <a href="../../src/orchestrator/runners/types.py#L92">closure protocol</a> and <a href="../../src/orchestrator/runners/types.py#L311">observation declaration</a>; <a href="../../src/orchestrator/graph_runtime/dispatch.py#L2697">dispatch rejects it</a>.</td></tr>
+        <tr><td>W2 · Results gap</td><td>Historical scripted closure and one earlier live trial are valuable but do not establish current decision-v1 reliability. The August graph arms did not finish; model assignments differed across arms, so the comparison cannot isolate graph design as the cause.</td><td><a href="dogfood-reliable-plan-evaluation.md#live-results--2026-08-28">Live trial</a> · <a href="../../docs/intent/31-decision-runtime/slice-6f-rollout-card.md#prepared-paid-evaluation-not-executed">Unrun evaluation</a>.</td></tr>
+        <tr><td>W3 · Too many cross-boundary rules</td><td>A routine or event change can touch prompt packets, decision schemas, patch validation, reducer logic, runtime adapters, read models, and UI/API views. Recent refactors created better owners, but the central reducer and dispatcher remain large. The risk is inconsistent interpretation or a fixture that stops exercising production behavior.</td><td><a href="../../src/orchestrator/graph/projections.py">Projection</a> · <a href="../../src/orchestrator/graph_runtime/dispatch.py">Dispatch</a> · <a href="../../docs/reviews/architecture-simplification-follow-up-ledger-2026-09-22.md">Recent ownership extraction</a>.</td></tr>
+        <tr><td>W4 · Two lifecycle authorities need a bridge</td><td>The workflow run row and graph lifecycle are separately advanced and reconciled. Reopen markers, pending signals, and crash recovery have explicit special cases. They are justified safeguards, but every new transition must preserve both views and their ordering.</td><td><a href="../../src/orchestrator/workflow/graph_driver.py#L663">Reopen bridge</a> · <a href="../../src/orchestrator/workflow/graph_driver.py#L709">Recovery</a> · <a href="../../src/orchestrator/workflow/graph_driver.py#L812">Outcome bridge</a>.</td></tr>
+        <tr><td>W5 · Repeated heavy gates and sequential orchestration</td><td>Every effectful worker can receive the checked-in project test command, even when dynamic acceptance waits for final audit. Repeated full-suite gates can dominate elapsed time and expose every candidate to environment failures. The driver also rereads state each turn and dispatches outbox effects one at a time. The actual cost of these paths needs representative measurements.</td><td><a href="../../src/orchestrator/graph_runtime/submission_gate.py#L362">Gate construction</a> · <a href="../../src/orchestrator/workflow/graph_driver.py#L987">Drive loop</a> · <a href="../../src/orchestrator/graph_runtime/outbox.py#L253">Outbox delivery</a>.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="results">
+    <h2>Improvements that should improve run results</h2>
+    <div class="recommendation"><h3>R1 · Establish a current, controlled outcome baseline</h3><p>After restoring deterministic qualification, execute the fixed decision-v1 evaluation card under explicit operator authorization. Keep exact product oracles, independent verifier evidence, terminal ownership checks, failure class, attempts, tokens, actions, and elapsed time for every case. Compare with an appropriately matched legacy arm and retain failures in the denominator. The existing manifest and report models already enforce much of this contract. <a href="../../src/orchestrator/graph/reliable_plan_evaluation.py#L782">Manifest</a> · <a href="../../src/orchestrator/graph/reliable_plan_evaluation.py#L960">Report validation</a></p><div class="proof"><strong>Proof of improvement:</strong> more exact accepted products per fixed case set, with no false acceptance, and lower median tokens/time or a clearly justified quality tradeoff. Do not infer success from deterministic scripted completion.</div></div>
+    <div class="recommendation"><h3>R2 · Remove model phases that add no judgment</h3><p>Decision-v1 already moves graph bookkeeping into code. Use traces from R1 to find phases whose output is wholly determined by accepted inputs, then compile those consequences in the controller. Keep genuinely independent plan and candidate review. For uncertain steps, give the model only the question, bound evidence, allowed choices, and the authored output schema. <a href="../../docs/intent/31-decision-runtime/architecture.md#decisions-to-retain-work-to-derive">Decision ownership</a> · <a href="../../src/orchestrator/graph_runtime/dispatch.py#L3980">Runner packet boundary</a></p><div class="proof"><strong>Proof of improvement:</strong> fewer model starts and tokens per accepted product, unchanged negative-case rejection, and preserved independent verifier decisions.</div></div>
+    <div class="recommendation"><h3>R3 · Make checks match the stage while keeping final acceptance strict</h3><p>Record the actual runtime of each node check, configured project gate, and final audit. If repeated project-wide checks dominate intermediate worker submissions, define a versioned stage policy: batch-scoped checks at intermediate boundaries and a required full project gate before final acceptance. Preserve exact command and candidate provenance; never treat an earlier passing suite as proof for a changed final tree. <a href="../../src/orchestrator/graph_runtime/submission_gate.py#L321">Current resolution</a> · <a href="../../src/orchestrator/graph_runtime/submission_gate.py#L390">Project command</a></p><div class="proof"><strong>Proof of improvement:</strong> fewer redundant check-minutes per accepted run, with the final exact-tree project suite still passing and the same bad-candidate negatives still blocked.</div></div>
+    <div class="recommendation"><h3>R4 · Drive retries from observed failure class</h3><p>Aggregate rejection receipts by answer format, candidate check, environment blockage, stale authority, runner loss, and budget exhaustion. Present the smallest actionable evidence to the next actor; resume against a retained candidate when the fault was external. Keep finite retry policy and durable receipts. The current typed acknowledgement and recovery paths provide the starting point. <a href="../../src/orchestrator/runners/types.py#L104">Rejection evidence</a> · <a href="../../src/orchestrator/graph_runtime/decision_submission.py#L237">Durable decision rejection</a> · <a href="../../src/orchestrator/graph/retry_policy.py#L8">Finite attempts</a></p><div class="proof"><strong>Proof of improvement:</strong> fewer repeat attempts with unchanged candidate trees, shorter time from first failure to a correct repair, and no additional false acceptance.</div></div>
+  </section>
+
+  <section id="change">
+    <h2>Improvements that reduce cost and risk of change</h2>
+    <div class="recommendation"><h3>C1 · Restore the minimal lifecycle probe and put it on the routine gate</h3><p>Give the scripted runner the exact <code>RunnerExecutionClosure</code> and runtime observation behavior it claims, including a trustworthy close receipt. Run both decision-v1 and legacy compatibility cases in the normal change gate, or add a smaller always-on equivalent that crosses production dispatch. Keep the slower expanded suite for broader cases. <a href="../../src/orchestrator/runners/types.py#L60">Capability contract</a> · <a href="../../tests/integration/test_recovery_deterministic_lifecycle.py#L26">Current cases</a></p><div class="proof"><strong>Proof of improvement:</strong> the documented CLI returns passed; both cases pass; removing either declared capability makes the gate fail before model execution.</div></div>
+    <div class="recommendation"><h3>C2 · Reduce boundary translation and untyped mirrors</h3><p>Keep the existing Pydantic decision and event owners, then make each runner adapter implement a checked narrow protocol without <code>Any</code> or a cast hiding a missing method. Generate or derive transport schemas and display fields from the canonical models. Prefer one semantic validator plus thin transport conversion over multiple hand-maintained versions of the same rule. A recent review found exactly this class of adapter omission, later repaired. <a href="../../src/orchestrator/graph/decision_contracts.py#L57">Canonical models</a> · <a href="../../docs/reviews/architecture-simplification-follow-up-ledger-2026-09-22.md">Repair ledger</a></p><div class="proof"><strong>Proof of improvement:</strong> a model-field change fails static checks or one schema parity test at the boundary, rather than appearing as a runtime <code>AttributeError</code> or mismatched tool schema.</div></div>
+    <div class="recommendation"><h3>C3 · Shrink the living reducer and dispatcher by behavior, not file moves</h3><p>Prioritize one vertical path at a time—decision answer, candidate finalization, recovery, or read model. Define its input type, emitted events, projection group updates, and public query in one place; remove superseded branches after replay and product-path tests pass. Preserve the canonical event log and immutable projection. This targets the real change surface without adding a second framework. <a href="../../src/orchestrator/graph/projections.py">Reducer</a> · <a href="../../src/orchestrator/graph_runtime/dispatch.py">Dispatcher</a> · <a href="../../src/orchestrator/graph/projection_codec.py#L157">Replay boundary</a></p><div class="proof"><strong>Proof of improvement:</strong> fewer production branches and duplicated policy tables, with every-split event replay, stale callback, cancellation, and exact completion tests unchanged.</div></div>
+    <div class="recommendation"><h3>C4 · Keep execution modes explicit until parity is demonstrated</h3><p>Do not merge graph and legacy semantics by name. Maintain separate versioned interpretation of frozen routine snapshots and explicit API/runner routing. If legacy retirement is desired, prove conditions, repeats, scripts, caller readback, and historical resume on a shared routine corpus first. <a href="../../docs/reviews/architecture-simplification-2026-09-16-legacy-engine-decision.md#sourced-parity-matrix">Parity matrix</a> · <a href="../../src/orchestrator/workflow/graph_driver.py#L568">Runner admission</a></p><div class="proof"><strong>Proof of improvement:</strong> an unsupported feature is rejected at compile/create time with a clear message; no historical run changes interpretation after deployment.</div></div>
+    <div class="recommendation"><h3>C5 · Benchmark before changing dispatch architecture</h3><p>Instrument representative small, large, and failure-heavy runs for schedule-turn latency, checkpoint decode, SQLite lock wait, outbox backlog age, and prompt/check time. The polling driver and serial bounded outbox are simplification candidates, but a premature parallel delivery rewrite would add crash and ownership cases. <a href="../../src/orchestrator/workflow/graph_driver.py#L987">Driver</a> · <a href="../../src/orchestrator/graph_runtime/outbox.py#L226">Outbox</a> · <a href="../graph-dispatch-perf-findings.md">Earlier performance finding</a></p><div class="proof"><strong>Proof of improvement:</strong> a change beats the measured baseline on p95 time and backlog without duplicate execution, lost cleanup, or weaker recovery evidence.</div></div>
+  </section>
+
+  <section id="sequence">
+    <h2>Suggested sequence</h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Order</th><th>Action</th><th>Decision gate</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>Repair and routinely run the small lifecycle probe (C1).</td><td>CLI and both opt-in cases pass on the current source.</td></tr>
+        <tr><td>2</td><td>Run the fixed decision-v1 evaluation when the operator approves model spending (R1).</td><td>Exact products, negatives, costs, and ownership are reported for every planned case.</td></tr>
+        <tr><td>3</td><td>Use the resulting traces to remove redundant model phases and repeated gates (R2–R3).</td><td>Improved accepted-product rate or cost with all final checks intact.</td></tr>
+        <tr><td>4</td><td>Consolidate the highest-churn boundary and reducer paths (C2–C4).</td><td>Lower branch/translation count; static and replay tests catch schema drift.</td></tr>
+        <tr><td>5</td><td>Change polling or outbox delivery only if measurements justify it (C5).</td><td>Observed p95 benefit and preserved crash/recovery behavior.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="method">
+    <h2>Review method and limits</h2>
+    <p>I read the current kernel, controller, store, dispatcher, driver, gate, decision contracts, runner capability contract, and relevant design/incident records. Focused validation passed: <code>uv run pytest -n 0 -q tests/unit/test_graph_decisions.py tests/unit/test_reliable_plan_evaluation.py tests/unit/test_graph_projection_immutability.py tests/integration/test_graph_controller_transactions.py</code> — <strong>308 passed</strong>.</p>
+    <p>The documented <code>uv run python examples/recovery/deterministic_lifecycle.py</code> exited 1 and reported a failed first planner with no finalized execution. <code>uv run pytest --run-slow -n 0 -q tests/integration/test_recovery_deterministic_lifecycle.py</code> yielded <strong>2 failed</strong>, both at the expected <code>status == "passed"</code> assertion. Source inspection links these failures to the scripted runner contract gap. I did not run the full suite, a server, historical-run mutation, or a paid model evaluation.</p>
+    <p>Source links point to the current checkout; older records are identified as historical. Recommendations are hypotheses until tested against current run outcomes. In particular, the August live comparison used the earlier interaction contract and different model assignments; it supports the need for evaluation, not a causal ranking of the current graph design.</p>
+  </section>
+</main>
+<footer><div class="wrap">Prepared as a standalone SOL review. Source and evidence links are relative to this file in <code>docs/dynamic-graph/</code>.</div></footer>
+</body>
+</html>

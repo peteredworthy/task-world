@@ -143,6 +143,41 @@ def test_reliable_plan_runtime_limits_accept_strict_positive_run_config() -> Non
     assert request.config["max_planner_executions_per_node"] == 1
 
 
+def test_graph_execution_budget_accepts_strict_bounds() -> None:
+    request = CreateRunRequest(
+        routine_id="dynamic-graph-feature",
+        repo_name="proj",
+        branch="main",
+        config={
+            "graph_execution_budget": {
+                "max_runner_starts": 16,
+            }
+        },
+    )
+    assert request.config["graph_execution_budget"] == {"max_runner_starts": 16}
+
+
+@pytest.mark.parametrize(
+    "budget",
+    [
+        {"max_runner_starts": 0},
+        {"max_runner_starts": 17},
+        {"max_runner_starts": True},
+        {"max_runner_starts": "3"},
+        {"max_runner_starts": 1, "max_execution_seconds": 60},
+        {"max_runner_starts": 1, "extra": 1},
+    ],
+)
+def test_graph_execution_budget_rejects_invalid_shape(budget: object) -> None:
+    with pytest.raises(ValidationError):
+        CreateRunRequest(
+            routine_id="dynamic-graph-feature",
+            repo_name="proj",
+            branch="main",
+            config={"graph_execution_budget": budget},
+        )
+
+
 # ---------------------------------------------------------------------------
 # merge_strategy validator
 # ---------------------------------------------------------------------------

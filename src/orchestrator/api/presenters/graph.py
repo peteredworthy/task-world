@@ -484,6 +484,7 @@ def _decision_response(
     return DecisionViewResponse(
         run_id=run_id,
         event_count=event_count,
+        graph_position=event_count,
         pending_gates=[
             PendingGateDecisionResponse(**entry)
             for entry in cast(list[dict[str, Any]], view.get("pending_gates", []))

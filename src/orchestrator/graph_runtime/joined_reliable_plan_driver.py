@@ -40,7 +40,10 @@ from orchestrator.graph import (
     project_graph_projection_snapshot,
     output_record_payloads_view,
 )
-from orchestrator.graph_runtime.controller import GraphController
+from orchestrator.graph_runtime.controller import (
+    DEFAULT_GRAPH_JOURNAL_MAX_BYTES,
+    GraphController,
+)
 from orchestrator.graph_runtime.dispatch import (
     GraphDispatchContext,
     GraphDispatchExecutor,
@@ -67,6 +70,10 @@ from orchestrator.runners import (
     ExecutionResult,
     GradeCallback,
     LogLineCallback,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
+    RunnerRuntimeObservationCapability,
     SubmissionInvocation,
     SubmitCallback,
 )
@@ -144,15 +151,6 @@ def _decision_routine() -> RoutineConfig:
                     "id": "plan",
                     "title": "Plan and execute the joined case",
                     "kind": "planner",
-                    "tasks": [
-                        {
-                            "id": "scope",
-                            "title": "Satisfy the exact joined-case oracle",
-                            "requirements": [
-                                {"id": "joined_acceptance", "desc": "The exact oracle passes"}
-                            ],
-                        }
-                    ],
                 }
             ],
         }
@@ -181,12 +179,41 @@ class _JoinedRunner:
     def __init__(self, factory: "_JoinedFactory", dispatch: GraphDispatchContext) -> None:
         self._factory = factory
         self._dispatch = dispatch
+        self._close_requested: set[str] = set()
+        self._close_request_id: str | None = None
 
     @property
     def info(self) -> AgentRunnerInfo:
         return AgentRunnerInfo(
             agent_runner_type=AgentRunnerType.CODEX_SERVER,
             name="joined-decision-v1-scripted",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="Scripted work runs as a joined graph-executor coroutine.",
+            ),
+        )
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=10,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        if request.execution_id != self._dispatch.execution_id:
+            raise JoinedQualificationError("close request did not match joined execution")
+        self._close_requested.add(request.execution_id)
+        self._close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"joined-scripted-{request.execution_id}",
+            disposition="stop_sent",
         )
 
     async def execute(
@@ -222,7 +249,11 @@ class _JoinedRunner:
         )
         if acknowledgement.disposition != "durably_staged":
             raise JoinedQualificationError(acknowledgement.message)
-        return ExecutionResult(success=True, completion_cause="terminal_answer_completed")
+        return ExecutionResult(
+            success=True,
+            completion_cause="terminal_answer_completed",
+            completion_close_request_id=self._close_request_id,
+        )
 
     async def _answer(self, context: ExecutionContext, family: str | None) -> dict[str, Any]:
         if family == "discovery_brief":
@@ -667,7 +698,7 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
     """Execute one canonical joined case on disposable Git and SQLite state."""
     from orchestrator.workflow import GraphRunDriver, SignalConsumer, WorkflowService
 
-    case_root = root / f"{case_id}-{uuid4().hex[:8]}"
+    case_root = root.resolve() / f"{case_id}-{uuid4().hex[:8]}"
     case_root.mkdir(parents=True)
     git_fixture = await asyncio.to_thread(create_joined_git_fixture, case_root, case_id)
     worktree = git_fixture.worktree
@@ -688,7 +719,13 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
     registry = RunnerOwnedProcessRegistry()
     factory = JoinedScriptedAgentFactory(case_id, batches, batch_oracles)
     run_id = f"joined-{case_id}-{uuid4().hex[:10]}"
-    controller = GraphController(sessions, clock, ids, auto_dispatch=False)
+    controller = GraphController(
+        sessions,
+        clock,
+        ids,
+        auto_dispatch=False,
+        journal_max_bytes=DEFAULT_GRAPH_JOURNAL_MAX_BYTES,
+    )
     artifacts = FilesystemArtifactStore(case_root / "artifacts")
     executor = GraphDispatchExecutor(
         sessions,
@@ -843,7 +880,11 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
 
         await executor.wait_for_all(timeout_seconds=10)
         fresh_controller = GraphController(
-            sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
+            sessions,
+            FakeClock(),
+            SequentialIdGenerator(),
+            auto_dispatch=False,
+            journal_max_bytes=DEFAULT_GRAPH_JOURNAL_MAX_BYTES,
         )
         projection = await fresh_controller.read_projection(run_id)
         async with sessions() as session:

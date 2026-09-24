@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import subprocess
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
@@ -12,7 +13,7 @@ from httpx import ASGITransport
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from orchestrator.api import create_app
+from orchestrator.api import advance_graph_archival_maintenance_once, create_app
 from orchestrator.config import AgentRunnerType, RunStatus
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import init_db
@@ -28,6 +29,10 @@ from orchestrator.runners.types import (
     AgentRunnerInfo,
     ChecklistUpdateCallback,
     EscalationCallback,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
+    RunnerRuntimeObservationCapability,
     ExecutionContext,
     ExecutionResult,
     GradeCallback,
@@ -81,9 +86,62 @@ class AgentFactory:
 
 
 class CodexSubmitAgent:
+    def __init__(self) -> None:
+        self._execution_id: str | None = None
+        self._close_request_id: str | None = None
+        self._close_requested = asyncio.Event()
+
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CODEX_SERVER, name="codex-submit")
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CODEX_SERVER,
+            name="codex-submit",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="FR-16 scripted Codex fixture awaits an exact close notification in-process",
+            ),
+        )
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=30,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    def _begin_execution(self, context: ExecutionContext) -> None:
+        self._execution_id = context.execution_id
+        self._close_request_id = None
+        self._close_requested = asyncio.Event()
+
+    async def _finish_after_close(self) -> ExecutionResult:
+        await self._close_requested.wait()
+        return ExecutionResult(
+            success=True,
+            completion_cause="terminal_answer_completed",
+            completion_close_request_id=self._close_request_id,
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        if request.execution_id != self._execution_id:
+            raise ValueError("close request does not match the active scripted Codex execution")
+        if (
+            self._close_request_id is not None
+            and self._close_request_id != request.close_request_id
+        ):
+            raise ValueError("conflicting close request for scripted Codex execution")
+        self._close_request_id = request.close_request_id
+        self._close_requested.set()
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"fr16-codex:{request.execution_id}",
+            disposition="stop_sent",
+        )
 
     async def execute(
         self,
@@ -95,11 +153,12 @@ class CodexSubmitAgent:
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._begin_execution(context)
         path = Path(context.working_dir, "docs/fr16-acceptance.txt")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"artifact from {context.task_id}\n")
         await on_submit()
-        return ExecutionResult(success=True)
+        return await self._finish_after_close()
 
     async def cancel(self) -> None:
         return None
@@ -116,6 +175,7 @@ class CodexPlannerPatchAgent(CodexSubmitAgent):
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._begin_execution(context)
         assert context.graph_patch_callback is not None
         feedback = await context.graph_patch_callback(
             {
@@ -126,7 +186,7 @@ class CodexPlannerPatchAgent(CodexSubmitAgent):
         )
         assert "accepted" in feedback
         await on_submit()
-        return ExecutionResult(success=True)
+        return await self._finish_after_close()
 
 
 class CodexGradingAgent(CodexSubmitAgent):
@@ -140,10 +200,11 @@ class CodexGradingAgent(CodexSubmitAgent):
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._begin_execution(context)
         assert on_grade is not None
         await on_grade("req-1", "A", "accepted by FR-16 harness")
         await on_submit()
-        return ExecutionResult(success=True)
+        return await self._finish_after_close()
 
 
 class CodexRaisingAgent(CodexSubmitAgent):
@@ -293,8 +354,26 @@ async def _read_events(
 
 async def _get_json(client: AsyncClient, path: str) -> Any:
     response = await client.get(path)
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     return response.json()
+
+
+async def _get_all_graph_events(client: AsyncClient, run_id: str) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    from_position = 0
+    while True:
+        response = await client.get(
+            f"/api/runs/{run_id}/graph/events?from_position={from_position}&limit=20&payload_mode=full"
+        )
+        assert response.status_code == 200, response.text
+        events.extend(response.json())
+        if response.headers.get("X-Has-More") != "true":
+            return events
+        next_position = response.headers.get("X-Next-Position")
+        assert next_position is not None and next_position.isdecimal()
+        next_from_position = int(next_position)
+        assert next_from_position > from_position
+        from_position = next_from_position
 
 
 def _run_id(prefix: str) -> str:
@@ -322,12 +401,14 @@ async def test_fr16_supported_codex_callbacks_complete_and_read_back(
     assert outcome.completed is True
     run = await _get_json(client, f"/api/runs/{run_id}")
     graph = await _get_json(client, f"/api/runs/{run_id}/graph")
-    events = await _get_json(client, f"/api/runs/{run_id}/graph/events?payload_mode=full")
+    events = await _get_all_graph_events(client, run_id)
     node = await _get_json(
         client,
         f"/api/runs/{run_id}/graph/nodes/worker-step-1-task-1?payload_mode=full",
     )
     scheduler = await _get_json(client, f"/api/runs/{run_id}/graph/scheduler")
+    assert await advance_graph_archival_maintenance_once(app) is True
+    assert await advance_graph_archival_maintenance_once(app) is False
     blockers = await _get_json(client, f"/api/runs/{run_id}/graph/final-blockers")
 
     event_types = [event["event_type"] for event in events]
@@ -369,7 +450,7 @@ async def test_fr16_submit_graph_patch_callback_is_required_and_readable(
     ).run(run_id)
 
     assert outcome.completed is True
-    events = await _get_json(client, f"/api/runs/{run_id}/graph/events?payload_mode=full")
+    events = await _get_all_graph_events(client, run_id)
     planner = await _get_json(
         client,
         f"/api/runs/{run_id}/graph/nodes/planner-plan?payload_mode=full",
@@ -412,7 +493,7 @@ async def test_fr16_stale_callback_rejection_is_readable(
         auto_dispatch=False,
     )
     position = await controller.current_position(run_id)
-    await controller.handle_command(
+    stale_result = await controller.handle_command(
         run_id,
         position,
         "submit_callback",
@@ -430,11 +511,14 @@ async def test_fr16_stale_callback_rejection_is_readable(
     )
 
     graph = await _get_json(client, f"/api/runs/{run_id}/graph")
-    events_json = await _get_json(client, f"/api/runs/{run_id}/graph/events?payload_mode=full")
+    stale_event_page = await _get_json(
+        client,
+        f"/api/runs/{run_id}/graph/events?from_position={position + 1}&payload_mode=full",
+    )
     scheduler = await _get_json(client, f"/api/runs/{run_id}/graph/scheduler")
-    event_types = [event["event_type"] for event in events_json]
     assert graph["run_state"] == "completed"
-    assert "callback_rejected_stale" in event_types
+    assert [event.event_type for event in stale_result.events] == ["callback_rejected_stale"]
+    assert [event["event_type"] for event in stale_event_page] == ["callback_rejected_stale"]
     assert scheduler["leases"] == {"active": [], "suspended": []}
 
 
@@ -469,7 +553,7 @@ async def test_fr16_unsupported_runner_fails_before_graph_seeding(
     assert await _read_events(session_factory, run_id) == []
 
 
-async def test_fr16_terminal_exhausted_failure_record_callback_readbacks(
+async def test_fr16_terminal_exhausted_recovery_callback_readbacks(
     fr16_app: tuple[AsyncClient, Any],
     tmp_path: Path,
 ) -> None:
@@ -495,41 +579,27 @@ async def test_fr16_terminal_exhausted_failure_record_callback_readbacks(
     assert outcome.completed is False
     run = await _get_json(client, f"/api/runs/{run_id}")
     graph = await _get_json(client, f"/api/runs/{run_id}/graph")
-    events = await _get_json(client, f"/api/runs/{run_id}/graph/events?payload_mode=full")
-    node = await _get_json(
-        client,
-        f"/api/runs/{run_id}/graph/nodes/worker-step-1-task-1?payload_mode=full",
-    )
+    events = await _get_all_graph_events(client, run_id)
     scheduler = await _get_json(client, f"/api/runs/{run_id}/graph/scheduler")
+    assert await advance_graph_archival_maintenance_once(app) is True
+    assert await advance_graph_archival_maintenance_once(app) is False
     blockers = await _get_json(client, f"/api/runs/{run_id}/graph/final-blockers")
 
     event_types = [event["event_type"] for event in events]
-    failure_records = [
-        record for record in node["output_records"] if record["record_type"] == "failure_record"
-    ]
     assert run["status"] == RunStatus.PAUSED.value
     assert run["pause_reason"] == "graph_blocked"
     assert graph["run_state"] == "paused"
     assert graph["node_states"]["worker-step-1-task-1"] == "failed"
-    assert event_types.count("agent_died") == 2
-    assert "runtime_retry_scheduled" in event_types
-    # One retryable failure record from the first (retried) death, plus the
-    # terminal one from the second (attempts-exhausted) death.
-    assert len(failure_records) == 2
-    retry_failure = next(
-        record
-        for record in failure_records
-        if record["value"]["error_class"] == "runtime_death_retry_scheduled"
+    recovery_events = [
+        event for event in events if event["event_type"] == "runner_recovery_requested"
+    ]
+    assert len(recovery_events) == 2
+    assert all(event["payload"]["reason"] == "runner_died" for event in recovery_events)
+    assert all(
+        event["payload"]["error_detail"] == "fr16 terminal failure" for event in recovery_events
     )
-    assert retry_failure["value"]["failure_class"] == "infrastructure_failure"
-    assert retry_failure["value"]["retryable"] is True
-    failure = next(
-        record
-        for record in failure_records
-        if record["value"]["error_class"] == "max_attempts_exhausted"
-    )
-    assert failure["value"]["retryable"] is False
-    assert failure["value"]["attempt_number"] == 2
-    assert failure["value"]["max_attempts"] == 2
+    assert all(event["payload"]["max_attempts"] == 2 for event in recovery_events)
+    assert event_types.count("runtime_retry_scheduled") == 1
+    assert event_types.count("lease_granted") == 2
     assert scheduler["leases"] == {"active": [], "suspended": []}
     assert blockers["blockers"]

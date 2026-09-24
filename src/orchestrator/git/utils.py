@@ -192,6 +192,21 @@ def get_head_commit(path: Path) -> str | None:
         return None
 
 
+def get_head_tree(path: Path) -> str | None:
+    """Return the tree committed at HEAD, or None when HEAD is unavailable."""
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "HEAD^{tree}"],
+            cwd=path,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return result.stdout.strip()
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return None
+
+
 def commit_uncommitted_changes(
     path: Path, message: str = "Auto-commit uncommitted builder changes"
 ) -> bool:

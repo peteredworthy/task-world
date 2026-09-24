@@ -37,8 +37,13 @@ _SPEC.loader.exec_module(probe)
 async def test_deterministic_successor_uses_codex_route_and_retains_replay(
     tmp_path: Path,
 ) -> None:
-    evidence_root = tmp_path / "protected"
-    with tempfile.TemporaryDirectory(dir=tmp_path) as raw_workspace:
+    # ArtifactRootLock deliberately rejects symlinked parent components. On
+    # macOS pytest's temporary directory commonly lives under /var/folders,
+    # which is a symlink to /private/var/folders. Pass its physical path to
+    # this disposable product harness so the test exercises a safe root.
+    safe_tmp_path = tmp_path.resolve()
+    evidence_root = safe_tmp_path / "protected"
+    with tempfile.TemporaryDirectory(dir=safe_tmp_path) as raw_workspace:
         workspace = Path(raw_workspace)
         evidence = await probe.run_probe(workspace, evidence_root)
     assert not workspace.exists()
@@ -98,12 +103,13 @@ async def test_deterministic_successor_uses_codex_route_and_retains_replay(
 @pytest.mark.asyncio
 @pytest.mark.timeout(90)
 async def test_successor_submission_is_required(tmp_path: Path) -> None:
-    workspace = tmp_path / "workspace"
+    safe_tmp_path = tmp_path.resolve()
+    workspace = safe_tmp_path / "workspace"
     workspace.mkdir()
 
     evidence = await probe.run_probe(
         workspace,
-        tmp_path / "protected",
+        safe_tmp_path / "protected",
         scenario="no_submit",
     )
 
@@ -118,12 +124,13 @@ async def test_successor_submission_is_required(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 @pytest.mark.timeout(90)
 async def test_successor_proposal_cap_stops_acceptance_and_retry(tmp_path: Path) -> None:
-    workspace = tmp_path / "workspace"
+    safe_tmp_path = tmp_path.resolve()
+    workspace = safe_tmp_path / "workspace"
     workspace.mkdir()
 
     evidence = await probe.run_probe(
         workspace,
-        tmp_path / "protected",
+        safe_tmp_path / "protected",
         scenario="cap",
     )
 
@@ -143,12 +150,13 @@ async def test_successor_proposal_cap_stops_acceptance_and_retry(tmp_path: Path)
 @pytest.mark.asyncio
 @pytest.mark.timeout(90)
 async def test_successor_timeout_drains_exact_owner_without_retry(tmp_path: Path) -> None:
-    workspace = tmp_path / "workspace"
+    safe_tmp_path = tmp_path.resolve()
+    workspace = safe_tmp_path / "workspace"
     workspace.mkdir()
 
     evidence = await probe.run_probe(
         workspace,
-        tmp_path / "protected",
+        safe_tmp_path / "protected",
         scenario="timeout",
         timeout_seconds=0.01,
     )

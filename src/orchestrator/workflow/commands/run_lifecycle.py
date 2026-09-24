@@ -769,6 +769,7 @@ class CompleteRunWorktreeCommitCommand(BaseModel):
     head_before: str | None = None
     head_after: str | None = None
     commit_sha: str | None = None
+    accepted_tree_sha: str | None = None
 
 
 class FailRunWorktreeCommitCommand(BaseModel):
@@ -846,6 +847,7 @@ async def handle_complete_run_worktree_commit(
         head_before=cmd.head_before,
         head_after=cmd.head_after,
         commit_sha=cmd.commit_sha,
+        accepted_tree_sha=cmd.accepted_tree_sha,
     )
     await event_store.append([event])
     return [event]

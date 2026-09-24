@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dynamic Graph Implementation Review</title>
+<meta name="description" content="Review of Orchestrator's event-backed dynamic execution graph in /Users/peter/code/task-world at f52f5ea4b, 2026-09-24.">
+<style>
+:root {
+  --bg: #fbfbf9; --surface: #ffffff; --surface-2: #f2f2ee; --text: #1c1d1f; --muted: #5d6168;
+  --line: #dcdcd6; --accent: #2458a6; --red: #b3261e; --red-bg: #fbeceb; --amber: #8a5a00;
+  --amber-bg: #fdf3df; --green: #1f6e3a; --green-bg: #e7f4ea; --blue-bg: #e8eff9; --grey-bg: #efefeb;
+  --code-bg: #f1f1ec;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121315; --surface: #1a1b1e; --surface-2: #222428; --text: #e9eaec; --muted: #a3a8b0;
+    --line: #34373d; --accent: #7fb0ff; --red: #ff8f86; --red-bg: #3a1f1d; --amber: #f2c46b;
+    --amber-bg: #3a2f17; --green: #7fd69a; --green-bg: #1b3324; --blue-bg: #1c2a40; --grey-bg: #2a2c30;
+    --code-bg: #25272b;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121315; --surface: #1a1b1e; --surface-2: #222428; --text: #e9eaec; --muted: #a3a8b0;
+  --line: #34373d; --accent: #7fb0ff; --red: #ff8f86; --red-bg: #3a1f1d; --amber: #f2c46b;
+  --amber-bg: #3a2f17; --green: #7fd69a; --green-bg: #1b3324; --blue-bg: #1c2a40; --grey-bg: #2a2c30;
+  --code-bg: #25272b;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 32px 16px 80px; }
+h1 { font-size: 1.9rem; line-height: 1.25; margin: 0 0 8px; }
+h2 { font-size: 1.4rem; margin: 48px 0 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 28px 0 8px; }
+h4 { font-size: 1rem; margin: 20px 0 6px; }
+p, li { max-width: 78ch; }
+a { color: var(--accent); }
+code { font: 0.86em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg);
+  padding: 1px 4px; border-radius: 4px; overflow-wrap: anywhere; }
+pre { background: var(--code-bg); padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 0.85em; }
+pre code { background: none; padding: 0; }
+.meta { color: var(--muted); font-size: 0.93rem; }
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; margin: 16px 0; }
+.callout { border-left: 4px solid var(--accent); }
+nav.toc ol { padding-left: 20px; margin: 0; columns: 2; column-gap: 32px; }
+@media (max-width: 640px) { nav.toc ol { columns: 1; } }
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; background: var(--surface); }
+th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--surface-2); }
+.tag { display: inline-block; font-size: 0.74rem; font-weight: 600; letter-spacing: 0.02em;
+  padding: 1px 7px; border-radius: 10px; margin-right: 4px; white-space: nowrap; }
+.t-repro { background: var(--red-bg); color: var(--red); }
+.t-src { background: var(--amber-bg); color: var(--amber); }
+.t-hist { background: var(--blue-bg); color: var(--accent); }
+.t-hyp { background: var(--grey-bg); color: var(--muted); }
+.t-prod { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); }
+.t-fix { background: var(--surface-2); color: var(--muted); border: 1px dashed var(--line); }
+.t-ok { background: var(--green-bg); color: var(--green); }
+.finding { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 14px 0; }
+.finding h4 { margin-top: 2px; }
+.finding dl { margin: 6px 0 0; display: grid; grid-template-columns: 140px 1fr; gap: 4px 12px; }
+.finding dt { color: var(--muted); font-size: 0.88rem; }
+.finding dd { margin: 0; }
+@media (max-width: 640px) { .finding dl { grid-template-columns: 1fr; } .finding dt { margin-top: 6px; } }
+.flow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 12px 0; }
+.flow span.step { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font-size: 0.88rem; }
+.flow span.arr { color: var(--muted); }
+.prio { font-weight: 700; }
+.small { font-size: 0.88rem; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Dynamic Graph Implementation Review</h1>
+<p class="meta">Repository reviewed: <code>/Users/peter/code/task-world</code> (Orchestrator), branch HEAD
+<code>f52f5ea4b3fbc8e65567701bdf401f8905afa643</code> "Finish runner-owned execution authority" (2026-09-23).
+The tracked tree was clean; the only untracked files were two other reviewers' HTML reports, which this review did not read.
+This review does <strong>not</strong> cover <code>/Users/peter/code/task-runner</code>, and it carries over no findings from that project.<br>
+Reviewer: Claude Opus 5.5 (coordinator) plus seven read-only sub-agents. Date: 2026-09-24.</p>
+
+<nav class="toc box">
+<strong>Contents</strong>
+<ol>
+<li><a href="#exec">Executive assessment</a></li>
+<li><a href="#evidence">Evidence classes</a></li>
+<li><a href="#overview">Implementation overview</a></li>
+<li><a href="#strengths">Strengths</a></li>
+<li><a href="#weaknesses">Weaknesses and findings</a></li>
+<li><a href="#cat1">Improvements 1: better run results</a></li>
+<li><a href="#cat2">Improvements 2: lower cost and risk of change</a></li>
+<li><a href="#sequence">Suggested sequence</a></li>
+<li><a href="#validation">Validation methods, commands and limitations</a></li>
+</ol>
+</nav>
+
+<!-- ============================================================ -->
+<h2 id="exec">1. Executive assessment</h2>
+
+<div class="box callout">
+<p><strong>Authority is strong. Delivery is weak.</strong> The kernel is careful about who may change state. Leases are fenced. Candidate checks are bound to exact snapshots. Final acceptance is re-derived rather than trusted. Crash recovery fails closed. The weaknesses sit at the edges of the pipeline: compiling the routine, classifying failures, merging the result back, and the test signal that should catch regressions. No real-model run of the reliable-plan graph arm has yet reached a clean pass on record.</p>
+</div>
+
+<ol>
+<li><strong>The deterministic safety net is currently broken, and nothing shows it.</strong> Commit <code>44bfa997d</code> (2026-09-22) made dispatch require <code>RunnerExecutionClosure</code> and a declared runtime observation. The scripted runners were never updated.
+<ul>
+<li>The documented no-model smoke (<code>examples/recovery/deterministic_lifecycle.py</code>) now ends <code>status: failed</code>.</li>
+<li>65 of 286 slow-marked graph tests fail.</li>
+<li>The default suite, the pre-commit hook and <code>make test</code> all deselect <code>slow</code>, and the repository has no CI workflow. They report green.</li>
+<li>The production runners do implement the new contract, so this is a test-fixture defect. The production qualification endpoint's default legacy path still works; only its decision-v1 branch is broken.</li>
+</ul>
+<span class="tag t-repro">Reproduced</span></li>
+<li><strong>Graph compilation silently drops routine semantics.</strong> Graph is the default execution mode.
+<ul>
+<li><code>step.condition</code>, <code>transitions</code>, <code>repeat_for</code>, <code>step_auto_verify</code> and gates on planner steps are not compiled into the graph.</li>
+<li>Step-level <code>verifier_agent</code> is skipped. More broadly, the graph runtime never applies the configured Agent (<code>builder_agent</code>/<code>verifier_agent</code>) system prompts.</li>
+<li>So a routine that means "manual" or "conditional" runs unconditionally under graph mode.</li>
+</ul>
+<span class="tag t-repro">Reproduced</span></li>
+<li><strong>Several run-outcome defects are cheap to fix and matter to real runs:</strong>
+<ul>
+<li>Genuine test failures that mention "No such file or directory" are classified as environment failures and routed to an operator.</li>
+<li>Whether a decision rejection counts against the budget is decided by substring-matching error text, which the model's own input can influence.</li>
+<li>Operator <code>record_decision</code> marks the target node completed for every verdict except approval "rejected".</li>
+<li>Merge-back runs <code>git add -A</code> on the live worktree rather than committing the tree that final acceptance verified.</li>
+</ul>
+<span class="tag t-repro">Reproduced</span> / <span class="tag t-src">Source-supported</span></li>
+<li><strong>Change cost comes from rules written in several places, not from file size.</strong> Examples:
+<ul>
+<li>The decision-family set is written in 7+ places.</li>
+<li>Rejection budgets exist in 3 layers.</li>
+<li>The stale-write retry loop is written 5 times.</li>
+<li>Failed-node and failed-check reasons differ depending on whether full history is loaded.</li>
+<li>Seeded graphs do not satisfy the contract validators that dynamic patches must pass.</li>
+<li>One reference check is silently disabled because the projection field list strips the field before the check runs.</li>
+<li>Adding one event type touches about 13 sites in 9 files. Several of those links are not mechanically enforced.</li>
+</ul></li>
+<li><strong>Historical real-model evidence is poor for the reliable-plan graph arm.</strong>
+<ul>
+<li>0 clean passes across 4 graph arms (2026-08-28 and 2026-08-31), at 3.7–10.8M tokens each.</li>
+<li>Legacy passed once on 08-28 at about 2.1M tokens.</li>
+<li>The 08-29 audit judged the 08-28 comparison invalid because planners were dispatched without the reliable-plan macros. That supports the view that failures start at the transport, prompt and tool-catalog layers, which scripted tests bypass.</li>
+</ul>
+<span class="tag t-hist">Historical</span></li>
+</ol>
+
+<p><strong>Top recommendations:</strong></p>
+<ol>
+<li>Restore and gate the slow deterministic tier: fix the scripted runners and run <code>--run-slow</code> for graph tests before merge.</li>
+<li>Make compilation fail closed on routine features the graph cannot represent, and run the same contract validator on seeds and patches.</li>
+<li>Fix the classifier, rejection-counting and <code>record_decision</code> defects.</li>
+<li>Bind merge-back to the accepted tree.</li>
+<li>Then consolidate the duplicated rules behind single owners.</li>
+<li>Real-model reliability must be measured separately, using bounded, authorized paid runs with pre-registered pass criteria.</li>
+</ol>
+
+<!-- ============================================================ -->
+<h2 id="evidence">2. Evidence classes used</h2>
+<div class="table-wrap"><table>
+<tr><th>Tag</th><th>Meaning</th></tr>
+<tr><td><span class="tag t-repro">Reproduced</span></td><td>Shown by a command or a minimal script run during this review (listed in <a href="#validation">§9</a>).</td></tr>
+<tr><td><span class="tag t-src">Source-supported risk</span></td><td>The mechanism is traced in current source, but the failure was not triggered end to end.</td></tr>
+<tr><td><span class="tag t-hist">Historical</span></td><td>Drawn from dated docs, ledgers or incident reports in <code>docs/</code>. Where possible, we checked whether the cited code paths still exist.</td></tr>
+<tr><td><span class="tag t-hyp">Hypothesis</span></td><td>Plausible but untested, and not fully traced.</td></tr>
+<tr><td><span class="tag t-prod">Production</span> / <span class="tag t-fix">Test fixture</span></td><td>Whether the defect sits in production runner or kernel code, or in scripted test and qualification fixtures.</td></tr>
+</table></div>
+<p class="small">Line numbers refer to commit <code>f52f5ea4b</code>. Links are relative to this file and open the source file. Line numbers are given in the text.</p>
+
+<!-- ============================================================ -->
+<h2 id="overview">3. Implementation overview</h2>
+
+<div class="flow">
+<span class="step">Frozen routine<br><small>run.routine_embedded</small></span><span class="arr">→</span>
+<span class="step">Compile<br><small>compiler.py</small></span><span class="arr">→</span>
+<span class="step">Seed events @ pos 0<br><small>seeding.py</small></span><span class="arr">→</span>
+<span class="step">schedule_tick<br><small>scheduler.py / commands/schedule.py</small></span><span class="arr">→</span>
+<span class="step">Outbox dispatch<br><small>outbox.py / dispatch.py</small></span><span class="arr">→</span>
+<span class="step">Runner session + graph MCP<br><small>graph_mcp_tools.py</small></span><span class="arr">→</span>
+<span class="step">Submission gate<br><small>decision_submission / general_submission</small></span><span class="arr">→</span>
+<span class="step">Candidate checks<br><small>check_execution.py</small></span><span class="arr">→</span>
+<span class="step">Verifier decision<br><small>verification_decision.py</small></span><span class="arr">→</span>
+<span class="step">Final gate + complete<br><small>commands/lifecycle.py</small></span><span class="arr">→</span>
+<span class="step">Finalize commit + merge-back<br><small>workflow/service.py</small></span>
+</div>
+
+<h3>3.1 Freezing and compilation</h3>
+<ul>
+<li><strong>Freezing:</strong> the API stores the validated routine on the run as <code>routine_embedded</code> (<a href="../../src/orchestrator/api/routers/runs.py">api/routers/runs.py</a>:576, 603).</li>
+<li><strong>Seeding:</strong> the driver seeds only when the graph log is at position 0. It re-validates the embedded routine, compiles it and appends <code>seed_compiled_events</code> guarded by expected position 0 (<a href="../../src/orchestrator/workflow/graph_driver.py">workflow/graph_driver.py</a>:623-660; <a href="../../src/orchestrator/graph_runtime/seeding.py">graph_runtime/seeding.py</a>:42-60).</li>
+<li><strong>Compilation</strong> (<a href="../../src/orchestrator/graph/compiler.py">graph/compiler.py</a>:152-194):
+<ul>
+<li>Each task becomes a worker, a verifier when the task has a rubric, and one check node per <code>auto_verify</code> item.</li>
+<li>Steps are chained with <code>state_dependency</code> edges.</li>
+<li>A planner step becomes a planner head that later grows the graph through patches or decision-v1 answers.</li>
+</ul></li>
+<li><strong>Decision-v1 vs legacy at compile time:</strong> decision-v1 differs only at the planner head, which has <code>semantic_stage=initial_planning</code> and one <code>decision</code> output (compiler.py:473-549). A <code>legacy</code> routine is never compiled; it runs on the old workflow engine.</li>
+</ul>
+
+<h3>3.2 Scheduling and dispatch</h3>
+<ul>
+<li><strong>Scheduling:</strong>
+<ul>
+<li><code>evaluate_readiness</code> and <code>schedule</code> are pure functions (<a href="../../src/orchestrator/graph/scheduler.py">graph/scheduler.py</a>:120-238).</li>
+<li>Readiness checks required inputs, dead upstream nodes, gate decisions, preconditions and resource-claim conflicts.</li>
+<li>Candidates are ordered deterministically by priority, kind, region, creation position and id.</li>
+<li>Path overlap is judged segment by segment and errs toward "conflict".</li>
+</ul></li>
+<li><strong>The drive loop</strong> (<a href="../../src/orchestrator/workflow/graph_driver.py">graph_driver.py</a>:949-1144):
+<ol>
+<li>Renew leases near expiry.</li>
+<li><code>schedule_tick</code> (up to 10 grants, 3600&nbsp;s leases).</li>
+<li><code>dispatch_pending</code> on the outbox.</li>
+<li>Wait for executions.</li>
+<li>Recover orphaned leases.</li>
+<li>Complete, reconcile, or stop on no progress.</li>
+</ol></li>
+<li><strong>Dispatch</strong> (<a href="../../src/orchestrator/graph_runtime/dispatch.py">graph_runtime/dispatch.py</a>):
+<ul>
+<li>Builds a fresh runner for every execution (≈2695).</li>
+<li>Requires staged execution closure and runtime-observation capability (2696-2711).</li>
+<li>Runs agent nodes under a per-worktree lock (≈3055).</li>
+<li>Monitors runner process identity every 30&nbsp;s (≈4250-4281).</li>
+</ul></li>
+</ul>
+
+<h3>3.3 Submission, checks, verification, acceptance</h3>
+<ul>
+<li><strong>How runners submit:</strong> through a per-execution graph MCP <code>submit</code> tool (<a href="../../src/orchestrator/graph_runtime/graph_mcp_tools.py">graph_mcp_tools.py</a>:307-368).</li>
+<li><strong>Decision-v1:</strong>
+<ul>
+<li>The payload is <code>{"outputs": {port: answer}}</code>.</li>
+<li>It is validated against one of six strict answer families (<a href="../../src/orchestrator/graph/decisions.py">graph/decisions.py</a>:183-210).</li>
+<li>Batch and correction answers are dry-run through <code>apply_command</code> (<a href="../../src/orchestrator/graph_runtime/decision_submission.py">decision_submission.py</a>:642-668).</li>
+<li>Each attempt has a budget of 2 rejections.</li>
+</ul></li>
+<li><strong>Legacy:</strong> grades and records go through a more permissive decoder (decisions.py:365-380). The reducer picks the decoder from frozen authority, not from anything the runner claims.</li>
+<li><strong>Candidate checks</strong> run in a disposable <code>git worktree</code> built from the bound file-state snapshot (<a href="../../src/orchestrator/graph_runtime/check_execution.py">check_execution.py</a>:292-298).</li>
+<li><strong>Decision-v1 verifier answers</strong> are validated exhaustively against the mandatory check receipts (<a href="../../src/orchestrator/graph/verification_decision.py">verification_decision.py</a>:307-535).</li>
+<li><strong>Completion:</strong>
+<ul>
+<li>The lifecycle <code>complete</code> command enforces the final-invariant blocker set.</li>
+<li>The driver then calls <code>finalize_graph_run_completion</code>, which commits the worktree and completes the run (<a href="../../src/orchestrator/workflow/service.py">workflow/service.py</a>:834-872).</li>
+</ul></li>
+</ul>
+
+<h3>3.4 State model</h3>
+<ul>
+<li>SQL <code>events_v2</code> is canonical. Commands emit events through a producer-checked <code>event_factory</code>.</li>
+<li><code>GraphEventStore.append_events</code> (<a href="../../src/orchestrator/graph_runtime/store.py">graph_runtime/store.py</a>:2395-2520) does three things:
+<ul>
+<li>checks the expected position;</li>
+<li>reduces with <code>enforce_relationships=True</code>;</li>
+<li>maintains checkpoints: schema v19, with a checksum, deleted and rebuilt on mismatch.</li>
+</ul></li>
+<li>Projections are deeply immutable.</li>
+</ul>
+
+<h3>3.5 Scale of the implementation</h3>
+<ul>
+<li>≈71k lines across <code>graph/</code>, <code>graph_runtime/</code> and <code>graph_driver.py</code>.</li>
+<li><code>orchestrator.graph.__all__</code> exports 619 names.</li>
+</ul>
+<p>These numbers are context only. The findings below rest on specific mechanisms, not on size.</p>
+
+<!-- ============================================================ -->
+<h2 id="strengths">4. Strengths</h2>
+<p>These properties are worth keeping through any simplification.</p>
+<ol>
+<li><strong>Authority is enforced in the reducer and fails closed.</strong> Every submission is checked against:
+<ul>
+<li>lease generation;</li>
+<li>execution id;</li>
+<li>attempt state (<code>baseline_captured</code>);</li>
+<li>the rejection budget;</li>
+<li>exact-match replay (<a href="../../src/orchestrator/graph/commands/boundary.py">graph/commands/boundary.py</a>:464-680).</li>
+</ul>
+If the same delivery id arrives with different content, it is rejected as a conflict (decision_submission.py:517-521).</li>
+<li><strong>Each attempt executes at most once.</strong> Durable attempt state, not the outbox, decides whether an execution may start. Redelivered outbox rows therefore never start a second runner (dispatch.py:2658-2672).</li>
+<li><strong>Process fencing is conservative.</strong> A replacement driver will not grant a new writer while the previous writer's process is not proven gone.
+<ul>
+<li>A live orphan is killed.</li>
+<li>A <code>ProcessQuiescenceError</code> parks the run instead of guessing (dispatch.py:2495-2598; graph_driver.py:728-743).</li>
+</ul></li>
+<li><strong>Checks are bound to the exact candidate.</strong> Mandatory check receipts are validated for:
+<ul>
+<li>producer, stage and staleness;</li>
+<li>candidate, file state, snapshot id and ref;</li>
+<li>command, timeout, environment and source.</li>
+</ul>
+The verifier's pass/fail is computed by the runtime from grade thresholds and receipt status. The model does not assert it (verification_decision.py:251-258, 307-535, 611-621).</li>
+<li><strong>Final acceptance re-derives its authority.</strong> It requires:
+<ul>
+<li>one authoritative report per declared batch;</li>
+<li>rejection of stale bound reports;</li>
+<li>exactly one final candidate and file state;</li>
+<li>a compromised-state check (dispatch.py:5693-5810).</li>
+</ul></li>
+<li><strong>The scheduler and compiler are pure and deterministic</strong>, apart from finding W4. Clock and ids are injected. Unknown preconditions, missing external keys and <code>..</code> paths defer the node instead of granting it. The scheduler and the callback-authority checks share one <code>claims_conflict</code> (scheduler.py:90-117).</li>
+<li><strong>Recovery is bounded.</strong>
+<ul>
+<li>The default retry budget is 3 (<a href="../../src/orchestrator/graph/retry_policy.py">retry_policy.py</a>).</li>
+<li>Orphan-lease recovery survives restarts and stops at a terminal <code>recovery_exhausted</code> (graph_driver.py:1355-1490).</li>
+<li>Planner generations are capped, and hitting the cap opens a human gate.</li>
+<li>Corrections are scoped to the failed batch.</li>
+</ul></li>
+<li><strong>Driver crashes are visible.</strong> A crash pauses the run as <code>graph_driver_crashed</code> instead of leaving it stranded ACTIVE (graph_driver.py:799-811). This addresses the 2026-07-04 stranded-ACTIVE incident.</li>
+<li><strong>Event registries are cross-checked at import</strong>, and a permanent boundary script checks reducer dispatch coverage. Immutability, every-split replay and codec round-trips all have dedicated tests (821 passed).</li>
+<li><strong>The team is honest about test limits.</strong> AGENTS.md states that "a scripted result proves deterministic infrastructure, not model reliability". Protected rejection evidence is retained for replay (<a href="../../src/orchestrator/graph_runtime/rejection_evidence.py">rejection_evidence.py</a>).</li>
+</ol>
+
+<!-- ============================================================ -->
+<h2 id="weaknesses">5. Weaknesses and findings</h2>
+<p>Findings are grouped by pipeline stage. Each carries an evidence tag and a production or fixture tag. Where sub-agents reported a finding, the coordinator or the independent verifier re-checked it (see <a href="#validation">§9</a>). The verifier's verdict appears where it changed or qualified the claim.</p>
+
+<h3>5.1 Test signal and qualification</h3>
+
+<div class="finding" id="W1">
+<h4>W1. Scripted runners predate the staged-closure contract; the deterministic tier and the smoke fail silently</h4>
+<span class="tag t-repro">Reproduced</span><span class="tag t-fix">Test fixture</span><span class="tag t-prod">Limited production reach</span>
+<dl>
+<dt>Mechanism</dt>
+<dd>
+<ul>
+<li><strong>The new check:</strong> <a href="../../src/orchestrator/graph_runtime/dispatch.py">dispatch.py</a>:2696-2711 raises <code>InvalidExecutionContractError</code> unless the runner is a <code>RunnerExecutionClosure</code> with a supported close capability and declares <code>runtime_observation</code>. It arrived in commit <code>44bfa997d</code>.</li>
+<li><strong>Runners that fail it:</strong>
+<ul>
+<li><code>_ScriptedRunner</code> in <a href="../../examples/recovery/deterministic_lifecycle.py">examples/recovery/deterministic_lifecycle.py</a>:223;</li>
+<li><code>_JoinedScriptedRunner</code> in <a href="../../src/orchestrator/graph_runtime/reliable_plan_qualification_fixtures.py">reliable_plan_qualification_fixtures.py</a>:242;</li>
+<li><code>_JoinedRunner</code> in <a href="../../src/orchestrator/graph_runtime/joined_reliable_plan_driver.py">joined_reliable_plan_driver.py</a>:180;</li>
+<li>several FR test agents.</li>
+</ul></li>
+<li><strong>Production runners pass it:</strong> codex, claude_cli and openhands_local all implement it.</li>
+<li><strong>Why nobody sees the failures:</strong>
+<ul>
+<li><code>pyproject.toml</code>:63 sets <code>-m 'not slow and not e2e'</code>.</li>
+<li><a href="../../tests/conftest.py">tests/conftest.py</a>:183-190 force-marks every <code>test_graph_fr*_acceptance.py</code> as slow.</li>
+<li>The pre-commit hook runs <code>uv run pytest -x</code>.</li>
+<li>There is no <code>.github/workflows</code>.</li>
+</ul></li>
+</ul>
+</dd>
+<dt>Consequence</dt>
+<dd>
+<ul>
+<li>The documented no-model lifecycle smoke ends <code>status: failed</code>, with <code>planner-s-01: selected graph runner does not implement staged execution closure</code>.</li>
+<li>65 of 286 slow graph tests fail, including every end-to-end final-acceptance and product-path test.</li>
+<li>Commits since 09-22 have landed with no end-to-end deterministic signal.</li>
+<li>The same fixture code is reachable from <code>POST /api/runs/reliable-plan-qualification</code> (<a href="../../src/orchestrator/api/routers/runs.py">runs.py</a>:658-757), which issues the grant that reliable-plan run creation requires. Its decision-v1 branch runs the joined cases, which now fail. <br><span class="tag t-ok">Verifier</span> <span class="small">Partly confirmed. The smoke and the decision-v1 joined qualification do fail. The production route calls <code>canonical_reliable_plan_scenario_manifest()</code> with the default <code>legacy</code> interaction, and that path still passes and issues grants. So production reliable-plan run creation is <em>not</em> blocked today. Only the decision-v1 qualification branch is broken, and nothing in production calls it.</span></li>
+</ul>
+</dd>
+<dt>Not a production-runner defect</dt>
+<dd>The contract check itself is correct and desirable. The scripted runners were never updated to satisfy it.</dd>
+</dl>
+</div>
+
+<div class="finding" id="W2">
+<h4>W2. Scripted qualification bypasses the layers where live runs have historically failed</h4>
+<span class="tag t-src">Source-supported</span><span class="tag t-hist">Historical</span><span class="tag t-fix">Test fixture</span>
+<dl>
+<dt>Mechanism</dt>
+<dd>
+<ul>
+<li><strong>What is real:</strong> <code>JoinedScriptedAgentFactory</code> uses the real factory, preflight and tool catalog (<a href="../../src/orchestrator/graph_runtime/reliable_plan_qualification_fixtures.py">qualification_fixtures.py</a>:176-222).</li>
+<li><strong>What is faked:</strong> the runner itself
+<ul>
+<li>fabricates a <code>SubmissionInvocation</code>;</li>
+<li>never reads <code>context.prompt</code>;</li>
+<li>always returns well-formed answers (:254-285).</li>
+</ul></li>
+<li><strong>Untested as a result:</strong> Codex JSON-RPC, MCP transport, schema parsing of real tool arguments, prompt adequacy, runner budgets and timeouts.</li>
+</ul>
+</dd>
+<dt>Consequence</dt>
+<dd>
+<ul>
+<li>A 10/10 deterministic qualification on 2026-08-28 sat beside 0/2 graph-arm live passes the same day.</li>
+<li>The 08-29 audit traced that failure to Codex Server dispatching planners without the reliable-plan macros, which is a transport and catalog failure (<a href="reliable-plan-live-run-instruction-audit-2026-08-29.html">instruction audit</a>; <a href="dogfood-reliable-plan-evaluation.md">dogfood evaluation</a>).</li>
+</ul>
+</dd>
+</dl>
+</div>
+
+<div class="finding" id="W3">
+<h4>W3. Qualification fixtures and replay tooling ship in the production package</h4>
+<span class="tag t-src">Source-supported</span><span class="tag t-prod">Production</span>
+<dl>
+<dt>Mechanism</dt>
+<dd>
+<ul>
+<li>About 4,200 lines of scripted scenario and fixture code are packaged from <code>src/orchestrator</code> and exported from <a href="../../src/orchestrator/graph_runtime/__init__.py">graph_runtime/__init__.py</a>: <code>joined_reliable_plan_driver.py</code>, <code>reliable_plan_scenarios.py</code> and <code>reliable_plan_qualification_fixtures.py</code>.</li>
+<li><code>test_graph_journal_configuration</code> fails because five production-package <code>GraphController(...)</code> constructions omit <code>journal_max_bytes</code>. Two of them are in <code>rejection_evidence.py</code>.</li>
+</ul>
+</dd>
+<dt>Consequence</dt>
+<dd>Fixture drift can break production code paths. Today it breaks the decision-v1 qualification branch, although the default legacy branch still works (W1). Fixture code is also held to production import rules, which makes it harder to change.</dd>
+</dl>
+</div>
+
+<h3>5.2 Compilation and scheduling</h3>
+
+<div class="finding" id="W4">
+<h4>W4. Graph compilation silently drops routine semantics</h4>
+<span class="tag t-repro">Reproduced</span><span class="tag t-prod">Production</span>
+<dl>
+<dt>Mechanism</dt>
+<dd>
+<ul>
+<li><strong>Not compiled:</strong> <a href="../../src/orchestrator/graph/compiler.py">compiler.py</a>:152-194 never reads <code>step.condition</code>, <code>transitions</code>, <code>repeat_for</code>, <code>step_auto_verify</code>, <code>dry_run</code>, <code>script</code> or <code>model_overrides</code>. These fields exist in <a href="../../src/orchestrator/config/models.py">config/models.py</a>:381-462.</li>
+<li><strong>Planner-step gates are lost:</strong> planner steps <code>continue</code> before <code>_create_step_gate</code> runs.</li>
+<li><strong>Step-level verifier agent is skipped:</strong> the verifier uses <code>task.verifier_agent or routine.verifier_agent</code> (compiler.py:930). The worker uses the full task → step → routine chain (:689-691).</li>
+<li><strong>Graph is the default:</strong> <code>default_execution_mode = "graph"</code> (<a href="../../src/orchestrator/config/global_config.py">global_config.py</a>:50).</li>
+</ul>
+<br><span class="tag t-ok">Verifier</span> <span class="small">Confirmed. Nothing rejects these fields for graph mode: not config validation, not <code>runs.py</code>, not the CLI, not seeding. Affected shipped routines: <code>integration-smoke</code> (repeat_for, <code>when: manual</code>, <code>when</code> expressions), <code>idea-to-plan-scoped</code>, <code>idea-to-plan-yaml-steps</code> and <code>super-parent</code> (transitions). None pins <code>execution_mode</code>. No shipped routine uses <code>step_auto_verify</code> or a gate on a planner step.</span> <br><span class="tag t-ok">Verifier</span> <span class="small">Partly confirmed, and the real issue is larger. The mismatch in the compiler is real, but the graph runtime never reads <code>builder_agent</code> or <code>verifier_agent</code> at all. A grep of <code>graph_runtime/</code> and <code>graph_driver.py</code> for <code>builder_agent|verifier_agent|system_prompt</code> finds nothing. The only consumer is the legacy <code>api/routers/tasks.py</code>. <strong>So graph runs apply no Agent system prompt at any level</strong>, and the task → step → routine cascade in AGENTS.md does not hold for graph runs. We did not check whether this is intended; the graph prompts in <code>prompts.py</code> may replace it on purpose. No shipped routine sets a step-level verifier_agent.</span>
+</dd>
+<dt>Consequence</dt>
+<dd>
+<ul>
+<li>A step marked manual or conditional runs unconditionally.</li>
+<li><code>repeat_for</code> is never expanded.</li>
+<li>Step checks and planner-step approvals are skipped, with no warning.</li>
+<li>Step-level verifier agents are ignored in compiled metadata. The graph runtime also never applies Agent system prompts, so the resolution order in AGENTS.md does not hold for graph runs.</li>
+</ul>
+</dd>
+</dl>
+</div>
+
+<div class="finding" id="W5">
+<h4>W5. Seeded graphs and dynamic patches follow different contract rules</h4>
+<span class="tag t-repro">Reproduced</span><span class="tag t-prod">Production</span>
+<dl>
+<dt>Mechanism</dt>
+<dd>
+<ul>
+<li><strong>Seeds:</strong> seed events get only Pydantic model validation (<a href="../../src/orchestrator/graph/commands/schedule.py">commands/schedule.py</a>:133-194).</li>
+<li><strong>Patches:</strong> only patches run <code>validate_node_payload</code> and <code>validate_edge_payload</code> (<a href="../../src/orchestrator/graph/contracts.py">contracts.py</a>:101-175).</li>
+<li><strong>Result:</strong> running those validators over a compiled graph produces errors such as <code>gate declares unknown input port: routine_snapshot</code> and <code>schema selector is incompatible</code>.</li>
+</ul>
+<br><span class="tag t-ok">Verifier</span> <span class="small">Confirmed. Four routines were compiled (199 nodes, 482 edges) and many of them fail the patch validators. <code>decision_support.py</code>:490, 596 and 659 also re-validate existing nodes against these same contracts, which widens the effect.</span>
+</dd>
+<dt>Consequence</dt>
+<dd>There are two rulebooks for one graph. A planner patch that mirrors seeded topology can be rejected, which wastes model turns and rejection budget. Rules for the seeded shape are enforced nowhere.</dd>
+</dl>
+</div>
+
+<div class="finding" id="W6">
+<h4>W6. Smaller compile and schedule defects</h4>
+<span class="tag t-repro">Reproduced</span> / <span class="tag t-src">Source-supported</span><span class="tag t-prod">Production</span>
+<ul>
+<li><strong>Hash-seed-dependent event order.</strong> The routine-snapshot binding loop iterates a <code>set</code> (compiler.py:653). Event order and <code>event-N</code> ids change with <code>PYTHONHASHSEED</code>; topology does not. <br><span class="tag t-ok">Verifier</span> <span class="small">Confirmed. <code>integration-smoke</code> with seeds 0–5 gave 6 different hashes over the same 182 events. Replay uses the stored order, so the impact is limited to compiles and hashes that cannot be reproduced.</span></li>
+<li><strong>An empty step breaks the step chain.</strong> <code>prior_step_terminals = step_terminals or step_entries</code> becomes <code>[]</code> for a step with no tasks and no gate (compiler.py:192). The next step then does not wait for the previous one. Reachable through a raw <code>routine_embedded</code>. <span class="tag t-repro">Reproduced</span></li>
+<li><strong>A cache-authority deferral still uses capacity.</strong> A node selected by <code>schedule()</code> and then skipped for a cache-authority mismatch has already added its claims and used a grant slot (commands/schedule.py:317-331). If the mismatch persists, the node can starve conflicting peers. <br><span class="tag t-ok">Verifier</span> <span class="small">Confirmed. A <code>node_ready</code> event may also be emitted before the skip.</span></li>
+<li><strong>CLI <code>run create</code> makes graph runs that cannot seed.</strong> It never sets <code>routine_embedded</code> (<a href="../../src/orchestrator/state/factory.py">state/factory.py</a>:127-140; <a href="../../src/orchestrator/cli/runs.py">cli/runs.py</a>:195-229), so the driver pauses with <code>graph_routine_missing</code> (graph_driver.py:626-637). <span class="tag t-src">Source-supported</span></li>
+<li><strong>Batch preconditions are matched by list index, not by name</strong> (scheduler.py:176-178, 297-298). This works today only because macros emit the list in lockstep.</li>
+<li><strong>Verifier and check claims serialize against every writer.</strong> They claim <code>read "."</code> with no snapshot id (compiler.py:935, 1017), so they conflict with any repo write. Workers with no declared paths claim <code>write "."</code>. Safe, but it costs throughput.</li>
+<li><strong>Dynamic <code>create_edge</code> into a leased, running or completed node is not blocked</strong> by the patch validator, which only blocks retiring such nodes (<a href="../../src/orchestrator/graph/patch_validator.py">patch_validator.py</a>:348-355). A completed target silently leaves the new requirement unenforced. <span class="tag t-hyp">Hypothesis</span>: not every semantic-stage validator was traced.</li>
+</ul>
+</div>
+
+<h3>5.3 Dispatch and runner execution</h3>
+
+<div class="finding" id="W7">
+<h4>W7. Queued leases can expire behind the worktree execution lock</h4>
+<span class="tag t-src">Source-supported</span><span class="tag t-prod">Production</span>
+<dl>
+<dt>Mechanism</dt>
+<dd>
+<ul>
+<li>The scheduler grants up to 10 non-overlapping leases per tick.</li>
+<li>Agent nodes then run one at a time under <code>_worktree_execution_lock</code> (dispatch.py:≈3055).</li>
+<li><code>can_heartbeat</code> needs an active runner call (dispatch.py:2800-2807), so a queued lease is not renewed while it waits.</li>
+<li>The lease TTL is <code>MANAGED_LEASE_TTL_SECONDS</code>.</li>
+</ul>
+<br><span class="tag t-ok">Verifier</span> <span class="small">Confirmed. The TTL is 3600&nbsp;s (dispatch.py:251). Nothing renews a lease that is waiting on the lock. Concurrent grants happen whenever the workers' write-path claims are disjoint.</span>
+</dd>
+<dt>Consequence</dt>
+<dd>If the work ahead of it takes longer than the TTL, a queued node's lease expires before its runner starts. That churns retries and baseline scans. No model spend is lost, because the start heartbeat is rejected before the runner launches (dispatch.py:4073-4075). The apparent parallelism is also illusory for agent nodes.</dd>
+</dl>
+</div>
+
+<div class="finding" id="W8">
+<h4>W8. Claude CLI post-exit submit and fix passes race the PID health monitor</h4>
+<span class="tag t-src">Source-supported</span><span class="tag t-prod">Production</span>
+<dl>
+<dt>Mechanism</dt>
+<dd>
+<ul>
+<li>On an untyped node, the CLI adapter submits after the process exits. On rejection it spawns up to two fresh <code>claude</code> fix sessions (<a href="../../src/orchestrator/runners/agents/claude_cli/agent.py">claude_cli/agent.py</a>:1060-1073, 1261-1303).</li>
+<li>Meanwhile the dispatch monitor keeps checking the original PID every 30&nbsp;s. Once that PID is gone it cancels with "runner process identity disappeared" (dispatch.py:4250-4273).</li>
+<li>The fix prompt carries no original task context.</li>
+</ul>
+<br><span class="tag t-ok">Verifier</span> <span class="small">Confirmed, and wider than claimed. The CLI adapter reports its PID only once (claude_cli/agent.py:1000-1005). Any post-exit submit or gate that runs past the next 30&nbsp;s check is reported as runner death, even when no fix pass happens.</span>
+</dd>
+<dt>Consequence</dt>
+<dd>A fix pass that runs longer than about 30&nbsp;s can be killed and recorded as <code>runner_died</code>, then retried. The spend is wasted, and the fix pass had a weak prompt to begin with.</dd>
+</dl>
+</div>
+
+<div class="finding" id="W9">
+<h4>W9. "Model exited without submitting" means different things per runner</h4>
+<span class="tag t-src">Source-supported</span><span class="tag t-prod">Production</span>
+<ul>
+<li><strong>CLI:</strong> a clean exit on an untyped node is treated as a submit.</li>
+<li><strong>Codex and OpenHands:</strong> it becomes <code>runner_died</code> (dispatch.py:3669-3690), which is retried up to <code>max_attempts</code> (default 3).</li>
+<li><strong>Non-gap planners:</strong> <code>runner_died</code> can be recorded as completed if the completion contract is already met (boundary.py:2242-2250).</li>
+<li><strong>Worst-case sessions per node:</strong> <code>max_attempts × (1 + CLI fix passes)</code>, plus up to 3 orphan recoveries (graph_driver.py:75), plus clarification resumes. None of this is observable as a single per-node budget.</li>
+</ul>
+</div>
+
+<div class="finding" id="W10">
+<h4>W10. After a crash where the child process also died, the run needs an operator</h4>
+<span class="tag t-src">Source-supported</span><span class="tag t-prod">Production</span>
+<p>On restart, <code>_ensure_previous_writer_gone</code> raises if the process is gone but no "exited" observation was recorded (dispatch.py:2585-2593). The run is parked as <code>graph_quiescence_failed</code> (graph_driver.py:728-743).</p>
+<p>A child that is still alive, by contrast, is killed automatically. So the benign case, where the child died with the server, needs an operator while the less benign one does not. This conservatism protects against detached grandchildren (a test covers that), but it costs availability in the common case.</p>
+</div>
+
+<div class="finding" id="W11">
+<h4>W11. Planner prompts repeat content and then truncate from the end</h4>
+<span class="tag t-src">Source-supported</span><span class="tag t-prod">Production</span>
+<ul>
+<li><strong>Repetition:</strong> the planner packet already contains <code>allowed_patch_operations</code>, <code>horizon_region_templates</code>, <code>patch_examples</code> and the reliable-plan contract and options (<a href="../../src/orchestrator/graph_runtime/prompts.py">prompts.py</a>:1038-1085). They are rendered again after the packet (423-470).</li>
+<li><strong>Truncation:</strong> <code>_bounded_prompt</code> cuts to 60,000 characters from the end (prompts.py:55-78), so the repeated examples and options are the first to go.</li>
+<li><strong>Degraded JSON:</strong> oversized JSON sections become escaped string previews with sorted keys, so later keys such as <code>patch_rejections</code> are lost first (81-93).</li>
+</ul>
+<p><strong>Consequence:</strong> every planner turn pays for input tokens it does not need. Under pressure, the model sees degraded context about exactly the things it has been getting wrong.</p>
+<p class="small">We did not measure how often the cap is hit on real runs.</p>
+</div>
+
+<div class="finding" id="W12">
+<h4>W12. Stale-write retry loops are written five times, and one copy is narrower</h4>
+<span class="tag t-src">Source-supported</span><span class="tag t-prod">Production</span>
+<p><strong>Where:</strong> graph_driver.py:923-946, 1327-1349 and 1459-1483; dispatch.py:4948-5028 and 5129-5161.</p>
+<p><strong>The narrower copy:</strong> the orphan-recovery copy catches only <code>StaleProjectionError</code>. <code>_handle_command_at_head</code> also retries SQLite lock errors. A lock error during orphan recovery therefore escapes to <code>_drive_with_transient_retries</code>, which restarts the drive call and resets the per-call <code>recovered_lease_ids</code> and <code>concluded_node_ids</code>.</p>
+<p><strong>History:</strong> this is the same class of gap as the 2026-07-04 W2 driver crash (<a href="incident-2026-07-04-w2-driver-crash-w3-final-check-strand.md">incident</a>). <br><span class="tag t-ok">Verifier</span> <span class="small">Partly confirmed. The mismatch is real, but its effect is limited: the error reaches <code>_drive_with_transient_retries</code>, which restarts the drive loop up to 3 times before the crash path. The cost is a full loop restart, which clears the per-call recovery sets, not a crash.</span></p>
+<p><strong>Stale comment:</strong> the comment at graph_driver.py:1392-1394 says dynamic nodes carry no <code>max_attempts</code>. <code>effective_node_max_attempts</code> now defaults to 3.</p>
+</div>
+
+<h3>5.4 Decision submission (decision-v1 and legacy)</h3>
+
+<div class="finding" id="W13">
+<h4>W13. Whether a rejection counts is decided by substring-matching error text</h4>
+<span class="tag t-repro">Reproduced</span><span class="tag t-prod">Production</span>
+<dl>
+<dt>Mechanism</dt>
+<dd>
+<ul>
+<li><code>decision_answer_rejection_is_countable</code> returns <code>False</code> when the error text contains "stale", "authority changed", "expected graph position" and similar phrases (<a href="../../src/orchestrator/graph_runtime/decision_submission.py">decision_submission.py</a>:205-225).</li>
+<li>Pydantic errors quote the model's own input.</li>
+<li>So an <code>extra_forbidden</code> error on an answer containing the string "the stale data" was classified as not countable.</li>
+</ul>
+<br><span class="tag t-ok">Verifier</span> <span class="small">Confirmed, with the consequence narrowed. Resubmits within one session are bounded only by the runner's turn and timeout limits. Across attempts, <code>max_attempts</code> still applies, and decision-v1 recovery uses <code>retry_after_recovery=False</code>.</span>
+</dd>
+<dt>Consequence</dt>
+<dd>
+<ul>
+<li>For that rejection, no <code>decision_answer_rejected</code> event or receipt is written, and the graph budget is not consumed. Only the runner-local counter bounds retries.</li>
+<li>The reverse also happens: a genuine authority change whose message lacks a marker phrase is charged to the model's budget.</li>
+</ul>
+</dd>
+</dl>
+</div>
+
+<div class="finding" id="W14">
+<h4>W14. Operator <code>record_decision</code> completes the target for every verdict except approval "rejected"</h4>
+<span class="tag t-repro">Reproduced</span><span class="tag t-prod">Production</span>
+<dl>
+<dt>Mechanism</dt>
+<dd>
+<ul>
+<li><a href="../../src/orchestrator/graph/commands/callbacks.py">commands/callbacks.py</a>:2098-2214 fails the node only when the decision is approval <code>"rejected"</code> (2164-2176). Every other value appends <code>node_state_changed → completed</code> and releases leases. That includes oversight <code>"rejected"</code>, approval <code>"deferred"</code> and authority <code>"denied"</code> or <code>"deferred"</code>.</li>
+<li>Oversight has no check on the target node's kind, so it can complete a running worker that has no output.</li>
+<li>For gates, <code>node_gate_decisions</code> records <code>decision == "approved"</code> or <code>"granted"</code> (<a href="../../src/orchestrator/graph/projections.py">projections.py</a>:1982-1983, 2023-2024). The scheduler keeps downstream nodes blocked unless that value is <code>True</code> (scheduler.py:160-168).</li>
+<li>The decider is taken from the request body, and the route applies the decision at the current head with no stale-view check (<a href="../../src/orchestrator/api/routers/graph.py">api/routers/graph.py</a>:≈1690-1720).</li>
+</ul>
+<br><span class="tag t-ok">Verifier</span> <span class="small">Confirmed. The API only checks <code>decision</code> against <code>DECISION_VALUES[type]</code>. An oversight <code>rejected</code> on a running worker completed it, and the recorded decider was <code>'anyone-i-claim'</code>.</span>
+</dd>
+<dt>Consequence</dt>
+<dd>
+<ul>
+<li><strong>Deferral becomes permanent:</strong> a deferred gate becomes terminal-completed while its dependants stay blocked forever. It cannot be decided again, because terminal targets are rejected.</li>
+<li><strong>Silent completion:</strong> an oversight rejection on a worker marks it completed with no output, which strands its consumers.</li>
+<li><strong>Weak audit trail:</strong> it records whatever decider the client asserted.</li>
+</ul>
+</dd>
+</dl>
+</div>
+
+<div class="finding" id="W15">
+<h4>W15. The quality of rejection feedback varies</h4>
+<span class="tag t-src">Source-supported</span><span class="tag t-prod">Production</span>
+<ul>
+<li><strong>Replays lose detail.</strong> A replayed rejection is always reported as <code>submission_format_rejected</code> with a generic message (decision_submission.py:522-533; <a href="../../src/orchestrator/graph_runtime/general_submission.py">general_submission.py</a>:724-735). A retried <code>candidate_check_failed</code> therefore comes back looking like a format error, without its test ids.</li>
+<li><strong>Truncation keeps the wrong end.</strong> Validation detail is cut to the last 2,048 characters (general_submission.py:757, 798), which drops the header and the first errors of a long Pydantic message.</li>
+<li><strong>One error type is unwrapped.</strong> <code>CompromisedFileStateError</code> is not a <code>ValueError</code>, so it passes through the MCP adapter unwrapped (<a href="../../src/orchestrator/graph_runtime/errors.py">errors.py</a>:58).</li>
+</ul>
+<p>What works: for ordinary rejections the model does receive the real validation text, gets one retry in the same session, and the submit tool closes once the rejection cannot be corrected.</p>
+</div>
+
+<div class="finding" id="W16">
+<h4>W16. Decision rules are duplicated, and legacy branches are woven through the main path</h4>
+<span class="tag t-src">Source-supported</span><span class="tag t-prod">Production</span>
+<ul>
+<li><strong>The six-family set is written in 7+ places:</strong> decision_submission.py:321-328 and 543-550; general_submission.py:210-217; dispatch.py:3192-3201 and 3701; boundary.py:695-702; plus separate Literal aliases in <a href="../../src/orchestrator/graph/decision_support.py">decision_support.py</a>:59 and <a href="../../src/orchestrator/graph/decision_contracts.py">decision_contracts.py</a>:545.</li>
+<li><strong>Rejection budgets exist in three layers:</strong>
+<ul>
+<li>the graph constant is 2 (<a href="../../src/orchestrator/graph/boundary_types.py">boundary_types.py</a>:13);</li>
+<li>codex hard-codes <code>2 if decision else 3</code>;</li>
+<li>the CLI uses its own fix-attempt count.</li>
+</ul></li>
+<li><strong>The whole-attempt budget is checked four times.</strong></li>
+<li><strong>Dead legacy branch:</strong> <code>ExecutionSubmissionCoordinator.submit</code> branches on managed vs non-managed and decision vs general throughout. Its non-managed decision branch cannot succeed in production, yet tests keep it looking live.</li>
+</ul>
+</div>
+
+<h3>5.5 Checks, verification, recovery and acceptance</h3>
+
+<div class="finding" id="W17">
+<h4>W17. Real test failures are classified as environment failures</h4>
+<span class="tag t-repro">Reproduced</span><span class="tag t-prod">Production</span>
+<dl>
+<dt>Mechanism</dt>
+<dd><code>_classify_check_result</code> searches the combined stdout and stderr for phrases such as "no such file or directory", "enoent" and "cannot find module" (<a href="../../src/orchestrator/graph_runtime/check_execution.py">check_execution.py</a>:444-469). A pytest failure that raises <code>FileNotFoundError: ... No such file or directory</code> is classified <code>tool_unavailable</code>. A failed JS import is classified <code>tool_error</code>.</dd>
+<dt>Consequence</dt>
+<dd>These classes become <code>EnvironmentFailureValue</code> and are routed to operator help instead of correction (projections.py:1585, 3727, 5891). A real bug in the candidate can therefore stall the run for a human. No test calls the classifier directly.</dd>
+</dl>
+</div>
+
+<div class="finding" id="W18">
+<h4>W18. Merge-back commits the live worktree, not the tree that was accepted</h4>
+<span class="tag t-src">Source-supported</span><span class="tag t-prod">Production</span>
+<dl>
+<dt>Mechanism</dt>
+<dd>
+<ul>
+<li><code>finalize_graph_run_completion</code> (<a href="../../src/orchestrator/workflow/service.py">service.py</a>:834-872) runs the event-sourced worktree commit. That commit does <code>git add -A</code> and commits again if a hook rewrote files (<a href="../../src/orchestrator/git/utils.py">git/utils.py</a>:238-248).</li>
+<li>Nothing compares the resulting tree with the final file-state tree that final acceptance checked.</li>
+<li><strong>Ways the trees can drift:</strong>
+<ul>
+<li>pre-commit hook rewrites;</li>
+<li>untracked cache-authorized paths (<a href="../../src/orchestrator/graph/cache_authority.py">cache_authority.py</a>:22-40);</li>
+<li>writes to the live worktree after capture, for example by an unbound check (W19).</li>
+</ul></li>
+</ul>
+</dd>
+<dt>Consequence</dt>
+<dd>Merge disposition requires only a finalization receipt, a clean worktree and a clean merge (runs.py:150-205). Content that was never verified can therefore be merged. We did not observe this happening.</dd>
+</dl>
+</div>
+
+<div class="finding" id="W19">
+<h4>W19. Checks without a candidate binding run in the live worktree</h4>
+<span class="tag t-src">Source-supported</span><span class="tag t-prod">Production</span>
+<p><strong>Mechanism:</strong> with no file-state citation, <code>_bound_file_state_snapshot</code> returns <code>None</code> (dispatch.py:5680-5683). The check then runs in the run worktree itself (check_execution.py:292-293), even though the module docstring promises the source checkout is never mutated. The candidate id is made up as <code>candidate-{node_id}</code> (prompts.py:2234-2238).</p>
+<p><strong>Consequence:</strong> decision-v1 verifiers reject such receipts. Legacy verifiers and non-mandatory checks do not.</p>
+</div>
+
+<div class="finding" id="W20">
+<h4>W20. Legacy and decision-v1 apply different acceptance rules</h4>
+<span class="tag t-repro">Reproduced</span> (function) <span class="tag t-prod">Production</span>
+<ul>
+<li><strong>Legacy:</strong> <code>_grades_pass([])</code> returns <code>True</code>, and a grade of <code>"B"</code> fails (prompts.py:2651-2655). A legacy verifier that submits no grades therefore passes.</li>
+<li><strong>Decision-v1:</strong> the minimum grade depends on requirement priority (critical→A, expected→B), and every mandatory receipt must have passed.</li>
+<li><strong>Merge readiness:</strong> a third rule set (<a href="../../src/orchestrator/workflow/merge_readiness.py">merge_readiness.py</a>:102-141). It treats "no auto-verify configured" as passing, and it uses the last test result regardless of commit.</li>
+</ul>
+</div>
+
+<div class="finding" id="W21">
+<h4>W21. Acceptance blockers change with how much history is loaded</h4>
+<span class="tag t-src">Source-supported</span><span class="tag t-prod">Production</span>
+<p><strong>Failed checks:</strong> <code>_failed_check_result_blockers</code> (projections.py:3682-3776) behaves differently depending on history.</p>
+<ul>
+<li>With full history it blocks on every failed check record ever written, unless recovery or supersession cleared it.</li>
+<li>With a checkpoint or tail load it uses only the latest result per node.</li>
+</ul>
+<p><strong>Failed-node reasons:</strong> <code>project_graph_projection_snapshot</code> derives them from events when events are supplied, and from <code>runtime.suspect_reason</code> when <code>events=[]</code>. The <code>node_state_changed</code> reducer drops <code>payload.reason</code>. <br><span class="tag t-ok">Verifier</span> <span class="small">Confirmed, and it affects diagnostics only. The no-events branch is reachable in production whenever history exceeds the runtime decode cap (store.py:3458-3479).</span></p>
+<p><strong>Consequence:</strong> evaluation, which always takes the projection branch, and runtime acceptance can disagree. Runtime diagnostics lose failure reasons.</p>
+</div>
+
+<div class="finding" id="W22">
+<h4>W22. The verifier sees the builder's self-summary</h4>
+<span class="tag t-src">Source-supported</span><span class="tag t-prod">Design</span>
+<p><strong>Mechanism:</strong> the builder's <code>decision.summary</code> is copied into the candidate record (dispatch.py:901-906). The verifier prompt includes the candidate payload under every hydration policy except <code>tool_only</code>.</p>
+<p><strong>Consequence:</strong> each execution does start with fresh context, which satisfies "fresh context per phase". But the verifier is not blind to the builder's claims, and by default both roles use the <code>coder</code> profile. Mechanical receipts reduce, but do not remove, the resulting self-grading bias.</p>
+</div>
+
+<div class="finding" id="W23">
+<h4>W23. Check cost and environment fidelity</h4>
+<span class="tag t-src">Source-supported</span><span class="tag t-prod">Production</span>
+<p><strong>Cost:</strong> every bound check does a full <code>git worktree add</code> and possibly <code>npm ci</code> (180&nbsp;s timeout) (check_execution.py:298, 383-388). Checks run serially, and every revision reruns all of them.</p>
+<p><strong>Fidelity:</strong> <code>node_modules</code> from the source worktree is symlinked into the snapshot (check_execution.py:360-379). If the candidate changed its lockfile, the check runs against stale dependencies and can write into the shared directory.</p>
+<p><strong>History:</strong> the "pytest never installed" failure mode is still possible, because <code>uv sync --frozen</code> failures are only logged as a warning (<a href="../../src/orchestrator/git/worktree.py">git/worktree.py</a>:280-300).</p>
+</div>
+
+<h3>5.6 Event store, projections and change cost</h3>
+
+<div class="finding" id="W24">
+<h4>W24. A relationship check is silently disabled by the projection field list</h4>
+<span class="tag t-repro">Reproduced</span><span class="tag t-prod">Production</span>
+<p><strong>Mechanism:</strong></p>
+<ul>
+<li><code>_validate_event_relationships</code> checks top-level <code>verification_report_record_ids</code> (projections.py:587).</li>
+<li>The projection field list for <code>output_record_accepted</code> omits that field (<a href="../../src/orchestrator/graph/payload_registry.py">payload_registry.py</a>:≈307).</li>
+<li>The store strips payloads down to that list before reducing (<a href="../../src/orchestrator/graph_runtime/store.py">store.py</a>:3993, 2466).</li>
+</ul>
+<p><strong>Result:</strong> a dangling id is rejected when the raw event is checked, but accepted at runtime. <br><span class="tag t-ok">Verifier</span> <span class="small">Confirmed, low impact. <code>verification_report_record_id</code>, <code>superseding_record_id</code> and <code>source_record_ids</code> are also omitted. The server derives these ids from the projection (callbacks.py:1822-1842), and for check results they are mirrored into <code>value</code>, which is kept and validated. Treat this as a latent integrity gap, not an active one.</span></p>
+<p><strong>Consequence:</strong> one integrity check is dead in production. More generally, "which fields are checked" and "which fields are kept" are two lists that nothing reconciles.</p>
+</div>
+
+<div class="finding" id="W25">
+<h4>W25. Reducers are inconsistent about unknown nodes and illegal states</h4>
+<span class="tag t-repro">Reproduced</span><span class="tag t-prod">Production</span>
+<p><strong>Silent no-ops:</strong> <code>node_state_changed</code>, <code>node_retired</code>, <code>node_deferred</code>, <code>node_ready</code>, <code>runtime_retry_scheduled</code> and <code>node_authority_changed</code> return unchanged state for an unknown node id (projections.py:1130-1233).</p>
+<p><strong>Unchecked states:</strong> <code>new_state</code> is a free string (<a href="../../src/orchestrator/graph/models.py">models.py</a>:≈2130). <code>failed→banana→running</code> was accepted and survived a checkpoint round-trip.</p>
+<p><strong>Contrast:</strong> the lease and runner-execution reducers raise <code>ProjectionReplayConflictError</code> on conflicts.</p>
+<p><strong>Where the rules live:</strong> transition rules exist only in command handlers. The unused constants <code>_NODE_STATE_VALUES</code> and <code>_TASK_STATE_VALUES</code> (projections.py:142, 150) suggest a check that was intended but never wired in. <br><span class="tag t-ok">Verifier</span> <span class="small">Confirmed but latent. No internal producer was found that emits bad values.</span></p>
+</div>
+
+<div class="finding" id="W26">
+<h4>W26. Replay becomes super-linear (roughly cubic) once nodes carry task regions</h4>
+<span class="tag t-repro">Reproduced</span><span class="tag t-prod">Production</span>
+<p><strong>Mechanism:</strong> every task-derivation event calls <code>_derive_task_states</code>, which rescans all nodes and leases (projections.py:721, 6089, 6296).</p>
+<p><strong>Measured</strong> with 50 task regions:</p>
+<ul>
+<li>100 events: 0.17&nbsp;s</li>
+<li>200 events: 0.70&nbsp;s</li>
+<li>400 events: 2.85&nbsp;s</li>
+</ul>
+<p>Without task regions the cost is a flat ≈0.045&nbsp;ms per event. The 10k-event performance test uses no task regions. <br><span class="tag t-ok">Verifier</span> <span class="small">Confirmed, and worse than first measured. With one region per node: 250 nodes took 6.6&nbsp;s, 500 took 54&nbsp;s and 1000 took 464&nbsp;s. Without regions, 1000 nodes took 0.08&nbsp;s. Each doubling costs about 8×, which is roughly cubic. The performance test is also marked slow.</span></p>
+<p><strong>Also:</strong> each append re-serializes and hashes the whole projection for the checkpoint (store.py:4044-4101). That is linear per append.</p>
+</div>
+
+<div class="finding" id="W27">
+<h4>W27. Adding an event type has many touch points, and some links are unenforced</h4>
+<span class="tag t-src">Source-supported</span><span class="tag t-prod">Change cost</span>
+<p><strong>Touch points:</strong> walking <code>node_deferred</code> end to end gives about 13 sites in 9 files: the model, registries, emission policy, four field lists, reducer dispatch, the reducer, event scans, the emitter, node-detail writers, activity summaries and health SQL.</p>
+<p><strong>Enforced at import or by the boundary script:</strong> producer and payload registration, and reducer coverage.</p>
+<p><strong>Not enforced:</strong></p>
+<ul>
+<li>task-derivation membership;</li>
+<li>relationship-check fields against kept fields (W24);</li>
+<li>the checkpoint version bump when reducer semantics change.</li>
+</ul>
+<p><strong>Stale version comments:</strong> the schema version comments disagree with each other. projections.py:154 says 15, AGENTS.md says 14, and the code uses 19.</p>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="cat1">6. Improvements, category 1: better run results</h2>
+<p>These cover correctness, completion, useful output, recovery, model effectiveness, time and cost.</p>
+
+<div class="table-wrap"><table>
+<tr><th>#</th><th>Recommendation</th><th>Expected benefit</th><th>Tradeoffs</th><th>Priority</th><th>Evidence of improvement</th></tr>
+<tr><td>R1</td><td>Classify check results by exit code and a runner-specific structured signal, such as pytest's <code>--junitxml</code> or exit codes 2, 4 and 5, rather than stdout phrases. Treat <code>tool_unavailable</code> as valid only for exit 127 or a pre-flight probe of the command. (W17)</td><td>Real candidate bugs reach correction instead of stalling for an operator.</td><td>Per-tool adapters. Unknown tools fall back to "failed", which can occasionally mis-route a genuine environment failure to the model.</td><td class="prio">P0</td><td>Table-driven unit tests covering FileNotFoundError, ModuleNotFound and missing binaries. Operator-routed check failures drop in run telemetry.</td></tr>
+<tr><td>R2</td><td>Decide whether a rejection counts from typed exceptions only. Raise dedicated <code>StaleAuthorityError</code> and similar types at their source, and delete the substring list. (W13)</td><td>The rejection budget becomes exact: model mistakes always count and orchestrator races never do.</td><td>Touches every raise site that currently depends on a message.</td><td class="prio">P0</td><td>A regression test where an answer containing "stale" is counted, and a test that a stale-position error is not.</td></tr>
+<tr><td>R3</td><td>Fix <code>record_decision</code> semantics (W14):
+<ul>
+<li><code>deferred</code> leaves the target open;</li>
+<li>oversight <code>rejected</code> or authority <code>denied</code> fails the node or routes it to appeal;</li>
+<li>oversight is limited to allowed kinds;</li>
+<li>the decider comes from authenticated context;</li>
+<li>the request requires <code>expected_position</code>.</li>
+</ul></td><td>Operator actions do what their labels say. No silent permanent stalls or hollow completions.</td><td>This is an API contract change, so the UI must send the position.</td><td class="prio">P0</td><td>API tests for each (type, verdict, node kind) combination, asserting the node state and downstream readiness.</td></tr>
+<tr><td>R4</td><td>Bind merge-back to the accepted tree. Before completing, compute the tree of the finalization commit and require it to equal the final file-state tree, allowing only an explicit list of permitted cache paths. On a mismatch, pause with <code>graph_finalization_drift</code>. (W18, W19)</td><td>What was verified is exactly what is merged.</td><td>Hook-rewritten files force a re-verify loop. Hooks could be run before the candidate is captured.</td><td class="prio">P0</td><td>A test where a hook rewrites a file after acceptance and finalization pauses. A test where a clean run completes.</td></tr>
+<tr><td>R5</td><td>Compile fail-closed: reject graph-mode routines that use <code>condition</code>, <code>transitions</code>, <code>repeat_for</code>, <code>step_auto_verify</code> or planner-step gates until they are supported, with a 422 or CLI error naming the field. Fix step-level <code>verifier_agent</code>. Set <code>routine_embedded</code> in the CLI. (W4, W6)</td><td>No silent change in behaviour between legacy and graph. Routine authors get immediate feedback.</td><td>Some routines that currently "work" in graph mode, by ignoring those fields, will be refused and need <code>execution_mode: legacy</code>.</td><td class="prio">P0</td><td>A compile test for each field. A sweep over <code>routines/</code> listing affected routines. Separately, decide whether graph runs should apply Agent system prompts, and either implement that or document the exception in AGENTS.md.</td></tr>
+<tr><td>R6</td><td>Give each node a single session budget that all paths draw from: attempts, CLI fix passes, orphan recoveries and clarification resumes. Show it in node detail. Make "exit without submit" mean the same thing for every runner (W9). Register fix-pass PIDs with process ownership, or have the monitor follow the adapter's current child (W8).</td><td>Predictable worst-case spend per node. Paid fix passes are no longer killed.</td><td>Needs the runner adapter interface to report sub-sessions.</td><td class="prio">P1</td><td>Telemetry: sessions per node against the budget. Integration test: a CLI fix pass longer than 60&nbsp;s completes.</td></tr>
+<tr><td>R7</td><td>Only grant leases for agent nodes that can start now, since execution is serialized per worktree (W7). Alternatively, heartbeat queued leases from the dispatcher.</td><td>No lease expiry churn behind the lock. Readiness better reflects reality.</td><td>Throughput stays the same because execution is already serial. Parallelism would need per-node worktrees, which is a larger change.</td><td class="prio">P1</td><td>A test with two long queued nodes and a short TTL shows no <code>lease_expired</code>.</td></tr>
+<tr><td>R8</td><td>Trim planner prompts (W11):
+<ul>
+<li>render each packet section once;</li>
+<li>truncate by priority, dropping examples first and never rejections or the contract;</li>
+<li>keep JSON valid and keep insertion order.</li>
+</ul></td><td>Fewer input tokens per planner turn. The model sees its own rejection history intact.</td><td>The prompt shape changes, so it needs a live A/B test.</td><td class="prio">P1</td><td>Prompt-size histogram before and after. Rejected-patch count per accepted skeleton in bounded paid runs (the 08-31 baseline was about 20).</td></tr>
+<tr><td>R9</td><td>Improve rejection feedback (W15):
+<ul>
+<li>replays return the original category and detail;</li>
+<li>truncation keeps the header and the first N errors;</li>
+<li><code>CompromisedFileStateError</code> is wrapped into a structured acknowledgement.</li>
+</ul></td><td>Better corrections on the second attempt.</td><td>Small.</td><td class="prio">P1</td><td>Unit tests on the feedback text. Second-attempt acceptance rate in the rejection-evidence corpus.</td></tr>
+<tr><td>R10</td><td>Recover automatically when both the server and its child died: if the OS reports that the recorded PID/start-time pair no longer exists and no process group survives, record a synthetic "exited" observation. (W10)</td><td>The common crash case self-heals.</td><td>Must still refuse when detached grandchildren are possible. Keep the existing test.</td><td class="prio">P2</td><td>A crash-matrix test where the child died with the server and the run resumes without an operator.</td></tr>
+<tr><td>R11</td><td>Make checks cheaper and more faithful (W23):
+<ul>
+<li>reuse one snapshot worktree per candidate across checks;</li>
+<li>install dependencies when the lockfile differs instead of symlinking;</li>
+<li>re-run only the checks whose inputs changed;</li>
+<li>fail worktree setup on <code>uv sync</code> failure.</li>
+</ul></td><td>Less time per revision. Checks run against the candidate's real dependencies.</td><td>More disk use. Needs cache keys.</td><td class="prio">P2</td><td>Check wall-time per revision. A lockfile-change test.</td></tr>
+<tr><td>R12</td><td>Reduce self-grading bias (W22): drop the builder summary from verifier hydration by default, and optionally let routines declare a different verifier profile.</td><td>More independent verification.</td><td>The verifier has less to go on and may be slower.</td><td class="prio">P2</td><td>Mutation-style oracle runs in which seeded defects are paired with confident summaries, measuring the verifier's detection rate.</td></tr>
+<tr><td>R13</td><td>Measure real-model reliability as its own programme: bounded paid runs, authorized explicitly, using the existing probes, with pass criteria, token caps and a fixed oracle registered in advance. Record the prompt size and the tool catalog actually delivered for every dispatch.</td><td>Replaces the current 0-for-4 historical picture with current evidence.</td><td>Costs money and needs operator time.</td><td class="prio">P1 (after R1–R5)</td><td>Pass rate and tokens per accepted horizon against the legacy arm, on the same oracle.</td></tr>
+</table></div>
+
+<!-- ============================================================ -->
+<h2 id="cat2">7. Improvements, category 2: lower cost and risk of change</h2>
+<p>These cover simpler architecture, clearer ownership, fewer duplicated rules and stronger protection against bugs. Every simplification below is written to keep the guarantees listed in <a href="#strengths">§4</a>.</p>
+
+<div class="table-wrap"><table>
+<tr><th>#</th><th>Recommendation</th><th>Expected benefit</th><th>Tradeoffs</th><th>Priority</th><th>Evidence of improvement</th></tr>
+<tr><td>S1</td><td>Restore the deterministic tier and gate on it (W1):
+<ul>
+<li>make the scripted runners implement closure and runtime observation;</li>
+<li>run <code>--run-slow</code> for <code>tests/integration/test_graph_*</code>, <code>test_reliable_plan_*</code> and <code>test_recovery_*</code> in a pre-push or merge gate;</li>
+<li>add a fast contract test asserting that every runner class used by graph dispatch, scripted or production, satisfies the dispatch capability checks.</li>
+</ul></td><td>Regressions like 09-22 are caught within the same commit.</td><td>Adds about 5 minutes to the gate. It could be run only on changes under <code>graph*</code> paths.</td><td class="prio">P0</td><td>The smoke exits with <code>status: completed</code>. 0 slow graph failures. A deliberate contract break fails the fast test.</td></tr>
+<tr><td>S2</td><td>Move scripted qualification out of <code>src/orchestrator</code> into a dev-only package or <code>tests/support</code>. If the qualification endpoint must stay, have it call a narrow, versioned scenario interface whose own tests run by default. (W3)</td><td>Fixture drift can no longer break production endpoints. Smaller production surface.</td><td>The endpoint design may need revisiting, for example precomputed qualification artefacts keyed by source commit.</td><td class="prio">P1</td><td>No production-package import of scripted runners (a boundary-script rule).</td></tr>
+<tr><td>S3</td><td>Run one contract validator for seeds and patches. Run <code>validate_node_payload</code> and <code>validate_edge_payload</code> on compiled output in the compiler test suite and at seeding, and fix the compiler or contracts until they agree. (W5)</td><td>One rulebook. The planner can safely copy seeded shapes.</td><td>The discrepancies have to be resolved one by one, with care.</td><td class="prio">P1</td><td>A property test: every shipped routine compiles to a graph that passes the patch validators.</td></tr>
+<tr><td>S4</td><td>Give each decision-family and budget rule a single owner: one exported <code>DecisionFamily</code> enum plus a <code>RejectionPolicy</code> object that the MCP tool, the submission gate, the reducer and the runner adapters all read. Remove the runner-local constants. (W16)</td><td>Adding a family or changing a budget becomes a one-line change.</td><td>Runner adapters take a dependency on the graph policy.</td><td class="prio">P1</td><td>A grep-based boundary rule: family literals exist only in the owner module.</td></tr>
+<tr><td>S5</td><td>Extract one <code>append_at_head(controller, run_id, command, payload, retry=…)</code> helper with a single definition of "retriable", and use it in all five loops. (W12)</td><td>Removes the class of bug behind the 07-04 incident.</td><td>Small.</td><td class="prio">P1</td><td>Loop count goes from 5 to 1. A test in which injected <code>database is locked</code> errors during orphan recovery do not restart the drive.</td></tr>
+<tr><td>S6</td><td>Validate state in the reducers as well as in the commands (W25):
+<ul>
+<li>unknown node id → <code>ProjectionReplayConflictError</code>;</li>
+<li><code>new_state</code> becomes a <code>Literal</code>;</li>
+<li>a shared legal-transition table is used by both the command handlers and the reducers.</li>
+</ul></td><td>Corrupt or ghost events fail loudly. The transition rules have one owner.</td><td>Historical logs may contain events that are now illegal. Test replay over existing JSONL first, and add a narrow compatibility allowance only where one is found.</td><td class="prio">P1</td><td>A replay sweep over local history files passes. The ghost-node and illegal-state tests fail closed.</td></tr>
+<tr><td>S7</td><td>Derive the projection field lists from the reducers' declared reads and the relationship-check field list, or at least assert at import that every field the relationship validator checks is kept. (W24, W27)</td><td>Checks cannot be silently disabled any more.</td><td>Needs a small declaration per reducer.</td><td class="prio">P1</td><td>An import-time assertion, plus a test showing the dangling <code>verification_report_record_ids</code> case is rejected at runtime.</td></tr>
+<tr><td>S8</td><td>Pick one source for derived reasons and blockers. Make the failed-check blockers and failed-node reasons pure functions of the projection, keep the needed reason in the reducer, and delete the event-rescan variants. (W21)</td><td>Identical answers from checkpoint, tail and full history. Removes the <code>project_*(events)</code> duplicates.</td><td>The projection must hold a bit more state, which means a checkpoint version bump.</td><td class="prio">P1</td><td>An every-split replay test asserting blockers and reasons are equal at each split.</td></tr>
+<tr><td>S9</td><td>Make task derivation incremental: update only the affected task region when an event names a region. (W26)</td><td>Replay stays linear. Rebuilding a large run becomes cheap, where today 1000 regioned nodes take about 464&nbsp;s.</td><td>More careful reducer code, but the existing every-split tests guard it.</td><td class="prio">P2</td><td>Add task regions to the performance test and assert linear scaling.</td></tr>
+<tr><td>S10</td><td>Tie the checkpoint version to reducer code, for example by including a hash of the reducer module source or a registry of reducer versions in the checkpoint identity. (W27)</td><td>Removes "forgot to bump" as a source of drift.</td><td>More frequent checkpoint rebuilds after edits. They are disposable, so this is cheap.</td><td class="prio">P2</td><td>A test showing that a reducer edit invalidates the checkpoint.</td></tr>
+<tr><td>S11</td><td>Retire legacy acceptance paths deliberately. Put <code>_grades_pass</code>, the non-managed submission branches and merge-readiness <code>tests_pass</code> behind one <code>LegacyAcceptance</code> adapter. Make empty grades fail, and base merge readiness on the graph finalization receipt. (W16, W20)</td><td>One acceptance rule set for graph runs. Legacy stays readable but isolated.</td><td>Legacy behaviour changes, so run the legacy lifecycle control.</td><td class="prio">P2</td><td>Fewer branches on <code>managed</code> and decision/general. <code>run_legacy_lifecycle</code> passes.</td></tr>
+<tr><td>S12</td><td>Narrow the public graph API: split <code>orchestrator.graph</code> exports into a small runtime façade and an internal module, and stop exporting registries and raw constants. (W27)</td><td>A smaller contract surface to keep stable.</td><td>Many imports to update. Do it incrementally behind the boundary script.</td><td class="prio">P3</td><td>Export count falls from 619, and the boundary script enforces it.</td></tr>
+<tr><td>S13</td><td>Make compile output deterministic by iterating sorted ids (W6), and add a golden-hash test run under two <code>PYTHONHASHSEED</code> values.</td><td>Seed logs are byte-reproducible.</td><td>None worth noting.</td><td class="prio">P2</td><td>The golden test passes under both seeds.</td></tr>
+</table></div>
+
+<!-- ============================================================ -->
+<h2 id="sequence">8. Suggested sequence</h2>
+<ol>
+<li><strong>Restore the signal (days).</strong> S1, then S13 and S5.
+<ul>
+<li>Nothing else should land until the deterministic tier and the smoke are green again and gated.</li>
+<li>The regression test for each later fix should live in the tier that runs by default.</li>
+</ul></li>
+<li><strong>Stop wrong outcomes (about 1 week).</strong>
+<ul>
+<li>R1 check classification.</li>
+<li>R2 typed rejection counting.</li>
+<li>R3 <code>record_decision</code>.</li>
+<li>R5 compile fail-closed, plus the verifier_agent and CLI fixes.</li>
+<li>R4 merge-back tree binding.</li>
+</ul>
+All of these are local changes with clear tests.</li>
+<li><strong>One rulebook (1–2 weeks).</strong>
+<ul>
+<li>S3 shared contract validator.</li>
+<li>S7 field-list assertion.</li>
+<li>S6 reducer validation, after a replay sweep over history.</li>
+<li>S8 single-source blockers.</li>
+<li>S4 decision-family and budget owner.</li>
+</ul></li>
+<li><strong>Spend and throughput (1–2 weeks).</strong>
+<ul>
+<li>R6 per-node session budget and CLI monitor fix.</li>
+<li>R7 lease granting.</li>
+<li>R8 prompt trimming.</li>
+<li>R9 feedback.</li>
+<li>S2 move fixtures out of <code>src</code>.</li>
+</ul></li>
+<li><strong>Measure with real models (bounded, authorized).</strong> R13, once steps 1–4 have landed, so that paid runs test the current design and not known defects.</li>
+<li><strong>Longer-term.</strong> S9 incremental derivation, S10 versioning, S11 legacy isolation, S12 API narrowing, R10–R12.</li>
+</ol>
+
+<!-- ============================================================ -->
+<h2 id="validation">9. Validation methods, commands and limitations</h2>
+
+<h3>9.1 Method</h3>
+<ul>
+<li>The coordinator read AGENTS.md and the driver and scheduler core. Six read-only sub-agents then each reviewed one stage from source:
+<ol>
+<li>compilation and scheduling;</li>
+<li>dispatch and runners;</li>
+<li>decision submission;</li>
+<li>checks, verification, recovery and acceptance;</li>
+<li>event store and projections;</li>
+<li>tests and historical evidence.</li>
+</ol>
+They were told not to read other reviewers' reports and not to carry over any Task Runner findings.</li>
+<li>A seventh, adversarial sub-agent tried to refute 16 key claims (C1–C16).</li>
+<li>The coordinator re-read the code behind W1, W4, W13, W14, W17, W18, W20 and W21 directly.</li>
+<li>Reproductions used pure-function or in-memory scripts written to the session scratchpad. No repository file was modified apart from this report. No server was started, <code>orchestrator.db</code> was not touched, no paid model phase ran, and git was used read-only.</li>
+</ul>
+
+<h3>9.2 Commands and outcomes (all run 2026-09-24 at <code>f52f5ea4b</code>)</h3>
+<div class="table-wrap"><table>
+<tr><th>Command</th><th>Outcome</th></tr>
+<tr><td><code>uv run pytest tests/unit -q -k "graph or decision or reliable or scheduler or compiler"</code></td><td><span class="tag t-ok">2508 passed</span> in 23.3&nbsp;s (default markers)</td></tr>
+<tr><td><code>uv run pytest tests/integration -q -k "graph or decision or reliable"</code></td><td><span class="tag t-ok">221 passed</span> in 68.5&nbsp;s (default markers deselect slow)</td></tr>
+<tr><td><code>uv run pytest tests --run-slow -m "slow and not e2e" -k "graph or decision or reliable" -q --timeout=300</code></td><td><span class="tag t-repro">65 failed, 221 passed</span> in 281&nbsp;s.<br>Dominant errors:
+<ul>
+<li>"does not implement staged execution closure" / "does not declare an owned runtime resource";</li>
+<li><code>ProcessQuiescenceError: ... no durable runner runtime observation</code>;</li>
+<li>downstream <code>StopIteration</code> and <code>IndexError</code> from absent events;</li>
+<li>FR 503 <code>read_model_unavailable</code>;</li>
+<li>a <code>test_graph_routine_compile</code> instruction assertion;</li>
+<li><code>test_graph_journal_configuration</code>.</li>
+</ul>
+Not every failure was root-caused. Some may be separate fixture lag (<span class="tag t-hyp">Hypothesis</span>).</td></tr>
+<tr><td><code>uv run python examples/recovery/deterministic_lifecycle.py</code></td><td><span class="tag t-repro">status: failed</span>, <code>graph_state: active</code>, blocked reason <code>planner-s-01: selected graph runner does not implement staged execution closure</code></td></tr>
+<tr><td>Sub-agent (decision): 17 unit files and 7 integration files with <code>uv run pytest -n 0 -q</code></td><td>462 passed; 58 passed, 14 deselected</td></tr>
+<tr><td>Sub-agent (compile/schedule): compiler, scheduler, macros, horizon, patch-validator and compile-API tests</td><td>280 passed, 13 deselected</td></tr>
+<tr><td>Sub-agent (projections): the ten-file projection command from AGENTS.md with <code>--run-slow -n 0</code></td><td>821 passed in 10.2&nbsp;s</td></tr>
+<tr><td><code>uv run python scripts/check_graph_projection_boundaries.py</code>; <code>scripts/check_signal_routing.py</code></td><td>both exit 0</td></tr>
+<tr><td>Sub-agent (dispatch): outbox, crash-barrier and process-authority suites with <code>--run-slow --run-e2e</code></td><td>3 failed, 65 passed. <code>test_graph_managed_snapshot_cleanup.py</code>: 14 failed (its fixture never records a runtime observation).</td></tr>
+<tr><td>Sub-agent (checks/acceptance): 12 files with default markers; 6 slow files</td><td>235 passed, 43 deselected; 14 failed, 29 passed</td></tr>
+<tr><td>Minimal reproduction scripts</td><td>W4/W6 compile behaviour and hash seed, W13, W14, W17, W20, W24, W25, W26 as described</td></tr>
+</table></div>
+
+<h3>9.3 Independent verification results</h3>
+<div>The adversarial verifier tried to refute 16 claims: 13 confirmed, 3 partly confirmed (C2, C11, C16), 0 refuted. The corrections are already written into W1, W3, W4, W12 and the executive assessment. The most important ones:<ul><li><strong>C11:</strong> the production qualification endpoint still works on its default legacy path.</li><li><strong>C2:</strong> graph runs apply no configured Agent system prompts at all.</li><li><strong>C10:</strong> replay scaling is roughly cubic, not quadratic.</li><li><strong>C7:</strong> the stripped-field gap is latent, because the server derives the ids itself.</li></ul>The verifier's scripts are in the session scratchpad and are not part of the repository.</div>
+
+<h3>9.4 Limitations</h3>
+<ul>
+<li><strong>No real-model runs.</strong> Every statement about model effectiveness is historical or inferred from source. Scripted success is not evidence of model reliability, and the scripted tier is itself currently broken.</li>
+<li><strong>Historical evidence is thin and dated:</strong> June smoke runs, the 2026-07-04 incident, and four failed reliable-plan graph arms on 08-28 and 08-31. Several of the historical causes have since been fixed in source.</li>
+<li><strong>Not every slow-tier failure was root-caused.</strong> Some may reflect production changes that have not been tested in their new form, rather than fixture lag alone.</li>
+<li><strong>No audit of every file.</strong> The patch semantic-stage validators, the frontend, the OpenHands Docker path and the Codex transport internals were sampled, not audited.</li>
+<li><strong>Line numbers</strong> refer to <code>f52f5ea4b</code>. Where marked with ≈ they are approximate to within a few lines.</li>
+<li><strong>Risk labels are not incidents.</strong> Source-supported risks (W7–W12, W18, W19, W21–W23) have not been observed failing in a live run during this review.</li>
+</ul>
+
+<p class="meta" style="margin-top:40px">Other docs referenced: <a href="status.md">status.md</a>, <a href="reliable-plan-execution-progress-ledger-2026-08-28.md">reliable-plan progress ledger</a>, <a href="../../AGENTS.md">AGENTS.md</a>, <a href="../reviews/recovery-successor-experiment.md">recovery successor experiment</a>.</p>
+
+</main>
+</body>
+</html>

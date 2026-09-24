@@ -5,6 +5,9 @@ CLI binaries, without a running orchestrator server.
 """
 
 import shutil
+import json
+import re
+import subprocess
 from datetime import timedelta
 from pathlib import Path
 
@@ -15,8 +18,48 @@ from orchestrator.config.models import NudgerConfig
 from orchestrator.runners import CLIAgent
 from orchestrator.runners.types import ChecklistUpdateCallback, ExecutionContext, SubmitCallback
 
-_needs_claude = pytest.mark.skipif(shutil.which("claude") is None, reason="claude CLI not found")
-_needs_codex = pytest.mark.skipif(shutil.which("codex") is None, reason="codex CLI not found")
+
+def _claude_is_authenticated() -> bool:
+    if shutil.which("claude") is None:
+        return False
+    try:
+        result = subprocess.run(
+            ["claude", "auth", "status"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        status = json.loads(result.stdout)
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+        return False
+    return status.get("loggedIn") is True
+
+
+def _codex_is_authenticated() -> bool:
+    if shutil.which("codex") is None:
+        return False
+    try:
+        result = subprocess.run(
+            ["codex", "login", "status"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    status = (result.stdout + "\n" + result.stderr).lower()
+    not_logged_in = re.search(r"\bnot\b.{0,40}\blogged in\b", status, flags=re.DOTALL)
+    return result.returncode == 0 and "logged in" in status and not not_logged_in
+
+
+_needs_claude = pytest.mark.skipif(
+    not _claude_is_authenticated(), reason="authenticated claude CLI not available"
+)
+_needs_codex = pytest.mark.skipif(
+    not _codex_is_authenticated(), reason="authenticated codex CLI not available"
+)
 
 
 def _make_context(working_dir: str, prompt: str = "hello") -> ExecutionContext:

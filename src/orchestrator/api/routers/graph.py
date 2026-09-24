@@ -1702,6 +1702,14 @@ async def record_graph_decision(
     current_position = await graph_store.current_position(run_id)
     if current_position == 0:
         raise HTTPException(status_code=404, detail="Graph not found for run")
+    if request.expected_graph_position != current_position:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"stale graph position: expected {request.expected_graph_position}, "
+                f"current {current_position}"
+            ),
+        )
 
     controller = GraphController(
         session_factory,
@@ -1713,13 +1721,13 @@ async def record_graph_decision(
     try:
         result = await controller.handle_command(
             run_id,
-            current_position,
+            request.expected_graph_position,
             "record_decision",
-            request.model_dump(exclude_none=True),
+            request.model_dump(exclude_none=True, exclude={"expected_graph_position"}),
             context=GraphCommandContext(
                 run_id=run_id,
                 current_graph_position=current_position,
-                actor=Actor(kind=ActorKind.HUMAN, id="human-operator", role="operator"),
+                actor=Actor(kind=ActorKind.CONTROLLER),
             ),
         )
     except StaleProjectionError as exc:
@@ -1754,7 +1762,7 @@ async def record_graph_decision(
             context=GraphCommandContext(
                 run_id=run_id,
                 current_graph_position=result.projection_position,
-                actor=Actor(kind=ActorKind.HUMAN, id="human-operator", role="operator"),
+                actor=Actor(kind=ActorKind.CONTROLLER),
             ),
         )
         response_events.extend(schedule_result.events)

@@ -17,7 +17,7 @@ from pydantic import (
     model_validator,
     field_validator,
 )
-from orchestrator.config import FailureDiagnostic
+from orchestrator.config import FailureDiagnostic, SubmissionRejectionEvidence
 from orchestrator.graph.boundary_types import (
     BoundaryValidationError,
     boundary_manifest_hash,
@@ -1300,6 +1300,7 @@ class DecisionAnswerRejectionPayload(StrictEventPayload):
     answer_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     failure_diagnostic: FailureDiagnostic
     decision_answer_receipt_ref: StoredArtifactRef | None = None
+    rejection_evidence: SubmissionRejectionEvidence | None = None
 
     @field_validator(
         "execution_id",
@@ -2143,6 +2144,15 @@ class NodeStateChangedPayload(GraphEventPayloadBase):
     tokens_by_node: dict[str, int] | None = None
     tokens_by_node_kind: dict[str, int] | None = None
     operations: list[dict[str, Any]] | None = None
+
+    @field_validator("new_state")
+    @classmethod
+    def state_is_known(cls, value: str) -> str:
+        # Historical node-detail readback includes `accepted`. Keep that
+        # serialized state readable while rejecting arbitrary replay values.
+        if value not in {state.value for state in NodeState} | {"accepted"}:
+            raise ValueError("new_state must be a known node state")
+        return value
 
 
 class NodeRetiredPayload(GraphEventPayloadBase):

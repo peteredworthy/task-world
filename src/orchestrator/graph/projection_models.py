@@ -21,7 +21,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from orchestrator.config import FailureDiagnostic
+from orchestrator.config import FailureDiagnostic, SubmissionRejectionEvidence
 
 from orchestrator.graph.models import (
     AcceptedOutputRecordPayload,
@@ -234,6 +234,7 @@ class NodeRuntimeProjection(ProjectionModel):
     attempt_number: StrictInt | None = None
     candidate_id: StrictStr | None = None
     failed_candidate_id: StrictStr | None = None
+    failed_reason: StrictStr | None = None
     suspect_reason: StrictStr | None = None
 
 
@@ -699,6 +700,7 @@ class DecisionAnswerRejectionValue(ProjectionModel):
     answer_sha256: StrictStr | None = None
     failure_diagnostic: FailureDiagnostic
     decision_answer_receipt_ref: StoredArtifactRef | None = None
+    rejection_evidence: SubmissionRejectionEvidence | None = None
     position: StrictInt
 
     @field_validator("failure_diagnostic", mode="before")

@@ -43,11 +43,14 @@ from orchestrator.db import (
     EventV2Model,
     GraphOutboxModel,
     commit_with_event_outbox,
-    is_retriable_sqlite_write_conflict,
     retry_committed_secondary_output,
 )
 from orchestrator.graph import Clock, IdGenerator
 from orchestrator.graph_runtime.errors import PatchOperationConflictError, StaleProjectionError
+from orchestrator.graph_runtime.retry_policy import (
+    GraphWriteRetryDisposition,
+    graph_write_retry_disposition,
+)
 from orchestrator.graph_runtime.outbox import OutboxDispatcher, OutboxItem, append_outbox_rows
 from orchestrator.graph_runtime.store import GraphEventStore
 
@@ -77,6 +80,7 @@ ReliablePlanRejectionRecorder = Callable[
 MAX_NODE_USAGE_WRITE_RETRIES = 5
 logger = logging.getLogger(__name__)
 MutationResult = TypeVar("MutationResult")
+DEFAULT_GRAPH_JOURNAL_MAX_BYTES = 64 * 1024 * 1024
 
 
 async def _has_pending_lifecycle_stop_signal(session: AsyncSession, run_id: str) -> bool:
@@ -156,7 +160,7 @@ class GraphController:
         *,
         dispatcher: OutboxDispatcher | None = None,
         auto_dispatch: bool = True,
-        journal_max_bytes: int = 64 * 1024 * 1024,
+        journal_max_bytes: int = DEFAULT_GRAPH_JOURNAL_MAX_BYTES,
         runtime_boundary_capability: RuntimeBoundaryCapability | None = None,
         artifact_store: ArtifactStore | None = None,
         command_commit_observer: CommandCommitObserver | None = None,
@@ -678,13 +682,24 @@ class GraphController:
                     "record_node_usage",
                     payload,
                 )
-            except StaleProjectionError:
-                if attempt >= MAX_NODE_USAGE_WRITE_RETRIES:
+            except StaleProjectionError as exc:
+                if (
+                    graph_write_retry_disposition(
+                        exc,
+                        retries_used=attempt,
+                        retry_limit=MAX_NODE_USAGE_WRITE_RETRIES,
+                    )
+                    is GraphWriteRetryDisposition.PROPAGATE
+                ):
                     raise
             except OperationalError as exc:
                 if (
-                    not is_retriable_sqlite_write_conflict(exc)
-                    or attempt >= MAX_NODE_USAGE_WRITE_RETRIES
+                    graph_write_retry_disposition(
+                        exc,
+                        retries_used=attempt,
+                        retry_limit=MAX_NODE_USAGE_WRITE_RETRIES,
+                    )
+                    is GraphWriteRetryDisposition.PROPAGATE
                 ):
                     raise
             await asyncio.sleep(delay_seconds * (attempt + 1))

@@ -41,6 +41,7 @@ def _node(
     gate_decisions: dict[str, bool] | None = None,
     failed_candidate_id: str | None = None,
     preconditions: list[str] | None = None,
+    batch_verification_ports_by_id: dict[str, tuple[str, ...]] | None = None,
     command_definition_present: bool = False,
 ) -> NodeScheduleInfo:
     return NodeScheduleInfo(
@@ -59,6 +60,7 @@ def _node(
         gate_decisions=gate_decisions or {},
         failed_candidate_id=failed_candidate_id,
         preconditions=preconditions or [],
+        batch_verification_ports_by_id=batch_verification_ports_by_id or {},
         command_definition_present=command_definition_present,
     )
 
@@ -385,6 +387,21 @@ def test_evaluate_readiness_declared_batch_precondition_requires_passed_input() 
 
     assert ready is False
     assert reason == "precondition_failed:declared batch core passed"
+
+
+def test_evaluate_readiness_resolves_declared_batch_by_identity_after_port_reordering() -> None:
+    node = _node(
+        "worker-3",
+        state="planned",
+        preconditions=["declared batch alpha passed"],
+        satisfied_input_ports={"dependency_verification_1"},
+        batch_verification_ports_by_id={"alpha": ("dependency_verification_2",)},
+    )
+
+    ready, reason = evaluate_readiness(node, "active", [], [])
+
+    assert ready is False
+    assert reason == "precondition_failed:declared batch alpha passed"
 
 
 def test_evaluate_readiness_no_preconditions_unaffected() -> None:

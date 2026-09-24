@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from orchestrator.graph import (
     CANONICAL_EVENT_TYPES,
+    EVENT_PAYLOAD_SPECS,
     PROJECTION_NEUTRAL_EVENT_TYPES,
     initial_projection,
     projection_to_checkpoint,
@@ -15,6 +16,7 @@ from tests.unit.graph_projection_behavior_cases import (
     behavior_cases,
     case_projection,
     event,
+    fold_events,
 )
 
 
@@ -28,6 +30,27 @@ def test_behavior_matrix_exactly_covers_every_canonical_event_once() -> None:
     assert {
         case.event_type for case in CASES if not case.changed_groups
     } == PROJECTION_NEUTRAL_EVENT_TYPES
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda case: case.event_type)
+def test_projection_payload_retention_matches_full_event_replay(case) -> None:
+    """Compact store reads must derive the same checkpoint as accepted events."""
+    retained = tuple(
+        item.model_copy(
+            update={
+                "payload": {
+                    field: item.payload[field]
+                    for field in EVENT_PAYLOAD_SPECS[item.event_type].projection
+                    if field in item.payload
+                }
+            }
+        )
+        for item in case.stream
+    )
+    assert (
+        projection_to_checkpoint(fold_events(retained))["state"]
+        == projection_to_checkpoint(fold_events(case.stream))["state"]
+    )
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.event_type)

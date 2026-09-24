@@ -3,18 +3,19 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, StrictInt, field_validator, model_validator
 
 from orchestrator.api.schemas.base import ApiModel
 from orchestrator.api.schemas.model_profiles import SelectableAgentRunnerType
 from orchestrator.api.schemas.tasks import ActionLogSchema, AttemptSchema, ModelTokenUsageSchema
 
-from orchestrator.config import AgentRunnerType, MergeStrategy
+from orchestrator.config import AgentRunnerType, ExecutionMode, MergeStrategy
 from orchestrator.graph import ReliablePlanRuntimeLimits
+from orchestrator.graph_runtime import RunEffortAccounting
 
 
 _VALID_MERGE_STRATEGIES = [e.value for e in MergeStrategy]
-_VALID_EXECUTION_MODES = ["legacy", "graph"]
+_VALID_EXECUTION_MODES: tuple[ExecutionMode, ...] = ("legacy", "graph")
 
 
 class EnvFileSpecSchema(ApiModel):
@@ -29,6 +30,14 @@ class EnvFileRequestConfig(ApiModel):
     files: list[EnvFileSpecSchema] | None = None
 
 
+class GraphExecutionBudgetRequest(ApiModel):
+    """Strict optional runner-start cap for a graph-backed run."""
+
+    model_config = {"extra": "forbid"}
+
+    max_runner_starts: StrictInt = Field(ge=1, le=16)
+
+
 class CreateRunRequest(ApiModel):
     routine_id: str | None = None
     repo_name: str
@@ -39,7 +48,7 @@ class CreateRunRequest(ApiModel):
     agent_runner_config: dict[str, Any] = {}
     env_files: EnvFileRequestConfig | None = None
     merge_strategy: str | None = None
-    execution_mode: str | None = None
+    execution_mode: ExecutionMode | None = None
     reliable_plan_qualification_reference: str | None = Field(
         default=None,
         pattern=r"^rpq_[A-Za-z0-9_-]{32,128}$",
@@ -59,7 +68,7 @@ class CreateRunRequest(ApiModel):
 
     @field_validator("execution_mode", mode="before")
     @classmethod
-    def validate_execution_mode(cls, v: str | None) -> str | None:
+    def validate_execution_mode(cls, v: str | None) -> ExecutionMode | None:
         if v is None:
             return v
         lowered = v.lower()
@@ -83,7 +92,15 @@ class CreateRunRequest(ApiModel):
                 if key in self.config
             }
         )
+        if "graph_execution_budget" in self.config:
+            GraphExecutionBudgetRequest.model_validate(self.config["graph_execution_budget"])
         return self
+
+
+class ReliablePlanQualificationRequest(ApiModel):
+    """Select the server-owned interaction contract to qualify."""
+
+    interaction_contract: Literal["legacy", "decision-v1"] = "legacy"
 
 
 class EvidenceCommandSchema(ApiModel):
@@ -322,11 +339,30 @@ class RunEvidenceDigestMetrics(ApiModel):
     token_usage_by_model_count: int
 
 
+class RunEvidenceDigestControlSignal(ApiModel):
+    signal_id: int
+    signal_type: str
+    created_at: datetime
+
+
+def _empty_digest_control_signals() -> list[RunEvidenceDigestControlSignal]:
+    return []
+
+
 class RunEvidenceDigestResponse(ApiModel):
     run_id: str
     status: str
     execution_mode: str
     is_graph_backed: bool
+    graph_position: int = 0
+    graph_state: str | None = None
+    agent_runner_type: str | None = None
+    runner_capability_status: Literal["supported", "unsupported", "unavailable"] = "unavailable"
+    pending_control_signals: list[RunEvidenceDigestControlSignal] = Field(
+        default_factory=_empty_digest_control_signals
+    )
+    pending_control_signals_truncated: bool = False
+    effort_accounting: RunEffortAccounting | None = None
     graph_facts_status: Literal["complete", "partial", "unavailable"] = "unavailable"
     generated_at: datetime
     run_summary: RunEvidenceDigestRunSummary

@@ -137,6 +137,42 @@ def test_patch_at_current_position_accepted() -> None:
     assert result.accepted
 
 
+def test_planner_cannot_create_controller_owned_seed_step_gate_shape() -> None:
+    patch = _patch([{"op": "create_node", "node": _seed_step_gate("dynamic-step-gate")}])
+    result = _validate(patch)
+
+    assert result.accepted is False
+    assert result.rejection_reason == "planner cannot create controller-owned step_gate nodes"
+
+    controller_result = _validate(patch, actor_role="controller")
+    assert controller_result.accepted is True
+
+
+def _seed_step_gate(node_id: str) -> dict[str, Any]:
+    return {
+        "node_id": node_id,
+        "kind": "gate",
+        "role": "step_gate",
+        "state": "planned",
+        "inputs": [
+            {
+                "port": "routine_snapshot",
+                "direction": "input",
+                "schema": "RoutineSnapshot",
+                "required": True,
+            }
+        ],
+        "outputs": [
+            {
+                "port": "approval",
+                "direction": "output",
+                "schema": "DecisionRecord",
+                "record_layers": ["graph_record"],
+            }
+        ],
+    }
+
+
 def test_patch_validation_pins_structural_before_semantic_rejection() -> None:
     result = _validate(
         _patch(

@@ -242,6 +242,43 @@ async def test_branch_status_reports_each_truthful_merge_disposition(
     assert merged_disposition["merge_commit"] == merged.json()["merge_commit"]
 
 
+async def test_committed_late_write_cannot_be_merge_ready(
+    app_and_client: tuple[AsyncClient, Path, Any, DrainFn],
+) -> None:
+    """A clean branch must still match its accepted finalization tree."""
+    client, repo, app, drain = app_and_client
+    run_data = await _create_and_start_run(client, repo, drain)
+    run_id = run_data["id"]
+    worktree_path = Path(run_data["worktree_path"])
+    _commit_file(worktree_path, "accepted.py", "answer = 1\n", "Accepted content")
+    accepted_tree_sha = _git(["rev-parse", "HEAD^{tree}"], cwd=worktree_path)
+    await _mark_run_completed(app, run_id)
+    async with app.state.session_factory() as session:
+        emitter = PersistentEventEmitter(create_wired_event_store_v2(session))
+        await emitter.emit(
+            RunWorktreeCommitCompleted(
+                run_id=run_id,
+                task_id="__run_finalization__",
+                worktree_path=str(worktree_path),
+                commit_type="graph_run_finalization",
+                message="Accepted graph content",
+                created_commit=False,
+                accepted_tree_sha=accepted_tree_sha,
+            )
+        )
+        await commit_with_event_outbox(session)
+
+    ready = (await client.get(f"/api/runs/{run_id}/branch-status")).json()["merge_disposition"]
+    assert ready["status"] == "ready"
+
+    _commit_file(worktree_path, "late.py", "answer = 2\n", "Late write")
+    changed = (await client.get(f"/api/runs/{run_id}/branch-status")).json()["merge_disposition"]
+    assert changed["status"] == "blocked"
+    assert "accepted" in changed["reason"]
+    rejected = await client.post(f"/api/runs/{run_id}/merge-back", json={"strategy": "squash"})
+    assert rejected.status_code == 409
+
+
 # ---------------------------------------------------------------------------
 # Merge strategy tests
 # ---------------------------------------------------------------------------

@@ -294,6 +294,7 @@ async def _witness_then_finalize(harness: Harness, final: dict[str, object]) -> 
             "staged_tree_sha": attempt.staged_tree_sha,
             "staged_boundary_hash": attempt.staged_boundary_hash,
             "runner_return_kind": "successful_return",
+            "close_request_id": attempt.close_request_id,
         },
     )
     if any(
@@ -346,6 +347,8 @@ async def _run_case(harness: Harness, case: str) -> tuple[list[EventEnvelope], G
     else:
         final = _final_payload(harness, final_roots, final_evidence)
         mismatch = await _witness_then_finalize(harness, final)
+        if mismatch.events and mismatch.events[0].event_type == "command_rejected":
+            pytest.fail(f"completion witness rejected: {mismatch.events[0].payload.get('reason')}")
         assert [event.event_type for event in mismatch.events] == [
             "runner_completion_witnessed",
             "runner_boundary_mismatch",

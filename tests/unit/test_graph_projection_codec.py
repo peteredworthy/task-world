@@ -1,6 +1,8 @@
 """Focused tests for the disposable projection checkpoint contract."""
 
 from copy import deepcopy
+from hashlib import sha256
+from json import dumps
 from typing import cast
 
 import pytest
@@ -28,6 +30,30 @@ class UnrelatedSerializationFailure(BaseModel):
 
     def model_dump(self, **kwargs: object) -> dict[str, object]:
         raise RuntimeError("unrelated failure")
+
+
+def test_checkpoint_version_tracks_semantic_projection_schema() -> None:
+    """A validation-shape change requires a deliberate checkpoint version bump."""
+
+    def semantic_shape(value: object) -> object:
+        if isinstance(value, dict):
+            return {
+                key: semantic_shape(item)
+                for key, item in value.items()
+                if key not in {"title", "description", "examples", "$comment"}
+            }
+        if isinstance(value, list):
+            return [semantic_shape(item) for item in value]
+        return value
+
+    schema = semantic_shape(GraphProjection.model_json_schema(mode="validation"))
+    fingerprint = sha256(
+        dumps(schema, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    assert (PROJECTION_CHECKPOINT_SCHEMA_VERSION, fingerprint) == (
+        20,
+        "17c8a8b3427da148749fdda8d51442cce17b1c52f040aa097be73723b26b2b3e",
+    )
 
 
 def final_projection_fixture() -> GraphProjection:
@@ -206,6 +232,24 @@ def test_round_trip_preserves_immutable_nested_json() -> None:
 
     assert restored == projection
     assert restored.topology.edges["edge-1"].edge_id == "edge-1"
+
+
+def test_checkpoint_without_new_failed_reason_field_uses_legacy_default() -> None:
+    projection = GraphProjection.model_validate(
+        {
+            "nodes": {
+                "worker-1": {
+                    "spec": {"node_id": "worker-1", "creation_position": 0},
+                    "runtime": {"state": "failed"},
+                }
+            }
+        }
+    )
+
+    checkpoint = projection_to_checkpoint(projection)
+    restored = projection_from_checkpoint(checkpoint)
+
+    assert restored.nodes["worker-1"].runtime.failed_reason is None
 
 
 def test_checksum_covers_envelope_and_state() -> None:

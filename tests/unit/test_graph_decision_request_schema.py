@@ -9,6 +9,7 @@ from orchestrator.api.routers.graph import RecordGraphDecisionRequest
 _VALID = {
     "decision_type": "approval",
     "node_id": "gate-1",
+    "expected_graph_position": 1,
     "decision": "approved",
     "decider": {"kind": "human", "id": "alice"},
 }

@@ -79,6 +79,8 @@ def _bounded_prompt(prompt: str) -> str:
 
 
 def _bounded_json(value: object, *, max_chars: int = MAX_GRAPH_JSON_SECTION_CHARS) -> str:
+    if _is_decision_packet(value):
+        return _bounded_decision_json(cast(dict[str, Any], value), max_chars=max_chars)
     encoded = json.dumps(value, sort_keys=True)
     if len(encoded) <= max_chars:
         return encoded
@@ -91,6 +93,153 @@ def _bounded_json(value: object, *, max_chars: int = MAX_GRAPH_JSON_SECTION_CHAR
         },
         sort_keys=True,
     )
+
+
+def _required_json_section(value: object, *, label: str) -> str:
+    encoded = json.dumps(value, sort_keys=True)
+    if len(encoded) > MAX_GRAPH_JSON_SECTION_CHARS:
+        raise InvalidExecutionContractError(
+            f"required {label} needs {len(encoded)} characters; "
+            f"section limit is {MAX_GRAPH_JSON_SECTION_CHARS}"
+        )
+    return encoded
+
+
+def _is_decision_packet(value: object) -> bool:
+    if not isinstance(value, dict):
+        return False
+    packet = cast(dict[str, Any], value)
+    return all(
+        key in packet
+        for key in ("question", "available_choices", "answer_schema", "bound_evidence")
+    )
+
+
+_DECISION_REQUIRED_EVIDENCE_FIELDS: dict[str, tuple[str, ...]] = {
+    "discovery_brief": ("requirements", "check_policy"),
+    "implementation_plan": ("requirements", "plan_contract", "check_policy"),
+    "correction_decision": (
+        "scope",
+        "selected_batch",
+        "accepted_baseline",
+        "requirement_aliases",
+        "evidence_aliases",
+        "planning_policy",
+        "check_policy",
+    ),
+    "verification_decision": (
+        "semantic_stage",
+        "candidate_record_ids",
+        "obligations",
+        "mandatory_check_receipts",
+        "evidence_aliases",
+    ),
+    "batch_decision": ("selected_batch", "requirements", "check_policy", "planning_policy"),
+    "work_result": ("evidence_aliases", "semantic_stage", "task_region_id"),
+}
+
+_DECISION_OPTIONAL_EVIDENCE_PRIORITY: dict[str, tuple[str, ...]] = {
+    "discovery_brief": ("feature_spec_content", "feature_spec_path", "source_references"),
+    "implementation_plan": ("source_references",),
+    "correction_decision": ("source_references",),
+    "verification_decision": ("bound_records", "source_references"),
+    "batch_decision": ("source_references",),
+    "work_result": ("source_references",),
+}
+
+
+def _bounded_decision_json(
+    packet: dict[str, Any], *, max_chars: int, family: str | None = None
+) -> str:
+    """Bound optional decision evidence while keeping its answer contract intact."""
+    encoded = json.dumps(packet, sort_keys=True)
+    if len(encoded) <= max_chars:
+        return encoded
+
+    evidence = packet.get("bound_evidence")
+    if not isinstance(evidence, dict):
+        raise InvalidExecutionContractError("decision packet has no bound-evidence object")
+    bound_evidence = cast(dict[str, Any], evidence)
+    required_fields = _DECISION_REQUIRED_EVIDENCE_FIELDS.get(family or "", ())
+    core_evidence = {key: bound_evidence[key] for key in required_fields if key in bound_evidence}
+    core = {
+        "question": packet["question"],
+        "available_choices": packet["available_choices"],
+        "answer_schema": packet["answer_schema"],
+        "bound_evidence": core_evidence,
+    }
+    core_encoded = json.dumps(core, sort_keys=True)
+    if len(core_encoded) > max_chars:
+        raise InvalidExecutionContractError(
+            "required decision question, choices, evidence contract, and answer schema "
+            f"need {len(core_encoded)} characters; packet limit is {max_chars}"
+        )
+
+    preferred = _DECISION_OPTIONAL_EVIDENCE_PRIORITY.get(family or "", ())
+    optional_keys = [key for key in preferred if key in bound_evidence and key not in core_evidence]
+    optional_keys.extend(
+        key
+        for key in sorted(bound_evidence)
+        if key not in core_evidence and key not in optional_keys
+    )
+    omissions: list[dict[str, int | str]] = []
+    result = core
+    for key in optional_keys:
+        value = bound_evidence[key]
+        evidence_copy = cast(dict[str, Any], result["bound_evidence"])
+        evidence_copy[key] = value
+        candidate = dict(result)
+        if omissions:
+            candidate["omitted_optional_sections"] = omissions
+        candidate_json = json.dumps(candidate, sort_keys=True)
+        if len(candidate_json) <= max_chars:
+            result = candidate
+            continue
+
+        # If a full optional section cannot fit, label any preview as
+        # incomplete evidence and keep an omission count even when no preview
+        # fits alongside the required contract.
+        evidence_copy.pop(key)
+        original_json = json.dumps(value, sort_keys=True)
+        preview_value = {
+            "truncated": True,
+            "original_chars": len(original_json),
+            "preview": "",
+        }
+        evidence_copy[key] = preview_value
+        omission = {
+            "section": f"bound_evidence.{key}",
+            "original_chars": len(original_json),
+            "omitted_chars": len(original_json),
+        }
+        omissions.append(omission)
+        candidate = dict(result)
+        candidate["omitted_optional_sections"] = omissions
+        if len(json.dumps(candidate, sort_keys=True)) > max_chars:
+            evidence_copy.pop(key)
+            if len(json.dumps(candidate, sort_keys=True)) > max_chars:
+                raise InvalidExecutionContractError(
+                    "decision packet cannot report omitted optional evidence within its limit"
+                )
+            result = candidate
+            continue
+        low, high = 0, len(original_json)
+        while low < high:
+            preview_chars = (low + high + 1) // 2
+            preview_value["preview"] = original_json[:preview_chars]
+            omission["omitted_chars"] = max(1, len(original_json) - preview_chars)
+            if len(json.dumps(candidate, sort_keys=True)) <= max_chars:
+                low = preview_chars
+            else:
+                high = preview_chars - 1
+        preview_value["preview"] = original_json[:low]
+        omission["omitted_chars"] = max(1, len(original_json) - low)
+        result = candidate
+
+    rendered = json.dumps(result, sort_keys=True)
+    if len(rendered) > max_chars:
+        raise InvalidExecutionContractError("bounded decision packet exceeded its character limit")
+    return rendered
 
 
 def _bounded_text(value: object, *, max_chars: int = MAX_GRAPH_PROMPT_FIELD_CHARS) -> str:
@@ -340,7 +489,11 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
                 "\n".join(
                     [
                         "Verification decision packet:",
-                        _bounded_json(packet),
+                        _bounded_decision_json(
+                            packet,
+                            max_chars=MAX_GRAPH_JSON_SECTION_CHARS,
+                            family="verification_decision",
+                        ),
                         "",
                         "Return exactly one finding for every obligation through submit(outputs={decision: ...}).",
                         "Use only the supplied obligation and evidence aliases; the runtime derives outcome, candidate identity, and report provenance.",
@@ -400,7 +553,11 @@ def _prompt_for_node(context: GraphDispatchContext) -> str:
                 "\n".join(
                     [
                         "Decision packet:",
-                        _bounded_json(packet),
+                        _bounded_decision_json(
+                            packet,
+                            max_chars=MAX_GRAPH_JSON_SECTION_CHARS,
+                            family=cast(str, applicability.family),
+                        ),
                         "",
                         "Return one typed answer through submit(outputs={decision: ...}).",
                         "Use the supplied question, bounded evidence, available choices, and exact generated answer schema.",
@@ -693,44 +850,67 @@ def _worker_like_prompt(context: GraphDispatchContext) -> str:
     node = context.node_payload
     title = str(node.get("title") or node.get("objective") or context.node_id)
     task_context = node.get("task_context")
-    context_lines = [str(task_context)] if isinstance(task_context, str) and task_context else []
-    if context.clarification_decisions:
-        context_lines.append(
-            "human_clarification_decisions: " + _bounded_json(list(context.clarification_decisions))
-        )
+    required_lines = [_bounded_text(title)]
+    optional_lines: list[str] = []
 
     if context.node_kind == "worker":
-        context_lines.append(f"work_contract: {_bounded_json(_worker_contract_packet(context))}")
-        context_lines.append(
-            "bound_evidence: "
-            + _bounded_json(_planner_evidence(context, context.graph_projection)["bound_records"])
-        )
         applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
         if applicability is not None and applicability.family == "work_result":
             protected = resolve_decision_context(
                 context.graph_projection, context.node_id
             ).protected_question_context()
-            context_lines.append(
-                "worker_result_evidence: "
-                + _bounded_json({"evidence_aliases": protected["evidence_aliases"]})
-            )
-            context_lines.append(
+            required_lines.append(
                 "worker_result_contract: finish by submitting outputs.decision with "
                 "status=ready and a substantive summary, or status=blocked with a concrete "
                 "blocker. Blocker evidence must use only the offered evidence aliases; "
                 "use an empty evidence list when none apply. "
                 "The runtime owns candidate, file-state, checks, commits, and completion."
             )
+            required_lines.append(
+                "worker_result_evidence: "
+                + _required_json_section(
+                    {"evidence_aliases": protected["evidence_aliases"]},
+                    label="worker result evidence aliases",
+                )
+            )
+        required_lines.append(
+            "work_contract: "
+            + _required_json_section(_worker_contract_packet(context), label="worker contract")
+        )
+        optional_lines.append(
+            "bound_evidence: "
+            + _bounded_json(_planner_evidence(context, context.graph_projection)["bound_records"])
+        )
 
     authority_packet = _worker_authority_packet(context)
     if authority_packet:
-        context_lines.append(f"worker_authority: {_bounded_json(authority_packet)}")
+        required_lines.append(
+            "worker_authority: "
+            + _required_json_section(authority_packet, label="worker authority")
+        )
+
+    if context.clarification_decisions:
+        required_lines.append(
+            "human_clarification_decisions: "
+            + _required_json_section(
+                list(context.clarification_decisions), label="human clarification decisions"
+            )
+        )
 
     dynamic_feature = _dynamic_feature_from_context(context)
     if dynamic_feature is not None:
-        context_lines.extend(_dynamic_feature_prompt_lines(node, dynamic_feature))
+        required_lines.extend(_dynamic_feature_prompt_lines(node, dynamic_feature))
 
-    return _bounded_prompt("\n".join([_bounded_text(title), *context_lines]).strip())
+    required_prompt = "\n".join(required_lines)
+    if len(required_prompt) > MAX_GRAPH_PROMPT_CHARS:
+        raise InvalidExecutionContractError(
+            f"required worker prompt needs {len(required_prompt)} characters; "
+            f"prompt limit is {MAX_GRAPH_PROMPT_CHARS}"
+        )
+    if isinstance(task_context, str) and task_context:
+        optional_lines.insert(0, _bounded_text(task_context))
+
+    return _bounded_prompt("\n".join([required_prompt, *optional_lines]).strip())
 
 
 def _worker_contract_packet(context: GraphDispatchContext) -> dict[str, Any]:

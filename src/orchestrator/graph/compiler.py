@@ -11,6 +11,11 @@ state, retry, and future appeal semantics. Fan-out input glob expansion is
 runtime work because the pure compiler does not inspect files; fan-out therefore
 compiles to one reader template plus a distinct synthesis/join template node
 that runtime expansion can multiply before the worker consumes joined inputs.
+
+Graph node metadata may name configured builder/verifier agents, but graph
+prompt assembly does not load database Agent records or apply their system
+prompts. The graph runtime's phase prompts remain authoritative; applying Agent
+system prompts requires an explicit product contract change.
 """
 
 from __future__ import annotations
@@ -28,8 +33,14 @@ from orchestrator.config.models import (
     StepConfig,
     TaskConfig,
 )
+from orchestrator.config.enums import StepType
 from orchestrator.config.template_vars import resolve_plain_variables
 from orchestrator.graph.command_types import Clock, IdGenerator
+from orchestrator.graph.contracts import (
+    DEFAULT_NODE_CONTRACTS,
+    validate_edge_payload,
+    validate_node_payload,
+)
 from orchestrator.graph.decisions import (
     decision_plan_declaration,
     verification_judgment_declaration,
@@ -80,8 +91,49 @@ def compile_routine(
     positions. The effectful store assigns durable run-local positions when the
     events are seeded.
     """
+    validate_graph_routine(routine)
     builder = _Compiler(routine, clock, id_gen, run_id, source_path, source_ref, run_config)
-    return builder.compile()
+    events = builder.compile()
+    _validate_compiled_graph_structure(events)
+    return events
+
+
+def validate_graph_routine(routine: RoutineConfig) -> None:
+    """Reject routine semantics that graph compilation cannot preserve."""
+    for step in routine.steps:
+        prefix = f"steps[{step.id}]"
+        if step.file is not None:
+            raise ValueError(f"{prefix}.file is unsupported by graph execution")
+        if step.child_routines and step.kind != "planner":
+            raise ValueError(f"{prefix}.child_routines is supported only on planner steps")
+        if step.kind == "planner" and step.tasks:
+            raise ValueError(f"{prefix}.tasks is unsupported on planner steps in graph execution")
+        if step.condition is not None:
+            if step.condition.when is not None:
+                raise ValueError(f"{prefix}.condition.when is unsupported by graph execution")
+            if step.condition.repeat_for is not None:
+                raise ValueError(f"{prefix}.condition.repeat_for is unsupported by graph execution")
+        if step.transitions is not None:
+            raise ValueError(f"{prefix}.transitions is unsupported by graph execution")
+        if step.type != StepType.STANDARD:
+            raise ValueError(f"{prefix}.type is unsupported by graph execution")
+        if step.dry_run is not None:
+            raise ValueError(f"{prefix}.dry_run is unsupported by graph execution")
+        if step.step_auto_verify:
+            raise ValueError(f"{prefix}.step_auto_verify is unsupported by graph execution")
+        if step.kind == "planner" and step.gate is not None:
+            raise ValueError(f"{prefix}.gate is unsupported on planner steps in graph execution")
+        for task in step.tasks:
+            if task.model_overrides is not None:
+                raise ValueError(
+                    f"{prefix}.tasks[{task.id}].model_overrides is unsupported by graph execution"
+                )
+            if task.script is not None:
+                raise ValueError(
+                    f"{prefix}.tasks[{task.id}].script is unsupported by graph execution"
+                )
+        if step.kind != "planner" and not step.tasks and step.gate is None:
+            raise ValueError(f"{prefix} has no tasks or gate")
 
 
 class _Compiler:
@@ -412,7 +464,7 @@ class _Compiler:
                     {
                         "port": "approval",
                         "direction": "output",
-                        "schema": "ApprovalDecision",
+                        "schema": "DecisionRecord",
                         "record_layers": ["graph_record"],
                     }
                 ],
@@ -442,6 +494,7 @@ class _Compiler:
             "title": step.title,
             "step_context": step.step_context,
             "available_tools": step.available_tools,
+            "mcp_servers": [server.model_dump(mode="json") for server in (step.mcp_servers or [])],
             "task_context": _planner_task_context(step, self._dynamic_feature_inputs),
             "authority": {
                 "allowed_actions": ["submit_patch", "request_clarification"],
@@ -612,7 +665,7 @@ class _Compiler:
 
         requirement_node_ids = self._compile_requirements(task, worker_id, stem)
         verifier_id = self._create_verifier_if_needed(
-            task, worker_id, task_region_id, candidate_id, stem
+            step, task, worker_id, task_region_id, candidate_id, stem
         )
         if verifier_id is not None:
             for requirement_node_id in requirement_node_ids:
@@ -624,7 +677,6 @@ class _Compiler:
             task.retry.max_attempts,
             worker_id,
             task_region_id,
-            candidate_id,
             stem,
             "auto_verify",
         )
@@ -636,7 +688,6 @@ class _Compiler:
                     task.retry.max_attempts,
                     worker_id,
                     task_region_id,
-                    candidate_id,
                     stem,
                     "fan_out_auto_verify",
                 )
@@ -650,8 +701,13 @@ class _Compiler:
 
         # Every executable node needs a base snapshot identity to be leasable —
         # the scheduler defers nodes without one rather than fabricating it.
-        for executable_id in {worker_id, verifier_id, *check_ids} - {entry_node_id, None}:
-            self._bind_routine_snapshot(str(executable_id))
+        executable_node_ids = {
+            node_id
+            for node_id in {worker_id, verifier_id, *check_ids}
+            if node_id is not None and node_id != entry_node_id
+        }
+        for executable_id in sorted(executable_node_ids):
+            self._bind_routine_snapshot(executable_id)
         return _CompiledTask(entry_node_ids=entry_node_ids, terminal_node_ids=terminal_node_ids)
 
     def _create_worker(
@@ -906,6 +962,7 @@ class _Compiler:
 
     def _create_verifier_if_needed(
         self,
+        step: StepConfig,
         task: TaskConfig,
         worker_id: str,
         task_region_id: str,
@@ -927,7 +984,9 @@ class _Compiler:
                 "base_snapshot_selection": "candidate_under_test",
                 "execution_id": f"exec-{verifier_id}-1",
                 "max_attempts": task.retry.max_attempts,
-                "verifier_agent": task.verifier_agent or self._routine.verifier_agent,
+                "verifier_agent": task.verifier_agent
+                or step.verifier_agent
+                or self._routine.verifier_agent,
                 "rubric": [item.model_dump(mode="json") for item in task.verifier.rubric],
                 "submission_template": task.verifier.submission_template.model_dump(mode="json"),
                 "authority": {
@@ -985,7 +1044,6 @@ class _Compiler:
         max_attempts: int,
         worker_id: str,
         task_region_id: str,
-        candidate_id: str,
         stem: str,
         source: str,
     ) -> list[str]:
@@ -1000,7 +1058,6 @@ class _Compiler:
                     "role": source,
                     "task_region_id": task_region_id,
                     "attempt_number": 1,
-                    "candidate_id": candidate_id,
                     "base_snapshot_selection": "candidate_under_test",
                     "execution_id": f"exec-{check_id}-1",
                     "max_attempts": max_attempts,
@@ -1382,6 +1439,52 @@ def _selector_for_edge_port(port: str) -> dict[str, Any] | None:
     if port in {"reader_output", "fan_out_inputs"}:
         return None
     return None
+
+
+def _validate_compiled_graph_structure(events: list[EventEnvelope]) -> None:
+    nodes = {
+        str(event.payload["node_id"]): event.payload
+        for event in events
+        if event.event_type == "node_created"
+    }
+    identities: dict[str, tuple[str, str | None]] = {}
+    for node_id, payload in nodes.items():
+        error = validate_node_payload(payload)
+        if error is not None:
+            raise ValueError(f"compiled graph structural validation failed: {error}")
+        kind = payload.get("kind")
+        role = payload.get("role")
+        if not isinstance(kind, str):
+            raise ValueError(f"compiled node {node_id} has no kind")
+        contract = DEFAULT_NODE_CONTRACTS.contract_for(
+            kind,
+            role if isinstance(role, str) else None,
+        )
+        if contract is None:
+            raise ValueError(f"compiled node {node_id} has unknown kind: {kind}")
+        identities[node_id] = (contract.node_type, role if isinstance(role, str) else None)
+
+    for event in events:
+        if event.event_type != "edge_created":
+            continue
+        edge = event.payload
+        source_id = edge.get("from_node_id")
+        target_id = edge.get("to_node_id")
+        if not isinstance(source_id, str) or source_id not in identities:
+            raise ValueError(f"compiled edge has unknown source node: {source_id}")
+        if not isinstance(target_id, str) or target_id not in identities:
+            raise ValueError(f"compiled edge has unknown target node: {target_id}")
+        source_kind, source_role = identities[source_id]
+        target_kind, target_role = identities[target_id]
+        error = validate_edge_payload(
+            edge,
+            source_kind=source_kind,
+            source_role=source_role,
+            target_kind=target_kind,
+            target_role=target_role,
+        )
+        if error is not None:
+            raise ValueError(f"compiled graph structural validation failed: {error}")
 
 
 def _repo_relative_path(path: str) -> str | None:

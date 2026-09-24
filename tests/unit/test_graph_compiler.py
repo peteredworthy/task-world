@@ -1,5 +1,8 @@
 """Unit tests for pure routine graph compilation."""
 
+import os
+import subprocess
+import sys
 from typing import Any
 
 import pytest
@@ -9,6 +12,8 @@ from orchestrator.config.models import (
     AutoVerifyConfig,
     AutoVerifyItemConfig,
     ContextSource,
+    ChildRoutineRefConfig,
+    DryRunConfig,
     FanOutConfig,
     GateConfig,
     RequirementConfig,
@@ -17,7 +22,7 @@ from orchestrator.config.models import (
     TaskConfig,
     VerifierConfig,
 )
-from orchestrator.config.enums import GateType
+from orchestrator.config.enums import GateType, StepType
 from orchestrator.graph import (
     EventEnvelope,
     FakeClock,
@@ -25,6 +30,7 @@ from orchestrator.graph import (
     MAX_EVENT_ENVELOPE_BYTES,
     SequentialIdGenerator,
     compile_routine,
+    DEFAULT_NODE_CONTRACTS,
     edges_view,
     initial_projection,
     input_bindings_view,
@@ -34,6 +40,8 @@ from orchestrator.graph import (
     node_task_regions_view,
     planner_generation_budget,
     reduce_event,
+    validate_edge_payload,
+    validate_node_payload,
 )
 from tests.unit.graph_test_utils import apply_command, command_context
 
@@ -57,6 +65,249 @@ def test_routine_maps_to_root_and_routine_snapshot_record_node() -> None:
     assert snapshot_record.payload["record_type"] == "routine_snapshot"
     assert snapshot_record.payload["producer_node_id"] == "routine-snapshot"
     assert snapshot_record.payload["value"] == snapshot_event.payload["snapshot"]
+
+
+@pytest.mark.parametrize(
+    ("routine", "field_path"),
+    [
+        (
+            RoutineConfig(
+                id="condition",
+                name="Condition",
+                steps=[
+                    StepConfig(
+                        id="S-01",
+                        title="Conditional",
+                        condition={"when": "some expression"},
+                        tasks=[TaskConfig(id="T-01", title="Task")],
+                    )
+                ],
+            ),
+            "steps[S-01].condition.when",
+        ),
+        (
+            RoutineConfig(
+                id="repeat",
+                name="Repeat",
+                steps=[
+                    StepConfig(
+                        id="S-01",
+                        title="Repeated",
+                        condition={"repeat_for": "items"},
+                        tasks=[TaskConfig(id="T-01", title="Task")],
+                    )
+                ],
+            ),
+            "steps[S-01].condition.repeat_for",
+        ),
+        (
+            RoutineConfig(
+                id="transition",
+                name="Transition",
+                steps=[
+                    StepConfig(
+                        id="S-01",
+                        title="Transition",
+                        transitions={"on_complete": "S-02"},
+                        tasks=[TaskConfig(id="T-01", title="Task")],
+                    )
+                ],
+            ),
+            "steps[S-01].transitions",
+        ),
+        (
+            RoutineConfig(
+                id="script",
+                name="Script",
+                steps=[
+                    StepConfig(
+                        id="S-01",
+                        title="Script",
+                        tasks=[TaskConfig(id="T-01", title="Task", script="echo hi")],
+                    )
+                ],
+            ),
+            "steps[S-01].tasks[T-01].script",
+        ),
+        (
+            RoutineConfig(
+                id="model-overrides",
+                name="Model Overrides",
+                steps=[
+                    StepConfig(
+                        id="S-01",
+                        title="Step",
+                        tasks=[
+                            TaskConfig(
+                                id="T-01",
+                                title="Task",
+                                model_overrides={"builder": {"model": "example"}},
+                            )
+                        ],
+                    )
+                ],
+            ),
+            "steps[S-01].tasks[T-01].model_overrides",
+        ),
+        (
+            RoutineConfig(
+                id="planner-gate",
+                name="Planner Gate",
+                steps=[
+                    StepConfig(
+                        id="S-01",
+                        kind="planner",
+                        title="Plan",
+                        gate=GateConfig(type=GateType.HUMAN_APPROVAL),
+                        tasks=[],
+                    )
+                ],
+            ),
+            "steps[S-01].gate",
+        ),
+        (
+            RoutineConfig(
+                id="planner-tasks",
+                name="Planner Tasks",
+                steps=[
+                    StepConfig(
+                        id="S-01",
+                        kind="planner",
+                        title="Planner",
+                        tasks=[TaskConfig(id="T-01", title="Dropped task")],
+                    )
+                ],
+            ),
+            "steps[S-01].tasks",
+        ),
+        (
+            RoutineConfig(
+                id="step-file",
+                name="Step File",
+                steps=[StepConfig(id="S-01", file="steps/legacy.yaml")],
+            ),
+            "steps[S-01].file",
+        ),
+        (
+            RoutineConfig(
+                id="dry-run-type",
+                name="Dry Run Type",
+                steps=[
+                    StepConfig(
+                        id="S-01",
+                        title="Dry run",
+                        type=StepType.DRY_RUN,
+                        tasks=[TaskConfig(id="T-01", title="Task")],
+                    )
+                ],
+            ),
+            "steps[S-01].type",
+        ),
+        (
+            RoutineConfig(
+                id="dry-run-config",
+                name="Dry Run Config",
+                steps=[
+                    StepConfig(
+                        id="S-01",
+                        title="Dry run",
+                        dry_run=DryRunConfig(target_steps=["S-01"], report_path="report.md"),
+                        tasks=[TaskConfig(id="T-01", title="Task")],
+                    )
+                ],
+            ),
+            "steps[S-01].dry_run",
+        ),
+        (
+            RoutineConfig(
+                id="step-auto-verify",
+                name="Step Auto Verify",
+                steps=[
+                    StepConfig(
+                        id="S-01",
+                        title="Step",
+                        step_auto_verify=[{"id": "SAV1", "cmd": "true"}],
+                        tasks=[TaskConfig(id="T-01", title="Task")],
+                    )
+                ],
+            ),
+            "steps[S-01].step_auto_verify",
+        ),
+    ],
+)
+def test_compile_rejects_unsupported_routine_semantics_with_field_path(
+    routine: RoutineConfig, field_path: str
+) -> None:
+    with pytest.raises(ValueError, match=field_path.replace("[", r"\[").replace("]", r"\]")):
+        _compile(routine)
+
+
+def test_compiler_rejects_non_planner_child_routines_with_field_path() -> None:
+    routine = _minimal_routine()
+    routine.steps[0].child_routines.append(ChildRoutineRefConfig(routine="child"))
+    with pytest.raises(ValueError, match=r"steps\[S-01\]\.child_routines"):
+        _compile(routine)
+
+
+def test_planner_step_rejects_tasks_instead_of_silently_dropping_them() -> None:
+    routine = RoutineConfig(
+        id="planner-tasks",
+        name="Planner Tasks",
+        steps=[
+            StepConfig(
+                id="S-01",
+                kind="planner",
+                title="Planner",
+                tasks=[TaskConfig(id="T-01", title="Dropped task")],
+            )
+        ],
+    )
+    with pytest.raises(ValueError, match=r"steps\[S-01\]\.tasks"):
+        _compile(routine)
+
+
+def test_planner_step_mcp_servers_are_compiled_into_planner_node() -> None:
+    routine = RoutineConfig(
+        id="planner-mcp",
+        name="Planner MCP",
+        steps=[
+            StepConfig(
+                id="S-01",
+                kind="planner",
+                title="Planner",
+                tasks=[],
+                mcp_servers=[{"name": "local-tools", "url": "http://localhost:9000/mcp"}],
+            )
+        ],
+    )
+    server = _node_event(_compile(routine), "planner-s-01").payload["mcp_servers"][0]
+    assert server["name"] == "local-tools"
+    assert server["url"] == "http://localhost:9000/mcp"
+
+
+def test_step_verifier_agent_is_inherited_by_compiled_verifier() -> None:
+    routine = RoutineConfig(
+        id="step-verifier",
+        name="Step Verifier",
+        steps=[
+            StepConfig(
+                id="S-01",
+                title="Step",
+                verifier_agent="StepVerifier",
+                tasks=[
+                    TaskConfig(
+                        id="T-01",
+                        title="Task",
+                        verifier=VerifierConfig(rubric=[{"id": "R1", "text": "Check"}]),
+                    )
+                ],
+            )
+        ],
+    )
+    assert (
+        _node_event(_compile(routine), "verifier-s-01-t-01").payload["verifier_agent"]
+        == "StepVerifier"
+    )
 
 
 def test_routine_snapshot_content_hash_is_deterministic_and_changes_with_content() -> None:
@@ -782,6 +1033,104 @@ def test_compiler_is_deterministic_for_same_clock_and_id_sequence() -> None:
     second = _compile(_minimal_routine())
 
     assert first == second
+
+
+def test_compiled_seed_nodes_and_edges_satisfy_shared_structural_contracts() -> None:
+    routine = RoutineConfig(
+        id="gate-routine",
+        name="Gate Routine",
+        steps=[
+            StepConfig(
+                id="S-01",
+                title="Gated step",
+                gate=GateConfig(type=GateType.HUMAN_APPROVAL, approval_prompt="Approve?"),
+                tasks=[TaskConfig(id="T-01", title="Task")],
+            )
+        ],
+    )
+    events = _compile(routine)
+    nodes = {
+        event.payload["node_id"]: event.payload
+        for event in events
+        if event.event_type == "node_created"
+    }
+    assert nodes
+    for node in nodes.values():
+        assert validate_node_payload(node) is None, node
+
+    for event in events:
+        if event.event_type != "edge_created":
+            continue
+        edge = event.payload
+        source = nodes[edge["from_node_id"]]
+        target = nodes[edge["to_node_id"]]
+        source_contract = DEFAULT_NODE_CONTRACTS.contract_for(source["kind"], source.get("role"))
+        target_contract = DEFAULT_NODE_CONTRACTS.contract_for(target["kind"], target.get("role"))
+        assert source_contract is not None
+        assert target_contract is not None
+        assert (
+            validate_edge_payload(
+                edge,
+                source_kind=source_contract.node_type,
+                source_role=source.get("role"),
+                target_kind=target_contract.node_type,
+                target_role=target.get("role"),
+            )
+            is None
+        ), edge
+
+
+def test_compilation_event_order_is_independent_of_python_hash_seed() -> None:
+    script = """
+import json
+from orchestrator.config.models import AutoVerifyConfig, AutoVerifyItemConfig, TaskConfig
+from tests.unit.test_graph_compiler import _compile, _routine_with_task
+routine = _routine_with_task(TaskConfig(
+    id="T-01", title="Task",
+    auto_verify=AutoVerifyConfig(items=[
+        AutoVerifyItemConfig(id="first", cmd="uv run pytest tests/first.py"),
+        AutoVerifyItemConfig(id="second", cmd="uv run pytest tests/second.py"),
+    ]),
+))
+print(json.dumps([event.model_dump(mode="json") for event in _compile(routine)], sort_keys=True))
+"""
+    outputs = []
+    for seed in ("0", "1", "2", "3"):
+        environment = dict(os.environ, PYTHONHASHSEED=seed)
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=environment,
+        )
+        outputs.append(result.stdout)
+
+    assert len(set(outputs)) == 1
+
+
+def test_empty_ordinary_step_is_rejected_instead_of_breaking_step_chain() -> None:
+    empty_step = StepConfig.model_construct(id="S-02", title="Empty", tasks=[])
+    routine = RoutineConfig.model_construct(
+        id="empty-step",
+        name="Empty Step",
+        steps=[
+            StepConfig(
+                id="S-01",
+                title="First",
+                tasks=[TaskConfig(id="T-01", title="First task")],
+            ),
+            empty_step,
+            StepConfig(
+                id="S-03",
+                title="Last",
+                tasks=[TaskConfig(id="T-03", title="Last task")],
+            ),
+        ],
+    )
+
+    with pytest.raises(ValueError, match=r"steps\[S-02\] has no tasks or gate"):
+        _compile(routine)
 
 
 def test_events_replay_cleanly_into_expected_projection() -> None:

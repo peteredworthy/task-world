@@ -1,6 +1,19 @@
 """Status enums for the orchestrator."""
 
 from enum import Enum
+from typing import Literal
+
+
+ExecutionMode = Literal["legacy", "graph"]
+
+
+def resolve_execution_mode(
+    requested: ExecutionMode | None,
+    routine: ExecutionMode | None,
+    configured_default: ExecutionMode,
+) -> ExecutionMode:
+    """Resolve execution carrier with the shared API/CLI precedence."""
+    return requested or routine or configured_default
 
 
 class RunStatus(str, Enum):

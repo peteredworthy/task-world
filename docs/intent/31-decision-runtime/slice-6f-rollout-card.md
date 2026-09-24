@@ -38,6 +38,12 @@ behavior, not real-model reliability.
 The exact machine-readable card is
 [slice-6e-evaluation-manifest.json](slice-6e-evaluation-manifest.json).
 The operator must authorize that manifest and its budget before execution.
+The operator authorized this exact five-case card on 2026-09-24. Execution has
+not started: the current API reports usage after dispatch but does not enforce
+the card's run-wide start and whole-turn time limits, and the five paid fixtures
+do not yet bind immutable inputs to protected correctness oracles. The
+[review resolution ledger](../../dynamic-graph/implementation-review-resolution-ledger-2026-09-24.md)
+records the preflight blockers and any later execution evidence.
 
 | Limit | Per phase/node | Per joined case | Five-case batch |
 |---|---:|---:|---:|

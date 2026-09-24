@@ -783,6 +783,17 @@ def _node_schedule_info(
 ) -> NodeScheduleInfo:
     required_edges = _required_edges_for_node(projection, node_id)
     upstream_node_ids = {edge.from_node_id for edge in required_edges}
+    batch_verification_ports: dict[str, list[str]] = {}
+    for edge in required_edges:
+        if not edge.to_port.startswith("dependency_verification_"):
+            continue
+        producer = node_payload_view(projection, edge.from_node_id) or {}
+        batch_id = producer.get("declared_batch_id")
+        if isinstance(batch_id, str) and batch_id:
+            batch_verification_ports.setdefault(batch_id, []).append(edge.to_port)
+    batch_verification_ports_by_id = {
+        batch_id: tuple(sorted(set(ports))) for batch_id, ports in batch_verification_ports.items()
+    }
     return NodeScheduleInfo(
         node_id=node_id,
         kind=node_kinds_view(projection).get(node_id, "worker"),
@@ -818,6 +829,7 @@ def _node_schedule_info(
         },
         failed_candidate_id=node_failed_candidates_view(projection).get(node_id),
         preconditions=node_preconditions_view(projection).get(node_id, []),
+        batch_verification_ports_by_id=batch_verification_ports_by_id,
         command_definition_present=node_id in node_command_definitions_view(projection),
         recovery_blocker_record_id=recovery_blockers_by_node_view(projection).get(node_id),
     )

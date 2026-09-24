@@ -87,7 +87,7 @@ async def test_fr10_scheduler_readiness_command_precondition_and_retry_readbacks
         "new_state": "blocked",
         "trigger": "agent_died_retry_backoff_scheduled",
         "retry_not_before": retry_not_before,
-        "attempt_number": 1,
+        "attempt_number": 2,
     }
 
     immediate_tick = await controller.handle_command(

@@ -174,22 +174,42 @@ async def _assert_fixture_corpus_replay_parity(session: AsyncSession) -> None:
 
         full_projection_checkpoint = projection_to_checkpoint(build_projection(stored_events))
 
-        await store.rebuild_read_models(run_id)
+        try:
+            await store.rebuild_read_models(run_id)
+        except ValueError as error:
+            raise AssertionError(
+                f"{path.name}::{scenario['name']} checkpoint rebuild failed"
+            ) from error
         checkpoint = await store.read_projection_checkpoint(run_id)
         assert checkpoint is not None, f"{path.name}::{scenario['name']} lacks checkpoint"
         assert projection_to_checkpoint(checkpoint.projection) == full_projection_checkpoint, (
             f"{path.name}::{scenario['name']} checkpoint replay diverged"
         )
 
-        compact_events = await store.read_run_summary_rebuild(run_id)
-        compact_projection_checkpoint = projection_to_checkpoint(build_projection(compact_events))
+        compact_events = await store.read_run_projection(run_id)
+        try:
+            compact_projection_checkpoint = projection_to_checkpoint(
+                build_projection(compact_events)
+            )
+        except ValueError as error:
+            raise AssertionError(
+                f"{path.name}::{scenario['name']} compact projection replay failed"
+            ) from error
         assert compact_projection_checkpoint == full_projection_checkpoint, (
             f"{path.name}::{scenario['name']} compact projection replay diverged"
         )
 
 
 def _stored_events(run_id: str, events: list[EventEnvelope]) -> list[EventEnvelope]:
-    return [
-        event.model_copy(update={"run_id": run_id, "position": position})
-        for position, event in enumerate(events, start=1)
-    ]
+    stored: list[EventEnvelope] = []
+    for position, event in enumerate(events, start=1):
+        payload = dict(event.payload)
+        if event.event_type in {"output_record_accepted", "file_state_accepted"}:
+            # GraphEventStore assigns these record-envelope fields when it
+            # accepts an event. This fixture writes SQL rows directly, so it
+            # must reproduce that writer step before comparing replay modes.
+            payload.update(graph_position=position, run_id=run_id)
+        stored.append(
+            event.model_copy(update={"run_id": run_id, "position": position, "payload": payload})
+        )
+    return stored

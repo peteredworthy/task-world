@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import json
 from typing import Any, Literal
 
 from jsonschema import Draft202012Validator
@@ -30,6 +31,8 @@ from orchestrator.graph_runtime.dispatch import (
     _submission_contract,
 )
 from orchestrator.graph_runtime.prompts import can_submit_graph_patch
+from orchestrator.graph_runtime.prompts import _bounded_decision_json, _bounded_json
+from orchestrator.graph_runtime.errors import InvalidExecutionContractError
 from orchestrator.graph_runtime import graph_mcp_tools
 from orchestrator.graph_runtime.graph_mcp_tools import build_graph_mcp_server
 from orchestrator.runners import (
@@ -47,7 +50,7 @@ from orchestrator.runners import (
     submission_prompt_instruction,
     submission_tool_input_schema,
 )
-from tests.unit.test_graph_decisions import decision_successor_events
+from tests.unit.test_graph_decisions import _work_result_projection, decision_successor_events
 
 
 _STALE_MUTATION_TOOLS = [
@@ -205,6 +208,152 @@ def test_compiled_successor_uses_a_decision_packet_and_generated_batch_schema() 
         "answer_schema",
         "typed_submit",
     ]
+
+
+def test_oversized_decision_packet_preserves_question_and_schema() -> None:
+    packet = {
+        "question": "REQUIRED QUESTION: choose an action",
+        "bound_evidence": {"optional_example": "x" * 40_000},
+        "available_choices": ["proceed", "blocked"],
+        "answer_schema": {"type": "object", "required": ["disposition"]},
+    }
+
+    rendered = _bounded_json(packet)
+
+    assert "REQUIRED QUESTION: choose an action" in rendered
+    assert '"required": ["disposition"]' in rendered
+    assert '"available_choices": ["proceed", "blocked"]' in rendered
+    assert '"omitted_optional_sections"' in rendered
+    assert len(rendered) <= 36_000
+
+
+def test_decision_packet_reports_fully_omitted_optional_evidence() -> None:
+    packet = {
+        "question": "Q" * 100,
+        "available_choices": ["a"],
+        "answer_schema": {"type": "object"},
+        "bound_evidence": {"optional": "x" * 500},
+    }
+
+    rendered = _bounded_decision_json(packet, max_chars=330)
+    decoded = json.loads(rendered)
+
+    assert decoded["bound_evidence"] == {}
+    assert decoded["omitted_optional_sections"] == [
+        {
+            "section": "bound_evidence.optional",
+            "original_chars": 502,
+            "omitted_chars": 502,
+        }
+    ]
+    with pytest.raises(
+        InvalidExecutionContractError, match="cannot report omitted optional evidence"
+    ):
+        _bounded_decision_json(packet, max_chars=210)
+
+
+def test_oversized_worker_context_preserves_work_result_contract() -> None:
+    projection = _work_result_projection()
+    node = dict(node_payload_view(projection, "worker-core"))
+    node["task_context"] = "optional background " * 6_000
+    context = GraphDispatchContext(
+        run_id="run-1",
+        node_id="worker-core",
+        node_kind="worker",
+        node_role="worker",
+        node_payload=node,
+        requirements=[],
+        worktree_path="/tmp/worktree",
+        lease_id="lease-1",
+        lease_generation=1,
+        execution_id="execution-1",
+        base_snapshot_id="snapshot-1",
+        dispatch_event_id="dispatch-1",
+        graph_projection=projection,
+        graph_events=[],
+    )
+
+    rendered = _prompt_for_node(context)
+
+    assert "worker_result_contract: finish by submitting outputs.decision" in rendered
+    assert "worker_result_evidence:" in rendered
+    assert "worker_authority:" in rendered
+    assert len(rendered) <= 60_000
+
+
+def test_oversized_verification_packet_keeps_obligations_aliases_and_receipts() -> None:
+    packet = {
+        "question": "Verify each obligation for this exact candidate.",
+        "available_choices": ["A", "B", "C", "D", "F"],
+        "answer_schema": {"type": "object", "required": ["findings"]},
+        "bound_evidence": {
+            "semantic_stage": "final_audit",
+            "candidate_record_ids": ["candidate-exact"],
+            "obligations": [{"alias": "o1", "text": "Required condition"}],
+            "mandatory_check_receipts": [{"receipt_id": "receipt-1", "status": "passed"}],
+            "evidence_aliases": {"e1": "record-1"},
+            "bound_records": {"example": "x" * 40_000},
+        },
+    }
+
+    rendered = _bounded_decision_json(packet, max_chars=36_000, family="verification_decision")
+    decoded = json.loads(rendered)
+
+    assert decoded["question"] == packet["question"]
+    assert decoded["answer_schema"] == packet["answer_schema"]
+    for key in (
+        "semantic_stage",
+        "candidate_record_ids",
+        "obligations",
+        "mandatory_check_receipts",
+        "evidence_aliases",
+    ):
+        assert decoded["bound_evidence"][key] == packet["bound_evidence"][key]
+    assert decoded["bound_evidence"]["bound_records"]["truncated"] is True
+    assert decoded["omitted_optional_sections"][0]["omitted_chars"] > 0
+    assert len(rendered) <= 36_000
+
+
+def test_oversized_correction_packet_keeps_scope_prohibitions_and_rejection_facts() -> None:
+    packet = {
+        "question": "What corrective action is allowed?",
+        "available_choices": ["corrective_work", "escalate"],
+        "answer_schema": {"type": "object", "required": ["disposition"]},
+        "bound_evidence": {
+            "scope": {"allowed_paths": ["src/"], "forbidden": ["network access"]},
+            "selected_batch": {"batch_key": "batch-1"},
+            "accepted_baseline": {"failed_check_record_ids": ["check-failed-1"]},
+            "requirement_aliases": {"r1": "requirement-1"},
+            "evidence_aliases": {"e1": "check-failed-1"},
+            "planning_policy": {"remaining_horizons": 1},
+            "check_policy": {"final_acceptance_is_runtime_owned": True},
+            "optional_examples": "x" * 40_000,
+        },
+    }
+
+    decoded = json.loads(
+        _bounded_decision_json(packet, max_chars=36_000, family="correction_decision")
+    )
+
+    core = decoded["bound_evidence"]
+    assert core["scope"] == packet["bound_evidence"]["scope"]
+    assert core["selected_batch"] == packet["bound_evidence"]["selected_batch"]
+    assert core["accepted_baseline"] == packet["bound_evidence"]["accepted_baseline"]
+    assert core["requirement_aliases"] == packet["bound_evidence"]["requirement_aliases"]
+    assert core["evidence_aliases"] == packet["bound_evidence"]["evidence_aliases"]
+    assert core["check_policy"] == packet["bound_evidence"]["check_policy"]
+
+
+def test_required_decision_core_that_cannot_fit_fails_closed() -> None:
+    packet = {
+        "question": "Question " + "x" * 500,
+        "available_choices": ["A"],
+        "answer_schema": {"type": "object", "required": ["x" * 500]},
+        "bound_evidence": {"obligations": ["y" * 500]},
+    }
+
+    with pytest.raises(InvalidExecutionContractError, match="required decision"):
+        _bounded_decision_json(packet, max_chars=200, family="verification_decision")
 
 
 def test_shared_dispatch_tool_resolution_gives_decision_mode_precedence() -> None:

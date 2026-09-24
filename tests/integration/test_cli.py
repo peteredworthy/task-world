@@ -348,6 +348,44 @@ def test_runs_create_explicit_legacy_opt_in(runner: CliRunner) -> None:
         assert data["execution_mode"] == "legacy"
 
 
+def test_runs_create_rejects_unsupported_graph_routine_before_persisting(
+    runner: CliRunner,
+) -> None:
+    with runner.isolated_filesystem():
+        routines_dir = Path("routines")
+        routines_dir.mkdir()
+        (routines_dir / "cli-unsupported.yaml").write_text(
+            """id: cli-unsupported
+name: CLI Unsupported
+steps:
+  - id: conditional-step
+    title: Conditional
+    condition:
+      when: some expression
+    tasks:
+      - id: task
+        title: Task
+"""
+        )
+
+        result = runner.invoke(
+            cli,
+            [
+                "--db",
+                "test.db",
+                "runs",
+                "create",
+                "cli-unsupported",
+                "--repo",
+                "some-repo",
+                "--branch",
+                "main",
+            ],
+        )
+        assert result.exit_code == 1
+        assert "steps[conditional-step].condition.when" in result.output
+
+
 def test_runs_create_rejects_non_selectable_agent_runner(
     runner: CliRunner,
 ) -> None:

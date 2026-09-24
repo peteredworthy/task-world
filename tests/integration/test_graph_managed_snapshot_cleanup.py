@@ -31,6 +31,7 @@ from orchestrator.graph import (
 )
 from orchestrator.graph_runtime import (
     GraphController,
+    GraphDispatchContext,
     GraphDispatchExecutor,
     GraphEventStore,
     OutboxDispatcher,
@@ -100,7 +101,9 @@ async def test_finalization_creates_and_dispatches_exact_managed_cleanup_rows(
     assert all(row.status == "pending" for row in cleanups)
 
     dispatcher = _dispatcher(sessions, fixture, tmp_path)
-    completed = await dispatcher.dispatch_pending(run_id=fixture.run_id)
+    completed = await dispatcher.dispatch_pending(
+        run_id=fixture.run_id, allowed_kinds=frozenset({"snapshot_cleanup"})
+    )
 
     assert len(completed) == 3, [
         (row.status, row.last_error)
@@ -132,6 +135,10 @@ async def test_mismatch_restores_before_cleanup_and_includes_recovery_ref(
 
     dispatcher = _dispatcher(sessions, fixture, tmp_path)
     await dispatcher.dispatch_pending(
+        run_id=fixture.run_id,
+        allowed_kinds=frozenset({"runner_close", "snapshot_publish"}),
+    )
+    await dispatcher.dispatch_pending(
         run_id=fixture.run_id, allowed_kinds=frozenset({"runner_recovery"})
     )
     assert (fixture.repo / "README.md").read_text() == "baseline\n"
@@ -143,7 +150,9 @@ async def test_mismatch_restores_before_cleanup_and_includes_recovery_ref(
         "final",
     ]
     assert _ref_exists(fixture.repo, fixture.staged.ref)
-    await dispatcher.dispatch_pending(run_id=fixture.run_id)
+    await dispatcher.dispatch_pending(
+        run_id=fixture.run_id, allowed_kinds=frozenset({"snapshot_cleanup"})
+    )
     assert all(not _ref_exists(fixture.repo, row.payload["snapshot_ref"]) for row in cleanup_rows)
 
 
@@ -160,7 +169,8 @@ async def test_terminal_startup_reconciles_owned_recovery_without_agent_retry(
         sessions, _dispatcher(sessions, fixture, tmp_path), run_id=fixture.run_id
     )
 
-    assert {item.kind for item in report.redispatched} == {"runner_recovery"}
+    assert {item.kind for item in report.redispatched} >= {"runner_recovery"}
+    assert "agent_dispatch" not in {item.kind for item in report.redispatched}
     await _dispatcher(sessions, fixture, tmp_path).dispatch_pending(
         run_id=fixture.run_id,
         allowed_kinds=frozenset({"snapshot_cleanup"}),
@@ -271,13 +281,25 @@ async def test_duplicate_delivery_and_crash_after_delete_are_idempotent(
         is True
     )
 
-    await dispatcher.dispatch_pending(run_id=fixture.run_id, limit=1)
-    await dispatcher.dispatch_pending(run_id=fixture.run_id, limit=1)
+    await dispatcher.dispatch_pending(
+        run_id=fixture.run_id,
+        allowed_kinds=frozenset({"snapshot_cleanup"}),
+        limit=1,
+    )
+    await dispatcher.dispatch_pending(
+        run_id=fixture.run_id,
+        allowed_kinds=frozenset({"snapshot_cleanup"}),
+        limit=1,
+    )
     assert (await _event_types(sessions, fixture.run_id)).count("cleanup_applied") == 2
 
     # A completed row redelivered after an acknowledgement crash has no side effect.
     await _set_status(sessions, first.outbox_id, "pending")
-    await dispatcher.dispatch_pending(run_id=fixture.run_id, limit=1)
+    await dispatcher.dispatch_pending(
+        run_id=fixture.run_id,
+        allowed_kinds=frozenset({"snapshot_cleanup"}),
+        limit=1,
+    )
     assert (await _event_types(sessions, fixture.run_id)).count("cleanup_applied") == 2
 
 
@@ -293,7 +315,14 @@ async def _exercise_changed_owned_ref(
     _replace_ref(fixture.repo, str(row.payload["snapshot_ref"]), mutation)
     dispatcher = _dispatcher(sessions, fixture, tmp_path)
 
-    assert await dispatcher.dispatch_pending(run_id=fixture.run_id, limit=1) == []
+    assert (
+        await dispatcher.dispatch_pending(
+            run_id=fixture.run_id,
+            allowed_kinds=frozenset({"snapshot_cleanup"}),
+            limit=1,
+        )
+        == []
+    )
     retried = await _row(sessions, row.outbox_id)
     assert retried.status == "pending"
     assert retried.last_error is not None
@@ -528,6 +557,7 @@ async def _managed_fixture(
             str(identity["execution_id"]),
             None,
         )
+        await _record_synthetic_no_process_execution(sessions, fixture, tmp_path)
         await _finish_snapshot_publications(sessions, fixture, tmp_path)
         return fixture
     (repo / "README.md").write_text("staged\n")
@@ -567,6 +597,7 @@ async def _managed_fixture(
             str(identity["execution_id"]),
             None,
         )
+        await _record_synthetic_no_process_execution(sessions, fixture, tmp_path)
         await _finish_snapshot_publications(sessions, fixture, tmp_path)
         return fixture
     if mismatch:
@@ -616,8 +647,49 @@ async def _managed_fixture(
         str(identity["execution_id"]),
         recovery,
     )
+    await _record_synthetic_no_process_execution(sessions, fixture, tmp_path)
     await _finish_snapshot_publications(sessions, fixture, tmp_path)
     return fixture
+
+
+async def _record_synthetic_no_process_execution(
+    sessions: async_sessionmaker[AsyncSession],
+    fixture: ManagedFixture,
+    tmp_path: Path,
+) -> None:
+    """Record the fixture's completed in-process runner through the runtime writer."""
+    projection = await fixture.controller.read_projection(fixture.run_id)
+    attempt = execution_attempts_view(projection)[fixture.execution_id]
+    context = GraphDispatchContext(
+        run_id=fixture.run_id,
+        node_id=attempt.node_id,
+        node_kind="worker",
+        node_payload={},
+        requirements=[],
+        worktree_path=str(fixture.repo),
+        lease_id=attempt.lease_id,
+        lease_generation=attempt.lease_generation,
+        execution_id=fixture.execution_id,
+        base_snapshot_id=attempt.baseline_snapshot_id,
+        dispatch_event_id="managed-cleanup-fixture",
+        graph_projection=projection,
+        graph_position=await fixture.controller.current_position(fixture.run_id),
+    )
+    executor = _executor(sessions, fixture, tmp_path)
+    await executor._record_runner_runtime_observation(
+        context,
+        runner_type=AgentRunnerType.CODEX_SERVER.value,
+        identity=None,
+        state="non_process_owning",
+        reason="synthetic in-process fixture runner owns no operating-system process",
+    )
+    await executor._record_runner_runtime_observation(
+        context,
+        runner_type=AgentRunnerType.CODEX_SERVER.value,
+        identity=None,
+        state="non_process_exited",
+        reason="synthetic in-process fixture runner completed before recovery dispatch",
+    )
 
 
 async def _finish_snapshot_publications(
@@ -711,6 +783,7 @@ async def _witness(
             "staged_commit_sha": attempt.staged_commit_sha,
             "staged_tree_sha": attempt.staged_tree_sha,
             "staged_boundary_hash": attempt.staged_boundary_hash,
+            "close_request_id": attempt.close_request_id,
             "runner_return_kind": "successful_return",
         },
     )

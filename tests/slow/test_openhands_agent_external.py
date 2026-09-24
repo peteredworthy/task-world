@@ -8,7 +8,9 @@ external credentials and can take close to the test timeout.
 import asyncio
 import os
 import re
+import socket
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pytest
 
@@ -20,23 +22,68 @@ from orchestrator.runners.types import ExecutionContext
 _SKIP_PATTERNS = re.compile(
     r"insufficient_quota|rate.?limit|billing|exceeded.*quota"
     r"|connection.?error|connect.?timeout|name.?resolution"
+    r"|getaddrinfo failed|temporary failure in name resolution"
+    r"|nodename nor servname provided|name resolution failure"
     r"|api.?key.*invalid|auth.*error|unauthorized",
     re.IGNORECASE,
 )
-_needs_api_key = pytest.mark.skipif(
-    not os.getenv("OPENAI_API_KEY"),
-    reason="No OPENAI_API_KEY",
-)
+
+
+def _configured_llm_endpoint(environment: dict[str, str]) -> tuple[str | None, str | None]:
+    """Return an explicitly configured endpoint or the authenticated default."""
+    base_url = environment.get("OPENAI_BASE_URL") or environment.get("OPENAI_API_BASE")
+    if base_url:
+        return base_url, None
+    if environment.get("OPENAI_API_KEY", "").strip():
+        return "https://api.openai.com/v1", None
+    return None, "No OPENAI_API_KEY or OpenAI-compatible base URL configured"
+
+
+def _endpoint_unavailable_reason(base_url: str) -> str | None:
+    """Resolve the configured host before allowing an external model run."""
+    parsed = urlparse(base_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return "configured LLM base URL is not a valid HTTP(S) endpoint"
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        socket.getaddrinfo(parsed.hostname, port, type=socket.SOCK_STREAM)
+    except (OSError, ValueError):
+        return f"LLM endpoint hostname is unavailable: {parsed.hostname}"
+    return None
+
+
+def test_external_llm_configuration_requires_credentials_or_endpoint() -> None:
+    assert _configured_llm_endpoint({}) == (
+        None,
+        "No OPENAI_API_KEY or OpenAI-compatible base URL configured",
+    )
+    assert _configured_llm_endpoint({"OPENAI_API_KEY": "configured"}) == (
+        "https://api.openai.com/v1",
+        None,
+    )
+    assert _configured_llm_endpoint({"OPENAI_BASE_URL": "http://localhost:1234/v1"}) == (
+        "http://localhost:1234/v1",
+        None,
+    )
 
 
 @pytest.mark.slow
 @pytest.mark.timeout(120)
-@_needs_api_key
 async def test_openhands_executes_file_creation(tmp_path: Path) -> None:
     """OpenHands creates a file and calls orchestrator callbacks."""
+    endpoint, reason = _configured_llm_endpoint(dict(os.environ))
+    if endpoint is None:
+        pytest.skip(reason or "no usable LLM endpoint configured")
+    unavailable = _endpoint_unavailable_reason(endpoint)
+    if unavailable is not None:
+        pytest.skip(unavailable)
+
+    llm_config = {"reasoning_effort": "low", "num_retries": 2, "retry_min_wait": 1}
+    if endpoint != "https://api.openai.com/v1":
+        llm_config["base_url"] = endpoint
     agent = OpenHandsAgent(
         max_iterations=30,
-        llm_config={"reasoning_effort": "low", "num_retries": 2, "retry_min_wait": 1},
+        llm_config=llm_config,
     )
 
     updates: list[tuple[str, ChecklistStatus, str | None]] = []

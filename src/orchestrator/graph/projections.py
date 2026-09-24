@@ -26,6 +26,7 @@ from orchestrator.graph.contracts import (
 from orchestrator.graph.event_registry import EVENT_PAYLOAD_MODELS, PROJECTION_NEUTRAL_EVENT_TYPES
 from orchestrator.graph.models import (
     AcceptedOutputRecordPayload,
+    AgentDiedPayload,
     AppealOpenedPayload,
     CandidateRecord,
     CheckResultRecord,
@@ -517,7 +518,23 @@ def _validate_event_relationships(state: GraphProjection, event: EventEnvelope) 
     projection, so relationship failures are attributed to the event that
     introduced them instead of to checkpoint loading.
     """
-    if event.event_type == "edge_created":
+    if event.event_type in {
+        "node_state_changed",
+        "node_retired",
+        "node_deferred",
+        "node_ready",
+        "node_authority_changed",
+        "runtime_retry_scheduled",
+    }:
+        node_id = event.payload.get("node_id")
+        if isinstance(node_id, str):
+            _require_projection_reference(
+                state.nodes,
+                node_id,
+                relation="state change node",
+                event_id=event.event_id,
+            )
+    elif event.event_type == "edge_created":
         from_node_id = event.payload.get("from_node_id")
         to_node_id = event.payload.get("to_node_id")
         if isinstance(from_node_id, str) and from_node_id != "*":
@@ -563,7 +580,17 @@ def _validate_event_relationships(state: GraphProjection, event: EventEnvelope) 
                 )
     elif event.event_type in {"output_record_accepted", "file_state_accepted"}:
         producer_node_id = event.payload.get("producer_node_id")
-        if isinstance(producer_node_id, str):
+        lifecycle_completion = (
+            event.event_type == "output_record_accepted"
+            and producer_node_id == "run_lifecycle"
+            and event.payload.get("record_kind") == "output"
+            and event.payload.get("record_type") == "completion_decision"
+            and event.payload.get("port") == "completion_decision"
+            and event.payload.get("schema") == "CompletionDecision"
+            and event.payload.get("provenance") == {"source": "lifecycle_complete"}
+            and event.payload.get("value") == {"status": "passed", "blockers": []}
+        )
+        if isinstance(producer_node_id, str) and not lifecycle_completion:
             _require_projection_reference(
                 state.nodes,
                 producer_node_id,
@@ -1132,6 +1159,11 @@ def _reduce_slice_a_node_update(state: GraphProjection, event: EventEnvelope) ->
         runtime = node.runtime.model_copy(
             update={
                 "state": payload.new_state,
+                "failed_reason": (
+                    (payload.reason or node.runtime.failed_reason)
+                    if payload.new_state == "failed"
+                    else None
+                ),
                 "attempt_number": payload.attempt_number
                 if payload.attempt_number is not None
                 else node.runtime.attempt_number,
@@ -2256,6 +2288,22 @@ def reduce_event(
         return _finalize_projection(_reduce_record_event(state, event), event)
     if event.event_type == "gatekeeper_verdict_recorded":
         return _finalize_projection(_reduce_gatekeeper_verdict(state, event), event)
+    if event.event_type == "agent_died":
+        payload = AgentDiedPayload.model_validate(event.payload)
+        node = state.nodes.get(payload.node_id)
+        if node is None:
+            return state
+        return _finalize_projection(
+            _replace_node(
+                state,
+                _node_from_parts(
+                    node.spec,
+                    node.runtime.model_copy(update={"failed_reason": payload.reason}),
+                    node.scheduling,
+                ),
+            ),
+            event,
+        )
     slice_b2_state = _reduce_slice_b2(state, event)
     if slice_b2_state is not None:
         return _finalize_projection(slice_b2_state, event)
@@ -3683,59 +3731,8 @@ def _failed_check_result_blockers(
     events: list[EventEnvelope],
     projection: GraphProjection,
 ) -> Iterable[FinalInvariantBlocker]:
-    if not _has_full_event_history(events):
-        yield from _failed_check_result_blockers_from_projection(projection)
-        return
-    blockers_by_record: dict[str, FinalInvariantBlocker] = {}
-    for event in events:
-        if event.event_type != "output_record_accepted":
-            continue
-        if not _is_check_result_record(event.payload):
-            continue
-        status = _check_result_status(event.payload)
-        if status is None:
-            continue
-        if status in {"passed", "pass", "ok"}:
-            continue
-        if _check_result_recovery_superseded(projection, event.payload):
-            continue
-        record_id = event.payload.get("record_id")
-        key = record_id if isinstance(record_id, str) else f"position-{event.position}"
-        blocker: FinalInvariantBlocker = {
-            "kind": "failed_check_result",
-            "reason": "check result did not pass",
-        }
-        value = event.payload.get("value")
-        if isinstance(value, dict):
-            typed_value = cast(dict[str, Any], value)
-            classification = typed_value.get("classification")
-            command_text = typed_value.get("command_text")
-            stderr = typed_value.get("stderr_tail")
-            exit_code = typed_value.get("exit_code")
-            if isinstance(classification, str):
-                blocker["classification"] = classification
-            if isinstance(command_text, str):
-                blocker["command_text"] = command_text
-            if isinstance(stderr, str):
-                blocker["stderr_tail"] = stderr
-            if isinstance(exit_code, int) and (
-                isinstance(command_text, str)
-                or isinstance(stderr, str)
-                or isinstance(classification, str)
-            ):
-                blocker["exit_code"] = exit_code
-            if classification in {"environment_error", "tool_error", "tool_unavailable"}:
-                blocker["reason"] = _environment_failure_reason_from_check_value(typed_value)
-        node_id = event.payload.get("producer_node_id") or event.payload.get("node_id")
-        if isinstance(node_id, str):
-            blocker["node_id"] = node_id
-        task_region_id = event.payload.get("task_region_id")
-        if isinstance(task_region_id, str):
-            blocker["task_region_id"] = task_region_id
-        blocker["state"] = status
-        blockers_by_record[key] = blocker
-    for key in sorted(blockers_by_record):
-        yield blockers_by_record[key]
+    del events
+    yield from _failed_check_result_blockers_from_projection(projection)
 
 
 def _failed_check_result_blockers_from_projection(
@@ -3743,59 +3740,51 @@ def _failed_check_result_blockers_from_projection(
 ) -> Iterable[FinalInvariantBlocker]:
     blockers_by_record: dict[str, FinalInvariantBlocker] = {}
     for node_id, payload in projection.verification.check_results_by_node.items():
-        status = payload.status
+        record = projection.records.by_id.get(payload.record_id) if payload.record_id else None
+        canonical = record if isinstance(record, CheckResultRecord) else None
+        value = (
+            canonical.value.model_dump(mode="json")
+            if canonical is not None
+            else payload.model_dump(mode="json")
+        )
+        status = value.get("status", payload.status)
         if status in {"passed", "pass", "ok"}:
             continue
-        if _check_result_recovery_superseded(projection, payload):
+        if _check_result_recovery_superseded(projection, canonical or payload):
             continue
-        key = payload.record_id or node_id
+        key = canonical.record_id if canonical is not None else payload.record_id or node_id
         blocker: FinalInvariantBlocker = {
             "kind": "failed_check_result",
             "reason": "check result did not pass",
             "node_id": node_id,
             "state": status,
         }
-        if payload.classification is not None:
-            blocker["classification"] = payload.classification
-        if payload.command_text is not None:
-            blocker["command_text"] = payload.command_text
-        if payload.stderr_tail is not None:
-            blocker["stderr_tail"] = payload.stderr_tail
-        if payload.exit_code is not None and (
-            payload.command_text is not None
-            or payload.stderr_tail is not None
-            or payload.classification is not None
+        classification = value.get("classification")
+        command_text = value.get("command_text")
+        stderr = value.get("stderr_tail")
+        exit_code = value.get("exit_code")
+        if isinstance(classification, str):
+            blocker["classification"] = classification
+        if isinstance(command_text, str):
+            blocker["command_text"] = command_text
+        if isinstance(stderr, str):
+            blocker["stderr_tail"] = stderr
+        if isinstance(exit_code, int) and (
+            isinstance(command_text, str)
+            or isinstance(stderr, str)
+            or isinstance(classification, str)
         ):
-            blocker["exit_code"] = payload.exit_code
-        if payload.classification in {"environment_error", "tool_error", "tool_unavailable"}:
-            blocker["reason"] = _environment_failure_reason_from_check_value(
-                payload.model_dump(mode="json"),
-            )
-        if payload.task_region_id is not None:
-            blocker["task_region_id"] = payload.task_region_id
+            blocker["exit_code"] = exit_code
+        if classification in {"environment_error", "tool_error", "tool_unavailable"}:
+            blocker["reason"] = _environment_failure_reason_from_check_value(value)
+        task_region_id = (
+            canonical.task_region_id if canonical is not None else payload.task_region_id
+        )
+        if task_region_id is not None:
+            blocker["task_region_id"] = task_region_id
         blockers_by_record[key] = blocker
     for key in sorted(blockers_by_record):
         yield blockers_by_record[key]
-
-
-def _is_check_result_record(payload: dict[str, Any]) -> bool:
-    return (
-        payload.get("record_type") == "check_result"
-        or payload.get("port") == "check_result"
-        or payload.get("record_kind") == "check_result"
-    )
-
-
-def _check_result_status(payload: dict[str, Any]) -> str | None:
-    status = payload.get("status")
-    if isinstance(status, str):
-        return status.lower()
-    value = payload.get("value")
-    if isinstance(value, dict):
-        value_status = cast(dict[str, Any], value).get("status")
-        if isinstance(value_status, str):
-            return value_status.lower()
-    return None
 
 
 def _completion_decision_blockers(
@@ -5327,7 +5316,7 @@ def project_graph_projection_snapshot(
             node_id: reason
             for node_id, node in projection.nodes.items()
             if node.runtime.state == "failed"
-            and isinstance((reason := node.runtime.suspect_reason), str)
+            and isinstance((reason := node.runtime.failed_reason), str)
         }
         node_deferral_reasons = {
             node_id: reason
@@ -6097,15 +6086,17 @@ def _derive_task_states(state: GraphProjection) -> dict[str, str]:
         for lease in state.execution.leases.values()
         if lease.task_region_id is not None
     )
-    task_region_ids.update(
-        node.spec.task_region_id
-        for node in state.nodes.values()
-        if node.spec.task_region_id is not None
-    )
+    node_ids_by_region: dict[str, list[str]] = {}
+    for node_id, node in sorted(state.nodes.items()):
+        task_region_id = node.spec.task_region_id
+        if task_region_id is not None:
+            node_ids_by_region.setdefault(task_region_id, []).append(node_id)
+    task_region_ids.update(node_ids_by_region)
+    accepted_semantic_plan_regions = _semantic_plan_accepted_regions(state)
 
     task_states: dict[str, str] = {}
     for task_region_id in sorted(task_region_ids):
-        if _semantic_plan_region_accepted(state, task_region_id):
+        if task_region_id in accepted_semantic_plan_regions:
             task_states[task_region_id] = "accepted"
             continue
         task = state.tasks.get(task_region_id)
@@ -6114,6 +6105,7 @@ def _derive_task_states(state: GraphProjection) -> dict[str, str]:
             task_states[task_region_id] = _derive_candidate_free_region_state(
                 state,
                 task_region_id,
+                node_ids_by_region.get(task_region_id, []),
             )
             continue
 
@@ -6162,11 +6154,8 @@ def _derive_task_states(state: GraphProjection) -> dict[str, str]:
     return task_states
 
 
-def _semantic_plan_region_accepted(
-    state: GraphProjection,
-    task_region_id: str,
-) -> bool:
-    """Accept both a passed plan verifier region and its semantic producer region."""
+def _semantic_plan_accepted_regions(state: GraphProjection) -> set[str]:
+    """Resolve passed plan-verifier regions and their semantic producers once."""
     passed_plan_verifier_ids = {
         node_id
         for node_id, node in state.nodes.items()
@@ -6175,29 +6164,31 @@ def _semantic_plan_region_accepted(
         and (verdict := state.verification.verdicts_by_node.get(node_id)) is not None
         and verdict.verdict == "passed"
     }
-    if any(
-        state.nodes[node_id].spec.task_region_id == task_region_id
+    accepted_regions = {
+        task_region_id
         for node_id in passed_plan_verifier_ids
-    ):
-        return True
-    semantic_plan_record_ids = {
-        record_id
+        if (task_region_id := state.nodes[node_id].spec.task_region_id) is not None
+    }
+    semantic_plan_region_by_record_id = {
+        record_id: producer.spec.task_region_id
         for record_id, record in state.records.by_id.items()
         if isinstance(record, SemanticArtifactRecord)
         and record.value.semantic_role == "implementation_plan"
         and (producer := state.nodes.get(record.producer_node_id)) is not None
-        and producer.spec.task_region_id == task_region_id
+        and producer.spec.task_region_id is not None
     }
-    return any(
-        any(record_id in semantic_plan_record_ids for record_id in binding.record_ids)
-        for verifier_node_id in passed_plan_verifier_ids
-        if (
-            binding := state.topology.input_bindings.get(verifier_node_id, FrozenMap()).get(
-                "semantic_artifact"
-            )
+    for verifier_node_id in passed_plan_verifier_ids:
+        binding = state.topology.input_bindings.get(verifier_node_id, FrozenMap()).get(
+            "semantic_artifact"
         )
-        is not None
-    )
+        if binding is None:
+            continue
+        accepted_regions.update(
+            semantic_plan_region_by_record_id[record_id]
+            for record_id in binding.record_ids
+            if record_id in semantic_plan_region_by_record_id
+        )
+    return accepted_regions
 
 
 def _apply_accepted_region_supersessions(
@@ -6265,10 +6256,10 @@ def _apply_accepted_corrective_recovery_regions(
 def _derive_candidate_free_region_state(
     state: GraphProjection,
     task_region_id: str,
+    node_ids: list[str],
 ) -> str:
     if _has_active_task_lease(state, task_region_id):
         return "in_progress"
-    node_ids = _task_region_node_ids(state, task_region_id)
     active_node_ids = [
         node_id
         for node_id in node_ids
@@ -6469,23 +6460,29 @@ def _check_result_cites_latest_candidate(
 
 def _check_result_recovery_superseded(
     state: GraphProjection,
-    check_result: CheckResultValue | dict[str, Any],
+    check_result: CheckResultRecord | CheckResultValue | dict[str, Any],
 ) -> bool:
     record_id = (
         check_result.record_id
-        if isinstance(check_result, CheckResultValue)
+        if isinstance(check_result, (CheckResultRecord, CheckResultValue))
         else check_result.get("record_id")
     )
     if not isinstance(record_id, str) or not record_id:
         return False
     task_region_id = (
         check_result.task_region_id
-        if isinstance(check_result, CheckResultValue)
+        if isinstance(check_result, (CheckResultRecord, CheckResultValue))
         else check_result.get("task_region_id")
     )
     candidate_id = (
-        (check_result.candidate_record_ids[0] if check_result.candidate_record_ids else None)
-        if isinstance(check_result, CheckResultValue)
+        (
+            check_result.candidate_id
+            if isinstance(check_result, CheckResultRecord)
+            else check_result.candidate_record_ids[0]
+            if check_result.candidate_record_ids
+            else None
+        )
+        if isinstance(check_result, (CheckResultRecord, CheckResultValue))
         else check_result.get("candidate_id")
     )
     if (

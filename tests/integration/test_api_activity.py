@@ -508,6 +508,16 @@ async def test_activity_includes_graph_rejected_command_verifier_and_blocker_fac
             ),
             _graph_event(
                 run_id,
+                "event-verifier-node-deferred",
+                "node_created",
+                {
+                    "node_id": "verifier-2",
+                    "kind": "verifier",
+                    "state": "blocked",
+                },
+            ),
+            _graph_event(
+                run_id,
                 "event-node-deferred",
                 "node_deferred",
                 {"node_id": "verifier-2", "reason": "missing_required_input:candidate"},

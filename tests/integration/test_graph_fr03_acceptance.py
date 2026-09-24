@@ -118,6 +118,7 @@ async def test_fr03_less_used_contracts_govern_validation_runtime_and_readbacks(
         "status": "ready",
         "source_record_ids": ["candidate-1"],
     }
+    await _rebuild_archival_views(session_factory, run_id)
 
     events = await _get_json(client, f"/api/runs/{run_id}/graph/events?payload_mode=full")
     topology = await _get_json(client, f"/api/runs/{run_id}/graph/topology")
@@ -156,8 +157,8 @@ async def test_fr03_less_used_contracts_govern_validation_runtime_and_readbacks(
     assert "join_evaluated" in [event["payload"].get("trigger") for event in join["events"]]
 
     assert review["kind"] == "review"
-    assert review["contract"]["node_type"] == "recovery"
-    assert review["contract"]["handler_type"] == "controller"
+    assert review["contract"]["node_type"] == "oversight"
+    assert review["contract"]["handler_type"] == "agent"
     assert review["contract"]["input_ports"]["failure_record"]["schemas"] == ["FailureRecord"]
     assert review["contract"]["output_ports"]["recovery_plan"]["schemas"] == ["RecoveryPlan"]
     assert review["resource_claims"] == [
@@ -174,6 +175,7 @@ async def test_fr03_less_used_contracts_govern_validation_runtime_and_readbacks(
     assert gap_planner["contract"]["allowed_tools"] == [
         "attach_check",
         "attach_verifier",
+        "construct_reliable_plan_region",
         "create_corrective_region",
         "request_gate",
         "submit_graph_patch",
@@ -393,6 +395,14 @@ async def _seed_fr03_base_events(
                 ),
             ],
         )
+        await session.commit()
+
+
+async def _rebuild_archival_views(
+    session_factory: async_sessionmaker[AsyncSession], run_id: str
+) -> None:
+    async with session_factory() as session:
+        await GraphEventStore(session).rebuild_archival_views(run_id)
         await session.commit()
 
 

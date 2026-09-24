@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 from types import SimpleNamespace
@@ -22,6 +24,7 @@ from orchestrator.graph import (
     Actor,
     ActorKind,
     boundary_manifest_hash,
+    check_results_view,
     EventEnvelope,
     FakeClock,
     GraphProjection,
@@ -3417,13 +3420,41 @@ async def test_execute_check_command_runs_against_bound_file_state_snapshot(
             1,
         ),
         _event(
+            "output_record_accepted",
+            {
+                "record_id": "candidate-1",
+                "record_kind": "output",
+                "record_type": "candidate",
+                "producer_node_id": "worker-1",
+                "port": "candidate",
+                "schema": "ImplementationCandidate",
+                "candidate_id": "candidate-1",
+                "task_region_id": "task-1",
+                "file_state_record_ids": ["file-state-1"],
+                "value": {
+                    "summary": "candidate",
+                    "file_state_record_ids": ["file-state-1"],
+                },
+            },
+            2,
+        ),
+        _event(
             "input_bound",
             {
                 "to_node_id": "check-1",
                 "to_port": "file_state",
                 "record_ids": ["file-state-1"],
             },
-            2,
+            3,
+        ),
+        _event(
+            "input_bound",
+            {
+                "to_node_id": "check-1",
+                "to_port": "candidate_under_test",
+                "record_ids": ["candidate-1"],
+            },
+            4,
         ),
     ]
     context = _context(
@@ -3456,16 +3487,125 @@ async def test_execute_check_command_runs_against_bound_file_state_snapshot(
 
 
 @pytest.mark.asyncio
+async def test_acceptance_contributing_check_rejects_live_worktree_without_candidate_snapshot(
+    tmp_path: Path,
+) -> None:
+    live_file = tmp_path / "candidate.txt"
+    live_file.write_text("live-only", encoding="utf-8")
+    events = [
+        _event(
+            "node_created",
+            {
+                "node_id": "worker-a",
+                "kind": "worker",
+                "state": "completed",
+                "task_region_id": "region-a",
+            },
+            1,
+        ),
+        _event(
+            "node_created",
+            {
+                "node_id": "check-a",
+                "kind": "check",
+                "state": "planned",
+                "task_region_id": "region-a",
+            },
+            2,
+        ),
+        _event(
+            "output_record_accepted",
+            {
+                "record_id": "candidate-a",
+                "record_kind": "output",
+                "record_type": "candidate",
+                "producer_node_id": "worker-a",
+                "port": "candidate",
+                "schema": "ImplementationCandidate",
+                "candidate_id": "candidate-a",
+                "task_region_id": "region-a",
+                "value": {"summary": "accepted candidate"},
+            },
+            3,
+        ),
+        _event(
+            "input_bound",
+            {
+                "to_node_id": "check-a",
+                "to_port": "candidate_under_test",
+                "record_ids": ["candidate-a"],
+            },
+            4,
+        ),
+    ]
+    projection = _project(events)
+    context = _context(
+        node_id="check-a",
+        node_kind="check",
+        worktree_path=str(tmp_path),
+        graph_events=events,
+        graph_projection=projection,
+        node_payload={
+            "task_region_id": "region-a",
+            "command_definition": {
+                "id": "live-only-check",
+                "argv": ["sh", "-c", 'test "$(cat candidate.txt)" = live-only'],
+                "timeout_seconds": 5,
+            },
+        },
+    )
+
+    # Before the boundary fix, this command passes against the live checkout
+    # and the resulting check receipt satisfies reducer acceptance.
+    with pytest.raises(ValueError, match="exact published file-state snapshot"):
+        await _execute_check_command(context, FilesystemArtifactStore(tmp_path / "artifacts"))
+
+    unbound_result = {
+        "record_id": "live-check-result",
+        "record_kind": "output",
+        "record_type": "check_result",
+        "producer_node_id": "check-a",
+        "port": "check_result",
+        "schema": "CheckResult",
+        "candidate_id": "candidate-a",
+        "candidate_record_ids": ["candidate-a"],
+        "status": "passed",
+        "value": {"status": "passed"},
+    }
+    accepted_projection = _project(
+        [
+            *events,
+            _event("output_record_accepted", unbound_result, 5),
+        ]
+    )
+    unbound_check = check_results_view(accepted_projection)["check-a"]
+    assert unbound_check.status == "passed"
+    assert unbound_check.candidate_record_ids == ["candidate-a"]
+
+
+@pytest.mark.asyncio
 async def test_execute_check_command_provisions_node_dependencies_for_snapshot(
     tmp_path: Path,
 ) -> None:
+    if shutil.which("npm") is None:
+        pytest.skip("npm is required for the real dependency-provisioning test")
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "init"], cwd=repo, capture_output=True, text=True, check=True)
     ui_dir = repo / "ui"
     ui_dir.mkdir()
-    (ui_dir / "package.json").write_text('{"scripts":{"test":"vitest"}}', encoding="utf-8")
-    subprocess.run(["git", "add", "ui/package.json"], cwd=repo, check=True)
+    package = {"name": "candidate-fixture", "version": "1.0.0", "scripts": {"test": "vitest"}}
+    lock = {
+        "name": "candidate-fixture",
+        "version": "1.0.0",
+        "lockfileVersion": 3,
+        "requires": True,
+        "packages": {"": {"name": "candidate-fixture", "version": "1.0.0"}},
+    }
+    (ui_dir / "package.json").write_text(json.dumps(package), encoding="utf-8")
+    (ui_dir / "package-lock.json").write_text(json.dumps(lock), encoding="utf-8")
+    candidate_lock_sha256 = hashlib.sha256((ui_dir / "package-lock.json").read_bytes()).hexdigest()
+    subprocess.run(["git", "add", "ui/package.json", "ui/package-lock.json"], cwd=repo, check=True)
     subprocess.run(
         [
             "git",
@@ -3483,6 +3623,14 @@ async def test_execute_check_command_provisions_node_dependencies_for_snapshot(
         check=True,
     )
     snap = snapshot(repo, "candidate snapshot")
+    # The candidate snapshot retains the old lockfile. The live source worktree
+    # now has a different lock and installed modules from that newer state.
+    source_lock = {
+        **lock,
+        "version": "9.0.0",
+        "packages": {"": {"name": "candidate-fixture", "version": "9.0.0"}},
+    }
+    (ui_dir / "package-lock.json").write_text(json.dumps(source_lock), encoding="utf-8")
     node_bin = ui_dir / "node_modules" / ".bin"
     node_bin.mkdir(parents=True)
     (node_bin / "vitest").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
@@ -3523,7 +3671,7 @@ async def test_execute_check_command_provisions_node_dependencies_for_snapshot(
             "candidate_id": "candidate-1",
             "command_definition": {
                 "id": "snapshot-node-check",
-                "cmd": "test -x ui/node_modules/.bin/vitest",
+                "cmd": "test ! -e ui/node_modules/.bin/vitest",
                 "timeout_seconds": 5,
             },
         },
@@ -3534,14 +3682,59 @@ async def test_execute_check_command_provisions_node_dependencies_for_snapshot(
     value = cast(dict[str, Any], record["value"])
     assert value["status"] == "passed"
     provisioning = value["environment_policy"]["dependency_provisioning"]
-    assert provisioning == [
-        {
-            "package_dir": "ui",
-            "strategy": "symlink_source_node_modules",
-            "status": "provisioned",
-            "detail": f"linked {ui_dir / 'node_modules'}",
-        }
-    ]
+    assert provisioning[0]["package_dir"] == "ui"
+    assert provisioning[0]["strategy"] == "npm_ci"
+    assert provisioning[0]["status"] == "provisioned"
+    assert f"lockfile_sha256={candidate_lock_sha256}" in provisioning[0]["detail"]
+
+
+@pytest.mark.asyncio
+async def test_snapshot_dependency_setup_failure_overrides_child_success(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init"], cwd=repo, capture_output=True, text=True, check=True)
+    (repo / "package.json").write_text('{"name":"no-lock-fixture"}', encoding="utf-8")
+    subprocess.run(["git", "add", "package.json"], cwd=repo, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "user.name=Test User",
+            "commit",
+            "-m",
+            "package",
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    snap = snapshot(repo, "candidate without lockfile")
+    node_bin = repo / "node_modules" / ".bin"
+    node_bin.mkdir(parents=True)
+    (node_bin / "vitest").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    (node_bin / "vitest").chmod(0o755)
+
+    result = await execute_check_workspace(
+        CheckWorkspaceExecutionRequest(
+            source_worktree_path=str(repo),
+            invocation=["/bin/sh", "-c", "exit 0"],
+            command_text="npm test",
+            shell=False,
+            timeout_seconds=5,
+            snapshot_id=snap.id,
+            snapshot_ref=snap.ref,
+        ),
+        FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+
+    assert result.status == "passed"
+    assert result.classification == "environment_error"
+    assert len(result.dependency_provisioning) == 1
+    assert result.dependency_provisioning[0].status == "failed"
+    assert result.dependency_provisioning[0].strategy == "lockfile_unavailable"
 
 
 @pytest.mark.asyncio
@@ -3645,7 +3838,8 @@ async def test_execute_check_command_classifies_missing_tool_as_environment_issu
     value = cast(dict[str, Any], record["value"])
     assert value["status"] == "failed"
     assert value["classification"] == "tool_unavailable"
-    assert value["exit_code"] == 127
+    assert value["exit_code"] is None
+    assert "check executable" in value["stderr_tail"]
 
 
 @pytest.mark.asyncio
@@ -3785,7 +3979,8 @@ async def test_dynamic_acceptance_runs_mechanically_despite_passed_verification(
     value = cast(dict[str, Any], record["value"])
     assert value["status"] == "failed"
     assert value["classification"] == "tool_unavailable"
-    assert value["exit_code"] == 127
+    assert value["exit_code"] is None
+    assert "check executable" in value["stderr_tail"]
     assert "citation_mode" not in value
     assert record["evaluated_record_ids"] == ["verification-1", "candidate-1"]
 

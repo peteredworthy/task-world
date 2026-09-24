@@ -341,12 +341,15 @@ async def test_record_authority_decision_updates_decision_readback(
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"graph-decisions-{uuid4().hex[:8]}"
     await _seed_decision_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        expected_position = await GraphEventStore(session).current_position(run_id)
 
     response = await client.post(
         f"/api/runs/{run_id}/graph/decisions",
         json={
             "decision_type": "authority",
             "node_id": "authority-1",
+            "expected_graph_position": expected_position,
             "decision": "granted",
             "decider": {"kind": "human", "id": "alice"},
             "scope": {"tools": ["graph_write"]},
@@ -393,18 +396,217 @@ async def test_record_authority_decision_updates_decision_readback(
     assert readback.json()["pending_gates"] == body["decision_view"]["pending_gates"]
 
 
+async def test_authority_deferral_is_resumable_and_rejects_stale_position(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"graph-decisions-{uuid4().hex[:8]}"
+    await _seed_decision_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        first_position = await GraphEventStore(session).current_position(run_id)
+
+    deferred = await client.post(
+        f"/api/runs/{run_id}/graph/decisions",
+        json={
+            "decision_type": "authority",
+            "node_id": "authority-1",
+            "expected_graph_position": first_position,
+            "decision": "deferred",
+            "decider": "operator label",
+        },
+    )
+    assert deferred.status_code == 200, deferred.text
+    assert [event["event_type"] for event in deferred.json()["events"]] == [
+        "authority_decision_recorded"
+    ]
+    assert deferred.json()["decision_view"]["pending_gates"][0]["node_id"] == "gate-1"
+
+    stale = await client.post(
+        f"/api/runs/{run_id}/graph/decisions",
+        json={
+            "decision_type": "authority",
+            "node_id": "authority-1",
+            "expected_graph_position": first_position,
+            "decision": "granted",
+            "decider": "operator label",
+        },
+    )
+    assert stale.status_code == 409
+
+    async with app.state.session_factory() as session:
+        current_position = await GraphEventStore(session).current_position(run_id)
+    resumed = await client.post(
+        f"/api/runs/{run_id}/graph/decisions",
+        json={
+            "decision_type": "authority",
+            "node_id": "authority-1",
+            "expected_graph_position": current_position,
+            "decision": "granted",
+            "decider": "operator label",
+        },
+    )
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["events"][0]["event_type"] == "authority_decision_recorded"
+    assert resumed.json()["events"][-1]["event_type"] == "node_state_changed"
+
+
+async def test_approval_deferral_keeps_lease_until_a_later_approval(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"graph-decisions-{uuid4().hex[:8]}"
+    await _seed_active_human_gate_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        expected_position = await GraphEventStore(session).current_position(run_id)
+
+    deferred = await client.post(
+        f"/api/runs/{run_id}/graph/decisions",
+        json={
+            "decision_type": "approval",
+            "node_id": "human-gate-1",
+            "expected_graph_position": expected_position,
+            "decision": "deferred",
+            "decider": "reviewer label",
+        },
+    )
+    assert deferred.status_code == 200, deferred.text
+    deferred_event_types = [event["event_type"] for event in deferred.json()["events"]]
+    assert deferred_event_types[0] == "approval_decision_recorded"
+    assert "output_record_accepted" not in deferred_event_types
+    assert "lease_released" not in deferred_event_types
+    graph = await client.get(f"/api/runs/{run_id}/graph")
+    assert graph.json()["node_states"]["human-gate-1"] == "running"
+    scheduler = await client.get(f"/api/runs/{run_id}/graph/scheduler")
+    assert [lease["lease_id"] for lease in scheduler.json()["leases"]["active"]] == [
+        "lease-human-gate-1"
+    ]
+
+    approved = await client.post(
+        f"/api/runs/{run_id}/graph/decisions",
+        json={
+            "decision_type": "approval",
+            "node_id": "human-gate-1",
+            "expected_graph_position": deferred.json()["graph_position"],
+            "decision": "approved",
+            "decider": "reviewer label",
+        },
+    )
+    assert approved.status_code == 200, approved.text
+    assert any(event["event_type"] == "lease_released" for event in approved.json()["events"])
+    scheduler = await client.get(f"/api/runs/{run_id}/graph/scheduler")
+    assert scheduler.json()["scheduler"]["ready"] == ["worker-successor"]
+    assert scheduler.json()["leases"]["active"] == []
+
+
+async def test_rejected_oversight_fails_node_and_releases_lease_without_output(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"graph-decisions-{uuid4().hex[:8]}"
+    session_factory = app.state.session_factory
+    await _save_run(session_factory, run_id, execution_mode="graph")
+    events = [
+        _event("run_lifecycle_changed", {"to_state": "active"}),
+        _event(
+            "node_created",
+            {"node_id": "oversight-running", "kind": "oversight", "state": "running"},
+        ),
+        _event(
+            "lease_granted",
+            {"lease_id": "lease-oversight", "node_id": "oversight-running", "generation": 1},
+        ),
+    ]
+    async with session_factory() as session:
+        await GraphEventStore(session).append_events(run_id, 0, events)
+        await session.commit()
+        expected_position = await GraphEventStore(session).current_position(run_id)
+
+    response = await client.post(
+        f"/api/runs/{run_id}/graph/decisions",
+        json={
+            "decision_type": "oversight",
+            "node_id": "oversight-running",
+            "expected_graph_position": expected_position,
+            "decision": "rejected",
+            "decider": "reviewer label",
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert [event["event_type"] for event in response.json()["events"]] == [
+        "oversight_decision_recorded",
+        "node_state_changed",
+        "lease_released",
+    ]
+    assert all(
+        event["event_type"] != "output_record_accepted" for event in response.json()["events"]
+    )
+    graph = await client.get(f"/api/runs/{run_id}/graph")
+    assert graph.json()["node_states"]["oversight-running"] == "failed"
+    scheduler = await client.get(f"/api/runs/{run_id}/graph/scheduler")
+    assert scheduler.json()["leases"]["active"] == []
+
+
+async def test_positive_oversight_verdict_completes_only_the_oversight_node(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"graph-decisions-{uuid4().hex[:8]}"
+    session_factory = app.state.session_factory
+    await _save_run(session_factory, run_id, execution_mode="graph")
+    events = [
+        _event("run_lifecycle_changed", {"to_state": "active"}),
+        _event("node_created", {"node_id": "worker-running", "kind": "worker", "state": "running"}),
+        _event(
+            "node_created",
+            {"node_id": "oversight-running", "kind": "oversight", "state": "running"},
+        ),
+        _event(
+            "lease_granted",
+            {"lease_id": "lease-oversight", "node_id": "oversight-running", "generation": 1},
+        ),
+    ]
+    async with session_factory() as session:
+        await GraphEventStore(session).append_events(run_id, 0, events)
+        await session.commit()
+        expected_position = await GraphEventStore(session).current_position(run_id)
+
+    response = await client.post(
+        f"/api/runs/{run_id}/graph/decisions",
+        json={
+            "decision_type": "oversight",
+            "node_id": "oversight-running",
+            "expected_graph_position": expected_position,
+            "decision": "accepted",
+            "decider": "reviewer label",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert [event["event_type"] for event in response.json()["events"]] == [
+        "oversight_decision_recorded",
+        "node_state_changed",
+        "lease_released",
+    ]
+    graph = await client.get(f"/api/runs/{run_id}/graph")
+    assert graph.json()["node_states"]["oversight-running"] == "completed"
+    assert graph.json()["node_states"]["worker-running"] == "running"
+
+
 async def test_record_authority_decision_binds_and_recomputes_active_scheduler(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"graph-decisions-{uuid4().hex[:8]}"
     await _seed_active_authority_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        expected_position = await GraphEventStore(session).current_position(run_id)
 
     response = await client.post(
         f"/api/runs/{run_id}/graph/decisions",
         json={
             "decision_type": "authority",
             "node_id": "authority-1",
+            "expected_graph_position": expected_position,
             "decision": "granted",
             "decider": {"kind": "human", "id": "alice"},
             "scope": {"tools": ["graph_write"]},
@@ -444,12 +646,15 @@ async def test_record_approval_decision_is_durable_and_releases_waiting_successo
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"graph-decisions-{uuid4().hex[:8]}"
     await _seed_active_human_gate_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        expected_position = await GraphEventStore(session).current_position(run_id)
 
     response = await client.post(
         f"/api/runs/{run_id}/graph/decisions",
         json={
             "decision_type": "approval",
             "node_id": "human-gate-1",
+            "expected_graph_position": expected_position,
             "decision": "approved",
             "decider": {"kind": "human", "id": "alice", "role": "operator"},
             "reason": "Reviewed output.",
@@ -493,6 +698,7 @@ async def test_record_approval_decision_is_durable_and_releases_waiting_successo
         json={
             "decision_type": "approval",
             "node_id": "worker-successor",
+            "expected_graph_position": body["graph_position"],
             "decision": "approved",
             "decider": {"kind": "human", "id": "alice", "role": "operator"},
         },
@@ -512,12 +718,15 @@ async def test_record_rejected_approval_is_durable_and_dead_inputs_successor(
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"graph-decisions-{uuid4().hex[:8]}"
     await _seed_active_human_gate_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        expected_position = await GraphEventStore(session).current_position(run_id)
 
     response = await client.post(
         f"/api/runs/{run_id}/graph/decisions",
         json={
             "decision_type": "approval",
             "node_id": "human-gate-1",
+            "expected_graph_position": expected_position,
             "decision": "rejected",
             "decider": {"kind": "human", "id": "alice", "role": "operator"},
             "reason": "Reviewed output is unsafe.",
@@ -581,12 +790,15 @@ async def test_record_decision_rejects_invalid_decision_at_api_boundary(
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"graph-decisions-{uuid4().hex[:8]}"
     await _seed_decision_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        expected_position = await GraphEventStore(session).current_position(run_id)
 
     response = await client.post(
         f"/api/runs/{run_id}/graph/decisions",
         json={
             "decision_type": "authority",
             "node_id": "authority-1",
+            "expected_graph_position": expected_position,
             "decision": "approved",
             "decider": {"kind": "human", "id": "alice"},
         },
@@ -594,6 +806,30 @@ async def test_record_decision_rejects_invalid_decision_at_api_boundary(
 
     assert response.status_code == 422
     assert "decision for authority must be one of" in response.text
+
+
+async def test_oversight_verdict_rejects_non_oversight_target(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"graph-decisions-{uuid4().hex[:8]}"
+    await _seed_decision_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        expected_position = await GraphEventStore(session).current_position(run_id)
+
+    response = await client.post(
+        f"/api/runs/{run_id}/graph/decisions",
+        json={
+            "decision_type": "oversight",
+            "node_id": "authority-1",
+            "expected_graph_position": expected_position,
+            "decision": "rejected",
+            "decider": "operator label",
+        },
+    )
+
+    assert response.status_code == 409
+    assert "oversight decisions require oversight target" in response.text
 
 
 async def test_record_decision_rejects_removed_decision_aliases_at_api_boundary(
@@ -604,12 +840,15 @@ async def test_record_decision_rejects_removed_decision_aliases_at_api_boundary(
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"graph-decisions-invalid-{uuid4().hex[:8]}"
     await _seed_decision_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        expected_position = await GraphEventStore(session).current_position(run_id)
 
     response = await client.post(
         f"/api/runs/{run_id}/graph/decisions",
         json={
             "decision_type": decision_type,
             "node_id": "authority-1",
+            "expected_graph_position": expected_position,
             "decision": decision,
             "decider": {"kind": "human", "id": "alice"},
         },

@@ -26,6 +26,10 @@ from orchestrator.runners.types import (
     ExecutionResult,
     GradeCallback,
     LogLineCallback,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
+    RunnerRuntimeObservationCapability,
     SubmitCallback,
 )
 from orchestrator.state.factory import create_run_from_routine
@@ -75,9 +79,54 @@ class AgentFactory:
 
 
 class PlannerFinalGateAgent:
+    def __init__(self) -> None:
+        self._active_execution_id: str | None = None
+        self._close_request_id: str | None = None
+
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CODEX_SERVER, name="planner")
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CODEX_SERVER,
+            name="planner",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning", reason="scripted FR14 runner is executor-owned"
+            ),
+        )
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        if request.execution_id != self._active_execution_id:
+            raise ValueError("close request does not match the scripted FR14 execution")
+        self._close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"fr14-scripted:{request.execution_id}",
+            disposition="stop_sent",
+        )
+
+    def _begin_execution(self, context: ExecutionContext) -> None:
+        self._active_execution_id = context.execution_id
+        self._close_request_id = None
+
+    def _successful_result(self) -> ExecutionResult:
+        if self._close_request_id is None:
+            return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause="terminal_answer_completed",
+            completion_close_request_id=self._close_request_id,
+        )
 
     async def execute(
         self,
@@ -89,6 +138,7 @@ class PlannerFinalGateAgent:
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._begin_execution(context)
         assert context.graph_patch_callback is not None
         feedback = await context.graph_patch_callback(
             {
@@ -118,12 +168,26 @@ class PlannerFinalGateAgent:
                             "schema": "CheckResult",
                         },
                     },
+                    {
+                        "op": "create_edge",
+                        "edge_id": "edge-fr14-verifier-final-gate",
+                        "from_node_id": "verifier-s-01-t-01",
+                        "from_port": "verification_report",
+                        "to_node_id": "final-gate-s-01-t-01",
+                        "to_port": "verification_report_verifier",
+                        "required": True,
+                        "accepted_record_selector": {
+                            "record_type": "verification_report",
+                            "schema": "VerificationReport",
+                            "outcome": "passed",
+                        },
+                    },
                 ],
             }
         )
         assert "accepted" in feedback
         await on_submit()
-        return ExecutionResult(success=True)
+        return self._successful_result()
 
     async def cancel(self) -> None:
         return None
@@ -132,7 +196,13 @@ class PlannerFinalGateAgent:
 class WorkerAgent(PlannerFinalGateAgent):
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CODEX_SERVER, name="worker")
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CODEX_SERVER,
+            name="worker",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning", reason="scripted FR14 worker is executor-owned"
+            ),
+        )
 
     async def execute(
         self,
@@ -144,17 +214,24 @@ class WorkerAgent(PlannerFinalGateAgent):
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._begin_execution(context)
         artifact = Path(context.working_dir, "docs/fr14-final-gate.txt")
         artifact.parent.mkdir(parents=True, exist_ok=True)
         artifact.write_text("final gate acceptance\n")
         await on_submit()
-        return ExecutionResult(success=True)
+        return self._successful_result()
 
 
 class VerifierAgent(PlannerFinalGateAgent):
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CODEX_SERVER, name="verifier")
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CODEX_SERVER,
+            name="verifier",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning", reason="scripted FR14 verifier is executor-owned"
+            ),
+        )
 
     async def execute(
         self,
@@ -166,10 +243,11 @@ class VerifierAgent(PlannerFinalGateAgent):
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self._begin_execution(context)
         assert on_grade is not None
         await on_grade("req-1", "A", "final gate evidence is complete")
         await on_submit()
-        return ExecutionResult(success=True)
+        return self._successful_result()
 
 
 def _routine() -> RoutineConfig:
@@ -427,7 +505,13 @@ async def test_final_gate_completion_decision_and_region_readbacks(
     final_edge = next(
         edge for edge in topology["edges"] if edge["edge_id"] == "edge-fr14-check-final-gate"
     )
-    assert gate["input_ports"] == {"check_result": final_edge["binding"]["record_ids"]}
+    verifier_edge = next(
+        edge for edge in topology["edges"] if edge["edge_id"] == "edge-fr14-verifier-final-gate"
+    )
+    assert gate["input_ports"] == {
+        "check_result": final_edge["binding"]["record_ids"],
+        "verification_report_verifier": verifier_edge["binding"]["record_ids"],
+    }
     assert len(gate["output_records"]) == 1
     gate_record = gate["output_records"][0]
     assert gate_record["record_id"] == decision["record_id"]

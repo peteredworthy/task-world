@@ -187,6 +187,7 @@ class ReviewReadinessResponse(ApiModel):
 class DecisionViewResponse(ApiModel):
     run_id: str
     event_count: int
+    graph_position: int
     pending_gates: Annotated[
         list[PendingGateDecisionResponse],
         PydanticCollectionContract("list", 100, "node_id"),
@@ -206,6 +207,7 @@ class RecordGraphDecisionRequest(RecordDecisionCommand):
     """HTTP ingress reuses the strict domain decision command schema."""
 
     node_id: DecisionNodeIdentifier
+    expected_graph_position: int = Field(ge=0)
     decision: DecisionValue
     decider: Actor | NonEmptyString
     record_id: DecisionNodeIdentifier | None = None

@@ -108,6 +108,7 @@ from orchestrator.git.utils import (
     commit_uncommitted_changes,
     commit_uncommitted_changes_or_raise,
     get_head_commit,
+    get_head_tree,
     reset_worktree_changes,
     reset_worktree_to_ref,
 )
@@ -203,6 +204,7 @@ __all__ = [
     "get_conflict_files",
     "get_modified_files",
     "get_head_commit",
+    "get_head_tree",
     "get_repo",
     "get_task_diff",
     "get_agent_cache_write_paths",

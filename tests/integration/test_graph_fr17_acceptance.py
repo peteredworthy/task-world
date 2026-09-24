@@ -42,6 +42,7 @@ async def test_fr17_less_used_readbacks_survive_projection_rebuild(
     await seed_less_used_readback_graph(session_factory, run_id)
     async with session_factory() as session:
         stored_events = await GraphEventStore(session).read_run(run_id)
+        expected_position = await GraphEventStore(session).current_position(run_id)
     assert [
         (event.position, event.payload["bound_at_position"])
         for event in stored_events
@@ -53,6 +54,7 @@ async def test_fr17_less_used_readbacks_survive_projection_rebuild(
         json={
             "decision_type": "approval",
             "node_id": "gate-decision",
+            "expected_graph_position": expected_position,
             "decision": "approved",
             "decider": {"kind": "human", "id": "fr17-reviewer"},
             "reason": "FR-17 API write/readback proof.",
@@ -67,11 +69,21 @@ async def test_fr17_less_used_readbacks_survive_projection_rebuild(
         "node_state_changed",
     ]
     assert "node_deferred" in decision_event_types
+    stale_topology = await client.get(f"/api/runs/{run_id}/graph/topology")
+    assert stale_topology.status_code == 503
+    stale_payload = stale_topology.json()
+    assert stale_payload["detail"]["code"] == "read_model_unavailable"
+    assert stale_payload["detail"]["read_model"] == "graph_topology_view"
+    await _rebuild_archival_views(session_factory, run_id)
 
     before = await _read_fr17_surfaces(client, run_id)
     await _assert_fr17_surfaces(run_id, before)
 
     await _delete_read_models(session_factory, run_id)
+    async with session_factory() as session:
+        await GraphEventStore(session).rebuild_read_models(run_id)
+        await GraphEventStore(session).rebuild_archival_views(run_id)
+        await session.commit()
     after = await _read_fr17_surfaces(client, run_id)
     await _assert_fr17_surfaces(run_id, after)
 
@@ -159,7 +171,8 @@ async def _assert_fr17_surfaces(run_id: str, surfaces: dict[str, Any]) -> None:
     assert "node_state_changed" in [event["event_type"] for event in recovery_node["events"]]
 
     assert review_node["kind"] == "review"
-    assert review_node["contract"]["node_type"] == "recovery"
+    assert review_node["contract"]["node_type"] == "oversight"
+    assert review_node["contract"]["handler_type"] == "agent"
     assert "recovery_plan" in review_node["contract"]["output_ports"]
     assert review_node["allowed_actions"] == ["record_decision"]
     assert decisions["pending_gates"] == [
@@ -216,6 +229,14 @@ async def _delete_read_models(
                     GraphNodeDetailSummaryModel.run_id == run_id
                 )
             )
+
+
+async def _rebuild_archival_views(
+    session_factory: async_sessionmaker[AsyncSession], run_id: str
+) -> None:
+    async with session_factory() as session:
+        await GraphEventStore(session).rebuild_archival_views(run_id)
+        await session.commit()
 
 
 async def _count_model(session: AsyncSession, model: Any, run_id: str) -> int:

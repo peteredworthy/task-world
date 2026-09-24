@@ -107,6 +107,10 @@ async def test_fr07_macro_tools_route_expand_validate_and_read_back_patch_attemp
                             "kind": "worker",
                             "role": "builder",
                             "state": "planned",
+                            "objective": "Replace the superseded worker",
+                            "access_mode": "write",
+                            "effect_contract": "effectful_write",
+                            "acceptance": ["Replacement worker produces its candidate"],
                         },
                     }
                 ],
@@ -143,6 +147,10 @@ async def test_fr07_macro_tools_route_expand_validate_and_read_back_patch_attemp
             _noop_submit,
             on_submit_graph_patch=_unexpected_patch_callback,
         )
+
+    async with session_factory() as session:
+        await GraphEventStore(session).rebuild_archival_views(run_id)
+        await session.commit()
 
     events = await _get_json(client, f"/api/runs/{run_id}/graph/events?payload_mode=full")
     patches = await _get_json(client, f"/api/runs/{run_id}/graph/patches")

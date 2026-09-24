@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import subprocess
 from pathlib import Path
@@ -18,9 +19,11 @@ from orchestrator.graph import (
     FakeClock,
     PatchCommandContext,
     SequentialIdGenerator,
+    boundary_manifest_hash,
     compile_routine,
     node_payload_view,
 )
+from orchestrator.git import prepare_snapshot, publish_snapshot
 from orchestrator.graph_runtime import (
     GraphController,
     GraphDispatchContext,
@@ -203,7 +206,63 @@ async def _capture_fixture(
         ),
     )
     run_id = "rejection-evidence-run"
+    executor = GraphDispatchExecutor(
+        sessions,
+        controller,
+        _UnusedAgentFactory(),
+        worktree_path=source,
+        artifact_store=artifact_store,
+    )
     position = await _seed(sessions, controller, run_id)
+    scheduled = await controller.handle_command(
+        run_id,
+        position,
+        "schedule_tick",
+        {"max_grants": 1, "lease_seconds": 60},
+    )
+    lease = next(event for event in scheduled.events if event.event_type == "lease_granted")
+    acknowledged = await controller.handle_command(
+        run_id,
+        scheduled.projection_position,
+        "acknowledge_start",
+        {
+            "node_id": lease.payload["node_id"],
+            "lease_id": lease.payload["lease_id"],
+            "lease_generation": lease.payload["generation"],
+            "execution_id": lease.payload["execution_id"],
+        },
+    )
+    position = acknowledged.projection_position
+    baseline = await asyncio.to_thread(
+        prepare_snapshot,
+        source,
+        "rejection evidence baseline",
+        snapshot_id=f"baseline-{lease.payload['execution_id']}",
+    )
+    recorded = await executor._handle_command_retry_stale(
+        run_id,
+        position,
+        "record_runner_baseline",
+        {
+            "execution_id": lease.payload["execution_id"],
+            "node_id": lease.payload["node_id"],
+            "lease_id": lease.payload["lease_id"],
+            "lease_generation": lease.payload["generation"],
+            "lease_base_snapshot_id": lease.payload["base_snapshot_id"],
+            "baseline_snapshot_id": baseline.id,
+            "baseline_snapshot_ref": baseline.ref,
+            "baseline_commit_sha": baseline.commit_sha,
+            "baseline_tree_sha": baseline.tree_sha,
+            "entries": [],
+            "boundary_hash": boundary_manifest_hash(
+                baseline.tree_sha, [], [], lease.payload.get("cache_authority_hash")
+            ),
+            "cache_authority_hash": lease.payload.get("cache_authority_hash"),
+        },
+    )
+    assert any(event.event_type == "runner_baseline_recorded" for event in recorded.events)
+    await asyncio.to_thread(publish_snapshot, source, baseline)
+    position = recorded.projection_position
     if pad_to_position is not None:
         position = await _pad_graph_prefix(
             sessions,
@@ -218,13 +277,6 @@ async def _capture_fixture(
         prefix = await GraphEventStore(session).read_run(run_id)
     planner_payload = node_payload_view(projection, "planner-plan")
     assert planner_payload is not None
-    executor = GraphDispatchExecutor(
-        sessions,
-        controller,
-        _UnusedAgentFactory(),
-        worktree_path=source,
-        artifact_store=artifact_store,
-    )
     response = await executor._submit_graph_patch_callback(
         GraphDispatchContext(
             run_id=run_id,
@@ -234,11 +286,11 @@ async def _capture_fixture(
             node_payload=planner_payload,
             requirements=[],
             worktree_path=str(source),
-            lease_id="lease-rejection",
-            lease_generation=1,
-            execution_id="execution-rejection",
-            base_snapshot_id="routine-snapshot",
-            dispatch_event_id="dispatch-rejection",
+            lease_id=str(lease.payload["lease_id"]),
+            lease_generation=int(lease.payload["generation"]),
+            execution_id=str(lease.payload["execution_id"]),
+            base_snapshot_id=str(lease.payload["base_snapshot_id"]),
+            dispatch_event_id=lease.event_id,
             graph_projection=projection,
             graph_events=prefix,
             graph_position=position,

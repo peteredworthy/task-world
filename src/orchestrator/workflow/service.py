@@ -1,6 +1,7 @@
 """Async workflow service wiring WorkflowEngine to persistent storage."""
 
 import asyncio
+import json
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -182,12 +183,13 @@ from orchestrator.workflow.delegation import (
 from orchestrator.workflow.legacy_run_facts import durable_parent_oversight_patch
 from orchestrator.workflow.graph_driver import GRAPH_OPERATOR_REOPEN_PAUSE_REASON
 from orchestrator.graph import run_state as query_run_state
-from orchestrator.graph_runtime import GraphEventStore
+from orchestrator.graph_runtime import GraphEventStore, graph_aggregate_id
 from orchestrator.git import (
     WorktreeCommitError,
     WorktreeResetError,
     commit_uncommitted_changes_or_raise,
     get_head_commit,
+    get_head_tree,
     reset_worktree_changes,
     reset_worktree_to_ref,
     resolve_branch_sha,
@@ -845,6 +847,7 @@ class WorkflowService:
             return run
         if run.status != RunStatus.ACTIVE:
             raise InvalidTransitionError(run.status.value, RunStatus.COMPLETED.value)
+        accepted_tree_sha = await self._latest_accepted_graph_tree(run_id)
         # The finalization outcome is its own durable receipt.  A process can
         # crash after that receipt commits but before the ACTIVE -> COMPLETED
         # transition below.  Do not re-run the Git operation on retry: use the
@@ -863,13 +866,41 @@ class WorkflowService:
                     message=f"Finalize graph run {run_id}",
                     commit_type="graph_run_finalization",
                     reason="graph_run_completion",
+                    expected_tree_sha=accepted_tree_sha,
                 )
             except WorktreeCommitError as exc:
                 # Keep the durable failure event as the recovery authority and
                 # surface a domain error the driver can turn into a resumable
                 # paused run.
                 raise RunFinalizationError(run_id, str(exc)) from exc
+        if accepted_tree_sha is not None and run.worktree_path is not None:
+            committed_tree_sha = await asyncio.to_thread(get_head_tree, Path(run.worktree_path))
+            if committed_tree_sha != accepted_tree_sha:
+                raise RunFinalizationError(
+                    run_id, "finalized branch tree differs from the accepted graph content"
+                )
         return await self.apply_complete_run(run_id)
+
+    async def _latest_accepted_graph_tree(self, run_id: str) -> str | None:
+        """Read the final accepted execution tree from the durable graph stream."""
+        result = await self._session.execute(
+            select(EventV2Model.payload)
+            .where(
+                EventV2Model.aggregate_id == graph_aggregate_id(run_id),
+                EventV2Model.event_type == "runner_execution_finalized",
+            )
+            .order_by(EventV2Model.version.desc())
+            .limit(1)
+        )
+        payload = result.scalar_one_or_none()
+        if payload is None:
+            return None
+        envelope = cast(dict[str, object], json.loads(payload))
+        event_payload = envelope.get("payload")
+        if not isinstance(event_payload, dict):
+            return None
+        tree_sha = cast(dict[str, object], event_payload).get("final_tree_sha")
+        return tree_sha if isinstance(tree_sha, str) else None
 
     async def _has_completed_worktree_commit(self, run_id: str, *, commit_type: str) -> bool:
         """Return whether a durable successful worktree-commit receipt exists.
@@ -1516,6 +1547,7 @@ class WorkflowService:
         message: str,
         commit_type: str,
         reason: str,
+        expected_tree_sha: str | None = None,
         _worktree_lock_held: bool = False,
     ) -> str | None:
         if not _worktree_lock_held:
@@ -1529,6 +1561,7 @@ class WorkflowService:
                     message=message,
                     commit_type=commit_type,
                     reason=reason,
+                    expected_tree_sha=expected_tree_sha,
                     _worktree_lock_held=True,
                 )
 
@@ -1570,6 +1603,7 @@ class WorkflowService:
                     head_before=None,
                     head_after=None,
                     commit_sha=None,
+                    accepted_tree_sha=expected_tree_sha,
                 ),
                 self._store_v2,
                 self._session,
@@ -1580,6 +1614,13 @@ class WorkflowService:
 
         try:
             result = await asyncio.to_thread(commit_uncommitted_changes_or_raise, path, message)
+            if expected_tree_sha is not None:
+                committed_tree_sha = await asyncio.to_thread(get_head_tree, path)
+                if committed_tree_sha != expected_tree_sha:
+                    raise WorktreeCommitError(
+                        worktree_path,
+                        "finalization commit tree differs from accepted graph content",
+                    )
         except WorktreeCommitError as exc:
             failed_events = await handle_fail_run_worktree_commit(
                 FailRunWorktreeCommitCommand(
@@ -1613,6 +1654,7 @@ class WorkflowService:
                 head_before=result.head_before,
                 head_after=result.head_after,
                 commit_sha=result.commit_sha,
+                accepted_tree_sha=expected_tree_sha,
             ),
             self._store_v2,
             self._session,

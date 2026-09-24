@@ -13,12 +13,14 @@ from orchestrator.cli.main import cli
 def test_graph_approval_payload_is_typed() -> None:
     assert _graph_approval_payload(
         node_id="gate-1",
+        expected_graph_position=4,
         approved=False,
         decider_id="alice",
         reason="Needs correction.",
     ) == {
         "decision_type": "approval",
         "node_id": "gate-1",
+        "expected_graph_position": 4,
         "decision": "rejected",
         "decider": {"kind": "human", "id": "alice", "role": "operator"},
         "reason": "Needs correction.",
@@ -41,6 +43,7 @@ def _approval_app(execution_mode: str) -> tuple[FastAPI, list[dict[str, Any]], l
         return {
             "run_id": run_id,
             "event_count": 1,
+            "graph_position": 4,
             "pending_gates": [
                 {
                     "node_id": "gate-1",
@@ -102,6 +105,7 @@ def test_graph_run_discovers_and_rejects_pending_human_gate() -> None:
         {
             "decision_type": "approval",
             "node_id": "gate-1",
+            "expected_graph_position": 4,
             "decision": "rejected",
             "decider": {"kind": "human", "id": "alice", "role": "operator"},
             "reason": "Needs correction.",

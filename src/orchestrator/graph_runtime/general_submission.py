@@ -17,6 +17,7 @@ from orchestrator.config import FailureDiagnostic
 from orchestrator.graph import (
     BoundaryValidationError,
     GraphProjection,
+    is_decision_family_name,
     MAX_CALLBACK_BYTES,
     boundary_manifest_hash,
     callback_payload_identity,
@@ -207,14 +208,7 @@ def _is_decision(context: GeneralSubmissionContext) -> bool:
     from orchestrator.graph import resolve_decision_applicability
 
     applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
-    return applicability is not None and applicability.family in {
-        "discovery_brief",
-        "implementation_plan",
-        "batch_decision",
-        "correction_decision",
-        "verification_decision",
-        "work_result",
-    }
+    return applicability is not None and is_decision_family_name(applicability.family)
 
 
 class GeneralSubmissionOrchestrator:
@@ -865,6 +859,7 @@ class ExecutionSubmissionCoordinator:
                             canonical_callback_payload_bytes(submission.arguments)
                         ).hexdigest(),
                         diagnostic,
+                        rejection_evidence=evidence,
                     )
                 except DecisionAnswerBudgetExhaustedError as exhausted:
                     diagnostic = classify_failure(exhausted)

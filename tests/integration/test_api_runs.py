@@ -141,6 +141,76 @@ async def test_create_run(client: AsyncClient, repo_name: str) -> None:
     assert len(data["steps"][0]["tasks"]) == 1
 
 
+async def test_create_graph_run_normalizes_mode_and_reads_it_back(
+    client: AsyncClient, repo_name: str
+) -> None:
+    response = await client.post(
+        "/api/runs",
+        json={
+            "execution_mode": "GRAPH",
+            "routine_id": "simple-routine",
+            "repo_name": repo_name,
+            "branch": "main",
+        },
+    )
+    assert response.status_code == 201, response.text
+    run_id = response.json()["id"]
+    assert response.json()["execution_mode"] == "graph"
+
+    readback = await client.get(f"/api/runs/{run_id}")
+    assert readback.status_code == 200
+    assert readback.json()["execution_mode"] == "graph"
+
+
+async def test_graph_execution_budget_is_validated_and_persisted(
+    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
+    repo_name: str,
+) -> None:
+    client, _, _, _, app = _shared_app_fixture
+    response = await client.post(
+        "/api/runs",
+        json={
+            "execution_mode": "graph",
+            "routine_id": "simple-routine",
+            "repo_name": repo_name,
+            "branch": "main",
+            "config": {
+                "graph_execution_budget": {
+                    "max_runner_starts": 3,
+                }
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    run_id = response.json()["id"]
+    async with app.state.session_factory() as session:
+        run = await RunRepository(session).get(run_id)
+    assert run.execution_mode == "graph"
+    assert run.config["graph_execution_budget"] == {"max_runner_starts": 3}
+
+
+async def test_graph_execution_budget_rejects_legacy_mode(
+    client: AsyncClient,
+    repo_name: str,
+) -> None:
+    response = await client.post(
+        "/api/runs",
+        json={
+            "execution_mode": "legacy",
+            "routine_id": "simple-routine",
+            "repo_name": repo_name,
+            "branch": "main",
+            "config": {
+                "graph_execution_budget": {
+                    "max_runner_starts": 3,
+                }
+            },
+        },
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "graph_execution_budget requires execution_mode='graph'"
+
+
 async def test_skip_step_writes_step_skipped_to_events_v2_and_activity(
     _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     repo_name: str,
@@ -349,6 +419,11 @@ async def test_start_retired_run_returns_clear_conflict(
         await save_run(repository.session, run)
         await session.commit()
 
+    historical = await client.get(f"/api/runs/{run_id}")
+    assert historical.status_code == 200
+    assert historical.json()["agent_runner_type"] == "retired"
+    assert historical.json()["execution_mode"] == "legacy"
+
     response = await client.post(f"/api/runs/{run_id}/start")
 
     assert response.status_code == 409
@@ -530,6 +605,7 @@ async def test_resume_retired_run_with_active_replacement_clears_sdk_config(
     data = (await client.get(f"/api/runs/{run_id}")).json()
     assert data["status"] == "active"
     assert data["agent_runner_type"] == "codex_server"
+    assert data["execution_mode"] == "legacy"
     assert data["agent_runner_config"] == {}
 
 
@@ -1115,6 +1191,33 @@ async def test_create_run_embedded_routine_invalid_schema(
         },
     )
     assert response.status_code == 422
+
+
+async def test_graph_create_rejects_unsupported_condition_before_persisting(
+    client: AsyncClient, repo_name: str
+) -> None:
+    response = await client.post(
+        "/api/runs",
+        json={
+            "execution_mode": "graph",
+            "repo_name": repo_name,
+            "branch": "main",
+            "routine_embedded": {
+                "id": "unsupported-condition",
+                "name": "Unsupported Condition",
+                "steps": [
+                    {
+                        "id": "conditional-step",
+                        "title": "Conditional",
+                        "condition": {"when": "some expression"},
+                        "tasks": [{"id": "task", "title": "Task"}],
+                    }
+                ],
+            },
+        },
+    )
+    assert response.status_code == 422
+    assert "steps[conditional-step].condition.when" in str(response.json()["detail"])
 
 
 async def test_create_run_embedded_routine_with_ref_rejected(

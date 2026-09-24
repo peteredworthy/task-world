@@ -85,7 +85,7 @@ from orchestrator.graph.event_registry import (
     validate_event_ownership,
 )
 from orchestrator.graph.event_emission import event_factory, serialize_event_payload
-from orchestrator.graph.compiler import compile_routine
+from orchestrator.graph.compiler import compile_routine, validate_graph_routine
 from orchestrator.graph.decisions import (
     BATCH_DECISION_SCHEMA_ID,
     BATCH_DECISION_SCHEMA_VERSION,
@@ -148,6 +148,7 @@ from orchestrator.graph.decisions import (
     compile_discovery_brief,
     compile_implementation_plan,
     decision_answer_schema,
+    is_decision_family_name,
     decision_recovery_uses_legacy_contract,
     decision_plan_declaration,
     decision_plan_schema,
@@ -197,6 +198,8 @@ from orchestrator.graph.contracts import (
     DEFAULT_NODE_CONTRACTS,
     merge_bound_record_ids,
     node_contract_summary,
+    validate_edge_payload,
+    validate_node_payload,
 )
 from orchestrator.graph.file_state import (
     FileStateClassification,
@@ -729,6 +732,8 @@ __all__ = [
     "RegionSnapshotProjection",
     "TaskRegionSnapshotAuthorityProjection",
     "DEFAULT_NODE_CONTRACTS",
+    "validate_edge_payload",
+    "validate_node_payload",
     "CleanupAppliedPayload",
     "CleanupRequestedPayload",
     "CompleteCommand",
@@ -931,6 +936,7 @@ __all__ = [
     "declared_tool_cache_roots",
     "completion_decision_passed",
     "compile_routine",
+    "validate_graph_routine",
     "default_file_state_policy",
     "empty_frozen_map",
     "event_factory",
@@ -1265,6 +1271,7 @@ __all__ = [
     "compile_verification_decision",
     "compile_work_result",
     "decision_answer_schema",
+    "is_decision_family_name",
     "decision_recovery_uses_legacy_contract",
     "discovery_brief_schema",
     "discovery_brief_schema_sha256",

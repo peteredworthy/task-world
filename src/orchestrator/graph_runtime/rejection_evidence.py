@@ -21,6 +21,7 @@ from orchestrator.graph import (
     BoundaryValidationError,
     Clock,
     DECISION_COMPILER_CONTRACT_VERSION,
+    DecisionFamilyName,
     DecisionSubmissionRequest,
     EventEnvelope,
     GraphProjection,
@@ -32,11 +33,15 @@ from orchestrator.graph import (
     compile_decision,
     compile_implementation_plan,
     decision_answer_schema,
+    is_decision_family_name,
     execution_attempts_view,
     resolve_decision_applicability,
     resolve_decision_context,
 )
-from orchestrator.graph_runtime.controller import GraphController
+from orchestrator.graph_runtime.controller import (
+    DEFAULT_GRAPH_JOURNAL_MAX_BYTES,
+    GraphController,
+)
 from orchestrator.graph_runtime.store import GraphEventStore
 from orchestrator.graph_runtime.submission_gate import (
     SubmissionGateCommandResult,
@@ -203,14 +208,7 @@ class DecisionAnswerReceiptArtifact(BaseModel):
     classification: DecisionAnswerReceiptClassification
     replayable: bool
     interaction_contract: Literal["decision-v1"]
-    answer_family: Literal[
-        "discovery_brief",
-        "implementation_plan",
-        "batch_decision",
-        "correction_decision",
-        "verification_decision",
-        "work_result",
-    ]
+    answer_family: DecisionFamilyName
     compiler_contract_version: int = Field(ge=1)
     run_id: str = Field(min_length=1)
     answer_schema_id: str = Field(min_length=1)
@@ -285,14 +283,7 @@ class DecisionAnswerReplayResult(BaseModel):
 def _decision_contract_identity(
     answer_family: str,
 ) -> tuple[str, int, str]:
-    if answer_family not in {
-        "discovery_brief",
-        "implementation_plan",
-        "batch_decision",
-        "correction_decision",
-        "verification_decision",
-        "work_result",
-    }:
+    if not is_decision_family_name(answer_family):
         raise BoundaryValidationError("unknown decision answer family")
     try:
         schema_id, schema_version, schema_sha256, _schema = decision_answer_schema(
@@ -361,14 +352,7 @@ async def capture_decision_answer_receipt(
     run_id: str,
     worktree_path: str | Path,
     status: Literal["accepted", "rejected"],
-    answer_family: Literal[
-        "discovery_brief",
-        "implementation_plan",
-        "batch_decision",
-        "correction_decision",
-        "verification_decision",
-        "work_result",
-    ],
+    answer_family: DecisionFamilyName,
     request: dict[str, Any] | None,
     response: dict[str, Any] | str | None,
     answer: dict[str, Any] | None,
@@ -817,6 +801,7 @@ async def replay_decision_answer_receipt(
         clock,
         id_gen,
         auto_dispatch=False,
+        journal_max_bytes=DEFAULT_GRAPH_JOURNAL_MAX_BYTES,
     )
     projection = await isolated_controller.read_projection(run_id)
     try:
@@ -1312,6 +1297,7 @@ async def replay_reliable_plan_rejection(
         clock,
         id_gen,
         auto_dispatch=False,
+        journal_max_bytes=DEFAULT_GRAPH_JOURNAL_MAX_BYTES,
     )
     result = await isolated_controller.handle_command(
         artifact.run_id,

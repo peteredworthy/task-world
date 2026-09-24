@@ -4,6 +4,7 @@ from orchestrator.config.enums import (
     AgentRunnerType,
     ChecklistStatus,
     Complexity,
+    ExecutionMode,
     GateType,
     MergeStrategy,
     ModelProfile,
@@ -16,6 +17,7 @@ from orchestrator.config.enums import (
     TaskStatus,
     is_selectable_agent_runner_type,
     normalize_persisted_agent_runner_type,
+    resolve_execution_mode,
 )
 from orchestrator.config.failures import (
     FailureCategory,
@@ -42,6 +44,8 @@ from orchestrator.config.models import (
     RoutineConfig,
     RoutineInputConfig,
     SemanticArtifactSchemaConfig,
+    SubmissionRejectionCategory,
+    SubmissionRejectionEvidence,
     RubricItemConfig,
     StepConfig,
     StepTransitions,
@@ -70,6 +74,7 @@ from orchestrator.config.routines import (
 __all__ = [
     "AgentInteractionContract",
     "AgentRunnerType",
+    "ExecutionMode",
     "FailureCategory",
     "FailureDiagnostic",
     "FailureNextAction",
@@ -97,6 +102,8 @@ __all__ = [
     "RoutineError",
     "RoutineInputConfig",
     "SemanticArtifactSchemaConfig",
+    "SubmissionRejectionCategory",
+    "SubmissionRejectionEvidence",
     "RoutineNotFoundError",
     "RoutineParseError",
     "RoutineSource",
@@ -123,5 +130,6 @@ __all__ = [
     "json_schema_declaration_error",
     "load_routine_from_path",
     "normalize_persisted_agent_runner_type",
+    "resolve_execution_mode",
     "resolve_plain_variables",
 ]

@@ -7485,6 +7485,93 @@ def test_schedule_tick_grants_leases() -> None:
     assert output[1].payload["node_id"] == "worker-1"
 
 
+def test_schedule_tick_uses_batch_identity_when_verification_ports_are_reordered() -> None:
+    events = [
+        _event("run_lifecycle_changed", {"to_state": "active"}, 0),
+        _event(
+            "node_created",
+            {
+                "node_id": "verify-alpha",
+                "kind": "verifier",
+                "role": "verifier",
+                "state": "completed",
+                "declared_batch_id": "alpha",
+            },
+            1,
+        ),
+        _event(
+            "node_created",
+            {
+                "node_id": "verify-beta",
+                "kind": "verifier",
+                "role": "verifier",
+                "state": "completed",
+                "declared_batch_id": "beta",
+            },
+            2,
+        ),
+        _event(
+            "node_created",
+            {
+                "node_id": "worker-next",
+                "kind": "worker",
+                "role": "builder",
+                "state": "planned",
+                "preconditions": ["declared batch alpha passed"],
+                "base_snapshot_selection": "run_baseline",
+            },
+            3,
+        ),
+        _event(
+            "edge_created",
+            {
+                "edge_id": "edge-beta-first",
+                "from_node_id": "verify-beta",
+                "from_port": "verification_report",
+                "to_node_id": "worker-next",
+                "to_port": "dependency_verification_1",
+                "required": False,
+            },
+            4,
+        ),
+        _event(
+            "edge_created",
+            {
+                "edge_id": "edge-alpha-second",
+                "from_node_id": "verify-alpha",
+                "from_port": "verification_report",
+                "to_node_id": "worker-next",
+                "to_port": "dependency_verification_2",
+                "required": False,
+            },
+            5,
+        ),
+        _event(
+            "input_bound",
+            {
+                "edge_id": "edge-alpha-second",
+                "to_node_id": "worker-next",
+                "to_port": "dependency_verification_2",
+                "record_ids": ["verification-alpha"],
+                "bound_at_position": 5,
+            },
+            6,
+        ),
+    ]
+
+    output = _apply(events, "schedule_tick", {"base_snapshot_id": "S0"})
+
+    assert not any(
+        event.event_type == "node_deferred"
+        and event.payload.get("reason") == "precondition_failed:declared batch alpha passed"
+        for event in output
+    )
+    assert any(
+        event.event_type == "lease_granted" and event.payload.get("node_id") == "worker-next"
+        for event in output
+    )
+
+
 def test_schedule_tick_increments_generation_for_same_node_successor() -> None:
     events = [
         _event("run_lifecycle_changed", {"to_state": "active"}, 0),
@@ -12025,6 +12112,63 @@ def test_record_decision_accepts_approval() -> None:
         },
     }
     assert output[2].payload["new_state"] == "completed"
+
+
+@pytest.mark.parametrize(
+    ("decision_type", "node_kind", "verdict", "expected_state", "has_output"),
+    [
+        ("approval", "human_gate", "approved", "completed", True),
+        ("approval", "human_gate", "rejected", "failed", False),
+        ("approval", "human_gate", "deferred", None, False),
+        ("authority", "authority_request", "granted", "completed", True),
+        ("authority", "authority_request", "denied", "completed", True),
+        ("authority", "authority_request", "deferred", None, False),
+        ("oversight", "oversight", "accepted", "completed", False),
+        ("oversight", "oversight", "rejected", "failed", False),
+        ("oversight", "oversight", "invalid_test_accepted", "completed", False),
+    ],
+)
+def test_record_decision_verdict_transition_matrix(
+    decision_type: str,
+    node_kind: str,
+    verdict: str,
+    expected_state: str | None,
+    has_output: bool,
+) -> None:
+    events = [
+        _event("run_lifecycle_changed", {"to_state": "active"}, 0),
+        _event(
+            "node_created",
+            {"node_id": "decision-1", "kind": node_kind, "state": "running"},
+            1,
+        ),
+        _event(
+            "lease_granted",
+            {"lease_id": "lease-decision-1", "node_id": "decision-1", "generation": 1},
+            2,
+        ),
+    ]
+
+    output = _apply(
+        events,
+        "record_decision",
+        {
+            "decision_type": decision_type,
+            "node_id": "decision-1",
+            "decision": verdict,
+            "scope": {"tools": ["graph_write"]} if decision_type == "authority" else None,
+            "decider": {"kind": "human", "id": "alice"},
+        },
+    )
+
+    event_types = [event.event_type for event in output]
+    assert event_types[0] == f"{decision_type}_decision_recorded"
+    assert ("output_record_accepted" in event_types) is has_output
+    transitions = [
+        event.payload["new_state"] for event in output if event.event_type == "node_state_changed"
+    ]
+    assert transitions == ([expected_state] if expected_state is not None else [])
+    assert ("lease_released" in event_types) is (expected_state is not None)
 
 
 def test_record_decision_accepts_authority_request_with_typed_record() -> None:

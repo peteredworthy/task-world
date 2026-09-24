@@ -104,6 +104,7 @@ async def test_fr02_canonical_taxonomy_nodes_are_created_and_readable(
         ),
     )
     assert [event.event_type for event in accepted.events].count("graph_patch_accepted") == 1
+    await _rebuild_archival_views(session_factory, run_id)
 
     events = await _get_json(client, f"/api/runs/{run_id}/graph/events?payload_mode=full")
     topology = await _get_json(client, f"/api/runs/{run_id}/graph/topology")
@@ -147,7 +148,7 @@ async def test_fr02_canonical_taxonomy_nodes_are_created_and_readable(
     assert topology_nodes["requirement-fr02"]["contract"]["node_type"] == "requirement"
     assert topology_nodes["artifact-index-fr02"]["contract"]["node_type"] == "artifact_index"
     assert topology_nodes["recovery-fr02"]["contract"]["node_type"] == "recovery"
-    assert topology_nodes["review-alias-fr02"]["contract"]["node_type"] == "recovery"
+    assert topology_nodes["review-alias-fr02"]["contract"]["node_type"] == "oversight"
 
     assert requirement["kind"] == "requirement"
     assert requirement["contract"]["node_type"] == "requirement"
@@ -156,7 +157,10 @@ async def test_fr02_canonical_taxonomy_nodes_are_created_and_readable(
     assert requirement["contract"]["input_ports"]["routine_snapshot"]["schemas"] == [
         "RoutineSnapshot"
     ]
-    assert requirement["contract"]["output_ports"]["requirement"]["schemas"] == ["Requirement"]
+    assert requirement["contract"]["output_ports"]["requirement"]["schemas"] == [
+        "Requirement",
+        "RequirementRecord",
+    ]
     assert requirement["contract"]["output_ports"]["requirement_record"]["record_types"] == [
         "requirement_record"
     ]
@@ -180,7 +184,9 @@ async def test_fr02_canonical_taxonomy_nodes_are_created_and_readable(
     assert recovery["contract"]["output_ports"]["graph_patch_proposal"]["schemas"] == ["GraphPatch"]
 
     assert review_alias["kind"] == "review"
-    assert review_alias["contract"] == recovery["contract"]
+    assert review_alias["contract"]["node_type"] == "oversight"
+    assert review_alias["contract"]["handler_type"] == "agent"
+    assert review_alias["contract"]["output_ports"]["recovery_plan"]["schemas"] == ["RecoveryPlan"]
     blocker_node_ids = {blocker.get("node_id") for blocker in final_blockers["blockers"]}
     assert {"requirement-fr02", "artifact-index-fr02", "recovery-fr02"} <= blocker_node_ids
 
@@ -244,6 +250,14 @@ async def _seed_base_graph(
     ]
     async with session_factory() as session:
         await GraphEventStore(session).append_events(run_id, 0, events)
+        await session.commit()
+
+
+async def _rebuild_archival_views(
+    session_factory: async_sessionmaker[AsyncSession], run_id: str
+) -> None:
+    async with session_factory() as session:
+        await GraphEventStore(session).rebuild_archival_views(run_id)
         await session.commit()
 
 

@@ -10,6 +10,7 @@ from orchestrator.graph import (
     Actor,
     ActorKind,
     EventEnvelope,
+    EVENT_PAYLOAD_SPECS,
     ProjectionCheckpointIntegrityError,
     ProjectionReplayConflictError,
     edges_view,
@@ -141,5 +142,99 @@ def test_strict_authoritative_replay_still_rejects_dangling_literal_edge_nodes(
                 },
                 position=1,
             ),
+            enforce_relationships=True,
+        )
+
+
+def test_strict_replay_rejects_state_change_for_unknown_node() -> None:
+    with pytest.raises(ProjectionReplayConflictError, match="state change node"):
+        reduce_event(
+            initial_projection(),
+            _event(
+                "node_state_changed",
+                {"node_id": "ghost", "new_state": "completed"},
+                position=0,
+            ),
+            enforce_relationships=True,
+        )
+
+
+def test_replay_rejects_invalid_node_state() -> None:
+    projection = reduce_event(
+        initial_projection(),
+        _event(
+            "node_created",
+            {"node_id": "worker-1", "kind": "worker", "state": "planned"},
+            position=0,
+        ),
+        enforce_relationships=True,
+    )
+    with pytest.raises(ValueError, match="new_state"):
+        reduce_event(
+            projection,
+            _event(
+                "node_state_changed",
+                {"node_id": "worker-1", "new_state": "teleported"},
+                position=1,
+            ),
+            enforce_relationships=True,
+        )
+
+
+def test_strict_replay_accepts_only_the_synthetic_lifecycle_completion_producer() -> None:
+    payload = {
+        "record_id": "completion-1",
+        "record_kind": "output",
+        "record_type": "completion_decision",
+        "producer_node_id": "run_lifecycle",
+        "port": "completion_decision",
+        "schema": "CompletionDecision",
+        "value": {"status": "passed", "blockers": []},
+        "provenance": {"source": "lifecycle_complete"},
+    }
+    reduce_event(
+        initial_projection(),
+        _event("output_record_accepted", payload, position=0),
+        enforce_relationships=True,
+    )
+
+    for change in (
+        {"producer_node_id": "unknown-node"},
+        {"provenance": {"source": "unknown"}},
+    ):
+        with pytest.raises(ProjectionReplayConflictError, match="accepted record producer node"):
+            reduce_event(
+                initial_projection(),
+                _event("output_record_accepted", {**payload, **change}, position=0),
+                enforce_relationships=True,
+            )
+
+
+def test_projection_retains_record_relationships_before_strict_validation() -> None:
+    projection = reduce_event(
+        initial_projection(),
+        _event(
+            "node_created",
+            {"node_id": "worker-1", "kind": "worker", "state": "planned"},
+            position=0,
+        ),
+        enforce_relationships=True,
+    )
+    payload = {
+        "record_id": "output-1",
+        "record_kind": "output",
+        "record_type": "semantic_artifact",
+        "producer_node_id": "worker-1",
+        "verification_report_record_ids": ["missing-report"],
+    }
+    retained = {
+        field: payload[field]
+        for field in EVENT_PAYLOAD_SPECS["output_record_accepted"].projection
+        if field in payload
+    }
+    with pytest.raises(ProjectionReplayConflictError, match="accepted record reference"):
+        reduce_event(
+            projection,
+            _event("output_record_accepted", retained, position=1),
             enforce_relationships=True,
         )

@@ -17,7 +17,14 @@ from orchestrator.db import RunRepository, create_engine, create_session_factory
 from orchestrator.graph import project_run_state, project_task_states
 from orchestrator.graph_runtime import GraphController, GraphDispatchContext, GraphDispatchExecutor
 from orchestrator.graph_runtime.store import GraphEventStore
-from orchestrator.runners import AgentRunner, OutputBatcher
+from orchestrator.runners import (
+    AgentRunner,
+    OutputBatcher,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
+    RunnerRuntimeObservationCapability,
+)
 from orchestrator.runners.types import (
     AgentMetadataCallback,
     AgentRunnerInfo,
@@ -70,10 +77,37 @@ class CompletingAgent:
     def __init__(self, *, grade: str | None = None, lines: list[str] | None = None) -> None:
         self._grade = grade
         self._lines = lines or ["graph default carrier output"]
+        self._close_request_id: str | None = None
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        self._close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"default-carrier:{request.execution_id}",
+            disposition="stop_sent",
+        )
 
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CLI_SUBPROCESS, name="complete")
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+            name="complete",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning", reason="scripted in-process runner"
+            ),
+        )
 
     async def execute(
         self,
@@ -90,7 +124,13 @@ class CompletingAgent:
         if self._grade is not None and on_grade is not None:
             await on_grade("req-1", self._grade, None)
         await on_submit()
-        return ExecutionResult(success=True)
+        if self._close_request_id is None:
+            return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause="terminal_answer_completed",
+            completion_close_request_id=self._close_request_id,
+        )
 
     async def cancel(self) -> None:
         return None
@@ -413,6 +453,7 @@ async def test_default_carrier_switch_round_trips(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.timeout(120)
 async def test_common_routine_shapes_seed_and_complete_as_graph(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
@@ -437,8 +478,6 @@ async def test_common_routine_shapes_seed_and_complete_as_graph(
             session_factory, repo=repo, dispatch_order=dispatch_order, ids=ids
         ).run(run_id)
         events = await _events(session_factory, run_id)
-        if routine.id == "auto-verify":
-            print([event.payload for event in events if event.event_type == "agent_died"])
 
         assert outcome.completed is True
         assert await _run_status(session_factory, run_id) == RunStatus.COMPLETED

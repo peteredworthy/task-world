@@ -39,6 +39,10 @@ def _empty_state_map() -> dict[str, str]:
     return {}
 
 
+def _empty_batch_port_map() -> dict[str, tuple[str, ...]]:
+    return {}
+
+
 def _empty_bool_map() -> dict[str, bool]:
     return {}
 
@@ -64,6 +68,9 @@ class NodeScheduleInfo:
     gate_decisions: dict[str, bool] = field(default_factory=_empty_bool_map)
     failed_candidate_id: str | None = None
     preconditions: list[str] = field(default_factory=_empty_preconditions)
+    batch_verification_ports_by_id: dict[str, tuple[str, ...]] = field(
+        default_factory=_empty_batch_port_map
+    )
     command_definition_present: bool = False
     recovery_blocker_record_id: str | None = None
 
@@ -295,7 +302,14 @@ def _precondition_satisfied(
     if precondition == "has_command_definition":
         return node.command_definition_present
     if precondition.startswith("declared batch ") and precondition.endswith(" passed"):
-        return f"dependency_verification_{index}" in node.satisfied_input_ports
+        batch_id = precondition.removeprefix("declared batch ").removesuffix(" passed")
+        if not batch_id:
+            return False
+        ports = node.batch_verification_ports_by_id.get(batch_id)
+        if ports is None:
+            # Older schedule snapshots did not retain the declared batch identity.
+            return f"dependency_verification_{index}" in node.satisfied_input_ports
+        return bool(ports) and all(port in node.satisfied_input_ports for port in ports)
     return False
 
 

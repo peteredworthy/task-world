@@ -615,6 +615,13 @@ DECISION_FAMILY_CATALOG: tuple[DecisionFamilyContract, ...] = (
 )
 
 
+def is_decision_family_name(value: object) -> bool:
+    """Return whether *value* names a family in the canonical catalog."""
+    return isinstance(value, str) and any(
+        contract.family == value for contract in DECISION_FAMILY_CATALOG
+    )
+
+
 def decision_answer_schema(
     family: DecisionFamilyName,
 ) -> tuple[str, int, str, dict[str, Any]]:
@@ -667,6 +674,7 @@ __all__ = [
     "correction_decision_schema",
     "correction_decision_schema_sha256",
     "decision_answer_schema",
+    "is_decision_family_name",
     "decision_plan_schema",
     "decision_plan_schema_sha256",
     "discovery_brief_schema",

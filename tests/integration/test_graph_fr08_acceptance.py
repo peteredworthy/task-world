@@ -1760,12 +1760,15 @@ async def test_fr08_authority_denial_and_rejection_readbacks(
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"graph-fr08-authority-{uuid4().hex[:8]}"
     await _seed_authority_denial_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        expected_position = await GraphEventStore(session).current_position(run_id)
 
     response = await client.post(
         f"/api/runs/{run_id}/graph/decisions",
         json={
             "decision_type": "authority",
             "node_id": "authority-1",
+            "expected_graph_position": expected_position,
             "decision": "denied",
             "decider": {"kind": "human", "id": "alice"},
             "reason": "Rejected for FR-08 denial proof.",
@@ -1844,6 +1847,7 @@ async def test_fr08_authority_denial_and_rejection_readbacks(
         json={
             "decision_type": "authority",
             "node_id": "worker-docs",
+            "expected_graph_position": response.json()["graph_position"],
             "decision": "granted",
             "decider": {"kind": "human", "id": "alice"},
         },
@@ -1856,6 +1860,7 @@ async def test_fr08_authority_denial_and_rejection_readbacks(
         json={
             "decision_type": "authority",
             "node_id": "authority-1",
+            "expected_graph_position": response.json()["graph_position"],
             "decision": "approved",
             "decider": {"kind": "human", "id": "alice"},
         },

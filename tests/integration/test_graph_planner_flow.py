@@ -445,6 +445,7 @@ def _region_ops(prefix: str, successor_id: str | None) -> list[dict[str, Any]]:
                 "candidate_id": candidate_id,
                 "objective": f"Implement the {prefix} planning horizon.",
                 "access_mode": "write",
+                "effect_contract": "effectful_write",
                 "acceptance": [f"The {prefix} horizon implementation is complete."],
             },
         },

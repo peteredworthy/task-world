@@ -16,6 +16,7 @@ from rich.table import Table
 def _graph_approval_payload(
     *,
     node_id: str,
+    expected_graph_position: int,
     approved: bool,
     decider_id: str,
     reason: str | None,
@@ -23,6 +24,7 @@ def _graph_approval_payload(
     payload: dict[str, Any] = {
         "decision_type": "approval",
         "node_id": node_id,
+        "expected_graph_position": expected_graph_position,
         "decision": "approved" if approved else "rejected",
         "decider": {"kind": "human", "id": decider_id, "role": "operator"},
     }
@@ -118,6 +120,7 @@ def approve_command(ctx: click.Context, run_id: str, url: str) -> None:
                 api_url,
                 json=_graph_approval_payload(
                     node_id=node_id,
+                    expected_graph_position=decision_view["graph_position"],
                     approved=approved,
                     decider_id=decider_id,
                     reason=reason or None,

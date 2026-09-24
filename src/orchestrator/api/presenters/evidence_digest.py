@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from orchestrator.api.presenters.runs import RunMetricSummary, compute_run_metrics
 from orchestrator.api.schemas.runs import (
     RepresentativeNodeEvidence,
     RunEvidenceDigestMetrics,
+    RunEvidenceDigestControlSignal,
     RunEvidenceDigestResponse,
     RunEvidenceDigestRunSummary,
     RunEvidenceDigestScheduler,
@@ -25,6 +26,7 @@ from orchestrator.graph import (
     project_node_states,
     project_scheduler_view,
 )
+from orchestrator.graph_runtime import RunEffortAccounting
 from orchestrator.state import Run
 
 
@@ -348,6 +350,12 @@ def build_run_evidence_digest_response(
     read_model_nodes: tuple[dict[str, str | None], ...] | None = None,
     read_model_scheduler: tuple[int, int, int, int, int, int] | None = None,
     read_model_blockers: tuple[str, ...] = (),
+    graph_position: int | None = None,
+    graph_state: str | None = None,
+    runner_capability_status: Literal["supported", "unsupported", "unavailable"] = "unavailable",
+    pending_control_signals: list[dict[str, Any]] | None = None,
+    pending_control_signals_truncated: bool = False,
+    effort_accounting: RunEffortAccounting | None = None,
 ) -> RunEvidenceDigestResponse:
     """Build a bounded evidence digest from the run and graph projections."""
     event_count = graph_event_count if graph_event_count is not None else _graph_event_count(events)
@@ -467,6 +475,16 @@ def build_run_evidence_digest_response(
         status=run.status.value,
         execution_mode=run.execution_mode,
         is_graph_backed=is_graph_backed,
+        graph_position=graph_position if graph_position is not None else event_count,
+        graph_state=graph_state,
+        agent_runner_type=(run.agent_runner_type.value if run.agent_runner_type else None),
+        runner_capability_status=runner_capability_status,
+        pending_control_signals=[
+            RunEvidenceDigestControlSignal.model_validate(fact)
+            for fact in pending_control_signals or []
+        ],
+        pending_control_signals_truncated=pending_control_signals_truncated,
+        effort_accounting=effort_accounting,
         graph_facts_status=(
             "partial"
             if is_graph_backed and read_model_nodes is not None

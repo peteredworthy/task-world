@@ -159,3 +159,29 @@ def test_ten_thousand_event_replay_median_is_strictly_subsecond(scenario: str) -
     if scenario != "edge-heavy":
         assert expected_records > 0
     assert median(samples) < 1.0, (scenario, samples)
+
+
+@pytest.mark.xdist_group(name="graph-projection-performance")
+def test_two_hundred_distinct_task_regions_replay_under_half_second() -> None:
+    events = tuple(
+        _performance_event(
+            index,
+            "node_created",
+            {
+                "node_id": f"regioned-node-{index:04d}",
+                "kind": "worker",
+                "state": "planned",
+                "task_region_id": f"region-{index:04d}",
+            },
+        )
+        for index in range(200)
+    )
+    warmup = _replay(events)
+    samples: list[float] = []
+    for _ in range(3):
+        started = perf_counter()
+        result = _replay(events)
+        samples.append(perf_counter() - started)
+        assert result == warmup
+    assert len(warmup.tasks) == 200
+    assert median(samples) < 0.5, samples

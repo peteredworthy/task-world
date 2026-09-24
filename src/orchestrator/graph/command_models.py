@@ -19,7 +19,7 @@ from pydantic import (
     model_validator,
 )
 
-from orchestrator.config import FailureDiagnostic
+from orchestrator.config import FailureDiagnostic, SubmissionRejectionEvidence
 from orchestrator.graph.command_types import Clock, EventFactory, IdGenerator
 from orchestrator.graph.macros import MacroInvocation
 from orchestrator.graph.models import (
@@ -319,6 +319,7 @@ class RecordDecisionAnswerRejectionCommand(StrictCommandPayload):
     answer_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     failure_diagnostic: FailureDiagnostic
     decision_answer_receipt_ref: StoredArtifactRef | None = None
+    rejection_evidence: SubmissionRejectionEvidence | None = None
 
     @field_validator("failure_diagnostic", mode="before")
     @classmethod
@@ -857,6 +858,12 @@ DECISION_VALUES = {
     "approval": frozenset({"approved", "rejected", "deferred"}),
     "authority": frozenset({"granted", "denied", "deferred"}),
     "oversight": frozenset({"accepted", "rejected", "invalid_test_accepted"}),
+}
+
+DECISION_NODE_KINDS = {
+    "approval": frozenset({"gate", "human_gate"}),
+    "authority": frozenset({"authority_request"}),
+    "oversight": frozenset({"oversight"}),
 }
 
 

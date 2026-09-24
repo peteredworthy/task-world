@@ -92,6 +92,7 @@ from orchestrator.runners.types import (
     ExecutionResult,
     GradeCallback,
     LogLineCallback,
+    RunnerRuntimeObservationCapability,
     SubmissionInvocation,
     SubmitCallback,
 )
@@ -243,6 +244,10 @@ class _ScriptedAgent:
         return AgentRunnerInfo(
             agent_runner_type=AgentRunnerType.CODEX_SERVER,
             name="sequential-product-path",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="scripted sequential product-path runner stays in the executor task",
+            ),
         )
 
     async def execute(
@@ -333,6 +338,10 @@ class _DecisionScriptedAgent:
         return AgentRunnerInfo(
             agent_runner_type=AgentRunnerType.CODEX_SERVER,
             name="decision-sequential-product-path",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="scripted decision runner stays in the executor task",
+            ),
         )
 
     async def execute(

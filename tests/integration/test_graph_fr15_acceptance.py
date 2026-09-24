@@ -39,6 +39,10 @@ from orchestrator.runners.types import (
     ExecutionResult,
     GradeCallback,
     LogLineCallback,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
+    RunnerRuntimeObservationCapability,
     SubmitCallback,
 )
 from orchestrator.state.factory import create_run_from_routine
@@ -92,13 +96,54 @@ class AgentFactory:
         return self._agents[context.node_kind]
 
 
-class SecretThenCleanWorker:
+class _StagedTestRunner:
     def __init__(self) -> None:
+        self._close_request_id: str | None = None
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        self._close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"fr15-scripted:{request.execution_id}",
+            disposition="stop_sent",
+        )
+
+    def _successful_result(self) -> ExecutionResult:
+        if self._close_request_id is None:
+            return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause="terminal_answer_completed",
+            completion_close_request_id=self._close_request_id,
+        )
+
+
+class SecretThenCleanWorker(_StagedTestRunner):
+    def __init__(self) -> None:
+        super().__init__()
         self.submissions = 0
 
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CODEX_SERVER, name="fr15-worker")
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CODEX_SERVER,
+            name="fr15-worker",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning", reason="scripted in-process worker"
+            ),
+        )
 
     async def execute(
         self,
@@ -121,16 +166,25 @@ class SecretThenCleanWorker:
             artifact.parent.mkdir(parents=True, exist_ok=True)
             artifact.write_text("clean retry\n", encoding="utf-8")
         await on_submit()
-        return ExecutionResult(success=True)
+        return self._successful_result()
 
     async def cancel(self) -> None:
         return None
 
 
-class PassingVerifier:
+class PassingVerifier(_StagedTestRunner):
+    def __init__(self) -> None:
+        super().__init__()
+
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CODEX_SERVER, name="fr15-verifier")
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CODEX_SERVER,
+            name="fr15-verifier",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning", reason="scripted in-process verifier"
+            ),
+        )
 
     async def execute(
         self,
@@ -145,7 +199,7 @@ class PassingVerifier:
         assert on_grade is not None
         await on_grade("req-1", "A", "clean retry accepted")
         await on_submit()
-        return ExecutionResult(success=True)
+        return self._successful_result()
 
     async def cancel(self) -> None:
         return None

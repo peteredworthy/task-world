@@ -40,6 +40,7 @@ from orchestrator.graph_runtime import (
     GraphDispatchExecutor,
     GraphProcessRegistry,
     GraphEventStore,
+    GraphExecutionBudget,
     GraphReadModelUnavailable,
     MANAGED_LEASE_TTL_SECONDS,
     OutboxDispatcher,
@@ -63,6 +64,8 @@ if TYPE_CHECKING:
     from orchestrator.workflow.service import WorkflowService
 
 logger = logging.getLogger(__name__)
+
+GRAPH_EXECUTION_BUDGET_EXHAUSTED = "graph_execution_budget_exhausted"
 
 
 # How many times one drive_to_quiescence call will agent_died-recover the same
@@ -519,6 +522,19 @@ class GraphRunDriver:
 
     async def run(self, run_id: str) -> GraphRunOutcome:
         run = await self._get_run(run_id)
+        try:
+            execution_budget = (
+                GraphExecutionBudget.model_validate(run.config["graph_execution_budget"])
+                if "graph_execution_budget" in run.config
+                else None
+            )
+        except ValueError as exc:
+            return GraphRunOutcome(
+                run_id=run_id,
+                run_state=None,
+                completed=False,
+                blocked_reason=f"invalid graph_execution_budget: {exc}",
+            )
         if run.execution_mode != "graph":
             return GraphRunOutcome(
                 run_id=run_id,
@@ -780,6 +796,7 @@ class GraphRunDriver:
                     read_projection=self._read_projection,
                     should_continue=_still_active,
                     prime_dispatch_before_schedule=not is_fresh,
+                    execution_budget=execution_budget,
                 )
             )
         except asyncio.CancelledError:
@@ -828,6 +845,14 @@ class GraphRunDriver:
                     )
             elif outcome.run_state == "failed":
                 await self._apply_fail(run_id, outcome.blocked_reason)
+            elif outcome.blocked_reason and outcome.blocked_reason.startswith(
+                f"{GRAPH_EXECUTION_BUDGET_EXHAUSTED}:"
+            ):
+                await self._apply_pause(
+                    run_id,
+                    GRAPH_EXECUTION_BUDGET_EXHAUSTED,
+                    outcome.blocked_reason,
+                )
             else:
                 # A clarification callback commits its pending action and
                 # PAUSE signal atomically. The driver can reach quiescence
@@ -956,6 +981,7 @@ class GraphRunDriver:
         read_projection: Callable[[str], Awaitable[GraphProjectionSnapshot]],
         should_continue: Callable[[], Awaitable[bool]] | None = None,
         prime_dispatch_before_schedule: bool = False,
+        execution_budget: GraphExecutionBudget | None = None,
     ) -> GraphRunOutcome:
         previous_position: int | None = None
         # Lease ids the driver has already attempted to revoke via a
@@ -998,6 +1024,24 @@ class GraphRunDriver:
                 prime_dispatch = False
             clock = getattr(self, "_clock", None) or getattr(controller, "_clock", SystemClock())
             preflight_projection = await read_projection(run_id)
+            if (
+                execution_budget is not None
+                and not preflight_projection.active_leases
+                and preflight_projection.ready_nodes
+            ):
+                async with self._session_factory() as session:
+                    accounting = await GraphEventStore(session).run_effort_accounting(run_id)
+                if accounting.runner_execution_count >= execution_budget.max_runner_starts:
+                    return GraphRunOutcome(
+                        run_id=run_id,
+                        run_state=preflight_projection.run_state,
+                        completed=False,
+                        blocked_reason=(
+                            f"{GRAPH_EXECUTION_BUDGET_EXHAUSTED}: runner starts "
+                            f"{accounting.runner_execution_count}/"
+                            f"{execution_budget.max_runner_starts}"
+                        ),
+                    )
             # Renew live executions from a fresh projection before scheduling.
             # The kernel's schedule tick expires leases first, so doing this
             # after the tick loses a boundary race even when the runner is
@@ -1012,6 +1056,11 @@ class GraphRunDriver:
             ):
                 previous_position = None
                 continue
+            # The dispatch executor serializes all run work against one shared
+            # worktree. Do not issue another lease while that owner is active:
+            # the second runner would wait behind the lock without a physical
+            # owner eligible to renew its TTL.
+            max_new_grants = 0 if preflight_projection.active_leases else 1
             await self._handle_command_at_head(
                 controller,
                 run_id,
@@ -1025,7 +1074,7 @@ class GraphRunDriver:
                     # sessions legitimately exceed 300s; orphan detection is
                     # handled by executor liveness, not lease expiry.
                     "lease_seconds": MANAGED_LEASE_TTL_SECONDS,
-                    "max_grants": 10,
+                    "max_grants": max_new_grants,
                     "base_snapshot_id": "routine-snapshot",
                 },
             )

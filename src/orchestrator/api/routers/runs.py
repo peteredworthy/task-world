@@ -14,8 +14,9 @@ import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, not_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import aliased
 
 from orchestrator.api.deps import (
     get_codex_models_fn,
@@ -32,7 +33,7 @@ from orchestrator.api.deps import (
     get_workflow_service,
 )
 from orchestrator.envfiles.resolution import resolve_env_specs
-from orchestrator.git import BranchStatus, WorktreeResetError, dirty_paths
+from orchestrator.git import BranchStatus, WorktreeResetError, dirty_paths, get_head_tree
 from orchestrator.runners.executor import AgentRunnerExecutor
 from orchestrator.git import TestRunner
 from orchestrator.api.schemas.activity import ActivityEvent, ActivityResponse
@@ -51,6 +52,7 @@ from orchestrator.api.schemas.runs import (
     MergeReadinessSnapshot,
     RecoverRequest,
     RecoverResponse,
+    ReliablePlanQualificationRequest,
     ResumeRunRequest,
     RunEvidenceDigestResponse,
     RunEvidenceItem,
@@ -78,6 +80,7 @@ from orchestrator.config.enums import (
     RoutineSource,
     RunStatus,
 )
+from orchestrator.config import resolve_execution_mode
 from orchestrator.config.global_config import GlobalConfig
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import EventV2Model, RunRepository, create_wired_event_store_v2
@@ -89,6 +92,7 @@ from orchestrator.graph import (
     ReliablePlanQualificationGrant,
     canonical_reliable_plan_scenario_manifest,
     reliable_plan_assignment_carrier,
+    validate_graph_routine,
 )
 from orchestrator.graph_runtime import (
     consume_reliable_plan_qualification,
@@ -111,7 +115,10 @@ from orchestrator.workflow import (
     RunMergeBackCompleted,
     handle_record_step_human_approval,
 )
-from orchestrator.runners import validate_codex_model_selection
+from orchestrator.runners import (
+    get_graph_capable_agent_runner_types,
+    validate_codex_model_selection,
+)
 from orchestrator.workflow.service import WorkflowService
 
 logger = logging.getLogger(__name__)
@@ -157,6 +164,7 @@ def _resolve_merge_disposition(
     dirty_paths_count: int,
     finalization_receipt: dict[str, Any] | None,
     merge_receipt: dict[str, Any] | None,
+    finalized_tree_matches: bool = True,
 ) -> MergeDispositionSnapshot:
     """Classify branch state without equating an empty diff to a completed merge."""
     if merge_receipt is not None:
@@ -175,6 +183,11 @@ def _resolve_merge_disposition(
         return MergeDispositionSnapshot(
             status="unfinalized",
             reason="Run completion has no durable finalization receipt, so merge-back is not safe.",
+        )
+    if not finalized_tree_matches:
+        return MergeDispositionSnapshot(
+            status="blocked",
+            reason="Run branch tree differs from the accepted graph content recorded at finalization.",
         )
     if dirty_paths_count:
         return MergeDispositionSnapshot(
@@ -223,6 +236,17 @@ async def _get_merge_disposition(
         run.id,
         event_type="run_merge_back_completed",
     )
+    accepted_tree_sha = (
+        finalization_receipt.get("accepted_tree_sha") if finalization_receipt is not None else None
+    )
+    finalized_tree_matches = True
+    if isinstance(accepted_tree_sha, str):
+        current_tree_sha = (
+            await asyncio.to_thread(get_head_tree, Path(run.worktree_path))
+            if run.worktree_path
+            else None
+        )
+        finalized_tree_matches = current_tree_sha == accepted_tree_sha
     uncommitted: set[str] = dirty_paths(run.worktree_path) if run.worktree_path else set()
     return _resolve_merge_disposition(
         run_status=run.status,
@@ -233,6 +257,7 @@ async def _get_merge_disposition(
         dirty_paths_count=len(uncommitted),
         finalization_receipt=finalization_receipt,
         merge_receipt=merge_receipt,
+        finalized_tree_matches=finalized_tree_matches,
     )
 
 
@@ -606,9 +631,16 @@ def _build_run_from_request(
         run.merge_strategy = request.merge_strategy
 
     routine_execution_mode = getattr(routine_config, "execution_mode", None)
-    run.execution_mode = (
-        request.execution_mode or routine_execution_mode or config.execution.default_execution_mode
+    run.execution_mode = resolve_execution_mode(
+        request.execution_mode,
+        routine_execution_mode,
+        config.execution.default_execution_mode,
     )
+    if run.execution_mode == "graph":
+        try:
+            validate_graph_routine(routine_config)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     if request.agent_runner_type is not None:
         run.agent_runner_type = request.agent_runner_type
@@ -663,13 +695,15 @@ def _build_run_from_request(
 )
 async def create_reliable_plan_qualification(
     session: Annotated[AsyncSession, Depends(get_session)],
+    request: ReliablePlanQualificationRequest | None = None,
 ) -> ReliablePlanQualificationGrant:
-    """Run the canonical controller scenarios and issue a single-use server grant."""
-    manifest = canonical_reliable_plan_scenario_manifest()
+    """Run the selected canonical scenarios and issue a single-use server grant."""
+    interaction_contract = request.interaction_contract if request else "legacy"
+    manifest = canonical_reliable_plan_scenario_manifest(interaction_contract=interaction_contract)
     with TemporaryDirectory(prefix="orchestrator-reliable-plan-") as temp_dir:
         qualification_run = await run_reliable_plan_product_path_scenarios(
             manifest,
-            root=Path(temp_dir),
+            root=Path(temp_dir).resolve(),
         )
     grant = await issue_reliable_plan_qualification(
         session,
@@ -698,6 +732,11 @@ async def create_run(
             detail="reliable-plan authorization is server-owned",
         )
     run, _ = _build_run_from_request(request, routine_dirs, config)
+    if "graph_execution_budget" in request.config and run.execution_mode != "graph":
+        raise HTTPException(
+            status_code=422,
+            detail="graph_execution_budget requires execution_mode='graph'",
+        )
 
     skeleton_id = run.config.get("reliable_plan_skeleton_id")
     reference = request.reliable_plan_qualification_reference
@@ -864,11 +903,59 @@ async def get_run(
     return _run_to_response(run, is_graph_backed=graph_position > 0)
 
 
+async def _pending_control_signal_facts(
+    session: AsyncSession,
+    run_id: str,
+    *,
+    limit: int = 20,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Read a bounded window of unprocessed durable signal intents."""
+    processed = aliased(EventV2Model)
+    is_unprocessed = not_(
+        exists(
+            select(1).where(
+                processed.aggregate_id == EventV2Model.aggregate_id,
+                processed.event_type == "signal_processed",
+                func.json_extract(processed.payload, "$.enqueued_position") == EventV2Model.version,
+            )
+        )
+    )
+    base_filter = (
+        EventV2Model.aggregate_id == run_id,
+        EventV2Model.event_type == "signal_enqueued",
+        is_unprocessed,
+    )
+    rows = list(
+        (
+            await session.execute(
+                select(EventV2Model.position, EventV2Model.payload, EventV2Model.timestamp)
+                .where(*base_filter)
+                .order_by(EventV2Model.version)
+                .limit(limit + 1)
+            )
+        ).all()
+    )
+    facts: list[dict[str, Any]] = []
+    for signal_id, serialized_payload, created_at in rows[:limit]:
+        payload = json.loads(serialized_payload)
+        signal_type = payload.get("signal_type")
+        if isinstance(signal_type, str):
+            facts.append(
+                {
+                    "signal_id": signal_id,
+                    "signal_type": signal_type,
+                    "created_at": created_at,
+                }
+            )
+    return facts, len(rows) > limit
+
+
 @router.get("/{run_id}/evidence-digest", response_model=RunEvidenceDigestResponse)
 async def get_run_evidence_digest(
     run_id: str,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
     graph_store: Annotated[Any, Depends(get_graph_store)],
+    session: Annotated[AsyncSession, Depends(get_session)],
     max_nodes: int = Query(default=3, ge=1, le=10),
     include_node_evidence: bool = Query(default=True),
 ) -> RunEvidenceDigestResponse:
@@ -877,6 +964,7 @@ async def get_run_evidence_digest(
     # This endpoint is deliberately a read-model consumer: never read or
     # decode a checkpoint, and never replay a run's event history here.
     graph_position = await graph_store.current_position(run_id)
+    graph_health = await graph_store.read_bounded_graph_health(run_id, detail_limit=1)
     digest_read_model = await graph_store.read_evidence_digest_read_model(
         run_id,
         max_nodes=max_nodes,
@@ -894,6 +982,19 @@ async def get_run_evidence_digest(
         associated_lease_ids_by_node = bounded_evidence.lease_ids_by_node
         partial_evidence_node_ids = bounded_evidence.truncated_node_ids
     pending_actions = await service.get_pending_actions(run_id)
+    pending_signal_limit = 20
+    pending_signals, pending_signals_truncated = await _pending_control_signal_facts(
+        session, run_id, limit=pending_signal_limit
+    )
+    selected_runner = run.agent_runner_type
+    supported_runners = get_graph_capable_agent_runner_types()
+    runner_capability_status: Literal["supported", "unsupported", "unavailable"] = (
+        "unavailable"
+        if selected_runner is None or selected_runner is AgentRunnerType.RETIRED
+        else "supported"
+        if selected_runner in supported_runners
+        else "unsupported"
+    )
     return build_run_evidence_digest_response(
         run,
         [],
@@ -923,6 +1024,14 @@ async def get_run_evidence_digest(
             digest_read_model.suspended_lease_count,
         ),
         read_model_blockers=digest_read_model.blockers,
+        graph_position=graph_position,
+        graph_state=graph_health.run_state,
+        runner_capability_status=runner_capability_status,
+        pending_control_signals=pending_signals,
+        pending_control_signals_truncated=pending_signals_truncated,
+        effort_accounting=(
+            await graph_store.run_effort_accounting(run_id) if graph_position > 0 else None
+        ),
     )
 
 

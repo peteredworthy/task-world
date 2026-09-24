@@ -60,6 +60,10 @@ from orchestrator.runners import (
     ExecutionResult,
     GradeCallback,
     LogLineCallback,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
+    RunnerRuntimeObservationCapability,
     SubmitCallback,
     SubmissionInvocation,
     ensure_gitignore,
@@ -224,6 +228,8 @@ class _ScriptedRunner:
     def __init__(self, factory: "ScriptedLifecycleFactory", dispatch: GraphDispatchContext) -> None:
         self._factory = factory
         self._dispatch = dispatch
+        self._close_requested: set[str] = set()
+        self._close_request_id: str | None = None
         self.instance_id = f"scripted-{len(factory.instance_ids) + 1}"
         factory.instance_ids.append(self.instance_id)
         if dispatch.node_kind == "verifier":
@@ -234,6 +240,33 @@ class _ScriptedRunner:
         return AgentRunnerInfo(
             agent_runner_type=AgentRunnerType.CODEX_SERVER,
             name="deterministic-stage3-lifecycle",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="Scripted work runs as a joined graph-executor coroutine.",
+            ),
+        )
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=10,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        if request.execution_id != self._dispatch.execution_id:
+            raise LifecycleProbeFailure("close request did not match scripted execution")
+        self._close_requested.add(request.execution_id)
+        self._close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"scripted-lifecycle-{request.execution_id}",
+            disposition="stop_sent",
         )
 
     async def execute(
@@ -252,7 +285,11 @@ class _ScriptedRunner:
             and context.submission_contract.interaction_contract == "decision-v1"
         ):
             await self._decision_v1(context, on_submit)
-            return ExecutionResult(success=True, completion_cause="terminal_answer_completed")
+            return ExecutionResult(
+                success=True,
+                completion_cause="terminal_answer_completed",
+                completion_close_request_id=self._close_request_id,
+            )
         submit_without_args = cast(Callable[[], Awaitable[Any]], on_submit)
         submit_with_args = cast(Callable[[dict[str, Any]], Awaitable[Any]], on_submit)
         self._factory.execution_contexts.append(context)
@@ -293,7 +330,18 @@ class _ScriptedRunner:
             await submit_without_args()
         else:
             raise LifecycleProbeFailure(f"unexpected scripted node kind {self._dispatch.node_kind}")
-        return ExecutionResult(success=True)
+        if (
+            self._dispatch.execution_id not in self._close_requested
+            or self._close_request_id is None
+        ):
+            raise LifecycleProbeFailure(
+                "legacy staged submission did not receive its exact execution close request"
+            )
+        return ExecutionResult(
+            success=True,
+            completion_cause="terminal_answer_completed",
+            completion_close_request_id=self._close_request_id,
+        )
 
     async def _decision_v1(self, context: ExecutionContext, on_submit: SubmitCallback) -> None:
         contract = context.submission_contract

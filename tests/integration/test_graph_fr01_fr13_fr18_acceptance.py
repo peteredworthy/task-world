@@ -37,9 +37,14 @@ from orchestrator.api import create_app
 from orchestrator.config import AgentRunnerType, RunStatus, RoutineConfig
 from orchestrator.db import init_db
 from orchestrator.graph import FakeClock, PatchCommandContext
-from orchestrator.graph_runtime import GraphController, GraphDispatchContext, GraphDispatchExecutor
-from orchestrator.runners import AgentRunner
-from orchestrator.runners.types import (
+from orchestrator.graph_runtime import (
+    GraphController,
+    GraphDispatchContext,
+    GraphDispatchExecutor,
+    GraphEventStore,
+)
+from orchestrator.runners import (
+    AgentRunner,
     AgentMetadataCallback,
     AgentRunnerInfo,
     ChecklistUpdateCallback,
@@ -48,6 +53,10 @@ from orchestrator.runners.types import (
     ExecutionResult,
     GradeCallback,
     LogLineCallback,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
+    RunnerRuntimeObservationCapability,
     SubmitCallback,
 )
 from orchestrator.state.factory import create_run_from_routine
@@ -86,18 +95,59 @@ class SequentialIds:
 # --------------------------------------------------------------------------- #
 
 
-class MultiTaskPlannerAgent:
+class _StagedTestRunner:
+    def __init__(self) -> None:
+        self._close_request_id: str | None = None
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=180,
+            scope="owned_turn",
+            observation="terminal_notification",
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        self._close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id=f"fr-e2e:{request.execution_id}",
+            disposition="stop_sent",
+        )
+
+    def _successful_result(self) -> ExecutionResult:
+        if self._close_request_id is None:
+            return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause="terminal_answer_completed",
+            completion_close_request_id=self._close_request_id,
+        )
+
+
+class MultiTaskPlannerAgent(_StagedTestRunner):
     """FR-01/FR-13 probe: submits an invalid patch (rejected) then a valid noop
     patch (accepted) before completing, proving the patch validator works during
     active planning and rejected patches are durable without corrupting state."""
 
     def __init__(self) -> None:
+        super().__init__()
         self.invalid_feedback: str = ""
         self.valid_feedback: str = ""
 
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CODEX_SERVER, name="planner")
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CODEX_SERVER,
+            name="planner",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning", reason="scripted in-process planner"
+            ),
+        )
 
     async def execute(
         self,
@@ -151,18 +201,24 @@ class MultiTaskPlannerAgent:
         )
 
         await on_submit()
-        return ExecutionResult(success=True)
+        return self._successful_result()
 
     async def cancel(self) -> None:
         return None
 
 
-class MultiTaskWorkerAgent:
+class MultiTaskWorkerAgent(_StagedTestRunner):
     """Writes a task-specific artifact so each auto-verify check can pass."""
 
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CODEX_SERVER, name="worker")
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CODEX_SERVER,
+            name="worker",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning", reason="scripted in-process worker"
+            ),
+        )
 
     async def execute(
         self,
@@ -180,18 +236,24 @@ class MultiTaskWorkerAgent:
         artifact.parent.mkdir(parents=True, exist_ok=True)
         artifact.write_text(f"{node_id} completed\n")
         await on_submit()
-        return ExecutionResult(success=True)
+        return self._successful_result()
 
     async def cancel(self) -> None:
         return None
 
 
-class VerifierAgent:
+class VerifierAgent(_StagedTestRunner):
     """Grades requirement req-1 for whichever verifier is running."""
 
     @property
     def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(agent_runner_type=AgentRunnerType.CODEX_SERVER, name="verifier")
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CODEX_SERVER,
+            name="verifier",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning", reason="scripted in-process verifier"
+            ),
+        )
 
     async def execute(
         self,
@@ -206,7 +268,7 @@ class VerifierAgent:
         if on_grade is not None:
             await on_grade("req-1", "A", "artifact produced and verified")
         await on_submit()
-        return ExecutionResult(success=True)
+        return self._successful_result()
 
     async def cancel(self) -> None:
         return None
@@ -402,6 +464,30 @@ async def _get_json(client: AsyncClient, path: str) -> Any:
     return response.json()
 
 
+async def _get_all_graph_events(client: AsyncClient, run_id: str) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    position = 0
+    while True:
+        response = await client.get(
+            f"/api/runs/{run_id}/graph/events",
+            params={"payload_mode": "full", "from_position": position},
+        )
+        assert response.status_code == 200, response.text
+        events.extend(response.json())
+        next_position = response.headers["X-Next-Position"]
+        if next_position == "null":
+            return events
+        position = int(next_position)
+
+
+async def _refresh_archival_views(
+    session_factory: async_sessionmaker[AsyncSession], run_id: str
+) -> None:
+    async with session_factory() as session:
+        await GraphEventStore(session).rebuild_archival_views(run_id)
+        await session.commit()
+
+
 def _run_id() -> str:
     return f"fr-e2e-{uuid4().hex[:8]}"
 
@@ -445,6 +531,7 @@ async def test_fr01_fr18_two_task_bootstrap_completes(
     )
 
     assert outcome.completed is True, outcome.blocked_reason
+    await _refresh_archival_views(session_factory, run_id)
 
     # --- planner's invalid/valid patch feedback (FR-13 criterion a) ----------
     assert "rejected" in planner_agent.invalid_feedback
@@ -454,7 +541,7 @@ async def test_fr01_fr18_two_task_bootstrap_completes(
     # --- public run / graph readbacks ----------------------------------------
     run = await _get_json(client, f"/api/runs/{run_id}")
     graph = await _get_json(client, f"/api/runs/{run_id}/graph")
-    events = await _get_json(client, f"/api/runs/{run_id}/graph/events?payload_mode=full")
+    events = await _get_all_graph_events(client, run_id)
     regions = await _get_json(client, f"/api/runs/{run_id}/graph/regions")
     blockers = await _get_json(client, f"/api/runs/{run_id}/graph/final-blockers")
     scheduler = await _get_json(client, f"/api/runs/{run_id}/graph/scheduler")
@@ -559,6 +646,7 @@ async def test_fr13_partial_region_blockers_and_invalid_patch_in_blocked_state(
     # Run must be blocked (T-02 check fails, region stays pending)
     assert outcome.completed is False, "expected blocked outcome"
     assert outcome.blocked_reason is not None
+    await _refresh_archival_views(session_factory, run_id)
 
     # --- planner's invalid-patch probe was rejected even in blocked scenario --
     assert "rejected" in planner_agent.invalid_feedback
@@ -571,9 +659,9 @@ async def test_fr13_partial_region_blockers_and_invalid_patch_in_blocked_state(
     blockers_before = await _get_json(client, f"/api/runs/{run_id}/graph/final-blockers")
     scheduler = await _get_json(client, f"/api/runs/{run_id}/graph/scheduler")
 
-    assert run["status"] == RunStatus.FAILED.value
+    assert run["status"] == RunStatus.PAUSED.value
     assert run["is_graph_backed"] is True
-    assert graph["run_state"] == "failed"
+    assert graph["run_state"] == "paused"
 
     # FR-13 criterion b: T-01 is accepted, T-02 is pending
     region_states = {r["task_region_id"]: r["state"] for r in regions["regions"]}
@@ -610,7 +698,7 @@ async def test_fr13_partial_region_blockers_and_invalid_patch_in_blocked_state(
         "submit_patch",
         {
             "patch_id": "patch-invalid-actor-blocked",
-            "base_graph_position": 0,
+            "base_graph_position": current_position,
             "ops": [
                 {
                     "op": "create_node",
@@ -631,9 +719,10 @@ async def test_fr13_partial_region_blockers_and_invalid_patch_in_blocked_state(
             actor_role="fixer",  # unauthorized: only planner/gap_planner may submit
         ),
     )
+    await _refresh_archival_views(session_factory, run_id)
 
     # --- verify graph state is unchanged (FR-13 c) ---------------------------
-    events_after = await _get_json(client, f"/api/runs/{run_id}/graph/events?payload_mode=full")
+    events_after = await _get_all_graph_events(client, run_id)
     rejection_events = [
         e
         for e in events_after
@@ -658,9 +747,9 @@ async def test_fr13_partial_region_blockers_and_invalid_patch_in_blocked_state(
         f"expected T-02 blockers to persist, got {blocker_ids_after}"
     )
 
-    # Run must remain failed (invalid patch did not unblock anything)
+    # Run must remain paused (invalid patch did not unblock anything)
     run_after = await _get_json(client, f"/api/runs/{run_id}")
-    assert run_after["status"] == RunStatus.FAILED.value
+    assert run_after["status"] == RunStatus.PAUSED.value
 
     # /graph/patches shows any durable rejected attempt
     patches = await _get_json(client, f"/api/runs/{run_id}/graph/patches")

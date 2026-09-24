@@ -281,7 +281,9 @@ async def test_sub_threshold_check_output_stays_inline_without_artifacts(tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_exact_byte_threshold_stays_inline_without_artifact(tmp_path: Path) -> None:
+async def test_exact_threshold_externalizes_when_durable_event_would_exceed_cap(
+    tmp_path: Path,
+) -> None:
     artifact_root = tmp_path / "artifacts"
     events = await _run_check(
         tmp_path,
@@ -290,10 +292,53 @@ async def test_exact_byte_threshold_stays_inline_without_artifact(tmp_path: Path
     )
 
     value = _check_value(events)
-    assert value["stdout_tail"] == "x" * 16_384
+    assert value["stdout_tail"] == "x" * CHECK_OUTPUT_TAIL_CHARS
+    assert value["stdout_truncated"] is True
+    ref = StoredArtifactRef.model_validate(value["stdout_ref"])
+    assert await FilesystemArtifactStore(artifact_root).read(ref) == b"x" * 16_384
+    event_json = json.dumps(
+        next(
+            event.model_dump(mode="json")
+            for event in events
+            if event.event_type == "output_record_accepted"
+            and event.payload.get("record_type") == "check_result"
+        )
+    )
+    assert len(event_json.encode("utf-8")) < 32 * 1024
+
+
+@pytest.mark.asyncio
+async def test_below_threshold_output_stays_inline_when_event_fits(tmp_path: Path) -> None:
+    store = FilesystemArtifactStore(tmp_path / "artifacts")
+    events = await _run_check(tmp_path, "printf '%*s' 10000 '' | tr ' ' x", store)
+
+    value = _check_value(events)
+    assert value["stdout_tail"] == "x" * 10_000
     assert value.get("stdout_ref") is None
     assert value["stdout_truncated"] is False
-    assert not artifact_root.exists()
+
+
+@pytest.mark.asyncio
+async def test_combined_inline_streams_fit_by_externalizing_largest_stream(tmp_path: Path) -> None:
+    store = FilesystemArtifactStore(tmp_path / "artifacts")
+    command = "printf '%*s' 9000 '' | tr ' ' x; printf '%*s' 11000 '' | tr ' ' y >&2"
+    events = await _run_check(tmp_path, command, store)
+
+    value = _check_value(events)
+    assert value["stdout_tail"] == "x" * 9_000
+    assert value.get("stdout_ref") is None
+    assert value["stdout_truncated"] is False
+    assert value["stderr_tail"] == "y" * CHECK_OUTPUT_TAIL_CHARS
+    assert value["stderr_truncated"] is True
+    stderr_ref = StoredArtifactRef.model_validate(value["stderr_ref"])
+    assert await store.read(stderr_ref) == b"y" * 11_000
+    check_event = next(
+        event
+        for event in events
+        if event.event_type == "output_record_accepted"
+        and event.payload.get("record_type") == "check_result"
+    )
+    assert len(json.dumps(check_event.model_dump(mode="json")).encode("utf-8")) < 32 * 1024
 
 
 @pytest.mark.asyncio

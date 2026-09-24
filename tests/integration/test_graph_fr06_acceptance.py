@@ -171,6 +171,7 @@ async def test_fr06_edges_bind_fanout_join_optional_bind_all_and_supersede(
         event.event_type == "node_ready" and event.payload["node_id"] == "optional-worker"
         for event in scheduled.events
     )
+    await _rebuild_archival_views(session_factory, run_id)
 
     events = await _get_json(client, f"/api/runs/{run_id}/graph/events?payload_mode=full")
     topology = await _get_json(client, f"/api/runs/{run_id}/graph/topology")
@@ -216,7 +217,7 @@ async def test_fr06_edges_bind_fanout_join_optional_bind_all_and_supersede(
     )
     assert edge_by_id["edge-file-state-planner"]["binding"]["record_ids"] == ["file-state-2"]
     assert edge_by_id["edge-file-state-planner"]["binding"]["record_bound_positions"] == {
-        "file-state-2": 33
+        "file-state-2": 31
     }
     assert edge_by_id["edge-optional-artifact"]["required"] is False, edge_by_id[
         "edge-optional-artifact"
@@ -305,6 +306,14 @@ async def _save_graph_run(
     )
     async with session_factory() as session:
         session.add(run)
+        await session.commit()
+
+
+async def _rebuild_archival_views(
+    session_factory: async_sessionmaker[AsyncSession], run_id: str
+) -> None:
+    async with session_factory() as session:
+        await GraphEventStore(session).rebuild_archival_views(run_id)
         await session.commit()
 
 

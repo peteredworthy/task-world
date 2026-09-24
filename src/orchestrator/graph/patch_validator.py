@@ -368,6 +368,21 @@ def validate_patch(
     for op_name, node_key, typed_node in iter_patch_node_payloads(ops):
         expected_kind = dict(_PATCH_NODE_SPECS[op_name])[node_key]
         kind = typed_node.get("kind")
+        role = typed_node.get("role")
+        if kind in {"gate", "human_gate"} and role == "step_gate" and actor_role != "controller":
+            return PatchValidationResult(
+                accepted=False,
+                rejection_reason=(f"{actor_role} cannot create controller-owned step_gate nodes"),
+            )
+        if (
+            kind in {"artifact", "routine_snapshot"}
+            and role in {"context_source", "routine_snapshot"}
+            and actor_role != "controller"
+        ):
+            return PatchValidationResult(
+                accepted=False,
+                rejection_reason=(f"{actor_role} cannot create controller-owned {role} nodes"),
+            )
         if op_name != "create_node" and kind != expected_kind:
             return PatchValidationResult(
                 accepted=False,

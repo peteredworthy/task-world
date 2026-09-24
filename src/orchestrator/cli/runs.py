@@ -13,15 +13,18 @@ import websockets
 
 from orchestrator.config import (
     AgentRunnerType,
+    ExecutionMode,
     RoutineSource,
     RunStatus,
     is_selectable_agent_runner_type,
+    resolve_execution_mode,
 )
 from orchestrator.config.global_config import load_global_config
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.db import RunRepository
 from orchestrator.config import discover_routines
 from orchestrator.state.factory import create_run_from_routine
+from orchestrator.graph import validate_graph_routine
 from orchestrator.workflow.locks import InMemoryLockManager
 from orchestrator.workflow.service import WorkflowService
 
@@ -140,7 +143,7 @@ def create_run(
     config: tuple[str, ...],
     agent: str | None,
     agent_runner_config: tuple[str, ...],
-    execution_mode: str | None,
+    execution_mode: ExecutionMode | None,
 ) -> None:
     """Create a new run."""
 
@@ -205,11 +208,17 @@ def create_run(
             # never silently falls back to the legacy executor.
             global_config = load_global_config()
             routine_execution_mode = getattr(routine_config, "execution_mode", None)
-            run.execution_mode = (
-                execution_mode
-                or routine_execution_mode
-                or global_config.execution.default_execution_mode
+            run.execution_mode = resolve_execution_mode(
+                execution_mode,
+                routine_execution_mode,
+                global_config.execution.default_execution_mode,
             )
+            if run.execution_mode == "graph":
+                try:
+                    validate_graph_routine(routine_config)
+                except ValueError as exc:
+                    click.echo(f"Error: {exc}", err=True)
+                    sys.exit(1)
 
             # Set agent if provided
             if agent:

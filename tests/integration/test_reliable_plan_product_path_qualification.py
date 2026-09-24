@@ -68,6 +68,10 @@ from orchestrator.runners.types import (
     ExecutionResult,
     GradeCallback,
     LogLineCallback,
+    RunnerExecutionCloseCapability,
+    RunnerExecutionCloseDelivery,
+    RunnerExecutionCloseRequest,
+    RunnerRuntimeObservationCapability,
     SubmitCallback,
 )
 from orchestrator.state.factory import create_run_from_routine
@@ -137,17 +141,50 @@ class _SingleCodexFactory:
         return self._agent
 
 
+class _InProcessTransportCodexAgent(CodexServerAgent):
+    """Treat only this queue-backed test transport as an in-process runner."""
+
+    @property
+    def info(self) -> AgentRunnerInfo:
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CODEX_SERVER,
+            name="Codex Server with injected in-process transport",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="the test transport is an in-memory queue and owns no OS process",
+            ),
+        )
+
+
+def _in_process_transport_codex_agent(transport: _InjectedCodexTransport) -> CodexServerAgent:
+    return _InProcessTransportCodexAgent(api_key=None, _transport=transport, _environ={})
+
+
 class _OversizedSemanticSubmitAgent:
     """Submit valid semantic content that genuinely exceeds the event envelope."""
 
     def __init__(self) -> None:
         self.attempts = 0
+        self._close_request_id: str | None = None
 
     @property
     def info(self) -> AgentRunnerInfo:
         return AgentRunnerInfo(
             agent_runner_type=AgentRunnerType.CODEX_SERVER,
             name="oversized-semantic-submit",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning",
+                reason="scripted semantic submitter executes in the graph test process",
+            ),
+        )
+
+    @property
+    def execution_close_capability(self) -> RunnerExecutionCloseCapability:
+        return RunnerExecutionCloseCapability(
+            supported=True,
+            timeout_seconds=10,
+            scope="owned_turn",
+            observation="terminal_notification",
         )
 
     async def execute(
@@ -184,7 +221,22 @@ class _OversizedSemanticSubmitAgent:
                 }
             }
         )
-        return ExecutionResult(success=True)
+        return ExecutionResult(
+            success=True,
+            completion_cause="terminal_answer_completed",
+            completion_close_request_id=self._close_request_id,
+        )
+
+    async def request_execution_close(
+        self, request: RunnerExecutionCloseRequest
+    ) -> RunnerExecutionCloseDelivery:
+        self._close_request_id = request.close_request_id
+        return RunnerExecutionCloseDelivery(
+            execution_id=request.execution_id,
+            close_request_id=request.close_request_id,
+            transport_session_id="oversized-semantic-submit",
+            disposition="stop_sent",
+        )
 
     async def cancel(self) -> None:
         return None
@@ -449,7 +501,7 @@ async def test_codex_product_seam_composes_mixed_owned_outputs_and_unblocks_veri
         executor = GraphDispatchExecutor(
             sessions,
             controller,
-            _SingleCodexFactory(CodexServerAgent(api_key=None, _transport=transport, _environ={})),
+            _SingleCodexFactory(_in_process_transport_codex_agent(transport)),
             worktree_path=worktree,
             artifact_store=artifact_store,
             utcnow=clock.now,
@@ -457,12 +509,13 @@ async def test_codex_product_seam_composes_mixed_owned_outputs_and_unblocks_veri
 
         await executor.dispatch(dispatch_item)
         await executor.wait_for_all()
-        assert any(message.get("method") == "turn/interrupt" for message in transport.sent), (
-            transport.sent
-        )
-
         async with sessions() as session:
             events = await GraphEventStore(session).read_bounded_runtime_events(run_id)
+        assert any(message.get("method") == "turn/interrupt" for message in transport.sent), (
+            [message.get("method") for message in transport.sent],
+            [event.event_type for event in events],
+        )
+
         assert transport.sent
         thread_start = next(
             message for message in transport.sent if message.get("method") == "thread/start"
@@ -650,7 +703,7 @@ async def test_codex_submit_repair_exhaustion_recovers_then_terminalizes(
         executor = GraphDispatchExecutor(
             sessions,
             controller,
-            _SingleCodexFactory(CodexServerAgent(api_key=None, _transport=transport, _environ={})),
+            _SingleCodexFactory(_in_process_transport_codex_agent(transport)),
             worktree_path=worktree,
             artifact_store=artifact_store,
         )
@@ -662,11 +715,16 @@ async def test_codex_submit_repair_exhaustion_recovers_then_terminalizes(
         assert attempt.state == "recovery_requested"
         assert attempt.recovery_reason == "submission_repair_exhausted"
         assert attempt.recovery_error_detail is not None
-        assert "first_cause=" in attempt.recovery_error_detail
-        assert "missing required output port semantic_artifact" in attempt.recovery_error_detail
-        assert "last_cause=" in attempt.recovery_error_detail
-        assert "trusted identity fields are not authorable" in attempt.recovery_error_detail
-        assert "operator_action=" in attempt.recovery_error_detail
+        assert len(attempt.decision_answer_rejections) == 2
+        first_rejection, terminal_rejection = attempt.decision_answer_rejections
+        assert first_rejection.rejection_evidence is not None
+        assert "missing required output port semantic_artifact" in (
+            first_rejection.rejection_evidence.final_diagnostic
+        )
+        assert terminal_rejection.failure_diagnostic.category == "budget_exhaustion"
+        assert terminal_rejection.rejection_evidence is not None
+        assert "batches" in terminal_rejection.rejection_evidence.final_diagnostic
+        assert not any(message.get("id") == 12 for message in transport.sent)
 
         dispatcher = OutboxDispatcher(sessions, executor, clock)
         completed = await dispatcher.dispatch_pending(
@@ -1057,7 +1115,7 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
                 fault_staged_callback_payload if staged_payload_fault is not None else None
             ),
         )
-        agent = CodexServerAgent(api_key=None, _transport=transport, _environ={})
+        agent = _in_process_transport_codex_agent(transport)
         executor = GraphDispatchExecutor(
             sessions,
             controller,
@@ -1087,22 +1145,18 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
         await executor.wait_for_all()
         position = await controller.current_position(run_id)
 
-        assert (
-            rejected_snapshots
-            == [
-                {
-                    "record_count": 0,
-                    "discovery_state": "running",
-                    "verifier_state": "planned",
-                    "active_discovery_leases": 1,
-                    "accepted_output_events": 0,
-                    "discovery_completed_events": 0,
-                    "verifier_ready_events": 0,
-                    "discovery_lease_released_events": 0,
-                }
-            ]
-            * 2
-        )
+        assert rejected_snapshots == [
+            {
+                "record_count": 0,
+                "discovery_state": "running",
+                "verifier_state": "planned",
+                "active_discovery_leases": 1,
+                "accepted_output_events": 0,
+                "discovery_completed_events": 0,
+                "verifier_ready_events": 0,
+                "discovery_lease_released_events": 0,
+            }
+        ]
         if staged_payload_fault is not None:
             assert staged_fault_snapshots == [
                 {
@@ -1158,7 +1212,7 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
         tool_responses = {
             message["id"]: message["result"]
             for message in transport.sent
-            if message.get("id") in {10, 11, 12}
+            if message.get("id") in {10, 11}
         }
         assert tool_responses[10]["success"] is False
         assert (
@@ -1166,8 +1220,7 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
             "expected schema=SemanticArtifact, semantic identity="
             "reliable-plan-implementation-plan@1" in tool_responses[10]["contentItems"][0]["text"]
         )
-        assert "content validation failed" in tool_responses[11]["contentItems"][0]["text"]
-        assert tool_responses[12]["success"] is True
+        assert tool_responses[11]["success"] is True
         thread_start = next(
             message for message in transport.sent if message.get("method") == "thread/start"
         )
@@ -1966,6 +2019,41 @@ async def test_oversized_semantic_persistence_exhaustion_is_publicly_observable(
 
 @pytest.mark.asyncio
 @pytest.mark.slow
+@pytest.mark.timeout(600)
+async def test_public_qualification_api_issues_decision_v1_grant(
+    _shared_app_fixture,
+) -> None:
+    client: AsyncClient = _shared_app_fixture[0]
+    response = await client.post(
+        "/api/runs/reliable-plan-qualification",
+        json={"interaction_contract": "decision-v1"},
+    )
+    assert response.status_code == 201, response.text
+    facts = response.json()["facts"]
+    assert (
+        facts["qualification"]["manifest"]["contract_identity"]["interaction_contract"]
+        == "decision-v1"
+    )
+    assert facts["receipt"]["contract_identity"]["interaction_contract"] == "decision-v1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.slow
+async def test_public_qualification_api_keeps_legacy_default(
+    _shared_app_fixture,
+) -> None:
+    client: AsyncClient = _shared_app_fixture[0]
+    response = await client.post("/api/runs/reliable-plan-qualification")
+    assert response.status_code == 201, response.text
+    facts = response.json()["facts"]
+    assert (
+        facts["qualification"]["manifest"]["contract_identity"]["interaction_contract"] == "legacy"
+    )
+    assert facts["receipt"]["contract_identity"]["interaction_contract"] == "legacy"
+
+
+@pytest.mark.asyncio
+@pytest.mark.slow
 async def test_run_api_consumes_server_qualification_once_and_rejects_forgery(
     _shared_app_fixture,
     git_repo: Path,
@@ -1973,6 +2061,12 @@ async def test_run_api_consumes_server_qualification_once_and_rejects_forgery(
     client: AsyncClient = _shared_app_fixture[0]
     issued = await client.post("/api/runs/reliable-plan-qualification")
     assert issued.status_code == 201, issued.text
+    assert (
+        issued.json()["facts"]["qualification"]["manifest"]["contract_identity"][
+            "interaction_contract"
+        ]
+        == "legacy"
+    )
     reference = issued.json()["reference"]
     evaluation = ReliablePlanEvaluationConfig.model_validate_json(FIXTURE.read_text())
     base_request = {
@@ -1998,15 +2092,6 @@ async def test_run_api_consumes_server_qualification_once_and_rejects_forgery(
                     "id": "plan",
                     "kind": "planner",
                     "title": "Plan",
-                    "tasks": [
-                        {
-                            "id": "scope",
-                            "title": "Scope",
-                            "requirements": [
-                                {"id": "REQ-1", "desc": "Implement the qualified scope"}
-                            ],
-                        }
-                    ],
                 }
             ],
         },

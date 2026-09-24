@@ -148,6 +148,11 @@ from orchestrator.graph_runtime.rejection_evidence import (
     replay_decision_answer_receipt,
     require_replayed_decision_receipt_before_retry,
 )
+from orchestrator.graph_runtime.run_budget import (
+    GraphExecutionBudget,
+    RepeatedRunFailure,
+    RunEffortAccounting,
+)
 from orchestrator.graph_runtime.seeding import SeedRunResult, seed_run
 from orchestrator.graph_runtime.submission_gate import (
     PROJECT_SUBMISSION_GATE_TIMEOUT_SECONDS,
@@ -308,6 +313,9 @@ __all__ = [
     "RecoveryCompletionRejectedError",
     "RecoveryEventError",
     "RecoveryRestoreError",
+    "RepeatedRunFailure",
+    "GraphExecutionBudget",
+    "RunEffortAccounting",
     "OutboxDispatcher",
     "OutboxDeliveryDeferred",
     "OutboxItem",

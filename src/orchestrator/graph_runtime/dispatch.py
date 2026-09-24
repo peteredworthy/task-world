@@ -33,7 +33,6 @@ from orchestrator.db import (
     create_engine,
     create_session_factory,
     init_db,
-    is_retriable_sqlite_write_conflict,
 )
 from orchestrator.git import (
     GitError,
@@ -74,6 +73,7 @@ from orchestrator.graph import (
     FileStatePolicy,
     GraphCommandContext,
     GraphProjection,
+    MAX_EVENT_ENVELOPE_BYTES,
     RunnerBoundaryEntry,
     PatchCommandContext,
     PatchEnvelope,
@@ -109,6 +109,7 @@ from orchestrator.graph import (
     compile_decision,
     compile_implementation_plan,
     decision_answer_schema,
+    is_decision_family_name,
     decision_recovery_uses_legacy_contract,
     resolve_decision_context,
     resolve_decision_applicability,
@@ -131,6 +132,7 @@ from orchestrator.graph_runtime.check_execution import (
     CHECK_OUTPUT_EXTERNALIZE_BYTES as _CHECK_OUTPUT_EXTERNALIZE_BYTES,
     CHECK_OUTPUT_TAIL_CHARS as _CHECK_OUTPUT_TAIL_CHARS,
     CheckWorkspaceExecutionRequest,
+    externalize_output,
     execute_check_workspace,
 )
 from orchestrator.graph_runtime.completion import (
@@ -147,6 +149,10 @@ from orchestrator.graph_runtime.errors import (
     StaleProjectionError,
     SubmissionQualityGateError,
     classify_failure,
+)
+from orchestrator.graph_runtime.retry_policy import (
+    GraphWriteRetryDisposition,
+    graph_write_retry_disposition,
 )
 from orchestrator.graph_runtime.file_state import (
     FileStateBoundaryResult,
@@ -523,14 +529,7 @@ def _declared_output_contract_error(
 def _submission_contract(context: GraphDispatchContext) -> SubmissionContract | None:
     """Derive the runner-owned contract from accepted graph declarations."""
     applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
-    if applicability is not None and applicability.family in {
-        "discovery_brief",
-        "implementation_plan",
-        "batch_decision",
-        "correction_decision",
-        "verification_decision",
-        "work_result",
-    }:
+    if applicability is not None and is_decision_family_name(applicability.family):
         resolve_decision_context(context.graph_projection, context.node_id)
         schema_id, schema_version, _schema_sha256, schema = decision_answer_schema(
             cast(Any, applicability.family)
@@ -3189,15 +3188,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         )
         decision_v1_submission_execution = (
             dispatch_applicability is not None
-            and dispatch_applicability.family
-            in {
-                "discovery_brief",
-                "implementation_plan",
-                "batch_decision",
-                "correction_decision",
-                "verification_decision",
-                "work_result",
-            }
+            and is_decision_family_name(dispatch_applicability.family)
         )
         decision_submission_orchestrator = DecisionSubmissionOrchestrator(
             cast(DecisionSubmissionRuntime, _DecisionSubmissionRuntimeAdapter(self))
@@ -3698,14 +3689,9 @@ class GraphDispatchExecutor(SideEffectExecutor):
         managed: bool,
     ) -> None:
         applicability = resolve_decision_applicability(context.graph_projection, context.node_id)
-        legacy_terminal = applicability is not None and applicability.family in {
-            "discovery_brief",
-            "implementation_plan",
-            "batch_decision",
-            "correction_decision",
-            "verification_decision",
-            "work_result",
-        }
+        legacy_terminal = applicability is not None and is_decision_family_name(
+            applicability.family
+        )
         expected_terminal = (
             session.submitted_callback
             if managed
@@ -5010,13 +4996,24 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 )
             except OperationalError as exc:
                 if (
-                    not is_retriable_sqlite_write_conflict(exc)
-                    or attempt >= MAX_STALE_COMMAND_RETRIES
+                    graph_write_retry_disposition(
+                        exc,
+                        retries_used=attempt,
+                        retry_limit=MAX_STALE_COMMAND_RETRIES,
+                    )
+                    is GraphWriteRetryDisposition.PROPAGATE
                 ):
                     raise
                 await asyncio.sleep(delay_seconds * (attempt + 1))
-            except StaleProjectionError:
-                if attempt >= MAX_STALE_COMMAND_RETRIES:
+            except StaleProjectionError as exc:
+                if (
+                    graph_write_retry_disposition(
+                        exc,
+                        retries_used=attempt,
+                        retry_limit=MAX_STALE_COMMAND_RETRIES,
+                    )
+                    is GraphWriteRetryDisposition.PROPAGATE
+                ):
                     raise
                 current_position = await self._current_position(run_id)
                 if (
@@ -5151,14 +5148,25 @@ async def reconcile_runtime(
                     ),
                 )
                 break
-            except StaleProjectionError:
-                if attempt == MAX_STALE_COMMAND_RETRIES - 1:
+            except StaleProjectionError as exc:
+                if (
+                    graph_write_retry_disposition(
+                        exc,
+                        retries_used=attempt,
+                        retry_limit=MAX_STALE_COMMAND_RETRIES - 1,
+                    )
+                    is GraphWriteRetryDisposition.PROPAGATE
+                ):
                     raise
                 continue
             except OperationalError as exc:
                 if (
-                    not is_retriable_sqlite_write_conflict(exc)
-                    or attempt == MAX_STALE_COMMAND_RETRIES - 1
+                    graph_write_retry_disposition(
+                        exc,
+                        retries_used=attempt,
+                        retry_limit=MAX_STALE_COMMAND_RETRIES - 1,
+                    )
+                    is GraphWriteRetryDisposition.PROPAGATE
                 ):
                     raise
                 await asyncio.sleep(delay_seconds * (attempt + 1))
@@ -5666,7 +5674,82 @@ async def _execute_check_command(
         _evaluated_record_citations(context),
         value=True,
     )
-    return CheckResultRecord.model_validate(record_payload).model_dump(mode="json")
+    record = CheckResultRecord.model_validate(record_payload).model_dump(mode="json")
+    return await _externalize_check_result_to_event_budget(
+        record,
+        stdout=execution.stdout_output,
+        stderr=execution.stderr_output,
+        store=store,
+        context=context,
+        worktree_boundary=worktree_boundary,
+    )
+
+
+async def _externalize_check_result_to_event_budget(
+    record: dict[str, Any],
+    *,
+    stdout: str,
+    stderr: str,
+    store: ArtifactStore,
+    context: GraphDispatchContext,
+    worktree_boundary: Callable[..., Awaitable[Any]] | None,
+) -> dict[str, Any]:
+    """Externalize an inline stream if its durable record would exceed the event cap."""
+    value = cast(dict[str, Any], record["value"])
+    timestamp = (
+        context.graph_events[-1].timestamp
+        if context.graph_events
+        else datetime.fromtimestamp(0).astimezone()
+    )
+    while True:
+        durable_payload = dict(record)
+        durable_payload.update(
+            {
+                "schema_version": 1,
+                "producer_port": record["port"],
+                "run_id": context.run_id,
+                "created_at": timestamp.isoformat(),
+                "graph_position": max(context.graph_position + 3, 9_223_372_036_854_775_807),
+                "payload": dict(value),
+            }
+        )
+        candidate = EventEnvelope(
+            event_id="e" * 64,
+            run_id=context.run_id,
+            position=9_223_372_036_854_775_807,
+            event_type="output_record_accepted",
+            schema_version=1,
+            actor=Actor(kind=ActorKind.CONTROLLER),
+            causation_id="submit_callback",
+            timestamp=timestamp,
+            payload=durable_payload,
+        )
+        if len(candidate.model_dump_json().encode("utf-8")) + 256 <= MAX_EVENT_ENVELOPE_BYTES:
+            return record
+
+        inline_streams = [
+            ("stdout", stdout),
+            ("stderr", stderr),
+        ]
+        inline_streams = [
+            (name, output)
+            for name, output in inline_streams
+            if value[f"{name}_ref"] is None and output
+        ]
+        if not inline_streams:
+            raise ValueError("check result metadata exceeds the graph event envelope limit")
+        name, output = max(inline_streams, key=lambda item: len(item[1].encode("utf-8")))
+        tail, ref = await externalize_output(
+            output,
+            store,
+            worktree_boundary=worktree_boundary,
+            force=True,
+        )
+        value[f"{name}_tail"] = tail
+        value[f"{name}_ref"] = ref.model_dump(mode="json") if ref is not None else None
+        value[f"{name}_truncated"] = ref is not None
+        record = CheckResultRecord.model_validate(record).model_dump(mode="json")
+        value = cast(dict[str, Any], record["value"])
 
 
 def _bound_file_state_snapshot(context: GraphDispatchContext) -> tuple[str, str] | None:
@@ -5681,6 +5764,54 @@ def _bound_file_state_snapshot(context: GraphDispatchContext) -> tuple[str, str]
         return snapshot_id, snapshot_ref
     citations = _evaluated_record_citations(context)
     file_state_record_ids = citations.get("file_state_record_ids", [])
+    candidate_record_ids = citations.get("candidate_record_ids", [])
+    accepted_records = output_record_payloads_view(context.graph_projection)
+    accepted_candidates = [
+        record
+        for record_id in candidate_record_ids
+        if isinstance((record := accepted_records.get(record_id)), CandidateRecord)
+    ]
+    if accepted_candidates:
+        candidate_file_state_ids = {
+            file_state_id
+            for candidate in accepted_candidates
+            for file_state_id in candidate.file_state_record_ids
+        }
+        candidate_file_state_ids.update(
+            candidate.file_state_record_id
+            for candidate in accepted_candidates
+            if candidate.file_state_record_id is not None
+        )
+        if len(candidate_file_state_ids) != 1:
+            raise CheckCommandBindingError(
+                node_id=context.node_id,
+                binding="candidate_file_state",
+                detail="acceptance-contributing check requires an exact published file-state snapshot",
+                code="invalid_command_definition",
+            )
+        expected_file_state_id = next(iter(candidate_file_state_ids))
+        if file_state_record_ids.count(expected_file_state_id) != 1:
+            raise CheckCommandBindingError(
+                node_id=context.node_id,
+                binding="candidate_file_state",
+                detail="check must cite its candidate's exact file-state snapshot",
+                code="invalid_command_definition",
+            )
+        state_record = file_state_records_view(context.graph_projection).get(expected_file_state_id)
+        snapshot_id = state_record.snapshot_id if state_record is not None else None
+        snapshot_ref = (
+            state_record.git.ref
+            if state_record is not None and state_record.git is not None
+            else None
+        )
+        if not isinstance(snapshot_id, str) or not isinstance(snapshot_ref, str):
+            raise CheckCommandBindingError(
+                node_id=context.node_id,
+                binding="candidate_file_state",
+                detail="acceptance-contributing check requires an exact published file-state snapshot",
+                code="invalid_command_definition",
+            )
+        return snapshot_id, snapshot_ref
     if not file_state_record_ids:
         return None
     records = file_state_records_view(context.graph_projection)
