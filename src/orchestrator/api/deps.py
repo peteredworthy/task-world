@@ -39,6 +39,7 @@ from orchestrator.runners.agent_detector import ToolDetector
 
 if TYPE_CHECKING:
     from orchestrator.graph_runtime import (
+        ReliablePlanQualificationRun,
         CrashBarrier,
         GraphDispatchContext,
         RunnerOwnedProcessRegistry,
@@ -305,6 +306,25 @@ def get_codex_models_fn(request: Request) -> "Callable[[], list[str]]":
     ``lambda: ["gpt-5.3-codex"]``.
     """
     return getattr(request.app.state, "codex_models_fn", fetch_codex_models)  # type: ignore[no-any-return]
+
+
+ReliablePlanQualifier = Callable[..., Awaitable["ReliablePlanQualificationRun"]]
+
+
+def get_reliable_plan_qualifier(request: Request) -> ReliablePlanQualifier:
+    """Return the callable that runs canonical reliable-plan qualification.
+
+    It is called as ``qualifier(manifest, root=path)``. Production runs the
+    deterministic scenarios; tests may set ``app.state.reliable_plan_qualifier``
+    to reuse a joined run they already executed.
+    """
+    from orchestrator.graph_runtime import run_reliable_plan_product_path_scenarios
+
+    return getattr(  # type: ignore[no-any-return]
+        request.app.state,
+        "reliable_plan_qualifier",
+        run_reliable_plan_product_path_scenarios,
+    )
 
 
 def get_current_user() -> str:

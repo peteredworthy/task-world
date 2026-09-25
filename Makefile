@@ -43,15 +43,20 @@ test-ui: check-ui-deps
 	npm --prefix ui run typecheck
 	npm --prefix ui test
 
-# Required deterministic graph qualification. Timing assertions run without
-# concurrent pytest workers, so unrelated workers cannot invalidate the
-# one-second replay limits. Select marked tests across unit and integration
-# suites so newly added qualification cases enter the gate automatically.
-# The collection audit preserves critical cases and rejects external-model
-# tests and excluded split suites if the selector changes.
+# Required deterministic graph qualification. Marked tests across unit and
+# integration suites enter the gate automatically; the collection audit keeps
+# critical cases and rejects external-model tests and excluded split suites.
+# Projection timing assertions run alone so concurrent workers cannot
+# invalidate their limits; every other case runs in parallel. Tests sharing the
+# module-scoped joined decision-v1 run carry one xdist_group so it runs once.
+GRAPH_QUALIFICATION_TIMING = tests/unit/test_graph_projection_performance.py
 test-graph-qualification:
-	uv run pytest --run-slow --run-e2e --audit-graph-qualification -n 0 --timeout=180 -q \
-		-m graph_qualification tests/unit tests/integration
+	uv run pytest --run-slow --run-e2e --audit-graph-qualification --collect-only -q \
+		-m graph_qualification tests/unit tests/integration > /dev/null
+	uv run pytest --run-slow --run-e2e -n 0 --timeout=180 -q \
+		-m graph_qualification $(GRAPH_QUALIFICATION_TIMING)
+	uv run pytest --run-slow --run-e2e --timeout=180 -q --dist loadgroup \
+		-m graph_qualification --deselect=$(GRAPH_QUALIFICATION_TIMING) tests/unit tests/integration
 
 # Every other opt-in (slow/e2e) test under tests/unit and tests/integration, run
 # in parallel. Serial timing cases stay in test-graph-qualification; paid model

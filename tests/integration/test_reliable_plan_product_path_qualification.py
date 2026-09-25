@@ -55,6 +55,8 @@ from orchestrator.graph_runtime import (
     assemble_graph_dispatch_context,
     require_reliable_plan_qualification_for_run,
     run_reliable_plan_product_path_scenarios,
+    ReliablePlanJoinedCaseRun,
+    qualify_reliable_plan_joined_run,
     run_reliable_plan_joined_cases,
     verified_reliable_plan_seed_config,
 )
@@ -2017,13 +2019,36 @@ async def test_oversized_semantic_persistence_exhaustion_is_publicly_observable(
         await app.state.engine.dispose()
 
 
+@pytest.fixture(scope="module")
+async def decision_v1_joined_run(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> ReliablePlanJoinedCaseRun:
+    """Execute the joined decision-v1 matrix once for every test that needs its evidence."""
+    return await run_reliable_plan_joined_cases(
+        canonical_decision_v1_joined_case_manifest(),
+        root=tmp_path_factory.mktemp("joined-decision-v1"),
+    )
+
+
+@pytest.mark.xdist_group("decision_v1_joined_run")
 @pytest.mark.asyncio
 @pytest.mark.slow
 @pytest.mark.timeout(600)
 async def test_public_qualification_api_issues_decision_v1_grant(
     _shared_app_fixture,
+    decision_v1_joined_run: ReliablePlanJoinedCaseRun,
 ) -> None:
     client: AsyncClient = _shared_app_fixture[0]
+    app = _shared_app_fixture[4]
+
+    async def qualify_with_executed_joined_run(manifest: Any, *, root: Path) -> Any:
+        if manifest.contract_identity.interaction_contract == "decision-v1":
+            return await qualify_reliable_plan_joined_run(
+                manifest, decision_v1_joined_run, root=root
+            )
+        return await run_reliable_plan_product_path_scenarios(manifest, root=root)
+
+    app.state.reliable_plan_qualifier = qualify_with_executed_joined_run
     response = await client.post(
         "/api/runs/reliable-plan-qualification",
         json={"interaction_contract": "decision-v1"},
@@ -2441,11 +2466,13 @@ async def test_product_path_runner_is_the_only_all_ten_one_horizon_gate(
         )
 
 
+@pytest.mark.xdist_group("decision_v1_joined_run")
 @pytest.mark.asyncio
 @pytest.mark.slow
 @pytest.mark.timeout(600)
 async def test_product_path_runner_records_decision_v1_identity_separately_from_legacy(
     tmp_path: Path,
+    decision_v1_joined_run: ReliablePlanJoinedCaseRun,
 ) -> None:
     legacy = canonical_reliable_plan_scenario_manifest()
     decision_v1 = canonical_decision_v1_reliable_plan_scenario_manifest()
@@ -2454,8 +2481,9 @@ async def test_product_path_runner_records_decision_v1_identity_separately_from_
     assert legacy.contract_identity != decision_v1.contract_identity
     assert reliable_plan_manifest_hash(legacy) != reliable_plan_manifest_hash(decision_v1)
 
-    result = await run_reliable_plan_product_path_scenarios(
+    result = await qualify_reliable_plan_joined_run(
         decision_v1,
+        decision_v1_joined_run,
         root=tmp_path / "decision-v1-qualification",
     )
 
@@ -2465,18 +2493,15 @@ async def test_product_path_runner_records_decision_v1_identity_separately_from_
     assert result.receipt.manifest_hash == reliable_plan_manifest_hash(decision_v1)
 
 
+@pytest.mark.xdist_group("decision_v1_joined_run")
 @pytest.mark.asyncio
 @pytest.mark.slow
 @pytest.mark.timeout(600)
 async def test_joined_decision_v1_correction_and_failure_cases_are_bounded(
-    tmp_path: Path,
+    decision_v1_joined_run: ReliablePlanJoinedCaseRun,
 ) -> None:
     manifest = canonical_decision_v1_joined_case_manifest()
-
-    result = await run_reliable_plan_joined_cases(
-        manifest,
-        root=tmp_path / "joined-decision-v1",
-    )
+    result = decision_v1_joined_run
 
     assert result.qualification.qualified
     by_id = {item.case_id: item for item in result.observations}

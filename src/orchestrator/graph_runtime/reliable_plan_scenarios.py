@@ -7,7 +7,11 @@ contract has been exercised and its observable facts have been checked.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import multiprocessing
+import os
+from concurrent.futures import ProcessPoolExecutor
 from hashlib import sha256
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -45,7 +49,11 @@ from orchestrator.graph_runtime.prompts import (
     summarize_graph_node_prompt,
 )
 from orchestrator.graph_runtime.store import GraphEventStore
-from orchestrator.graph_runtime.joined_reliable_plan_driver import run_joined_driver_case
+from orchestrator.graph_runtime.joined_reliable_plan_driver import (
+    JoinedCaseId,
+    JoinedDriverEvidence,
+    run_joined_driver_case,
+)
 from orchestrator.graph_runtime.reliable_plan_qualification_fixtures import SqliteGraphProbe
 
 
@@ -133,18 +141,37 @@ class ReliablePlanProductPathRunner:
     async def run(self, manifest: ReliablePlanScenarioManifest) -> ReliablePlanQualificationRun:
         if manifest.contract_identity.interaction_contract == "decision-v1":
             joined = await self.run_joined_cases(canonical_decision_v1_joined_case_manifest())
-            observations = tuple(
-                ReliablePlanScenarioObservation(
-                    number=scenario.number,
-                    name=scenario.name,
-                    product_path=scenario.product_path,
-                    run_id=observed.run_id,
-                    evidence=observed.evidence,
-                )
-                for scenario, observed in zip(manifest.scenarios, joined.observations, strict=True)
+            return await self.qualify_joined(manifest, joined)
+        observations = tuple([await self.execute(scenario) for scenario in manifest.scenarios])
+        return await self._qualify(manifest, observations)
+
+    async def qualify_joined(
+        self,
+        manifest: ReliablePlanScenarioManifest,
+        joined: ReliablePlanJoinedCaseRun,
+    ) -> ReliablePlanQualificationRun:
+        """Issue the decision-v1 qualification receipt for an executed joined run."""
+        _require(
+            manifest.contract_identity.interaction_contract == "decision-v1",
+            "joined case evidence qualifies only the decision-v1 manifest",
+        )
+        observations = tuple(
+            ReliablePlanScenarioObservation(
+                number=scenario.number,
+                name=scenario.name,
+                product_path=scenario.product_path,
+                run_id=observed.run_id,
+                evidence=observed.evidence,
             )
-        else:
-            observations = tuple([await self.execute(scenario) for scenario in manifest.scenarios])
+            for scenario, observed in zip(manifest.scenarios, joined.observations, strict=True)
+        )
+        return await self._qualify(manifest, observations)
+
+    async def _qualify(
+        self,
+        manifest: ReliablePlanScenarioManifest,
+        observations: tuple[ReliablePlanScenarioObservation, ...],
+    ) -> ReliablePlanQualificationRun:
         probe = _SqliteProbe(self._root, manifest.scenarios[0])
         await probe.initialize()
         try:
@@ -216,13 +243,21 @@ class ReliablePlanProductPathRunner:
     async def run_joined_cases(
         self, manifest: ReliablePlanJoinedCaseManifest
     ) -> ReliablePlanJoinedCaseRun:
-        """Run the fixed joined correction/failure set on the real graph driver."""
+        """Run the fixed joined correction/failure set on the real graph driver.
+
+        Each case owns its Git fixture, database and runtime, so cases run in
+        separate processes; their observations are validated in manifest order.
+        """
+        executed: tuple[JoinedCaseId, ...] = tuple(
+            case.case_id for case in manifest.cases if case.case_id != "compatibility"
+        )
+        observed_by_case = await _run_joined_cases_in_processes(self._root, executed)
         observations: list[ReliablePlanJoinedCaseObservation] = []
         for case in manifest.cases:
             if case.case_id == "compatibility":
                 observations.append(_joined_compatibility_observation(manifest))
                 continue
-            observed = await run_joined_driver_case(self._root, case.case_id)
+            observed = observed_by_case[case.case_id]
             _require(observed.outcome == case.expected_outcome, " | ".join(observed.evidence))
             expected_causes = {
                 "single-batch": "typed_plan_completed_without_intervention",
@@ -1674,6 +1709,38 @@ async def run_reliable_plan_product_path_scenarios(
 ) -> ReliablePlanQualificationRun:
     """Canonical all-ten deterministic qualification entry point."""
     return await ReliablePlanProductPathRunner(root).run(manifest)
+
+
+def _run_joined_case_in_process(root: Path, case_id: JoinedCaseId) -> JoinedDriverEvidence:
+    return asyncio.run(run_joined_driver_case(root, case_id))
+
+
+async def _run_joined_cases_in_processes(
+    root: Path, case_ids: tuple[JoinedCaseId, ...]
+) -> dict[JoinedCaseId, JoinedDriverEvidence]:
+    """Run independent joined cases in parallel worker processes."""
+    loop = asyncio.get_running_loop()
+    workers = max(1, min(len(case_ids), os.cpu_count() or 1))
+    with ProcessPoolExecutor(
+        max_workers=workers, mp_context=multiprocessing.get_context("spawn")
+    ) as pool:
+        results = await asyncio.gather(
+            *(
+                loop.run_in_executor(pool, _run_joined_case_in_process, root, case_id)
+                for case_id in case_ids
+            )
+        )
+    return dict(zip(case_ids, results, strict=True))
+
+
+async def qualify_reliable_plan_joined_run(
+    manifest: ReliablePlanScenarioManifest,
+    joined: ReliablePlanJoinedCaseRun,
+    *,
+    root: Path,
+) -> ReliablePlanQualificationRun:
+    """Issue the decision-v1 receipt for joined cases that were already executed."""
+    return await ReliablePlanProductPathRunner(root).qualify_joined(manifest, joined)
 
 
 async def run_reliable_plan_joined_cases(

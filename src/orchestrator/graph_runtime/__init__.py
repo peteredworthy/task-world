@@ -115,6 +115,7 @@ from orchestrator.graph_runtime.reliable_plan_scenarios import (
     ReliablePlanProductPathRunner,
     ReliablePlanQualificationRun,
     ReliablePlanScenarioAssertionError,
+    qualify_reliable_plan_joined_run,
     run_reliable_plan_joined_cases,
     run_reliable_plan_product_path_scenarios,
 )
@@ -392,6 +393,7 @@ __all__ = [
     "reconcile_runtime",
     "run_reliable_plan_product_path_scenarios",
     "run_reliable_plan_joined_cases",
+    "qualify_reliable_plan_joined_run",
     "capture_reliable_plan_rejection_evidence",
     "capture_source_identity",
     "render_rejected_graph_patch_response",

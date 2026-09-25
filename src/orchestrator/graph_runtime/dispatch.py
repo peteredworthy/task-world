@@ -4038,7 +4038,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             if identity is None:
                 return
             reported = identity
-            await self._record_runner_runtime_observation(
+            await self._note_runner_runtime(
                 context,
                 runner_type=runner_type,
                 identity=identity,
@@ -4046,7 +4046,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 reason="runner reported the process doing its work",
             )
 
-        await self._record_runner_runtime_observation(
+        await self._note_runner_runtime(
             context,
             runner_type=runner_type,
             identity=None,
@@ -4084,13 +4084,28 @@ class GraphDispatchExecutor(SideEffectExecutor):
             try:
                 await join_tasks_through_cancellation((runner_task, heartbeat_task))
             finally:
-                await self._record_runner_runtime_observation(
+                await self._note_runner_runtime(
                     context,
                     runner_type=runner_type,
                     identity=reported,
                     state="exited" if reported is not None else "non_process_exited",
                     reason="runner execute call returned",
                 )
+
+    async def _note_runner_runtime(self, context: GraphDispatchContext, **kwargs: Any) -> None:
+        """Record an advisory runtime observation without failing the runner.
+
+        These observations only tell a restarted server which process to stop,
+        so a transient write failure is logged instead of aborting the work.
+        """
+        try:
+            await self._record_runner_runtime_observation(context, **kwargs)
+        except Exception:
+            logger.warning(
+                "could not record runner runtime observation for execution %s",
+                context.execution_id,
+                exc_info=True,
+            )
 
     async def _latest_close_delivery(
         self,

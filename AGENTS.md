@@ -280,8 +280,10 @@ The most common reason an issue appears "pre-existing" is that it was introduced
 ## Testing
 
 **Run tests in the foreground — never as background Tasks.** `make test` includes
-the default suite, serial graph qualification, and UI checks. It takes several
-minutes; await the running command rather than launching sleep-and-log pollers.
+the default suite, graph qualification (about 90 seconds), and UI checks. It
+takes a few minutes; await the running command rather than launching
+sleep-and-log pollers. `make test-slow` runs every other opt-in slow/e2e test in
+parallel (about 8 minutes); CI runs it as a separate job.
 
 Three strict levels:
 
@@ -311,9 +313,10 @@ Integration tests requiring credentials use `@pytest.mark.skipif(not os.getenv("
   output in the requirement ledger. A passing focused suite is regression
   evidence, not product proof by itself.
 - New deterministic graph acceptance cases belong in the
-  `graph_qualification` marker. `make test-graph-qualification` runs them
-  serially. Paid model tests require explicit opt-in and never belong in that
-  marker. `make test` and the pre-commit gate must fail if required UI test
+  `graph_qualification` marker. `make test-graph-qualification` runs the
+  projection timing tests serially and everything else in parallel; tests that
+  share an expensive module-scoped fixture carry one `xdist_group`. Paid model
+  tests require explicit opt-in and never belong in that marker. `make test` and the pre-commit gate must fail if required UI test
   dependencies are missing; do not silently skip UI behavior tests.
 - See `docs/dynamic-graph/testing-methodology-ledger-2026-09-24.md` for the
   current cross-boundary proof gaps and their acceptance criteria.

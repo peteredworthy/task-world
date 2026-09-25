@@ -97,7 +97,7 @@ async def _run_post_exit_probe(
     tmp_path: Path,
     *,
     detached_writer: bool,
-    health_interval: float = 0.03,
+    health_interval: float = 0.1,
     agent_args: list[str] | None = None,
 ) -> tuple[
     AsyncEngine,
@@ -223,7 +223,7 @@ async def test_cli_post_exit_submission_completes_after_process_exits(
         submit_cancelled,
         _,
     ) = await _run_post_exit_probe(tmp_path, detached_writer=False)
-    simulated_submission_duration_seconds = 0.2
+    simulated_submission_duration_seconds = 0.3
     assert simulated_submission_duration_seconds > executor._runner_health_interval
 
     async def delayed_submit() -> None:

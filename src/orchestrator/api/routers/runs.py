@@ -19,7 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
 from orchestrator.api.deps import (
+    ReliablePlanQualifier,
     get_codex_models_fn,
+    get_reliable_plan_qualifier,
     get_runner_executor,
     get_graph_store,
     get_event_emitter,
@@ -98,7 +100,6 @@ from orchestrator.graph_runtime import (
     consume_reliable_plan_qualification,
     has_caller_supplied_reliable_plan_authorization,
     issue_reliable_plan_qualification,
-    run_reliable_plan_product_path_scenarios,
     sealed_reliable_plan_run_authorization,
 )
 from orchestrator.db import ReliablePlanQualificationReferenceError
@@ -695,13 +696,14 @@ def _build_run_from_request(
 )
 async def create_reliable_plan_qualification(
     session: Annotated[AsyncSession, Depends(get_session)],
+    qualifier: Annotated[ReliablePlanQualifier, Depends(get_reliable_plan_qualifier)],
     request: ReliablePlanQualificationRequest | None = None,
 ) -> ReliablePlanQualificationGrant:
     """Run the selected canonical scenarios and issue a single-use server grant."""
     interaction_contract = request.interaction_contract if request else "legacy"
     manifest = canonical_reliable_plan_scenario_manifest(interaction_contract=interaction_contract)
     with TemporaryDirectory(prefix="orchestrator-reliable-plan-") as temp_dir:
-        qualification_run = await run_reliable_plan_product_path_scenarios(
+        qualification_run = await qualifier(
             manifest,
             root=Path(temp_dir).resolve(),
         )

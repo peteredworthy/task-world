@@ -656,7 +656,7 @@ async def run_lifecycle(
             liveness_clock=clock,
         )
         await consumer.start()
-        outcome = await asyncio.wait_for(outcome_ready, timeout=50)
+        outcome = await asyncio.wait_for(outcome_ready, timeout=240)
         pending = await dispatcher.dispatch_pending(run_id=run_id)
         await executor.wait_for_all()
         async with sessions() as session:

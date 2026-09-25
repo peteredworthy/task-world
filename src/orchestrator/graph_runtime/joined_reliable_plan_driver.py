@@ -87,6 +87,11 @@ class JoinedQualificationError(RuntimeError):
     """The deterministic joined case violated its declared product oracle."""
 
 
+# Scripted cases finish in well under a minute; this only bounds a hang. It is
+# generous because cases run in parallel processes and may share busy CPUs.
+CASE_HANG_GUARD_SECONDS = 300
+
+
 class JoinedDriverEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     run_id: str
@@ -836,7 +841,7 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
         consumer_started = True
 
         if case_id == "cancellation-restart":
-            await asyncio.wait_for(factory.worker_started.wait(), timeout=20)
+            await asyncio.wait_for(factory.worker_started.wait(), timeout=CASE_HANG_GUARD_SECONDS)
             await consumer.stop()
             consumer_started = False
             async with sessions() as session:
@@ -876,7 +881,7 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
                 raise JoinedQualificationError("restart redispatched a cancelled execution")
             outcome = None
         else:
-            outcome = await asyncio.wait_for(outcome_ready, timeout=120)
+            outcome = await asyncio.wait_for(outcome_ready, timeout=CASE_HANG_GUARD_SECONDS)
 
         await executor.wait_for_all(timeout_seconds=10)
         fresh_controller = GraphController(

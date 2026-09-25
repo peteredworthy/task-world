@@ -24,7 +24,7 @@ _SPEC.loader.exec_module(lifecycle)
 
 
 @pytest.mark.asyncio
-@pytest.mark.timeout(60)
+@pytest.mark.timeout(300)
 async def test_one_file_dynamic_lifecycle_reaches_clean_terminal_completion(
     tmp_path: Path,
 ) -> None:
@@ -96,7 +96,7 @@ async def test_one_file_dynamic_lifecycle_reaches_clean_terminal_completion(
 
 
 @pytest.mark.asyncio
-@pytest.mark.timeout(60)
+@pytest.mark.timeout(300)
 async def test_legacy_lifecycle_remains_a_separate_compatibility_entry(tmp_path: Path) -> None:
     evidence = await lifecycle.run_legacy_lifecycle(tmp_path)
 
