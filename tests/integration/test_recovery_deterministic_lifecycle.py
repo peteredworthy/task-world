@@ -10,7 +10,7 @@ import sys
 import pytest
 
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
 
 
 _SPEC = importlib.util.spec_from_file_location(

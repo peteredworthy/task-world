@@ -1,5 +1,6 @@
 routine:
   id: "integration-smoke"
+  execution_mode: legacy
   name: "Integration Smoke Test"
   description: |
     End-to-end smoke test exercising Conditions (C) and Fan-Out (D) features.

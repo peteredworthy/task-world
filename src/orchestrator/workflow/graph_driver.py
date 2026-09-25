@@ -522,19 +522,6 @@ class GraphRunDriver:
 
     async def run(self, run_id: str) -> GraphRunOutcome:
         run = await self._get_run(run_id)
-        try:
-            execution_budget = (
-                GraphExecutionBudget.model_validate(run.config["graph_execution_budget"])
-                if "graph_execution_budget" in run.config
-                else None
-            )
-        except ValueError as exc:
-            return GraphRunOutcome(
-                run_id=run_id,
-                run_state=None,
-                completed=False,
-                blocked_reason=f"invalid graph_execution_budget: {exc}",
-            )
         if run.execution_mode != "graph":
             return GraphRunOutcome(
                 run_id=run_id,
@@ -560,6 +547,22 @@ class GraphRunDriver:
             # ACTIVE so the lifecycle bridge can complete it from a valid state.
             await self._apply_resume(run_id)
             run = await self._get_run(run_id)
+
+        try:
+            execution_budget = (
+                GraphExecutionBudget.model_validate(run.config["graph_execution_budget"])
+                if "graph_execution_budget" in run.config
+                else None
+            )
+        except ValueError as exc:
+            message = f"invalid graph_execution_budget: {exc}"
+            await self._apply_pause(run_id, "graph_execution_budget_invalid", message)
+            return GraphRunOutcome(
+                run_id=run_id,
+                run_state=None,
+                completed=False,
+                blocked_reason=message,
+            )
 
         if not run.worktree_path:
             await self._apply_pause(run_id, "graph_worktree_missing", "Graph run has no worktree")
@@ -587,10 +590,17 @@ class GraphRunDriver:
                 sorted(runner_type.value for runner_type in supported_graph_runner_types)
             )
             runner_type = run.agent_runner_type.value
-            message = (
-                "Graph execution requires a runner with native graph callback tools; "
-                f"unsupported runner '{runner_type}'. Supported runners: {supported}."
-            )
+            if run.agent_runner_type is AgentRunnerType.CLI_SUBPROCESS:
+                message = (
+                    "Graph execution cannot use 'cli_subprocess' until its adapter "
+                    "provides OS-enforced containment for detached descendant writers. "
+                    f"Select a supported runner: {supported}."
+                )
+            else:
+                message = (
+                    "Graph execution requires a runner with native graph callback tools; "
+                    f"unsupported runner '{runner_type}'. Supported runners: {supported}."
+                )
             await self._apply_pause(run_id, "graph_runner_unsupported", message)
             return GraphRunOutcome(
                 run_id=run_id,
@@ -651,7 +661,17 @@ class GraphRunDriver:
                     completed=False,
                     blocked_reason="Graph run has no embedded routine",
                 )
-            routine = RoutineConfig.model_validate(run.routine_embedded)
+            try:
+                routine = RoutineConfig.model_validate(run.routine_embedded)
+            except ValueError as exc:
+                message = f"invalid saved graph routine: {exc}"
+                await self._apply_pause(run_id, "graph_routine_invalid", message)
+                return GraphRunOutcome(
+                    run_id=run_id,
+                    run_state=None,
+                    completed=False,
+                    blocked_reason=message,
+                )
             seed_run_config = await _graph_seed_run_config(
                 run.config,
                 Path(run.worktree_path),
@@ -662,17 +682,27 @@ class GraphRunDriver:
                     reliable_plan_facts,
                     selected_runner_type=run.agent_runner_type.value,
                 )
-            await seed_run(
-                self._session_factory,
-                routine,
-                run_id=run_id,
-                clock=self._clock,
-                id_gen=self._id_gen,
-                source_path=run.routine_path,
-                source_ref=run.routine_commit,
-                run_config=seed_run_config,
-                journal_max_bytes=self._journal_max_bytes,
-            )
+            try:
+                await seed_run(
+                    self._session_factory,
+                    routine,
+                    run_id=run_id,
+                    clock=self._clock,
+                    id_gen=self._id_gen,
+                    source_path=run.routine_path,
+                    source_ref=run.routine_commit,
+                    run_config=seed_run_config,
+                    journal_max_bytes=self._journal_max_bytes,
+                )
+            except ValueError as exc:
+                message = f"invalid saved graph routine: {exc}"
+                await self._apply_pause(run_id, "graph_routine_invalid", message)
+                return GraphRunOutcome(
+                    run_id=run_id,
+                    run_state=None,
+                    completed=False,
+                    blocked_reason=message,
+                )
             await self._bootstrap_graph_lifecycle(run_id)
         elif (
             run.status == RunStatus.ACTIVE
@@ -831,6 +861,35 @@ class GraphRunDriver:
         # the operator/other path set it.
         current = await self._get_run(run_id)
         if current.status == RunStatus.ACTIVE:
+            if not outcome.completed and outcome.run_state == "active":
+                blocked_projection = await self._read_projection(run_id)
+                denied_dependencies = sorted(
+                    f"{node_id}: {reason}"
+                    for node_id, reason in blocked_projection.node_deferral_reasons.items()
+                    if reason.startswith("authority_not_granted:")
+                )
+                if denied_dependencies:
+                    # The denied authority record remains durable, but its
+                    # dependent work can never run. Once every viable branch
+                    # has been driven, conclude the graph and workflow instead
+                    # of leaving a resumable row that immediately re-blocks.
+                    reason = "authority denied; downstream blocked: " + ", ".join(
+                        denied_dependencies[:3]
+                    )
+                    await self._handle_command_at_head(
+                        controller, run_id, "fail", {"reason": reason}
+                    )
+                    terminal_projection = await self._read_projection(run_id)
+                    outcome = (
+                        GraphRunOutcome(
+                            run_id=run_id,
+                            run_state="failed",
+                            completed=False,
+                            blocked_reason=reason,
+                        )
+                        if terminal_projection.run_state == "failed"
+                        else project_graph_outcome(run_id, terminal_projection)
+                    )
             if outcome.completed:
                 try:
                     await self._apply_complete(run_id)

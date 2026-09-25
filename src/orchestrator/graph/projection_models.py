@@ -73,6 +73,7 @@ class ResourceClaimValue(ProjectionModel):
     mode: StrictStr
     scope: StrictStr
     paths: tuple[StrictStr, ...] | None = None
+    snapshot_id: StrictStr | None = None
     external_resource_key: StrictStr | None = None
 
     @field_validator("paths", mode="before")

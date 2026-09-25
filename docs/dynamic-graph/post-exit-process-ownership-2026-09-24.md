@@ -43,6 +43,35 @@ active, and recovery can transfer ownership only after the same durable
 resource boundary is proven empty. Missing or uninspectable evidence must
 continue to block recovery.
 
-Until that capability exists, production keeps the current fail-closed root
-PID fence. Do not suppress process-loss observations or infer quiescence from
-`execute()` return or root PID exit alone.
+Until that capability exists, graph dispatch does not admit host-process
+runners. The CLI subprocess remains available for legacy runs. The graph
+driver pauses a CLI graph run before seeding with `graph_runner_unsupported`;
+direct graph dispatch rejects a host-process adapter before spawning it. The
+runtime still keeps the root-PID monitor for exact historical observations and
+fail-closed recovery. Do not suppress process-loss observations or infer
+quiescence from `execute()` return or root PID exit alone.
+
+## Follow-up safety proof
+
+A fast post-exit submit can finish before the liveness poll. Before the
+follow-up fix, the runtime recorded `exited`, and recovery accepted that event
+while a detached writer kept writing. A separate real subprocess used a double
+fork to reparent a writer while its root stayed alive; freezing and killing the
+observed root tree produced `process_tree_quiesced`, which recovery also
+accepted while the writer remained active. Both states now refuse recovery
+transfer because neither proves containment. Even an ordinary host-process
+graph runner then cannot finalize: its adapter returns only after the root
+exits, and completion calls the same quiescence gate. Graph capability and
+dispatch admission therefore reject host-process runners until a durable,
+OS-enforced resource boundary and terminal adapter completion proof exist.
+
+The real subprocess probes in
+`tests/integration/test_graph_post_exit_process_ownership.py` and the full
+Git/SQLite dispatch test in
+`tests/integration/test_graph_execution_process_authority_regressions.py`
+cover those fences. The API/driver preflight and evidence-digest readback are
+covered in `tests/integration/test_graph_fr16_acceptance.py`. Automatic
+recovery after a crash with both root and children dead remains blocked when
+the prior execution lacked complete containment evidence; observing that no
+process is live now cannot prove there was no escaped writer during the
+unobserved interval.

@@ -814,10 +814,10 @@ async def test_owned_driver_with_expired_baseline_execution_is_quiesced_and_rear
 
 
 @pytest.mark.asyncio
-async def test_lost_owned_subprocess_does_not_complete_execution(
+async def test_uncontained_subprocess_is_rejected_before_liveness_monitoring(
     tmp_path: Path,
 ) -> None:
-    """A reported child exit cannot become a successful runner result."""
+    """Graph dispatch does not spawn a runner with only root-PID ownership."""
     engine = create_engine(tmp_path / "graph-host-preflight-blocked.db")
     await init_db(engine)
     session_factory = create_session_factory(engine)
@@ -850,14 +850,23 @@ async def test_lost_owned_subprocess_does_not_complete_execution(
             {"lease_seconds": 60, "max_grants": 1},
         )
         await dispatcher.dispatch_pending()
-        await asyncio.wait_for(agent.child_exited.wait(), timeout=5)
         await executor.wait_for_all(timeout_seconds=10)
 
         events = await _events(session_factory, run_id)
-        assert agent.execute_started is True
-        assert agent.process is not None and agent.process.returncode is not None
+        assert agent.execute_started is False
+        assert agent.process is None
         projection = await controller.read_projection(run_id)
-        assert execution_attempts_view(projection)
+        assert not execution_attempts_view(projection)
+        assert any(
+            event.event_type == "agent_died"
+            and "OS-enforced containment" in str(event.payload.get("reason", ""))
+            for event in events
+        )
+        assert any(
+            event.event_type == "node_state_changed"
+            and event.payload.get("trigger") == "invalid_execution_contract"
+            for event in events
+        )
         assert not any(
             event.event_type
             in {
@@ -1802,10 +1811,10 @@ async def test_reaped_reported_host_root_with_live_writer_remains_blocked(
 
 
 @pytest.mark.asyncio
-async def test_host_runner_missing_promised_metadata_cannot_finalize(
+async def test_uncontained_host_runner_is_rejected_before_metadata_wait(
     tmp_path: Path,
 ) -> None:
-    """A host runner must report its promised exact PID after launch."""
+    """A root-PID promise is insufficient even before metadata arrives."""
     engine = create_engine(tmp_path / "graph-host-metadata-preflight.db")
     await init_db(engine)
     session_factory = create_session_factory(engine)
@@ -1844,8 +1853,18 @@ async def test_host_runner_missing_promised_metadata_cannot_finalize(
 
         events = await _events(session_factory, run_id)
         projection = await controller.read_projection(run_id)
-        assert agent.execute_started is True
-        assert execution_attempts_view(projection)
+        assert agent.execute_started is False
+        assert not execution_attempts_view(projection)
+        assert any(
+            event.event_type == "agent_died"
+            and "OS-enforced containment" in str(event.payload.get("reason", ""))
+            for event in events
+        )
+        assert any(
+            event.event_type == "node_state_changed"
+            and event.payload.get("trigger") == "invalid_execution_contract"
+            for event in events
+        )
         assert not any(
             event.event_type
             in {

@@ -185,12 +185,14 @@ def create_run(
 
             # Find the routine
             routine_config = None
+            matched_routine = None
             for routine in discovered:
                 if routine.config.id == routine_id:
                     routine_config = routine.config
+                    matched_routine = routine
                     break
 
-            if routine_config is None:
+            if routine_config is None or matched_routine is None:
                 click.echo(f"Error: Routine '{routine_id}' not found", err=True)
                 sys.exit(1)
 
@@ -200,7 +202,13 @@ def create_run(
                 repo_name=repo,
                 source_branch=branch,
                 config=cfg,
+                routine_source=matched_routine.source,
+                routine_path=str(matched_routine.path) if matched_routine.commit else None,
+                routine_commit=matched_routine.commit,
             )
+            run.routine_embedded = routine_config.model_dump(mode="json", by_alias=True)
+            if isinstance(matched_routine.path, Path):
+                run.routine_source_dir = str(matched_routine.path.parent)
 
             # Resolve execution mode: explicit CLI flag wins, then the routine's
             # own pinned execution_mode, then the global config default (graph).

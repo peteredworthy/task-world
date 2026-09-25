@@ -254,6 +254,7 @@ async def test_live_root_cleanup_observes_descendants_and_spares_unrelated_proce
             await unrelated.wait()
 
 
+@pytest.mark.graph_qualification
 @pytest.mark.asyncio
 async def test_reaped_root_does_not_claim_a_detached_descendant(tmp_path: Path) -> None:
     marker = tmp_path / "orphan-descendant-writes.txt"

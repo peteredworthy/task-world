@@ -1,6 +1,7 @@
 """Integration tests for CLI commands."""
 
 import json
+import asyncio
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -12,6 +13,8 @@ from httpx import AsyncClient
 from orchestrator.api.app import create_app
 from orchestrator.cli.main import cli
 from orchestrator.db import init_db
+from orchestrator.db import RunRepository, create_engine, create_session_factory
+from orchestrator.state import Run
 from orchestrator.workflow import InMemorySignalTransport
 from tests.integration.signal_helpers import make_drain_fn
 
@@ -318,6 +321,18 @@ def test_runs_create_defaults_to_graph_execution_mode(runner: CliRunner) -> None
         data = json.loads(result.output)
         assert data["execution_mode"] == "graph"
 
+        async def read_created_run() -> Run:
+            engine = create_engine("test.db")
+            try:
+                async with create_session_factory(engine)() as session:
+                    return await RunRepository(session).get(data["id"])
+            finally:
+                await engine.dispose()
+
+        stored = asyncio.run(read_created_run())
+        assert stored.routine_embedded is not None
+        assert stored.routine_embedded["id"] == "cli-default-mode"
+
 
 def test_runs_create_explicit_legacy_opt_in(runner: CliRunner) -> None:
     """--execution-mode legacy remains available as an explicit opt-in."""
@@ -346,6 +361,59 @@ def test_runs_create_explicit_legacy_opt_in(runner: CliRunner) -> None:
         assert result.exit_code == 0, result.output
         data = json.loads(result.output)
         assert data["execution_mode"] == "legacy"
+
+
+def test_cli_created_graph_run_can_start_through_api(runner: CliRunner) -> None:
+    with runner.isolated_filesystem():
+        routines_dir = Path("routines")
+        routines_dir.mkdir()
+        _write_minimal_routine(routines_dir, "cli-startable-graph")
+        created = runner.invoke(
+            cli,
+            [
+                "--db",
+                "test.db",
+                "--json",
+                "runs",
+                "create",
+                "cli-startable-graph",
+                "--repo",
+                "some-repo",
+                "--branch",
+                "main",
+            ],
+        )
+        assert created.exit_code == 0, created.output
+        run_id = json.loads(created.output)["id"]
+
+        async def start() -> None:
+            from httpx import ASGITransport
+
+            signal_transport = InMemorySignalTransport()
+            app = create_app(
+                db_path="test.db",
+                routine_dirs=[],
+                auth_disabled=True,
+                spawn_agents=False,
+                artifact_project_root=Path.cwd(),
+            )
+            app.state.signal_transport = signal_transport
+            await init_db(app.state.engine)
+            drain = make_drain_fn(app, signal_transport)
+            try:
+                async with AsyncClient(
+                    transport=ASGITransport(app=app), base_url="http://test"
+                ) as client:
+                    response = await client.post(f"/api/runs/{run_id}/start")
+                    assert response.status_code == 202, response.text
+                    await drain(run_id)
+                    readback = await client.get(f"/api/runs/{run_id}")
+                    assert readback.status_code == 200
+                    assert readback.json()["status"] == "active"
+            finally:
+                await app.state.engine.dispose()
+
+        asyncio.run(start())
 
 
 def test_runs_create_rejects_unsupported_graph_routine_before_persisting(

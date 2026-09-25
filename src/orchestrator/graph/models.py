@@ -252,6 +252,7 @@ class ResourceClaimProjection(StrictNestedModel):
     mode: str
     scope: str
     paths: list[str] | None = None
+    snapshot_id: str | None = None
     external_resource_key: str | None = None
 
 
@@ -259,6 +260,7 @@ class AgentDispatchResourceClaim(StrictNestedModel):
     mode: StrictStr
     scope: StrictStr
     paths: Annotated[list[StrictStr], Field(strict=True)] | None = None
+    snapshot_id: StrictStr | None = None
     external_resource_key: StrictStr | None = None
 
 

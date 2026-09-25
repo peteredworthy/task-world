@@ -895,6 +895,39 @@ def test_create_edge_rejects_unknown_endpoint_node_in_projection() -> None:
     assert result.rejection_reason == "edge edge-1 references unknown source node: missing-source"
 
 
+@pytest.mark.parametrize("state", ["leased", "running", "completed"])
+def test_create_edge_rejects_already_started_target(state: str) -> None:
+    result = _validate(
+        _patch(
+            [
+                {
+                    "op": "create_edge",
+                    "edge_id": "late-dependency",
+                    "from_node_id": "worker-source",
+                    "from_port": "candidate",
+                    "to_node_id": "verifier-target",
+                    "to_port": "candidate_under_test",
+                    "required": True,
+                    "accepted_record_selector": {
+                        "record_type": "candidate",
+                        "schema": "ImplementationCandidate",
+                    },
+                }
+            ]
+        ),
+        projection=_projection(
+            node_states={"worker-source": "completed", "verifier-target": state},
+            node_kinds={"worker-source": "worker", "verifier-target": "verifier"},
+            node_roles={"worker-source": "builder", "verifier-target": "verifier"},
+        ),
+    )
+
+    assert not result.accepted
+    assert result.rejection_reason == (
+        f"cannot add edge late-dependency to active or completed node: verifier-target ({state})"
+    )
+
+
 def test_unknown_source_feedback_names_matching_record_producer() -> None:
     projection = build_projection(
         [

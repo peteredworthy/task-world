@@ -1475,11 +1475,14 @@ def _planner_evidence(
 
             output_payload = output_records.get(raw_record_id)
             if output_payload is not None:
+                prompt_payload = _tail_only_prompt_record_payload(output_payload)
+                if context.node_kind == "verifier":
+                    prompt_payload = _verifier_visible_record_payload(prompt_payload)
                 records.append(
                     _hydrated_bound_record(
                         record_id=raw_record_id,
                         record_kind=str(output_payload.get("record_kind", "output")),
-                        record_payload=_tail_only_prompt_record_payload(output_payload),
+                        record_payload=prompt_payload,
                         hydration_policy=hydration_policy,
                     )
                 )
@@ -1515,6 +1518,20 @@ def _tail_only_prompt_record_payload(record_payload: dict[str, Any]) -> dict[str
     bounded_record = dict(record_payload)
     bounded_record["value"] = bounded_value
     return bounded_record
+
+
+def _verifier_visible_record_payload(record_payload: dict[str, Any]) -> dict[str, Any]:
+    """Keep candidate identity and artifacts without the builder's own verdict."""
+    if record_payload.get("record_type") != "candidate":
+        return record_payload
+    visible = dict(record_payload)
+    visible.pop("summary", None)
+    value = visible.get("value")
+    if isinstance(value, dict):
+        visible_value = dict(cast(dict[str, Any], value))
+        visible_value.pop("summary", None)
+        visible["value"] = visible_value
+    return visible
 
 
 def _hydration_policy_for_binding(
@@ -2531,7 +2548,9 @@ def _hydrated_cited_records(
             _hydrated_bound_record(
                 record_id=record_id,
                 record_kind=str(record.get("record_kind", "output")),
-                record_payload=_tail_only_prompt_record_payload(record),
+                record_payload=_verifier_visible_record_payload(
+                    _tail_only_prompt_record_payload(record)
+                ),
                 hydration_policy="structured_json",
             )
         )
@@ -2831,7 +2850,7 @@ def _gap_classification_record(
 
 def _grades_pass(grades: list[tuple[str, str, str | None]]) -> bool:
     if not grades:
-        return True
+        return False
     passing = {"a", "pass", "passed", "ok", "yes"}
     return all(grade.strip().lower() in passing for _, grade, _ in grades)
 

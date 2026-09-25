@@ -8,7 +8,6 @@ import shlex
 import subprocess
 from pathlib import Path
 
-import pydantic
 import pytest
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -601,12 +600,37 @@ async def test_planner_tool_preflight_error_is_durable_invalid_plan_failure(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(90)
-async def test_project_uv_gate_uses_disposable_virtualenv_and_exact_checkout() -> None:
-    """A production-shaped uv command imports code from the detached snapshot."""
-    repo = Path(__file__).resolve().parents[2]
-    host_dependency = Path(pydantic.__file__ or "")
-    assert host_dependency.is_file()
-    host_dependency_before = host_dependency.read_bytes()
+async def test_project_uv_gate_uses_disposable_virtualenv_and_exact_checkout(
+    tmp_path: Path,
+) -> None:
+    """A uv check uses an exact detached snapshot of a disposable repository."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    package = repo / "src" / "isolation_probe"
+    package.mkdir(parents=True)
+    source = package / "__init__.py"
+    source.write_text("VERSION = 'committed'\n", encoding="utf-8")
+    (repo / "pyproject.toml").write_text(
+        '[project]\nname = "isolation-probe"\nversion = "0.0.0"\nrequires-python = ">=3.12"\n',
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "src", "pyproject.toml"], cwd=repo, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "-m",
+            "probe",
+        ],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
     commit = subprocess.run(
         ["git", "rev-parse", "HEAD"],
         cwd=repo,
@@ -621,13 +645,11 @@ async def test_project_uv_gate_uses_disposable_virtualenv_and_exact_checkout() -
         capture_output=True,
         text=True,
     ).stdout.strip()
+    source.write_text("VERSION = 'uncommitted'\n", encoding="utf-8")
     probe = (
-        "import orchestrator, pydantic, pathlib; "
-        "dependency = pathlib.Path(pydantic.__file__); "
-        "original = dependency.read_bytes(); "
-        "\ntry: dependency.write_bytes(original + b'\\n# forbidden probe\\n'); mutated = True"
-        "\nexcept OSError: mutated = False"
-        "\nprint(orchestrator.__file__); print(dependency); print(mutated)"
+        "import isolation_probe, pathlib, sys; "
+        "source = pathlib.Path(isolation_probe.__file__); "
+        "print(source); print(sys.prefix); print(isolation_probe.VERSION)"
     )
     command = f"uv run python -c {shlex.quote(probe)}"
     report = await enforce_submission_quality_gate(
@@ -655,18 +677,18 @@ async def test_project_uv_gate_uses_disposable_virtualenv_and_exact_checkout() -
         ),
     )
 
-    imported_path_text, dependency_path_text, mutation_text = report.results[
-        0
-    ].stdout_tail.splitlines()
+    imported_path_text, environment_path_text, version = report.results[0].stdout_tail.splitlines()
     imported_path = Path(imported_path_text)
-    dependency_path = Path(dependency_path_text)
+    environment_path = Path(environment_path_text)
     assert report.status == "passed"
     assert imported_path.name == "__init__.py"
     assert "orchestrator-submission-gate-" in str(imported_path)
     assert imported_path.exists() is False
-    assert dependency_path == host_dependency
-    assert mutation_text == "False"
-    assert host_dependency.read_bytes() == host_dependency_before
+    assert "orchestrator-submission-gate-" in str(environment_path)
+    assert "runtime/venv" in str(environment_path)
+    assert environment_path.exists() is False
+    assert version == "committed"
+    assert source.read_text(encoding="utf-8") == "VERSION = 'uncommitted'\n"
 
 
 class CorrectingGateAgent:

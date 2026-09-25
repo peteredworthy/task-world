@@ -65,6 +65,8 @@ timeout = 30
 markers = [
     "slow: opt-in stress, acceptance, performance, external-tool, or repository-wide analyses",
     "e2e: end-to-end tests that run the orchestrator through real process or network boundaries",
+    "graph_qualification: deterministic graph cases required by make test and pre-commit",
+    "external_model: test invokes a paid or credentialed external model transport",
 ]
 filterwarnings = [
     "ignore::jwt.warnings.InsecureKeyLengthWarning",

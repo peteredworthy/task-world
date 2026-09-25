@@ -2,16 +2,22 @@
 
 from typing import Any
 from uuid import uuid4
+from pathlib import Path
 
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.api import advance_graph_archival_maintenance_once
+from orchestrator.api.app import create_app
+from orchestrator.api.auth import create_token
 from orchestrator.config.models import RoutineConfig
+from orchestrator.config import AgentRunnerType, RunStatus
 from orchestrator.db.access.mutations import save_run
+from orchestrator.db import init_db
 from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock
 from orchestrator.graph_runtime import GraphEventStore
 from orchestrator.state.factory import create_run_from_routine
+from orchestrator.workflow import GraphRunDriver, WorkflowService
 from tests.unit.graph_test_utils import canonical_event_payload
 
 
@@ -56,6 +62,7 @@ async def _save_run(
     run_id: str,
     *,
     execution_mode: str = "legacy",
+    repo_path: Path | None = None,
 ) -> None:
     run = create_run_from_routine(
         _routine(),
@@ -64,6 +71,10 @@ async def _save_run(
     )
     run.id = run_id
     run.execution_mode = execution_mode
+    if repo_path is not None:
+        run.repo_name = repo_path.name
+        run.worktree_path = str(repo_path)
+        run.agent_runner_type = AgentRunnerType.CODEX_SERVER
     async with session_factory() as session:
         await save_run(session, run)
         await session.commit()
@@ -146,9 +157,11 @@ async def _seed_decision_graph_run(app: Any, run_id: str) -> None:
         await session.commit()
 
 
-async def _seed_active_authority_graph_run(app: Any, run_id: str) -> None:
+async def _seed_active_authority_graph_run(
+    app: Any, run_id: str, *, repo_path: Path | None = None
+) -> None:
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
-    await _save_run(session_factory, run_id, execution_mode="graph")
+    await _save_run(session_factory, run_id, execution_mode="graph", repo_path=repo_path)
     events = [
         _event("run_lifecycle_changed", {"to_state": "active"}),
         _event(
@@ -378,7 +391,7 @@ async def test_record_authority_decision_updates_decision_readback(
     assert decision_record["value"] == {
         "decision": "granted",
         "decision_type": "authority",
-        "decider": {"kind": "human", "id": "alice"},
+        "decider": {"kind": "human", "id": "local-operator"},
         "scope": {"tools": ["graph_write"]},
         "expires_at": "2026-06-13T12:30:00+00:00",
         "reason": "Approved for bounded docs update.",
@@ -680,8 +693,16 @@ async def test_record_approval_decision_is_durable_and_releases_waiting_successo
         event for event in events.json() if event["event_type"] == "approval_decision_recorded"
     )
     assert recorded["payload"]["decision"] == "approved"
-    assert recorded["payload"]["decider"] == {"kind": "human", "id": "alice"}
+    assert recorded["payload"]["decider"] == {"kind": "human", "id": "local-operator"}
     assert recorded["payload"]["reason"] == "Reviewed output."
+    async with app.state.session_factory() as session:
+        durable_events = await GraphEventStore(session).read_run(run_id)
+    durable_decision = next(
+        event for event in durable_events if event.event_type == "approval_decision_recorded"
+    )
+    assert durable_decision.actor == Actor(
+        kind=ActorKind.HUMAN, id="local-operator", role="operator"
+    )
 
     readback = await client.get(f"/api/runs/{run_id}/graph/decisions")
     assert readback.status_code == 200
@@ -895,3 +916,80 @@ async def test_decisions_endpoint_empty_for_non_graph_run(
     assert body["pending_gates"] == []
     assert body["appeals"] == []
     assert body["review"] == {"ready": False, "blockers": []}
+
+
+async def test_decision_audit_uses_signed_operator_subject(
+    tmp_path: Path,
+) -> None:
+    app = create_app(
+        db_path=str(tmp_path / "signed-operator.db"),
+        routine_dirs=[],
+        auth_disabled=False,
+        jwt_secret="test-only-decision-secret",
+    )
+    await init_db(app.state.engine)
+    run_id = f"signed-decisions-{uuid4().hex[:8]}"
+    await _seed_active_human_gate_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        expected_position = await GraphEventStore(session).current_position(run_id)
+    token = create_token(app.state.auth_config, subject="reviewer-42")
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+            headers={"Authorization": f"Bearer {token}"},
+        ) as client:
+            response = await client.post(
+                f"/api/runs/{run_id}/graph/decisions",
+                json={
+                    "decision_type": "approval",
+                    "node_id": "human-gate-1",
+                    "expected_graph_position": expected_position,
+                    "decision": "approved",
+                    "decider": {"kind": "human", "id": "forged-client-claim"},
+                },
+            )
+        assert response.status_code == 200, response.text
+        async with app.state.session_factory() as session:
+            durable_events = await GraphEventStore(session).read_run(run_id)
+        recorded = next(
+            event for event in durable_events if event.event_type == "approval_decision_recorded"
+        )
+        assert recorded.actor == Actor(kind=ActorKind.HUMAN, id="reviewer-42", role="operator")
+        assert recorded.payload["decider"] == {"kind": "human", "id": "reviewer-42"}
+    finally:
+        await app.state.engine.dispose()
+
+
+async def test_api_authority_denial_drives_to_terminal_failure(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+    git_repo: Path,
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"denied-drive-{uuid4().hex[:8]}"
+    await _seed_active_authority_graph_run(app, run_id, repo_path=git_repo)
+    async with app.state.session_factory() as session:
+        expected_position = await GraphEventStore(session).current_position(run_id)
+    denied = await client.post(
+        f"/api/runs/{run_id}/graph/decisions",
+        json={
+            "decision_type": "authority",
+            "node_id": "authority-1",
+            "expected_graph_position": expected_position,
+            "decision": "denied",
+            "decider": "operator",
+            "reason": "Do not write docs.",
+        },
+    )
+    assert denied.status_code == 200, denied.text
+
+    async def create_service(session: AsyncSession) -> WorkflowService:
+        return WorkflowService(session)
+
+    outcome = await GraphRunDriver(app.state.session_factory, create_service).run(run_id)
+
+    assert outcome.completed is False
+    run = await client.get(f"/api/runs/{run_id}")
+    assert run.status_code == 200
+    assert run.json()["status"] == RunStatus.FAILED.value
+    assert "authority_not_granted:authority-1" in run.json()["last_error"]

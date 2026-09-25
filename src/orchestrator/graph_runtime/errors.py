@@ -120,6 +120,10 @@ class DecisionBindingConflictError(GraphRuntimeError, ValueError):
     """Raised when decision staging/finalization observes stale bound authority."""
 
 
+class SubmissionCallbackConflictError(GraphRuntimeError, ValueError):
+    """Raised when the graph rejects an otherwise delivered submission callback."""
+
+
 def classify_failure(
     error: BaseException,
     *,
@@ -207,7 +211,10 @@ def classify_failure(
 
     if isinstance(
         error,
-        StaleProjectionError | DecisionAnswerDeliveryConflictError | DecisionBindingConflictError,
+        StaleProjectionError
+        | DecisionAnswerDeliveryConflictError
+        | DecisionBindingConflictError
+        | SubmissionCallbackConflictError,
     ):
         return _diagnostic(
             "stale_binding",

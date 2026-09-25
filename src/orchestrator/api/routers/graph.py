@@ -9,7 +9,7 @@ from hashlib import sha256
 from typing import Annotated, Any, Iterable, Literal, NoReturn, TypedDict, cast
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -22,6 +22,7 @@ from orchestrator.api.deps import (
     get_session_factory,
     get_workflow_service,
 )
+from orchestrator.api.auth import InvalidTokenError, validate_token
 from orchestrator.artifacts import (
     ArtifactIntegrityError,
     ArtifactNotFoundError,
@@ -1695,10 +1696,27 @@ async def get_graph_decision_view(
 async def record_graph_decision(
     run_id: str,
     request: RecordGraphDecisionRequest,
+    http_request: Request,
     config: Annotated[GlobalConfig, Depends(get_global_config)],
     session_factory: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
     graph_store: GraphEventStore = Depends(get_graph_store),
 ) -> RecordGraphDecisionResponse:
+    auth_config = http_request.app.state.auth_config
+    if auth_config.auth_disabled:
+        operator_id = "local-operator"
+    else:
+        authorization = http_request.headers.get("authorization", "")
+        authorization_parts = authorization.split(" ", 1)
+        token = authorization_parts[1] if len(authorization_parts) == 2 else ""
+        try:
+            claims = validate_token(auth_config, token)
+        except InvalidTokenError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        subject = claims.get("sub")
+        if not isinstance(subject, str) or not subject.strip():
+            raise HTTPException(status_code=401, detail="Authenticated operator has no subject")
+        operator_id = subject
+    operator = Actor(kind=ActorKind.HUMAN, id=operator_id, role="operator")
     current_position = await graph_store.current_position(run_id)
     if current_position == 0:
         raise HTTPException(status_code=404, detail="Graph not found for run")
@@ -1719,15 +1737,19 @@ async def record_graph_decision(
         journal_max_bytes=config.journal.max_bytes,
     )
     try:
+        command_payload = request.model_dump(
+            exclude_none=True, exclude={"expected_graph_position", "decider"}
+        )
+        command_payload["decider"] = operator.model_dump(exclude_none=True)
         result = await controller.handle_command(
             run_id,
             request.expected_graph_position,
             "record_decision",
-            request.model_dump(exclude_none=True, exclude={"expected_graph_position"}),
+            command_payload,
             context=GraphCommandContext(
                 run_id=run_id,
                 current_graph_position=current_position,
-                actor=Actor(kind=ActorKind.CONTROLLER),
+                actor=operator,
             ),
         )
     except StaleProjectionError as exc:

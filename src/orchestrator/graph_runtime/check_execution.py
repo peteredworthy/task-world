@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import os
 import re
 import shlex
@@ -60,6 +61,7 @@ class CheckWorkspaceExecutionRequest:
     timeout_seconds: float
     snapshot_id: str | None = None
     snapshot_ref: str | None = None
+    expected_commit_sha: str | None = None
 
 
 @dataclass(frozen=True)
@@ -274,9 +276,14 @@ def _missing_simple_shell_executable(command_text: str, workspace_path: str) -> 
         parts = shlex.split(command_text)
     except ValueError:
         return None
-    if not parts or parts[0] in _POSIX_SHELL_BUILTINS:
-        return None
     if any(any(char in part for char in ";|&<>$`()\n") for part in parts):
+        return None
+    while parts and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", parts[0]):
+        if parts[0].startswith("PATH="):
+            # The shell resolves this command under the assigned PATH.
+            return None
+        parts.pop(0)
+    if not parts or parts[0] in _POSIX_SHELL_BUILTINS:
         return None
     executable = parts[0]
     if "/" in executable:
@@ -398,12 +405,25 @@ def _prepare_check_execution_worktree(
         shutil.rmtree(tempdir, ignore_errors=True)
         msg = f"failed to create check snapshot worktree: {result.stderr.strip()}"
         raise ValueError(msg)
-    return CheckExecutionWorktree(
+    workspace = CheckExecutionWorktree(
         path=tempdir,
         snapshot_id=request.snapshot_id,
         snapshot_ref=request.snapshot_ref,
         temporary_path=tempdir,
     )
+    if request.expected_commit_sha is not None:
+        actual = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=tempdir,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if actual.returncode != 0 or actual.stdout.strip() != request.expected_commit_sha:
+            _cleanup_check_execution_worktree(request, workspace)
+            raise ValueError("check snapshot ref no longer names the accepted commit")
+    return workspace
 
 
 def _cleanup_check_execution_worktree(
@@ -428,7 +448,8 @@ def _provision_check_dependencies(
     workspace: CheckExecutionWorktree,
     command_text: str,
 ) -> list[DependencyProvisionResult]:
-    if workspace.temporary_path is None or not _command_needs_node_dependencies(command_text):
+    requested_manager = _command_node_dependency_manager(command_text)
+    if workspace.temporary_path is None or requested_manager is None:
         return []
     execution_root = Path(workspace.path)
     results: list[DependencyProvisionResult] = []
@@ -436,17 +457,7 @@ def _provision_check_dependencies(
         execution_package_dir = execution_root / package_dir
         node_modules = execution_package_dir / "node_modules"
         package_json = execution_package_dir / "package.json"
-        lockfile = next(
-            (
-                candidate
-                for candidate in (
-                    execution_package_dir / "npm-shrinkwrap.json",
-                    execution_package_dir / "package-lock.json",
-                )
-                if candidate.is_file()
-            ),
-            None,
-        )
+        manager, lockfile = _candidate_package_manager(execution_package_dir, requested_manager)
         if node_modules.is_symlink() or node_modules.is_file():
             node_modules.unlink()
         elif node_modules.is_dir():
@@ -457,7 +468,7 @@ def _provision_check_dependencies(
                     package_dir,
                     "lockfile_unavailable",
                     "failed",
-                    "candidate package has no npm lockfile; dependencies were not reused",
+                    f"candidate package has no {manager} lockfile; dependencies were not reused",
                 )
             )
             continue
@@ -476,9 +487,15 @@ def _provision_check_dependencies(
             )
             continue
         identity = f"package_json_sha256={package_hash} lockfile_sha256={lock_hash}"
+        install_command = {
+            "npm": ["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"],
+            "pnpm": ["pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
+            "yarn": ["yarn", "install", "--frozen-lockfile"],
+        }[manager]
+        strategy = f"{manager}_{'ci' if manager == 'npm' else 'install'}"
         try:
             result = subprocess.run(
-                ["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"],
+                install_command,
                 cwd=execution_package_dir,
                 capture_output=True,
                 text=True,
@@ -489,9 +506,9 @@ def _provision_check_dependencies(
             results.append(
                 DependencyProvisionResult(
                     package_dir,
-                    "npm_ci",
+                    strategy,
                     "failed",
-                    f"npm setup could not launch ({identity}): {exc}",
+                    f"{manager} setup could not launch ({identity}): {exc}",
                 )
             )
             continue
@@ -499,9 +516,9 @@ def _provision_check_dependencies(
             results.append(
                 DependencyProvisionResult(
                     package_dir,
-                    "npm_ci",
+                    strategy,
                     "failed",
-                    f"npm ci timed out after 180 seconds ({identity}): {exc}",
+                    f"{manager} install timed out after 180 seconds ({identity}): {exc}",
                 )
             )
             continue
@@ -509,18 +526,18 @@ def _provision_check_dependencies(
             results.append(
                 DependencyProvisionResult(
                     package_dir,
-                    "npm_ci",
+                    strategy,
                     "provisioned",
-                    f"npm ci completed for candidate {identity}",
+                    f"{manager} install completed for candidate {identity}",
                 )
             )
         else:
             results.append(
                 DependencyProvisionResult(
                     package_dir,
-                    "npm_ci",
+                    strategy,
                     "failed",
-                    f"npm ci failed for candidate {identity}: "
+                    f"{manager} install failed for candidate {identity}: "
                     f"{_trim_check_output(result.stderr or result.stdout)}",
                 )
             )
@@ -536,29 +553,92 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _command_needs_node_dependencies(command_text: str) -> bool:
-    lowered = command_text.lower()
-    return any(
-        token in lowered for token in ("npm", "npx", "vitest", "vite", "tsx", "node_modules")
-    )
+def _command_node_dependency_manager(command_text: str) -> str | None:
+    try:
+        lexer = shlex.shlex(command_text, posix=True, punctuation_chars=";&|")
+        lexer.whitespace_split = True
+        tokens = list(lexer)
+    except ValueError:
+        return None
+    at_command = True
+    for token in tokens:
+        if token and set(token) <= set(";&|"):
+            at_command = True
+            continue
+        if "node_modules/" in token or "node_modules\\" in token:
+            return "inferred"
+        if not at_command:
+            continue
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", token):
+            continue
+        executable = Path(token).name
+        if executable == "pnpm":
+            return "pnpm"
+        if executable == "yarn":
+            return "yarn"
+        if executable in {"npm", "npx"}:
+            return "npm"
+        if executable in {"vitest", "vite", "tsx"}:
+            return "inferred"
+        at_command = False
+    return None
+
+
+def _candidate_package_manager(package_dir: Path, requested: str) -> tuple[str, Path | None]:
+    lockfiles = {
+        "npm": (package_dir / "npm-shrinkwrap.json", package_dir / "package-lock.json"),
+        "pnpm": (package_dir / "pnpm-lock.yaml",),
+        "yarn": (package_dir / "yarn.lock",),
+    }
+    manager = requested
+    if manager == "inferred":
+        try:
+            package = json.loads((package_dir / "package.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            package = {}
+        declared = (
+            cast(dict[str, Any], package).get("packageManager")
+            if isinstance(package, dict)
+            else None
+        )
+        declared_manager = declared.split("@", 1)[0] if isinstance(declared, str) else None
+        if declared_manager in lockfiles:
+            manager = declared_manager
+        else:
+            manager = next(
+                (
+                    name
+                    for name, paths in lockfiles.items()
+                    if any(path.is_file() for path in paths)
+                ),
+                "npm",
+            )
+    return manager, next((path for path in lockfiles[manager] if path.is_file()), None)
 
 
 def _node_package_dirs(execution_root: Path, command_text: str) -> list[str]:
     candidates: list[str] = []
-    if (execution_root / "package.json").exists():
-        candidates.append(".")
-    for match in re.finditer(r"(?:--prefix|-C)\s+([^\s;&|]+)", command_text):
+    for match in re.finditer(r"(?:--prefix|--dir|--cwd|-C)\s+([^\s;&|]+)", command_text):
         raw_path = match.group(1).strip("'\"")
         if raw_path and not raw_path.startswith(("/", "..")):
             candidates.append(raw_path)
-    if " ui " in f" {command_text} " or "--prefix ui" in command_text or "ui/" in command_text:
+    if "ui/" in command_text and "ui" not in candidates:
         candidates.append("ui")
-    if not candidates and (execution_root / "ui" / "package.json").exists():
-        candidates.append("ui")
+    if not candidates:
+        if (execution_root / "package.json").exists():
+            candidates.append(".")
+        elif (execution_root / "ui" / "package.json").exists():
+            candidates.append("ui")
     output: list[str] = []
     for candidate in candidates:
         normalized = candidate.rstrip("/") or "."
-        if normalized not in output and (execution_root / normalized / "package.json").exists():
+        candidate_path = Path(normalized)
+        if candidate_path.is_absolute() or ".." in candidate_path.parts:
+            continue
+        package_dir = execution_root / candidate_path
+        if not package_dir.resolve().is_relative_to(execution_root.resolve()):
+            continue
+        if normalized not in output and (package_dir / "package.json").exists():
             output.append(normalized)
     return output
 
@@ -572,10 +652,10 @@ def _classify_check_result(
     dependency_provisioning: list[DependencyProvisionResult],
     process_launch_error: OSError | None = None,
 ) -> str:
-    if any(result.status == "failed" for result in dependency_provisioning):
-        return "environment_error"
     if status in {"passed", "timeout"}:
         return status
+    if any(result.status == "failed" for result in dependency_provisioning):
+        return "environment_error"
     if process_launch_error is not None:
         return "tool_unavailable"
     # The child's exit code and wording cannot distinguish an unavailable

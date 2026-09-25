@@ -426,12 +426,9 @@ export type GraphApprovalDecision = 'approved' | 'rejected';
 export interface RecordGraphDecisionRequest {
   decision_type: 'approval';
   node_id: string;
+  expected_graph_position: number;
   decision: GraphApprovalDecision;
-  decider: {
-    kind: 'human';
-    id: string;
-    role: 'operator';
-  };
+  decider: string;
   reason?: string;
 }
 
@@ -444,6 +441,7 @@ export interface AppealDecision {
 export interface DecisionViewResponse {
   run_id: string;
   event_count: number;
+  graph_position: number;
   pending_gates: PendingGateDecision[];
   appeals: AppealDecision[];
   review: {

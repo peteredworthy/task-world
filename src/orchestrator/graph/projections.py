@@ -534,6 +534,49 @@ def _validate_event_relationships(state: GraphProjection, event: EventEnvelope) 
                 relation="state change node",
                 event_id=event.event_id,
             )
+        if event.event_type == "node_state_changed":
+            for field, relation in (
+                ("completion_decision_record_id", "completion decision record"),
+                ("join_result_record_id", "join result record"),
+            ):
+                record_id = event.payload.get(field)
+                if isinstance(record_id, str):
+                    _require_projection_reference(
+                        state.records.by_id,
+                        record_id,
+                        relation=relation,
+                        event_id=event.event_id,
+                    )
+        elif event.event_type == "runtime_retry_scheduled":
+            record_id = event.payload.get("health_evidence_record_id")
+            if isinstance(record_id, str):
+                _require_projection_reference(
+                    state.records.by_id,
+                    record_id,
+                    relation="retry health evidence record",
+                    event_id=event.event_id,
+                )
+    elif event.event_type == "agent_died":
+        node_id = event.payload.get("node_id")
+        if isinstance(node_id, str):
+            _require_projection_reference(
+                state.nodes,
+                node_id,
+                relation="agent death node",
+                event_id=event.event_id,
+            )
+    elif event.event_type == "plan_region_marked_suspect":
+        for field in ("node_ids", "region_node_ids"):
+            node_ids = event.payload.get(field)
+            if isinstance(node_ids, list):
+                for node_id in cast(list[Any], node_ids):
+                    if isinstance(node_id, str):
+                        _require_projection_reference(
+                            state.nodes,
+                            node_id,
+                            relation="suspect region node",
+                            event_id=event.event_id,
+                        )
     elif event.event_type == "edge_created":
         from_node_id = event.payload.get("from_node_id")
         to_node_id = event.payload.get("to_node_id")
@@ -580,6 +623,18 @@ def _validate_event_relationships(state: GraphProjection, event: EventEnvelope) 
                 )
     elif event.event_type in {"output_record_accepted", "file_state_accepted"}:
         producer_node_id = event.payload.get("producer_node_id")
+        if (
+            event.event_type == "file_state_accepted"
+            or event.payload.get("record_type") == "file_state"
+        ):
+            cleanup_id = event.payload.get("cleanup_id")
+            if isinstance(cleanup_id, str):
+                _require_projection_reference(
+                    state.execution.cleanup_requests_by_id,
+                    cleanup_id,
+                    relation="file-state cleanup request",
+                    event_id=event.event_id,
+                )
         lifecycle_completion = (
             event.event_type == "output_record_accepted"
             and producer_node_id == "run_lifecycle"
@@ -652,6 +707,16 @@ def _validate_event_relationships(state: GraphProjection, event: EventEnvelope) 
                 event_id=event.event_id,
             )
     elif event.event_type == "node_created":
+        predecessor_node_ids = event.payload.get("predecessor_node_ids")
+        if isinstance(predecessor_node_ids, list):
+            for predecessor_node_id in cast(list[Any], predecessor_node_ids):
+                if isinstance(predecessor_node_id, str):
+                    _require_projection_reference(
+                        state.nodes,
+                        predecessor_node_id,
+                        relation="predecessor node",
+                        event_id=event.event_id,
+                    )
         for relation, field in (
             ("recovery source node", "recovery_of_node_id"),
             ("recovery source record", "recovery_of_record_id"),
@@ -689,6 +754,45 @@ def _validate_event_relationships(state: GraphProjection, event: EventEnvelope) 
                 relation="gatekeeper file-state record",
                 event_id=event.event_id,
             )
+    elif event.event_type == "requirement_revision_recorded":
+        previous_version_id = event.payload.get("previous_version_id")
+        if isinstance(previous_version_id, str):
+            _require_projection_reference(
+                state.requirements.revisions_by_id,
+                previous_version_id,
+                relation="previous requirement version",
+                event_id=event.event_id,
+            )
+    elif event.event_type in {"cleanup_requested", "cleanup_applied"}:
+        fields = (
+            (("file_state_record_id", "cleanup file-state record"),)
+            if event.event_type == "cleanup_requested"
+            else (
+                ("file_state_record_id", "cleanup file-state record"),
+                ("superseding_record_id", "cleanup superseding record"),
+            )
+        )
+        for field, relation in fields:
+            record_id = event.payload.get(field)
+            if isinstance(record_id, str) and not isinstance(
+                state.records.by_id.get(record_id), FileStateRecord
+            ):
+                raise ProjectionReplayConflictError(
+                    f"{relation} {record_id!r} is not a file-state record before event "
+                    f"{event.event_id!r}"
+                )
+        if event.event_type == "cleanup_applied":
+            superseding_record_id = event.payload.get("superseding_record_id")
+            new_snapshot_id = event.payload.get("new_snapshot_id")
+            if isinstance(superseding_record_id, str) and isinstance(new_snapshot_id, str):
+                superseding = state.records.by_id[superseding_record_id]
+                if not isinstance(superseding, FileStateRecord) or (
+                    superseding.snapshot_id != new_snapshot_id
+                ):
+                    raise ProjectionReplayConflictError(
+                        f"cleanup new snapshot {new_snapshot_id!r} does not match "
+                        f"superseding file-state record {superseding_record_id!r}"
+                    )
 
 
 def _replace_projection_groups(
@@ -775,10 +879,53 @@ def _finalize_projection(state: GraphProjection, event: EventEnvelope) -> GraphP
     """Install task facts only after events that can change their derivation."""
     if event.event_type not in _TASK_DERIVATION_EVENT_TYPES:
         return state
+    if event.event_type == "node_created":
+        region_id = event.payload.get("task_region_id")
+        node_id = event.payload.get("node_id")
+        node = state.nodes.get(node_id) if isinstance(node_id, str) else None
+        if (
+            isinstance(region_id, str)
+            and region_id not in state.tasks
+            and node is not None
+            and node.spec.creation_position == event.position
+            and node.spec.kind == "worker"
+            and node.runtime.state == "planned"
+            and not state.records.by_id
+            and not state.execution.leases
+        ):
+            # A new planned worker introduces only its own pending region. The
+            # persistent map avoids rescanning every existing region at seed time.
+            return _replace_projection_groups(
+                state, tasks=map_set(state.tasks, region_id, TaskProjection(state="pending"))
+            )
     if not state.tasks and not isinstance(event.payload.get("task_region_id"), str):
         return state
     tasks = _with_derived_task_states(state)
     return state if tasks is state.tasks else _replace_projection_groups(state, tasks=tasks)
+
+
+def _planned_to_ready_preserves_task_derivation(
+    previous: GraphProjection, updated: GraphProjection, event: EventEnvelope
+) -> bool:
+    """Skip region-wide derivation when a node only becomes schedulable.
+
+    Task derivation distinguishes completed nodes, retired/cancelled nodes,
+    active leases, records, and verdicts. A planned-to-ready transition changes
+    none of those facts. The node and ready queue have already been updated.
+    """
+    if event.event_type != "node_state_changed":
+        return False
+    node_id = event.payload.get("node_id")
+    if not isinstance(node_id, str):
+        return False
+    old_node = previous.nodes.get(node_id)
+    new_node = updated.nodes.get(node_id)
+    return (
+        old_node is not None
+        and new_node is not None
+        and old_node.runtime.state == "planned"
+        and new_node.runtime.state == "ready"
+    )
 
 
 def _with_derived_task_states(state: GraphProjection) -> FrozenMap[str, TaskProjection]:
@@ -2283,6 +2430,8 @@ def reduce_event(
         _validate_event_relationships(state, event)
     slice_a_state = _reduce_slice_a(state, event)
     if slice_a_state is not None:
+        if _planned_to_ready_preserves_task_derivation(state, slice_a_state, event):
+            return slice_a_state
         return _finalize_projection(slice_a_state, event)
     if event.event_type in {"output_record_accepted", "file_state_accepted"}:
         return _finalize_projection(_reduce_record_event(state, event), event)

@@ -64,7 +64,10 @@ worktree. Where executions share a worktree for file attribution, those
 executions are serialized so observed file changes remain attributable to one
 writer. Runner capability shown in the digest is graph-tool registration, not a
 claim that the runner's credentials, process, model, or external service are
-currently healthy.
+currently healthy. CLI subprocess is selectable for legacy execution but is
+`unsupported` for graph execution: PID and process-group observation cannot
+contain a detached writer. A graph run selecting it pauses before graph seeding
+with `graph_runner_unsupported`.
 
 ## Execution and interaction compatibility
 

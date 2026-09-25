@@ -54,6 +54,7 @@ async def _create_run_with_manual_gate(client: AsyncClient, drain: DrainFn) -> t
                         "id": "task1",
                         "title": "Task 1",
                         "instructions": "Build something",
+                        "requirements": [{"id": "R1", "desc": "Complete task 1"}],
                     }
                 ],
             },
@@ -96,6 +97,11 @@ async def _create_run_with_manual_gate(client: AsyncClient, drain: DrainFn) -> t
     # Start task 1
     task_start_resp = await client.post(f"/api/runs/{run_id}/tasks/{task1_id}/start")
     assert task_start_resp.status_code == 200
+    checklist_resp = await client.patch(
+        f"/api/runs/{run_id}/tasks/{task1_id}/checklist/R1",
+        json={"status": "done"},
+    )
+    assert checklist_resp.status_code == 200
 
     # Submit task 1
     submit_resp = await client.post(
@@ -108,10 +114,14 @@ async def _create_run_with_manual_gate(client: AsyncClient, drain: DrainFn) -> t
     assert submit_resp.status_code == 200
     await drain(run_id)
 
-    # Complete verification (auto-verify should pass)
+    grade_resp = await client.put(
+        f"/api/runs/{run_id}/tasks/{task1_id}/checklist/R1/grade",
+        json={"grade": "A"},
+    )
+    assert grade_resp.status_code == 200
+    # Complete verification with a graded requirement.
     complete_resp = await client.post(
         f"/api/runs/{run_id}/tasks/{task1_id}/complete-verification",
-        json={"passing_grades": []},
     )
     assert complete_resp.status_code == 200
     await drain(run_id)
@@ -243,6 +253,7 @@ class TestSkipStepAPI:
                             "id": "task1",
                             "title": "Task 1",
                             "instructions": "Build something",
+                            "requirements": [{"id": "R1", "desc": "Complete task 1"}],
                         }
                     ],
                 },
@@ -306,6 +317,11 @@ class TestSkipStepAPI:
 
         task_start_resp = await client.post(f"/api/runs/{run_id}/tasks/{task1_id}/start")
         assert task_start_resp.status_code == 200
+        checklist_resp = await client.patch(
+            f"/api/runs/{run_id}/tasks/{task1_id}/checklist/R1",
+            json={"status": "done"},
+        )
+        assert checklist_resp.status_code == 200
 
         submit_resp = await client.post(
             f"/api/runs/{run_id}/tasks/{task1_id}/submit",
@@ -314,9 +330,13 @@ class TestSkipStepAPI:
         assert submit_resp.status_code == 200
         await drain(run_id)
 
+        grade_resp = await client.put(
+            f"/api/runs/{run_id}/tasks/{task1_id}/checklist/R1/grade",
+            json={"grade": "A"},
+        )
+        assert grade_resp.status_code == 200
         complete_resp = await client.post(
             f"/api/runs/{run_id}/tasks/{task1_id}/complete-verification",
-            json={"passing_grades": []},
         )
         assert complete_resp.status_code == 200
         await drain(run_id)
@@ -359,6 +379,7 @@ class TestSkipStepAPI:
                             "id": "task1",
                             "title": "Task 1",
                             "instructions": "Build something",
+                            "requirements": [{"id": "R1", "desc": "Complete task 1"}],
                         }
                     ],
                 },
@@ -407,15 +428,24 @@ class TestSkipStepAPI:
         task1_id = create_resp.json()["steps"][0]["tasks"][0]["id"]
         task_start_resp = await client.post(f"/api/runs/{run_id}/tasks/{task1_id}/start")
         assert task_start_resp.status_code == 200
+        checklist_resp = await client.patch(
+            f"/api/runs/{run_id}/tasks/{task1_id}/checklist/R1",
+            json={"status": "done"},
+        )
+        assert checklist_resp.status_code == 200
         submit_resp = await client.post(
             f"/api/runs/{run_id}/tasks/{task1_id}/submit",
             json={"artifacts": [], "completion_reason": "Completed task"},
         )
         assert submit_resp.status_code == 200
         await drain(run_id)
+        grade_resp = await client.put(
+            f"/api/runs/{run_id}/tasks/{task1_id}/checklist/R1/grade",
+            json={"grade": "A"},
+        )
+        assert grade_resp.status_code == 200
         complete_resp = await client.post(
             f"/api/runs/{run_id}/tasks/{task1_id}/complete-verification",
-            json={"passing_grades": []},
         )
         assert complete_resp.status_code == 200
         await drain(run_id)

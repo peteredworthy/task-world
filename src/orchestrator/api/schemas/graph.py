@@ -209,6 +209,8 @@ class RecordGraphDecisionRequest(RecordDecisionCommand):
     node_id: DecisionNodeIdentifier
     expected_graph_position: int = Field(ge=0)
     decision: DecisionValue
+    # A client label is accepted for compatibility; the server replaces it
+    # with the authenticated operator identity before issuing the command.
     decider: Actor | NonEmptyString
     record_id: DecisionNodeIdentifier | None = None
 

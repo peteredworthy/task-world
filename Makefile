@@ -3,6 +3,9 @@
 # All targets use: uv run pytest
 
 .PHONY: test \
+        test-graph-qualification \
+        test-ui \
+        check-ui-deps \
         test-changed \
         test-changed-reset \
         test-codex \
@@ -24,8 +27,30 @@
 # Full suite
 # ---------------------------------------------------------------------------
 
-test:
+test: check-ui-deps
 	uv run pytest
+	$(MAKE) test-graph-qualification
+	$(MAKE) test-ui
+
+# UI checks are required even in a fresh checkout. CI installs from the lockfile;
+# local developers get a clear failure if they have not done so yet.
+check-ui-deps:
+	@test -x ui/node_modules/.bin/vitest || { echo "UI dependencies missing; run npm ci --prefix ui" >&2; exit 1; }
+
+test-ui: check-ui-deps
+	npm --prefix ui run lint
+	npm --prefix ui run typecheck
+	npm --prefix ui test
+
+# Required deterministic graph qualification. Timing assertions run without
+# concurrent pytest workers, so unrelated workers cannot invalidate the
+# one-second replay limits. Select marked tests across unit and integration
+# suites so newly added qualification cases enter the gate automatically.
+# The collection audit preserves critical cases and rejects external-model
+# tests and excluded split suites if the selector changes.
+test-graph-qualification:
+	uv run pytest --run-slow --run-e2e --audit-graph-qualification -n 0 --timeout=180 -q \
+		-m graph_qualification tests/unit tests/integration
 
 
 # ---------------------------------------------------------------------------

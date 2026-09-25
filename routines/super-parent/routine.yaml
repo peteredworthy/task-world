@@ -1,5 +1,6 @@
 routine:
   id: "super-parent"
+  execution_mode: legacy
   name: "Super Parent Sequential Oversight"
   description: |
     Turn one high-level instruction into bounded, verifiable child runs. The parent

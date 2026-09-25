@@ -159,6 +159,25 @@ def test_strict_replay_rejects_state_change_for_unknown_node() -> None:
         )
 
 
+def test_strict_replay_rejects_agent_death_for_unknown_node() -> None:
+    with pytest.raises(ProjectionReplayConflictError, match="agent death node"):
+        reduce_event(
+            initial_projection(),
+            _event(
+                "agent_died",
+                {
+                    "node_id": "ghost",
+                    "lease_id": "lease-1",
+                    "execution_id": "execution-1",
+                    "generation": 1,
+                    "reason": "process exited",
+                },
+                position=0,
+            ),
+            enforce_relationships=True,
+        )
+
+
 def test_replay_rejects_invalid_node_state() -> None:
     projection = reduce_event(
         initial_projection(),
@@ -236,5 +255,441 @@ def test_projection_retains_record_relationships_before_strict_validation() -> N
         reduce_event(
             projection,
             _event("output_record_accepted", retained, position=1),
+            enforce_relationships=True,
+        )
+
+
+@pytest.mark.parametrize(
+    ("event_type", "reference_field", "reference_value", "relation"),
+    [
+        ("node_created", "predecessor_node_ids", ["missing-node"], "predecessor node"),
+        ("plan_region_marked_suspect", "node_ids", ["missing-node"], "suspect region node"),
+        (
+            "plan_region_marked_suspect",
+            "region_node_ids",
+            ["missing-node"],
+            "suspect region node",
+        ),
+        (
+            "node_state_changed",
+            "completion_decision_record_id",
+            "missing-record",
+            "completion decision record",
+        ),
+        ("node_state_changed", "join_result_record_id", "missing-record", "join result record"),
+        (
+            "runtime_retry_scheduled",
+            "health_evidence_record_id",
+            "missing-record",
+            "retry health evidence record",
+        ),
+    ],
+)
+def test_compact_replay_rejects_dangling_references(
+    event_type: str,
+    reference_field: str,
+    reference_value: str | list[str],
+    relation: str,
+) -> None:
+    projection = reduce_event(
+        initial_projection(),
+        _event(
+            "node_created",
+            {"node_id": "worker-1", "kind": "worker", "state": "planned"},
+            position=0,
+        ),
+        enforce_relationships=True,
+    )
+    payload: dict[str, Any] = {
+        "node_id": "worker-2" if event_type == "node_created" else "worker-1"
+    }
+    if event_type == "node_created":
+        payload.update({"kind": "worker", "state": "planned"})
+    elif event_type == "plan_region_marked_suspect":
+        payload["node_id"] = "worker-1"
+    elif event_type == "node_state_changed":
+        payload["new_state"] = "completed"
+    else:
+        payload.update(
+            {"lease_id": "lease-1", "generation": 1, "policy": "immediate", "reason": "retry"}
+        )
+    payload[reference_field] = reference_value
+    retained = {
+        field: payload[field]
+        for field in EVENT_PAYLOAD_SPECS[event_type].projection
+        if field in payload
+    }
+    assert reference_field in retained
+    with pytest.raises(ProjectionReplayConflictError, match=relation):
+        reduce_event(
+            projection,
+            _event(event_type, retained, position=1),
+            enforce_relationships=True,
+        )
+
+
+@pytest.mark.parametrize(
+    ("event_type", "reference_field", "reference_value"),
+    [
+        ("node_created", "predecessor_node_ids", ["worker-1"]),
+        ("plan_region_marked_suspect", "node_ids", ["worker-1"]),
+        ("plan_region_marked_suspect", "region_node_ids", ["worker-1"]),
+        ("node_state_changed", "completion_decision_record_id", "record-1"),
+        ("node_state_changed", "join_result_record_id", "record-1"),
+        ("runtime_retry_scheduled", "health_evidence_record_id", "record-1"),
+    ],
+)
+def test_full_and_compact_replay_agree_for_valid_references(
+    event_type: str,
+    reference_field: str,
+    reference_value: str | list[str],
+) -> None:
+    projection = reduce_event(
+        initial_projection(),
+        _event(
+            "node_created",
+            {"node_id": "worker-1", "kind": "worker", "state": "planned"},
+            position=0,
+        ),
+        enforce_relationships=True,
+    )
+    projection = reduce_event(
+        projection,
+        _event(
+            "output_record_accepted",
+            {
+                "record_id": "record-1",
+                "record_kind": "output",
+                "record_type": "candidate",
+                "candidate_id": "record-1",
+                "producer_node_id": "worker-1",
+                "port": "candidate",
+                "schema": "ImplementationCandidate",
+                "value": {"summary": "candidate"},
+            },
+            position=1,
+        ),
+        enforce_relationships=True,
+    )
+    payload: dict[str, Any] = {
+        "node_id": "worker-2" if event_type == "node_created" else "worker-1",
+        reference_field: reference_value,
+    }
+    if event_type == "node_created":
+        payload.update({"kind": "worker", "state": "planned"})
+    elif event_type == "node_state_changed":
+        payload["new_state"] = "completed"
+    elif event_type == "runtime_retry_scheduled":
+        payload.update(
+            {"lease_id": "lease-1", "generation": 1, "policy": "immediate", "reason": "retry"}
+        )
+    full = reduce_event(
+        projection, _event(event_type, payload, position=2), enforce_relationships=True
+    )
+    for mode in ("projection", "summary"):
+        retained = {
+            field: payload[field]
+            for field in getattr(EVENT_PAYLOAD_SPECS[event_type], mode)
+            if field in payload
+        }
+        assert reference_field in retained
+        compact = reduce_event(
+            projection, _event(event_type, retained, position=2), enforce_relationships=True
+        )
+        assert compact == full
+
+
+def test_requirement_revision_compact_replay_preserves_authority_and_previous_version() -> None:
+    first = _event(
+        "requirement_revision_recorded",
+        {
+            "requirement_id": "requirement-1",
+            "version_id": "version-1",
+            "classification": "clarification",
+        },
+        position=0,
+    )
+    projection = reduce_event(initial_projection(), first, enforce_relationships=True)
+    payload = {
+        "requirement_id": "requirement-1",
+        "version_id": "version-2",
+        "previous_version_id": "version-1",
+        "classification": "semantic_change",
+        "requires_authority": True,
+        "authority_required_reason": "scope expanded",
+        "validation_strengthening": True,
+        "active": False,
+        "proposal_id": "proposal-1",
+    }
+    full = reduce_event(
+        projection,
+        _event("requirement_revision_recorded", payload, position=1),
+        enforce_relationships=True,
+    )
+    for mode in ("projection", "summary"):
+        retained = {
+            field: payload[field]
+            for field in getattr(EVENT_PAYLOAD_SPECS["requirement_revision_recorded"], mode)
+            if field in payload
+        }
+        assert {"previous_version_id", "proposal_id", "requires_authority"} <= retained.keys()
+        compact = reduce_event(
+            projection,
+            _event("requirement_revision_recorded", retained, position=1),
+            enforce_relationships=True,
+        )
+        assert compact == full
+
+
+def test_strict_replay_rejects_missing_requirement_previous_version() -> None:
+    with pytest.raises(ProjectionReplayConflictError, match="previous requirement version"):
+        reduce_event(
+            initial_projection(),
+            _event(
+                "requirement_revision_recorded",
+                {
+                    "requirement_id": "requirement-1",
+                    "version_id": "version-2",
+                    "previous_version_id": "missing-version",
+                },
+                position=0,
+            ),
+            enforce_relationships=True,
+        )
+
+
+def test_compact_replay_keeps_edge_patch_and_authority_snapshot_references() -> None:
+    state = initial_projection()
+    for position, node_id in enumerate(("source", "target")):
+        state = reduce_event(
+            state,
+            _event(
+                "node_created",
+                {"node_id": node_id, "kind": "worker", "state": "planned"},
+                position=position,
+            ),
+            enforce_relationships=True,
+        )
+    events = (
+        (
+            "edge_created",
+            {
+                "edge_id": "edge-1",
+                "from_node_id": "source",
+                "from_port": "candidate",
+                "to_node_id": "target",
+                "to_port": "input",
+                "patch_id": "patch-1",
+            },
+        ),
+        (
+            "node_authority_changed",
+            {
+                "node_id": "target",
+                "base_snapshot_selection": "rejected_candidate",
+                "base_snapshot_candidate_id": "snapshot-1",
+            },
+        ),
+    )
+    for position, (event_type, payload) in enumerate(events, start=2):
+        full = reduce_event(
+            state, _event(event_type, payload, position=position), enforce_relationships=True
+        )
+        retained = {
+            field: payload[field]
+            for field in EVENT_PAYLOAD_SPECS[event_type].projection
+            if field in payload
+        }
+        assert {
+            field for field in payload if field.endswith("_id") or field.endswith("_selection")
+        } <= retained.keys()
+        compact = reduce_event(
+            state, _event(event_type, retained, position=position), enforce_relationships=True
+        )
+        assert compact == full
+        state = full
+
+
+@pytest.mark.parametrize("event_type", ["file_state_accepted", "output_record_accepted"])
+def test_file_state_lineage_matches_full_and_compact_replay(event_type: str) -> None:
+    state = reduce_event(
+        initial_projection(),
+        _event(
+            "node_created",
+            {"node_id": "worker-1", "kind": "worker", "state": "planned"},
+            position=0,
+        ),
+        enforce_relationships=True,
+    )
+    payload = {
+        "record_id": "file-state-1",
+        "record_kind": "file_state",
+        "record_type": "file_state",
+        "producer_node_id": "worker-1",
+        "snapshot_id": "snapshot-1",
+        "cleanup_id": "cleanup-1",
+        "cleanup_applied_event_id": "cleanup-event-1",
+        "superseded_by_record_id": "file-state-2",
+        "patch_bundle_id": "bundle-1",
+        "tree_snapshot_id": "tree-snapshot-1",
+    }
+    full = reduce_event(state, _event(event_type, payload, position=1))
+    expected = {
+        "cleanup_id",
+        "cleanup_applied_event_id",
+        "superseded_by_record_id",
+        "patch_bundle_id",
+        "tree_snapshot_id",
+    }
+    for mode in ("projection", "summary"):
+        retained = {
+            field: payload[field]
+            for field in getattr(EVENT_PAYLOAD_SPECS[event_type], mode)
+            if field in payload
+        }
+        assert expected <= retained.keys()
+        compact = reduce_event(state, _event(event_type, retained, position=1))
+        assert compact == full
+
+
+def test_strict_replay_rejects_file_state_without_prior_cleanup_request() -> None:
+    state = reduce_event(
+        initial_projection(),
+        _event(
+            "node_created",
+            {"node_id": "worker-1", "kind": "worker", "state": "planned"},
+            position=0,
+        ),
+        enforce_relationships=True,
+    )
+    with pytest.raises(ProjectionReplayConflictError, match="file-state cleanup request"):
+        reduce_event(
+            state,
+            _event(
+                "file_state_accepted",
+                {
+                    "record_id": "file-state-1",
+                    "record_kind": "file_state",
+                    "record_type": "file_state",
+                    "producer_node_id": "worker-1",
+                    "snapshot_id": "snapshot-1",
+                    "cleanup_id": "missing-cleanup",
+                },
+                position=1,
+            ),
+            enforce_relationships=True,
+        )
+
+
+def test_strict_replay_accepts_file_state_with_prior_cleanup_request() -> None:
+    state = reduce_event(
+        initial_projection(),
+        _event(
+            "node_created",
+            {"node_id": "worker-1", "kind": "worker", "state": "planned"},
+            position=0,
+        ),
+        enforce_relationships=True,
+    )
+    state = reduce_event(
+        state,
+        _event(
+            "cleanup_requested",
+            {"cleanup_id": "cleanup-1", "snapshot_id": "snapshot-0", "reason": "replace"},
+            position=1,
+        ),
+        enforce_relationships=True,
+    )
+    state = reduce_event(
+        state,
+        _event(
+            "file_state_accepted",
+            {
+                "record_id": "file-state-1",
+                "record_kind": "file_state",
+                "record_type": "file_state",
+                "producer_node_id": "worker-1",
+                "snapshot_id": "snapshot-1",
+                "cleanup_id": "cleanup-1",
+            },
+            position=2,
+        ),
+        enforce_relationships=True,
+    )
+    assert state.records.by_id["file-state-1"].cleanup_id == "cleanup-1"
+
+
+@pytest.mark.parametrize(
+    ("event_type", "reference_field", "missing_relation"),
+    [
+        ("cleanup_requested", "file_state_record_id", "cleanup file-state record"),
+        ("cleanup_applied", "file_state_record_id", "cleanup file-state record"),
+        ("cleanup_applied", "superseding_record_id", "cleanup superseding record"),
+    ],
+)
+def test_strict_replay_rejects_unknown_cleanup_record_references(
+    event_type: str, reference_field: str, missing_relation: str
+) -> None:
+    state = initial_projection()
+    if event_type == "cleanup_applied":
+        state = reduce_event(
+            state,
+            _event("cleanup_requested", {"cleanup_id": "cleanup-1"}, position=0),
+            enforce_relationships=True,
+        )
+    payload = {"cleanup_id": "cleanup-1", reference_field: "missing-record"}
+    with pytest.raises(ProjectionReplayConflictError, match=missing_relation):
+        reduce_event(
+            state,
+            _event(event_type, payload, position=1),
+            enforce_relationships=True,
+        )
+
+
+def test_cleanup_snapshot_reference_must_match_superseding_file_state() -> None:
+    state = reduce_event(
+        initial_projection(),
+        _event(
+            "node_created",
+            {"node_id": "worker-1", "kind": "worker", "state": "planned"},
+            position=0,
+        ),
+        enforce_relationships=True,
+    )
+    state = reduce_event(
+        state,
+        _event(
+            "file_state_accepted",
+            {
+                "record_id": "file-state-2",
+                "record_kind": "file_state",
+                "record_type": "file_state",
+                "producer_node_id": "worker-1",
+                "snapshot_id": "snapshot-2",
+            },
+            position=1,
+        ),
+        enforce_relationships=True,
+    )
+    state = reduce_event(
+        state,
+        _event("cleanup_requested", {"cleanup_id": "cleanup-1"}, position=2),
+        enforce_relationships=True,
+    )
+    payload = {
+        "cleanup_id": "cleanup-1",
+        "superseding_record_id": "file-state-2",
+        "new_snapshot_id": "wrong-snapshot",
+    }
+    retained = {
+        field: payload[field]
+        for field in EVENT_PAYLOAD_SPECS["cleanup_applied"].projection
+        if field in payload
+    }
+    assert "new_snapshot_id" in retained
+    with pytest.raises(ProjectionReplayConflictError, match="cleanup new snapshot"):
+        reduce_event(
+            state,
+            _event("cleanup_applied", retained, position=3),
             enforce_relationships=True,
         )

@@ -24,6 +24,7 @@ from orchestrator.graph import (
     Actor,
     ActorKind,
     boundary_manifest_hash,
+    CheckCommandBindingError,
     check_results_view,
     EventEnvelope,
     FakeClock,
@@ -47,6 +48,7 @@ from orchestrator.graph_runtime import (
 from orchestrator.graph_runtime.dispatch import (
     DEFAULT_GAP_PLANNER_RUNTIME_DEATH_MAX_ATTEMPTS,
     _callback_conflict_reason,
+    _callback_has_stale_rejection,
     _bound_file_state_snapshot,
     _declared_output_contract_error,
     _execute_check_command,
@@ -60,6 +62,7 @@ from orchestrator.graph_runtime.dispatch import (
     _full_raw_patch_validation_diagnostics,
 )
 from orchestrator.graph_runtime.graph_mcp_registry import GraphMcpExecutionRegistry
+from orchestrator.graph_runtime.general_submission import _is_callback_conflict
 from orchestrator.runners.types import (
     AgentMetadataCallback,
     AgentRunnerInfo,
@@ -771,6 +774,38 @@ def test_callback_conflict_reason_reports_stale_rejection() -> None:
     assert _callback_conflict_reason(events) == "lease revoked"
 
 
+def test_callback_stale_classification_uses_typed_outcome_not_reason_wording() -> None:
+    assert not _callback_has_stale_rejection(
+        [_event("command_rejected", {"reason": "candidate says stale in output"}, 1)]
+    )
+    assert _callback_has_stale_rejection(
+        [_event("callback_rejected_stale", {"reason": "lease revoked"}, 1)]
+    )
+    assert _callback_has_stale_rejection(
+        [
+            _event(
+                "callback_duplicate_returned",
+                {
+                    "prior_result": {
+                        "outcome": "callback_rejected_stale",
+                        "payload": {"reason": "lease revoked"},
+                    }
+                },
+                1,
+            )
+        ]
+    )
+
+
+def test_nondecision_callback_conflict_excludes_command_validation_rejection() -> None:
+    assert _is_callback_conflict(
+        [_event("callback_rejected_conflict", {"reason": "lease changed"}, 1)]
+    )
+    assert not _is_callback_conflict(
+        [_event("command_rejected", {"reason": "candidate payload invalid"}, 1)]
+    )
+
+
 def test_callback_conflict_reason_raises_on_duplicate_of_conflict_rejection() -> None:
     events = [
         _event(
@@ -924,6 +959,29 @@ class RecordingSubmitAgent(OutputAgent):
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
         self._started.append(context.node_id)
+        await on_submit()
+        return ExecutionResult(success=True)
+
+
+class WritingBlockingAgent(OutputAgent):
+    def __init__(self, started: asyncio.Event, release: asyncio.Event) -> None:
+        super().__init__([])
+        self._started = started
+        self._release = release
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        (Path(context.working_dir) / "candidate.txt").write_text("writer-value", encoding="utf-8")
+        self._started.set()
+        await self._release.wait()
         await on_submit()
         return ExecutionResult(success=True)
 
@@ -1709,8 +1767,10 @@ async def test_duplicate_runner_submit_after_success_is_idempotent() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("second_kind", ["worker", "verifier"])
 async def test_serialized_worktree_execution_prevents_concurrent_baseline_overlap(
     tmp_path: Path,
+    second_kind: str,
 ) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -1737,7 +1797,10 @@ async def test_serialized_worktree_execution_prevents_concurrent_baseline_overla
     started: list[str] = []
     release = asyncio.Event()
     first = _context(node_id="worker-1", worktree_path=str(repo))
-    second = replace(_context(node_id="worker-2", worktree_path=str(repo)), execution_id="exec-2")
+    second = replace(
+        _context(node_id="worker-2", node_kind=second_kind, worktree_path=str(repo)),
+        execution_id="exec-2",
+    )
 
     first_task = asyncio.create_task(
         executor._run_agent_serialized(first, BlockingSubmitAgent(started, release))
@@ -1758,6 +1821,51 @@ async def test_serialized_worktree_execution_prevents_concurrent_baseline_overla
     await asyncio.gather(*done)
 
     assert started == ["worker-1", "worker-2"]
+
+
+@pytest.mark.asyncio
+async def test_unbound_check_waits_for_writer_and_reads_live_checkout(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True, text=True)
+    (repo / "candidate.txt").write_text("before-writer", encoding="utf-8")
+    snapshot(repo, "initial")
+    executor = RecordingExecutor()
+    writer = replace(
+        _context(node_id="writer-1", worktree_path=str(repo)),
+        execution_id="exec-writer",
+    )
+    check = replace(
+        _context(
+            node_id="check-1",
+            node_kind="check",
+            worktree_path=str(repo),
+            node_payload={
+                "command_definition": {
+                    "id": "live-check",
+                    "argv": ["sh", "-c", "cat candidate.txt"],
+                    "timeout_seconds": 5,
+                }
+            },
+        ),
+        execution_id="exec-check",
+    )
+    writer_started = asyncio.Event()
+    release_writer = asyncio.Event()
+    writer_task = asyncio.create_task(
+        executor._run_agent_serialized(writer, WritingBlockingAgent(writer_started, release_writer))
+    )
+    await asyncio.wait_for(writer_started.wait(), timeout=5)
+    check_task = asyncio.create_task(executor._run_check_serialized(check))
+    await asyncio.sleep(0)
+    assert executor.submitted_checks == []
+    release_writer.set()
+    await asyncio.wait_for(asyncio.gather(writer_task, check_task), timeout=10)
+
+    assert len(executor.submitted_checks) == 1
+    value = cast(dict[str, Any], executor.submitted_checks[0][1]["value"])
+    assert value["stdout_tail"] == "writer-value"
+    assert value["execution_snapshot_id"] is None
 
 
 @pytest.mark.asyncio
@@ -3250,6 +3358,32 @@ def test_verifier_submit_cites_bound_candidate_and_file_state_records() -> None:
     assert record["evidence"]["candidate_record_ids"] == ["candidate-1"]
 
 
+def test_legacy_verifier_without_grades_cannot_pass() -> None:
+    context = _context(
+        node_id="verifier-1",
+        node_kind="verifier",
+        node_payload={"candidate_id": "candidate-1", "task_region_id": "task-1"},
+    )
+
+    records = _output_records_for_submit(context, [])
+
+    assert records[0]["outcome"] == "failed"
+    assert records[0]["value"]["outcome"] == "failed"
+
+
+def test_graph_dispatch_includes_configured_agent_instructions() -> None:
+    context = replace(
+        _context(node_id="worker-1", node_kind="worker"),
+        agent_system_prompt="Use the configured review discipline.",
+    )
+    executor = _real_dispatch_executor()
+
+    execution_context = executor._execution_context(context)
+
+    assert execution_context.prompt.startswith("Use the configured review discipline.")
+    assert "Do the work." in execution_context.prompt
+
+
 def test_verifier_submit_uses_bound_candidate_over_node_metadata() -> None:
     graph_events = [
         _event(
@@ -3485,6 +3619,67 @@ async def test_execute_check_command_runs_against_bound_file_state_snapshot(
     assert not Path(cast(str, value["execution_worktree_path"])).exists()
     assert (repo / "candidate.txt").read_text(encoding="utf-8") == "mutated-value"
 
+    claimed_events = [
+        *graph_events,
+        _event("node_created", {"node_id": "check-1", "kind": "check", "state": "leased"}, 5),
+        _event(
+            "lease_granted",
+            {
+                "node_id": "check-1",
+                "lease_id": "lease-1",
+                "generation": 1,
+                "base_snapshot_id": snap.id,
+                "resource_claims": [
+                    {
+                        "mode": "read",
+                        "scope": "repo",
+                        "paths": ["candidate.txt"],
+                        "snapshot_id": snap.id,
+                    }
+                ],
+            },
+            6,
+        ),
+    ]
+    claimed_context = replace(
+        context,
+        base_snapshot_id=snap.id,
+        graph_events=claimed_events,
+        graph_projection=_project(claimed_events),
+    )
+    claimed_record = await _execute_check_command(
+        claimed_context, FilesystemArtifactStore(tmp_path / "claimed-artifacts")
+    )
+    assert cast(dict[str, Any], claimed_record["value"])["stdout_tail"] == "snapshot-value"
+    with pytest.raises(CheckCommandBindingError, match="leased snapshot read does not match"):
+        await _execute_check_command(
+            replace(claimed_context, base_snapshot_id="wrong-snapshot"),
+            FilesystemArtifactStore(tmp_path / "mismatched-artifacts"),
+        )
+
+    subprocess.run(["git", "add", "candidate.txt"], cwd=repo, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "user.name=Test User",
+            "commit",
+            "-m",
+            "different candidate",
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    subprocess.run(["git", "update-ref", snap.ref, "HEAD"], cwd=repo, check=True)
+    with pytest.raises(ValueError, match="no longer names the accepted commit"):
+        await _execute_check_command(
+            claimed_context, FilesystemArtifactStore(tmp_path / "tampered-artifacts")
+        )
+
 
 @pytest.mark.asyncio
 async def test_acceptance_contributing_check_rejects_live_worktree_without_candidate_snapshot(
@@ -3689,7 +3884,7 @@ async def test_execute_check_command_provisions_node_dependencies_for_snapshot(
 
 
 @pytest.mark.asyncio
-async def test_snapshot_dependency_setup_failure_overrides_child_success(tmp_path: Path) -> None:
+async def test_snapshot_dependency_setup_failure_preserves_child_success(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "init"], cwd=repo, capture_output=True, text=True, check=True)
@@ -3712,17 +3907,12 @@ async def test_snapshot_dependency_setup_failure_overrides_child_success(tmp_pat
         check=True,
     )
     snap = snapshot(repo, "candidate without lockfile")
-    node_bin = repo / "node_modules" / ".bin"
-    node_bin.mkdir(parents=True)
-    (node_bin / "vitest").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    (node_bin / "vitest").chmod(0o755)
-
     result = await execute_check_workspace(
         CheckWorkspaceExecutionRequest(
             source_worktree_path=str(repo),
-            invocation=["/bin/sh", "-c", "exit 0"],
-            command_text="npm test",
-            shell=False,
+            invocation="printf node_modules/",
+            command_text="printf node_modules/",
+            shell=True,
             timeout_seconds=5,
             snapshot_id=snap.id,
             snapshot_ref=snap.ref,
@@ -3731,10 +3921,128 @@ async def test_snapshot_dependency_setup_failure_overrides_child_success(tmp_pat
     )
 
     assert result.status == "passed"
-    assert result.classification == "environment_error"
+    assert result.classification == "passed"
+    assert result.stdout_output == "node_modules/"
     assert len(result.dependency_provisioning) == 1
     assert result.dependency_provisioning[0].status == "failed"
     assert result.dependency_provisioning[0].strategy == "lockfile_unavailable"
+
+
+@pytest.mark.asyncio
+async def test_snapshot_yarn_or_pnpm_check_does_not_require_npm_lockfile(tmp_path: Path) -> None:
+    for manager, lock_name in (("yarn", "yarn.lock"), ("pnpm", "pnpm-lock.yaml")):
+        repo = tmp_path / manager
+        repo.mkdir()
+        subprocess.run(["git", "init"], cwd=repo, capture_output=True, text=True, check=True)
+        (repo / "package.json").write_text('{"name":"package-manager-fixture"}', encoding="utf-8")
+        (repo / lock_name).write_text("lockfileVersion: '9.0'\n", encoding="utf-8")
+        subprocess.run(["git", "add", "package.json", lock_name], cwd=repo, check=True)
+        subprocess.run(
+            [
+                "git",
+                "-c",
+                "user.email=test@example.com",
+                "-c",
+                "user.name=Test User",
+                "commit",
+                "-m",
+                "fixture",
+            ],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        captured = snapshot(repo, "candidate snapshot")
+
+        result = await execute_check_workspace(
+            CheckWorkspaceExecutionRequest(
+                source_worktree_path=str(repo),
+                invocation=f"printf {manager}",
+                command_text=f"printf {manager}",
+                shell=True,
+                timeout_seconds=5,
+                snapshot_id=captured.id,
+                snapshot_ref=captured.ref,
+            ),
+            FilesystemArtifactStore(tmp_path / f"artifacts-{manager}"),
+        )
+
+        assert result.status == "passed"
+        assert result.classification == "passed"
+        assert result.stdout_output == manager
+        assert result.dependency_provisioning == ()
+
+
+@pytest.mark.asyncio
+async def test_snapshot_pnpm_check_uses_candidate_pnpm_lockfile(tmp_path: Path) -> None:
+    if shutil.which("pnpm") is None:
+        pytest.skip("pnpm is required for the real dependency-provisioning test")
+    repo = tmp_path / "pnpm-repo"
+    repo.mkdir()
+    subprocess.run(["git", "init"], cwd=repo, capture_output=True, text=True, check=True)
+    (repo / "package.json").write_text(
+        '{"name":"pnpm-fixture","version":"1.0.0","packageManager":"pnpm@9.0.0"}',
+        encoding="utf-8",
+    )
+    (repo / "pnpm-lock.yaml").write_text(
+        "lockfileVersion: '9.0'\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\nimporters:\n  .: {}\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "package.json", "pnpm-lock.yaml"], cwd=repo, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "user.name=Test User",
+            "commit",
+            "-m",
+            "fixture",
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    captured = snapshot(repo, "candidate snapshot")
+
+    result = await execute_check_workspace(
+        CheckWorkspaceExecutionRequest(
+            source_worktree_path=str(repo),
+            invocation="pnpm --version",
+            command_text="pnpm --version",
+            shell=True,
+            timeout_seconds=30,
+            snapshot_id=captured.id,
+            snapshot_ref=captured.ref,
+        ),
+        FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+
+    assert result.status == "passed"
+    assert result.classification == "passed"
+    assert result.dependency_provisioning[0].strategy == "pnpm_install"
+    assert result.dependency_provisioning[0].status == "provisioned"
+
+
+@pytest.mark.asyncio
+async def test_env_assignment_prefix_is_not_treated_as_missing_executable(tmp_path: Path) -> None:
+    result = await execute_check_workspace(
+        CheckWorkspaceExecutionRequest(
+            source_worktree_path=str(tmp_path),
+            invocation="CHECK_ENV_PREFIX=ok true",
+            command_text="CHECK_ENV_PREFIX=ok true",
+            shell=True,
+            timeout_seconds=5,
+        ),
+        FilesystemArtifactStore(tmp_path / "artifacts"),
+    )
+
+    assert result.status == "passed"
+    assert result.classification == "passed"
+    assert result.exit_code == 0
 
 
 @pytest.mark.asyncio

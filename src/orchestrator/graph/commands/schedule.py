@@ -28,6 +28,7 @@ from orchestrator.graph.command_models import (
 from orchestrator.graph.command_types import Clock, IdGenerator
 from orchestrator.graph.event_emission import command_rejected, typed_lease_event_payload
 from orchestrator.graph.models import (
+    CandidateRecord,
     CheckResultRecord,
     EdgeProjection,
     EventEnvelope,
@@ -89,6 +90,7 @@ from orchestrator.graph.projection_queries import (
 from orchestrator.graph.scheduler import (
     InputEdgeInfo,
     NodeScheduleInfo,
+    ResourceClaim,
     evaluate_readiness,
     schedule,
 )
@@ -251,6 +253,7 @@ def _apply_schedule_tick(
     nodes: list[NodeScheduleInfo] = []
     readied_node_ids: set[str] = set()
     resolved_base_snapshot_ids: dict[str, str] = {}
+    eligible_nodes: dict[str, NodeScheduleInfo] = {}
     for node_id, node_state in node_states_view(projection).items():
         if node_id in retiring_node_ids or node_state not in {"planned", "blocked", "ready"}:
             continue
@@ -302,23 +305,6 @@ def _apply_schedule_tick(
                 output, projection, node_id, snapshot_deferred_reason, make_event
             )
             continue
-        resolved_base_snapshot_ids[node_id] = base_snapshot_id
-        nodes.append(replace(node, state="ready"))
-    decision = schedule(
-        nodes,
-        query_run_state(projection) or "draft",
-        active_claims,
-        current_graph_position,
-        max_grants=payload.max_grants,
-    )
-    for node_id in decision.selected:
-        claims = node_resource_claims_view(projection).get(node_id, [])
-        lease_id = payload.lease_ids.get(node_id) or id_gen.next_id("lease")
-        base_snapshot_id = resolved_base_snapshot_ids[node_id]
-        if node_id not in readied_node_ids:
-            output.append(make_event("node_ready", {"node_id": node_id}))
-        planner_session_id = _planner_session_id(projection, node_id, id_gen)
-        lease_generation = _next_lease_generation(projection, node_id)
         projected_cache_authority_hash = cache_authority_binding(projection).hash
         node_cache_authority_hash = _cache_authority_hash_for_node(projection, node_id)
         if (cache_authority_is_new_format(projection) and node_cache_authority_hash is None) or (
@@ -329,6 +315,26 @@ def _apply_schedule_tick(
                 output, projection, node_id, "cache_authority_mismatch", make_event
             )
             continue
+        resolved_base_snapshot_ids[node_id] = base_snapshot_id
+        nodes.append(replace(node, state="ready"))
+        eligible_nodes[node_id] = node
+    decision = schedule(
+        nodes,
+        query_run_state(projection) or "draft",
+        active_claims,
+        current_graph_position,
+        max_grants=payload.max_grants,
+    )
+    for node_id in decision.selected:
+        claims = eligible_nodes[node_id].resource_claims
+        raw_claims = node_resource_claims_view(projection).get(node_id, [])
+        lease_id = payload.lease_ids.get(node_id) or id_gen.next_id("lease")
+        base_snapshot_id = resolved_base_snapshot_ids[node_id]
+        if node_id not in readied_node_ids:
+            output.append(make_event("node_ready", {"node_id": node_id}))
+        planner_session_id = _planner_session_id(projection, node_id, id_gen)
+        lease_generation = _next_lease_generation(projection, node_id)
+        projected_cache_authority_hash = cache_authority_binding(projection).hash
         lease_payload: dict[str, Any] = {
             "lease_id": lease_id,
             "node_id": node_id,
@@ -336,7 +342,10 @@ def _apply_schedule_tick(
             "execution_id": id_gen.next_id("exec"),
             "base_snapshot_id": base_snapshot_id,
             "expires_at": (clock.now() + timedelta(seconds=payload.lease_seconds)).isoformat(),
-            "resource_claims": [resource_claim_payload(claim) for claim in claims],
+            "resource_claims": [
+                _effective_claim_payload(raw, effective)
+                for raw, effective in zip(raw_claims, claims, strict=True)
+            ],
         }
         if cache_authority_is_new_format(projection):
             lease_payload["cache_authority_hash"] = projected_cache_authority_hash
@@ -414,6 +423,10 @@ def _base_snapshot_id_for_node(
                     return rejected.snapshot_id, ""
         return None, f"missing_rejected_candidate_snapshot:{candidate_id or 'unspecified'}"
     if selection == "candidate_under_test":
+        if node_kinds_view(projection).get(node_id) == "check":
+            exact_snapshot_id = _candidate_bound_check_snapshot_id(projection, node_id)
+            if exact_snapshot_id is not None:
+                return exact_snapshot_id, ""
         candidate_id = _bound_candidate_under_test_id(projection, node_id)
         if candidate_id is None:
             return None, "missing_candidate_under_test_binding"
@@ -469,6 +482,49 @@ def _snapshot_id_for_candidate(projection: GraphProjection, candidate_id: str) -
                 if record is not None and record.snapshot_id is not None and not record.compromised:
                     return record.snapshot_id
     return None
+
+
+def _candidate_bound_check_snapshot_id(projection: GraphProjection, node_id: str) -> str | None:
+    """Return an accepted exact snapshot only when check execution can bind to it."""
+    selection = node_base_snapshot_selections_view(projection).get(node_id)
+    if selection is None or selection.get("selection") != "candidate_under_test":
+        return None
+    binding = input_bindings_view(projection).get(node_id, {}).get("candidate_under_test")
+    if binding is None or len(binding.record_ids) != 1:
+        return None
+    candidate = output_record_payloads_view(projection).get(binding.record_ids[0])
+    if not isinstance(candidate, CandidateRecord):
+        return None
+    file_state_ids = set(candidate.file_state_record_ids)
+    if candidate.file_state_record_id is not None:
+        file_state_ids.add(candidate.file_state_record_id)
+    if len(file_state_ids) != 1:
+        return None
+    state = file_state_records_view(projection).get(next(iter(file_state_ids)))
+    if (
+        state is None
+        or state.compromised
+        or state.snapshot_id is None
+        or state.git is None
+        or state.git.ref != f"refs/orchestrator/snapshots/{state.snapshot_id}"
+        or state.git.commit_sha is None
+        or state.git.tree_sha is None
+    ):
+        return None
+    return state.snapshot_id
+
+
+def _effective_claim_payload(raw_claim: object, effective_claim: ResourceClaim) -> dict[str, Any]:
+    payload = resource_claim_payload(raw_claim)
+    payload.pop("snapshot_id", None)
+    if effective_claim.mode == "read" and effective_claim.snapshot_id is not None:
+        payload["snapshot_id"] = effective_claim.snapshot_id
+    return payload
+
+
+def _live_or_snapshot_claim(claim: object, snapshot_id: str | None) -> ResourceClaim:
+    parsed = claim_from_dict(claim)
+    return replace(parsed, snapshot_id=snapshot_id if parsed.mode == "read" else None)
 
 
 def _cache_authority_hash_for_node(projection: GraphProjection, node_id: str) -> str | None:
@@ -794,6 +850,11 @@ def _node_schedule_info(
     batch_verification_ports_by_id = {
         batch_id: tuple(sorted(set(ports))) for batch_id, ports in batch_verification_ports.items()
     }
+    snapshot_id = (
+        _candidate_bound_check_snapshot_id(projection, node_id)
+        if node_kinds_view(projection).get(node_id) == "check"
+        else None
+    )
     return NodeScheduleInfo(
         node_id=node_id,
         kind=node_kinds_view(projection).get(node_id, "worker"),
@@ -802,7 +863,7 @@ def _node_schedule_info(
         region_order=payload.region_order.get(node_id, 0),
         creation_position=_node_creation_position(projection, node_id),
         resource_claims=[
-            claim_from_dict(claim)
+            _live_or_snapshot_claim(claim, snapshot_id)
             for claim in node_resource_claims_view(projection).get(node_id, [])
         ],
         required_edges=required_edges,

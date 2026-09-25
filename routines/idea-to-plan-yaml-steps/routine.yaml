@@ -1,5 +1,6 @@
 routine:
   id: "idea-to-plan-yaml-steps"
+  execution_mode: legacy
   name: "Idea to Implementation Plan (YAML Step Files)"
   description: |
     Transform an initial idea into a structured, executable plan through an 8-stage

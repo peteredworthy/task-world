@@ -227,6 +227,7 @@ from orchestrator.runners import (
     ReliablePlanToolPreflightError,
     build_dynamic_tool_specs,
     create_agent_runner,
+    get_agent_system_prompt,
     is_decision_submission,
     is_reliable_plan_planner,
     resolve_dispatch_tools,
@@ -968,6 +969,7 @@ class GraphDispatchContext:
     node_role: str = ""
     runtime_task_id: str | None = None
     clarification_decisions: tuple[dict[str, str], ...] = ()
+    agent_system_prompt: str | None = None
 
     def __post_init__(self) -> None:
         """Keep direct legacy contexts truthful while production supplies the head."""
@@ -1062,6 +1064,11 @@ async def assemble_graph_dispatch_context(
         projection, events, graph_position = await store.load_projection_with_tail(item.run_id)
 
         node_payload = _node_payload(events, node_id, projection=projection)
+        node_kind = str(node_payload.get("kind", "worker"))
+        agent_name = _graph_agent_name(node_kind, node_payload)
+        agent_system_prompt = (
+            await get_agent_system_prompt(session, agent_name) if agent_name is not None else None
+        )
         try:
             run = await RunRepository(session).get(item.run_id)
         except RunNotFoundError:
@@ -1126,7 +1133,6 @@ async def assemble_graph_dispatch_context(
         raise ValueError(
             "cache authority mismatch between dispatch, lease, node, and routine snapshot"
         )
-    node_kind = str(node_payload.get("kind", "worker"))
     base_snapshot_id = payload.get("base_snapshot_id")
     if not isinstance(base_snapshot_id, str) or not base_snapshot_id:
         raise ValueError("agent dispatch payload missing base_snapshot_id")
@@ -1149,7 +1155,25 @@ async def assemble_graph_dispatch_context(
         graph_position=graph_position,
         runtime_task_id=runtime_task_id,
         clarification_decisions=clarification_decisions,
+        agent_system_prompt=agent_system_prompt,
     )
+
+
+def _graph_agent_name(node_kind: str, node_payload: dict[str, Any]) -> str | None:
+    """Resolve the configured graph Agent with the same seeded role defaults."""
+    if node_kind == "verifier":
+        field = "verifier_agent"
+        default = "Verifier"
+    elif node_kind == "planner":
+        field = "builder_agent"
+        default = "Planner"
+    elif node_kind in {"worker", "summarizer", "appeal", "oversight", "recovery"}:
+        field = "builder_agent"
+        default = "Builder"
+    else:
+        return None
+    configured = node_payload.get(field)
+    return configured if isinstance(configured, str) and configured.strip() else default
 
 
 @dataclass(frozen=True)
@@ -2574,7 +2598,18 @@ class GraphDispatchExecutor(SideEffectExecutor):
             create_time=observation.process_create_time,
             command_sha256=observation.command_sha256,
         )
-        if observation.state in {"exited", "process_tree_quiesced"}:
+        if observation.state == "exited":
+            # An adapter can finish its post-exit callback before the next
+            # liveness poll. Its root PID is then gone, but a child may have
+            # detached into a new session before the adapter returned. The
+            # execute-unwound observation proves only adapter completion, not
+            # that every writer in its resource set has exited.
+            raise ProcessQuiescenceError(
+                "runner root exited without a contained process resource; "
+                "descendant ownership cannot be proven for execution "
+                f"{execution_id}"
+            )
+        if observation.state == "process_tree_quiesced":
             if (
                 await asyncio.to_thread(observe_runner_process, identity)
                 is not RunnerProcessState.GONE
@@ -2582,11 +2617,12 @@ class GraphDispatchExecutor(SideEffectExecutor):
                 raise ProcessQuiescenceError(
                     f"observed runner-owned process is still live or uninspectable for {execution_id}"
                 )
-            return
-        if (
-            observation.state != "exited"
-            and await asyncio.to_thread(observe_runner_process, identity) is RunnerProcessState.GONE
-        ):
+            raise ProcessQuiescenceError(
+                "observed runner process tree drained without a contained process resource; "
+                "descendant ownership cannot be proven for execution "
+                f"{execution_id}"
+            )
+        if await asyncio.to_thread(observe_runner_process, identity) is RunnerProcessState.GONE:
             raise ProcessQuiescenceError(
                 "runner process disappeared without an execute-unwound observation; "
                 "descendant ownership cannot be proven for execution "
@@ -2594,6 +2630,11 @@ class GraphDispatchExecutor(SideEffectExecutor):
             )
         await quiesce_observed_runner_process(identity)
         await self._persist_runner_tree_quiescence(observation)
+        raise ProcessQuiescenceError(
+            "observed runner process tree drained without a contained process resource; "
+            "descendant ownership cannot be proven for execution "
+            f"{execution_id}"
+        )
 
     async def dispatch(self, item: OutboxItem) -> None:
         if item.kind == "runner_close":
@@ -2703,9 +2744,18 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         "selected graph runner does not implement staged execution closure"
                     )
                 observation = getattr(runner.info, "runtime_observation", None)
-                if not isinstance(
-                    observation, RunnerRuntimeObservationCapability
-                ) or observation.mode not in {"non_process_owning", "host_process"}:
+                if (
+                    isinstance(observation, RunnerRuntimeObservationCapability)
+                    and observation.mode == "host_process"
+                ):
+                    raise InvalidExecutionContractError(
+                        "host-process graph runner has no OS-enforced containment for "
+                        "detached descendant writers; select a non-process-owning graph runner"
+                    )
+                if (
+                    not isinstance(observation, RunnerRuntimeObservationCapability)
+                    or observation.mode != "non_process_owning"
+                ):
                     raise InvalidExecutionContractError(
                         "selected graph runner does not declare an owned runtime resource"
                     )
@@ -3972,6 +4022,8 @@ class GraphDispatchExecutor(SideEffectExecutor):
         node = context.node_payload
         submission_contract = _submission_contract(context)
         prompt = _prompt_for_node(context)
+        if context.agent_system_prompt:
+            prompt = f"{context.agent_system_prompt}\n\n---\n\n{prompt}"
         reliable_plan = is_reliable_plan_planner(
             node_kind=context.node_kind, node_payload=context.node_payload
         )
@@ -5382,15 +5434,11 @@ def _callback_has_stale_rejection(events: list[EventEnvelope]) -> bool:
     for event in events:
         if event.event_type == "callback_rejected_stale":
             return True
-        if event.event_type == "command_rejected":
-            reason = event.payload.get("reason")
-            if isinstance(reason, str) and any(
-                marker in reason.casefold()
-                for marker in (
-                    "stale",
-                    "authority changed",
-                    "does not match frozen authority",
-                )
+        if event.event_type == "callback_duplicate_returned":
+            prior_result = event.payload.get("prior_result")
+            if (
+                isinstance(prior_result, dict)
+                and cast(dict[str, Any], prior_result).get("outcome") == "callback_rejected_stale"
             ):
                 return True
     return False
@@ -5595,6 +5643,34 @@ async def _execute_check_command(
     invocation, command_text, shell = _check_invocation(command_definition)
     timeout_seconds = _check_timeout_seconds(command_definition)
     snapshot = _bound_file_state_snapshot(context)
+    lease = leases_view(context.graph_projection).get(context.lease_id)
+    claimed_snapshot_ids: set[str] = set()
+    if lease is not None:
+        claimed_snapshot_ids = {
+            claim.snapshot_id
+            for claim in lease.resource_claims
+            if claim.mode == "read" and claim.snapshot_id is not None
+        }
+    if claimed_snapshot_ids and (
+        snapshot is None
+        or claimed_snapshot_ids != {snapshot[0]}
+        or context.base_snapshot_id != snapshot[0]
+    ):
+        raise CheckCommandBindingError(
+            node_id=context.node_id,
+            binding="candidate_file_state",
+            detail="leased snapshot read does not match the exact accepted check snapshot",
+            code="invalid_command_definition",
+        )
+    identity = _accepted_snapshot_git_identity(context, snapshot)
+    expected_commit_sha = identity[0] if identity is not None else None
+    if claimed_snapshot_ids and expected_commit_sha is None:
+        raise CheckCommandBindingError(
+            node_id=context.node_id,
+            binding="candidate_file_state",
+            detail="leased snapshot read requires an accepted commit identity",
+            code="invalid_command_definition",
+        )
     execution = await execute_check_workspace(
         CheckWorkspaceExecutionRequest(
             source_worktree_path=context.worktree_path,
@@ -5604,6 +5680,7 @@ async def _execute_check_command(
             timeout_seconds=timeout_seconds,
             snapshot_id=snapshot[0] if snapshot is not None else None,
             snapshot_ref=snapshot[1] if snapshot is not None else None,
+            expected_commit_sha=expected_commit_sha,
         ),
         store,
         worktree_boundary=worktree_boundary,
@@ -5750,6 +5827,25 @@ async def _externalize_check_result_to_event_budget(
         value[f"{name}_truncated"] = ref is not None
         record = CheckResultRecord.model_validate(record).model_dump(mode="json")
         value = cast(dict[str, Any], record["value"])
+
+
+def _accepted_snapshot_git_identity(
+    context: GraphDispatchContext, snapshot: tuple[str, str] | None
+) -> tuple[str, str | None] | None:
+    if snapshot is None:
+        return None
+    records = file_state_records_view(context.graph_projection)
+    for record_id in _evaluated_record_citations(context).get("file_state_record_ids", []):
+        record = records.get(record_id)
+        if (
+            record is not None
+            and record.snapshot_id == snapshot[0]
+            and record.git is not None
+            and record.git.ref == snapshot[1]
+            and record.git.commit_sha is not None
+        ):
+            return record.git.commit_sha, record.git.tree_sha
+    return None
 
 
 def _bound_file_state_snapshot(context: GraphDispatchContext) -> tuple[str, str] | None:

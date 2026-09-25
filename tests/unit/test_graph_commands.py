@@ -11,6 +11,8 @@ from orchestrator.graph import (
     Actor,
     ActorKind,
     boundary_manifest_hash,
+    cache_authority_hash,
+    canonicalize_cache_authority,
     EventEnvelope,
     FakeClock,
     GraphCommandContext,
@@ -22,6 +24,7 @@ from orchestrator.graph import (
     initial_projection,
     input_bindings_view,
     leases_view,
+    LEGACY_CACHE_AUTHORITY_V1,
     node_payload_view,
     node_states_view,
     output_record_payloads_view,
@@ -213,6 +216,42 @@ def _default_context(
         run_id=run_id,
         current_graph_position=current_position,
     )
+
+
+@pytest.mark.parametrize("target_state", ["leased", "running", "completed"])
+def test_submit_patch_rejects_edge_into_started_target(target_state: str) -> None:
+    events = [
+        _event(
+            "node_created", {"node_id": "worker-source", "kind": "worker", "state": "completed"}, 0
+        ),
+        _event(
+            "node_created",
+            {"node_id": "verifier-target", "kind": "verifier", "state": target_state},
+            1,
+        ),
+    ]
+    emitted = _apply(
+        events,
+        "submit_patch",
+        {
+            "patch_id": "patch-late-edge",
+            "base_graph_position": 1,
+            "ops": [
+                {
+                    "op": "create_edge",
+                    "edge_id": "late-dependency",
+                    "from_node_id": "worker-source",
+                    "from_port": "candidate",
+                    "to_node_id": "verifier-target",
+                    "to_port": "candidate_under_test",
+                    "required": True,
+                }
+            ],
+        },
+    )
+
+    assert [item.event_type for item in emitted] == ["graph_patch_rejected"]
+    assert f"verifier-target ({target_state})" in emitted[0].payload["reason"]
 
 
 def test_submit_patch_rejects_unavailable_check_before_projection_and_replays_valid_command() -> (
@@ -7485,6 +7524,74 @@ def test_schedule_tick_grants_leases() -> None:
     assert output[1].payload["node_id"] == "worker-1"
 
 
+def test_schedule_tick_mismatched_cache_authority_does_not_starve_ready_node() -> None:
+    authority_hash = cache_authority_hash(LEGACY_CACHE_AUTHORITY_V1)
+    events = [
+        _event("run_lifecycle_changed", {"to_state": "active"}, 0),
+        _event(
+            "node_created",
+            {"node_id": "routine-snapshot", "kind": "artifact", "state": "completed"},
+            1,
+        ),
+        _event(
+            "output_record_accepted",
+            {
+                "record_id": "routine-snapshot-record",
+                "record_kind": "graph_record",
+                "record_type": "routine_snapshot",
+                "producer_node_id": "routine-snapshot",
+                "port": "snapshot",
+                "schema": "RoutineSnapshot",
+                "value": {
+                    "routine_id": "routine-1",
+                    "name": "Routine 1",
+                    "content_hash": "hash-routine-1",
+                    "step_count": 1,
+                    "task_count": 2,
+                    "cache_authority_version": "cache-authority-v1",
+                    "cache_authority_preimage": canonicalize_cache_authority(
+                        LEGACY_CACHE_AUTHORITY_V1
+                    ),
+                    "cache_authority_hash": authority_hash,
+                },
+            },
+            2,
+        ),
+        _event(
+            "node_created",
+            {
+                "node_id": "stale-worker",
+                "kind": "worker",
+                "state": "ready",
+                "cache_authority_hash": "stale-authority",
+            },
+            3,
+        ),
+        _event(
+            "node_created",
+            {
+                "node_id": "healthy-worker",
+                "kind": "worker",
+                "state": "ready",
+                "cache_authority_hash": authority_hash,
+            },
+            4,
+        ),
+    ]
+
+    output = _apply(events, "schedule_tick", {"base_snapshot_id": "S0", "max_grants": 1})
+
+    assert [
+        event.payload["node_id"] for event in output if event.event_type == "lease_granted"
+    ] == ["healthy-worker"]
+    assert any(
+        event.event_type == "node_deferred"
+        and event.payload["node_id"] == "stale-worker"
+        and event.payload["reason"] == "cache_authority_mismatch"
+        for event in output
+    )
+
+
 def test_schedule_tick_uses_batch_identity_when_verification_ports_are_reordered() -> None:
     events = [
         _event("run_lifecycle_changed", {"to_state": "active"}, 0),
@@ -7672,6 +7779,152 @@ def test_schedule_tick_path_in_scope_write_claim_allows_disjoint_path() -> None:
         event.payload["node_id"] for event in output if event.event_type == "lease_granted"
     ]
     assert granted_node_ids == ["worker-2"]
+
+
+@pytest.mark.parametrize("consumer_kind", ["check", "verifier"])
+def test_candidate_bound_claim_only_exempts_isolated_checks_against_active_write(
+    consumer_kind: str,
+) -> None:
+    events = [
+        *_active_lease_events_with_resource_claims(
+            [{"mode": "write", "scope": "repo", "paths": ["src/app.py"]}]
+        ),
+        _event(
+            "node_created",
+            {"node_id": "producer", "kind": "worker", "state": "completed"},
+            3,
+        ),
+        _event(
+            "node_created",
+            {
+                "node_id": "check-1",
+                "kind": consumer_kind,
+                "state": "ready",
+                "command_definition": {"cmd": "true"},
+                "base_snapshot_selection": "candidate_under_test",
+                "resource_claims": [{"mode": "read", "scope": "repo", "paths": ["src/app.py"]}],
+            },
+            4,
+        ),
+        _event(
+            "file_state_accepted",
+            {
+                "record_id": "file-state-1",
+                "producer_node_id": "producer",
+                "snapshot_id": "snapshot-1",
+                "base_snapshot_id": "S0",
+                "candidate_id": "candidate-1",
+                "verdict": "captured",
+                "git": {
+                    "ref": "refs/orchestrator/snapshots/snapshot-1",
+                    "commit_sha": "a" * 40,
+                    "tree_sha": "b" * 40,
+                },
+            },
+            5,
+        ),
+        _event(
+            "output_record_accepted",
+            {
+                "record_id": "candidate-1",
+                "record_type": "candidate",
+                "producer_node_id": "producer",
+                "port": "candidate",
+                "schema": "ImplementationCandidate",
+                "candidate_id": "candidate-1",
+                "file_state_record_ids": ["file-state-1"],
+                "value": {"summary": "snapshot candidate"},
+            },
+            6,
+        ),
+        _event(
+            "input_bound",
+            {
+                "to_node_id": "check-1",
+                "to_port": "candidate_under_test",
+                "record_ids": ["candidate-1"],
+            },
+            7,
+        ),
+    ]
+
+    output = _apply(events, "schedule_tick", {"base_snapshot_id": "S0"})
+
+    grants = [event for event in output if event.event_type == "lease_granted"]
+    if consumer_kind == "verifier":
+        assert grants == []
+        assert any(
+            event.event_type == "node_deferred" and event.payload["reason"] == "resource_conflict"
+            for event in output
+        )
+        return
+    assert grants, output
+    grant = grants[0]
+    assert grant.payload["node_id"] == "check-1"
+    assert grant.payload["resource_claims"] == [
+        {
+            "mode": "read",
+            "scope": "repo",
+            "paths": ["src/app.py"],
+            "snapshot_id": "snapshot-1",
+            "external_resource_key": None,
+        }
+    ]
+    projected = _project([*events, *output])
+    assert leases_view(projected)[grant.payload["lease_id"]].resource_claims[0].snapshot_id == (
+        "snapshot-1"
+    )
+    restored = projection_from_checkpoint(projection_to_checkpoint(projected))
+    assert leases_view(restored)[grant.payload["lease_id"]].resource_claims[0].snapshot_id == (
+        "snapshot-1"
+    )
+
+    missing_commit_events = [
+        _event(
+            "file_state_accepted",
+            {
+                **event.payload,
+                "git": {"ref": "refs/orchestrator/snapshots/snapshot-1"},
+            },
+            event.position,
+        )
+        if event.event_type == "file_state_accepted"
+        else event
+        for event in events
+    ]
+    missing_commit_output = _apply(
+        missing_commit_events, "schedule_tick", {"base_snapshot_id": "S0"}
+    )
+    assert not any(event.event_type == "lease_granted" for event in missing_commit_output)
+
+
+def test_live_verifier_claim_conflicts_even_when_snapshot_id_is_supplied() -> None:
+    events = [
+        *_active_lease_events_with_resource_claims(
+            [{"mode": "write", "scope": "repo", "paths": ["src/app.py"]}]
+        ),
+        _event(
+            "node_created",
+            {
+                "node_id": "verifier-1",
+                "kind": "verifier",
+                "state": "ready",
+                "resource_claims": [
+                    {
+                        "mode": "read",
+                        "scope": "repo",
+                        "paths": ["src/app.py"],
+                        "snapshot_id": "snapshot-forged",
+                    }
+                ],
+            },
+            3,
+        ),
+    ]
+
+    output = _apply(events, "schedule_tick", {"base_snapshot_id": "S0"})
+
+    assert not any(event.event_type == "lease_granted" for event in output)
 
 
 def test_reconcile_recovers_quiescent_graph_after_failed_required_check() -> None:

@@ -37,6 +37,13 @@ def evaluate_grades(
     grade_order: list[str] = DEFAULT_GRADE_ORDER,
 ) -> GradeResult:
     """Evaluate grades against thresholds by priority."""
+    if not checklist:
+        return GradeResult(
+            passed=False,
+            failing_items=["No verification requirements were supplied"],
+            revision_guidance=[],
+            message="Grade evaluation failed: no verification requirements",
+        )
     failing: list[str] = []
     guidance: list[str] = []
     graded_count = 0
@@ -65,9 +72,7 @@ def evaluate_grades(
                     guidance.append(f"{item.req_id}: {item.grade_reason}")
 
     if graded_count == 0 and len(failing) == 0:
-        # No graded items and nothing failing means either the checklist is
-        # empty or contains only optional (NICE) items.  Either way, there
-        # are no required criteria to block on, so pass.
+        # An optional-only checklist has no required criteria to block on.
         return GradeResult(
             passed=True, failing_items=[], revision_guidance=[], message="no grades required"
         )

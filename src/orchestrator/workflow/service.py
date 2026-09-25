@@ -643,7 +643,9 @@ class WorkflowService:
                 old_status=run.status,
                 new_status=new_status,
                 pause_reason=run.pause_reason,
-                last_error=run.last_error,
+                last_error=(
+                    reason if new_status == RunStatus.FAILED and reason else run.last_error
+                ),
                 timestamp=self._clock.now(),
             ),
             self._store_v2,
@@ -1613,7 +1615,12 @@ class WorkflowService:
             return None
 
         try:
-            result = await asyncio.to_thread(commit_uncommitted_changes_or_raise, path, message)
+            result = await asyncio.to_thread(
+                commit_uncommitted_changes_or_raise,
+                path,
+                message,
+                expected_tree_sha=expected_tree_sha,
+            )
             if expected_tree_sha is not None:
                 committed_tree_sha = await asyncio.to_thread(get_head_tree, path)
                 if committed_tree_sha != expected_tree_sha:

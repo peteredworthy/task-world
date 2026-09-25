@@ -32,6 +32,13 @@ repos:
         language: system
         pass_filenames: false
         stages: [pre-commit]
+      - id: graph-qualification
+        name: graph-qualification
+        entry: make test-graph-qualification
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
       - id: module-imports
         name: module-imports
         entry: uv run python scripts/check_module_imports.py
@@ -50,13 +57,9 @@ repos:
         language: system
         pass_filenames: false
         files: ^(src/orchestrator/config/enums\.py|ui/src/types/generated-enums\.ts)$
-      - id: ui-lint
-        name: ui-lint
-        entry: bash -c 'if test -d ui/node_modules; then npm --prefix ui run lint; else echo "Skipping ui-lint (node_modules not installed)"; fi'
+      - id: ui-tests
+        name: ui-tests
+        entry: make test-ui
         language: system
         pass_filenames: false
-      - id: ui-typecheck
-        name: ui-typecheck
-        entry: bash -c 'if test -d ui/node_modules; then npm --prefix ui run typecheck; else echo "Skipping ui-typecheck (node_modules not installed)"; fi'
-        language: system
-        pass_filenames: false
+        always_run: true

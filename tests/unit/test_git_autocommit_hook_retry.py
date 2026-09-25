@@ -103,3 +103,38 @@ def test_hook_env_does_not_leak_parent_git_dir(tmp_path: Path) -> None:
     )
     assert head.stdout.strip() == "plain commit"
     assert os.environ.get("GIT_DIR") is None
+
+
+def test_expected_tree_mismatch_does_not_commit_and_retry_can_succeed(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _init_repo(repo)
+    readme = repo / "README.md"
+    readme.write_text("accepted\n")
+    subprocess.run([GIT, "add", "-A"], cwd=repo, check=True)
+    expected_tree = subprocess.run(
+        [GIT, "write-tree"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    initial_head = subprocess.run(
+        [GIT, "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+    readme.write_text("unexpected\n")
+    with pytest.raises(WorktreeCommitError, match="differs from accepted"):
+        commit_uncommitted_changes_or_raise(repo, "finalize", expected_tree_sha=expected_tree)
+    head_after_failure = subprocess.run(
+        [GIT, "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    assert head_after_failure == initial_head
+
+    readme.write_text("accepted\n")
+    result = commit_uncommitted_changes_or_raise(repo, "finalize", expected_tree_sha=expected_tree)
+    assert result.created_commit is True
+    final_tree = subprocess.run(
+        [GIT, "rev-parse", "HEAD^{tree}"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert final_tree == expected_tree

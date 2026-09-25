@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 import pytest
 from dotenv import load_dotenv
 
+from tests.qualification_audit import audit_qualification_nodes
+
 if TYPE_CHECKING:
     from orchestrator.workflow import WorkflowEvent
 
@@ -121,6 +123,12 @@ def _isolate_git(tmp_path_factory: pytest.TempPathFactory) -> Generator[None, No
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
+        "--audit-graph-qualification",
+        action="store_true",
+        default=False,
+        help="Require critical graph qualification cases and reject external-model cases",
+    )
+    parser.addoption(
         "--run-slow",
         action="store_true",
         default=False,
@@ -190,6 +198,21 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(skip_slow)
         if "e2e" in item.keywords and not config.getoption("--run-e2e"):
             item.add_marker(skip_e2e)
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    if not session.config.getoption("--audit-graph-qualification"):
+        return
+    selected = session.items
+    errors = audit_qualification_nodes(
+        [item.nodeid for item in selected],
+        external_model_node_ids={
+            item.nodeid for item in selected if item.get_closest_marker("external_model")
+        },
+        skipped_node_ids={item.nodeid for item in selected if item.get_closest_marker("skip")},
+    )
+    if errors:
+        raise pytest.UsageError("\n".join(errors))
 
 
 class FakeClock:

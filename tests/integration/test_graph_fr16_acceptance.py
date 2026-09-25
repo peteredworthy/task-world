@@ -553,6 +553,40 @@ async def test_fr16_unsupported_runner_fails_before_graph_seeding(
     assert await _read_events(session_factory, run_id) == []
 
 
+async def test_fr16_cli_runner_without_process_containment_pauses_before_seeding(
+    fr16_app: tuple[AsyncClient, Any],
+    tmp_path: Path,
+) -> None:
+    client, app = fr16_app
+    session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
+    repo = tmp_path / "fr16-cli-uncontained"
+    _init_repo(repo)
+    run_id = _run_id("fr16-cli-uncontained")
+    await _create_graph_run(
+        session_factory,
+        _routine(),
+        run_id=run_id,
+        repo=repo,
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+    )
+
+    outcome = await _driver(
+        session_factory,
+        repo=repo,
+        run_id=run_id,
+        agents={"worker": CodexSubmitAgent(), "verifier": CodexGradingAgent()},
+    ).run(run_id)
+
+    run = await _get_json(client, f"/api/runs/{run_id}")
+    digest = await _get_json(client, f"/api/runs/{run_id}/evidence-digest")
+    assert outcome.completed is False
+    assert "OS-enforced containment" in outcome.blocked_reason
+    assert run["status"] == "paused"
+    assert run["pause_reason"] == "graph_runner_unsupported"
+    assert digest["runner_capability_status"] == "unsupported"
+    assert await _read_events(session_factory, run_id) == []
+
+
 async def test_fr16_terminal_exhausted_recovery_callback_readbacks(
     fr16_app: tuple[AsyncClient, Any],
     tmp_path: Path,

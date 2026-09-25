@@ -231,7 +231,10 @@ def commit_uncommitted_changes(
 
 
 def commit_uncommitted_changes_or_raise(
-    path: Path, message: str = "Auto-commit uncommitted builder changes"
+    path: Path,
+    message: str = "Auto-commit uncommitted builder changes",
+    *,
+    expected_tree_sha: str | None = None,
 ) -> WorktreeCommitResult:
     """Stage and commit uncommitted work, raising on git failures."""
     if not path.exists() or not path.is_dir():
@@ -240,6 +243,10 @@ def commit_uncommitted_changes_or_raise(
     head_before = get_head_commit(path)
     status = _run_git_commit_command(path, ["status", "--porcelain"])
     if not status.stdout.strip():
+        if expected_tree_sha is not None and get_head_tree(path) != expected_tree_sha:
+            raise WorktreeCommitError(
+                str(path), "finalization branch tree differs from accepted graph content"
+            )
         return WorktreeCommitResult(
             worktree_path=str(path),
             commit_message=message,
@@ -251,6 +258,7 @@ def commit_uncommitted_changes_or_raise(
 
     logger.info(f"Found uncommitted changes in {path}, auto-committing")
     _run_git_commit_command(path, ["add", "-A"])
+    _require_expected_staged_tree(path, expected_tree_sha)
     try:
         _run_git_commit_command(path, ["commit", "-m", message])
     except WorktreeCommitError as exc:
@@ -261,8 +269,25 @@ def commit_uncommitted_changes_or_raise(
             raise
         logger.info(f"Commit hooks modified files in {path}, retrying commit once")
         _run_git_commit_command(path, ["add", "-A"])
+        _require_expected_staged_tree(path, expected_tree_sha)
         _run_git_commit_command(path, ["commit", "-m", message])
     head_after = get_head_commit(path)
+    if expected_tree_sha is not None and get_head_tree(path) != expected_tree_sha:
+        if head_after is None:
+            raise WorktreeCommitError(
+                str(path), "finalization commit tree differs from accepted graph content"
+            )
+        # A hook can mutate the index and still return success after the
+        # staged-tree preflight. Restore the branch ref while retaining the
+        # index/worktree for a corrected retry. The expected old value guards
+        # against moving a branch changed by another owner.
+        if head_before is None:
+            _run_git_commit_command(path, ["update-ref", "-d", "HEAD", head_after])
+        else:
+            _run_git_commit_command(path, ["update-ref", "HEAD", head_before, head_after])
+        raise WorktreeCommitError(
+            str(path), "finalization commit tree differs from accepted graph content"
+        )
     logger.info(f"Auto-committed uncommitted changes in {path}")
     return WorktreeCommitResult(
         worktree_path=str(path),
@@ -272,3 +297,14 @@ def commit_uncommitted_changes_or_raise(
         head_after=head_after,
         commit_sha=head_after,
     )
+
+
+def _require_expected_staged_tree(path: Path, expected_tree_sha: str | None) -> None:
+    """Reject unaccepted content before a finalization commit advances HEAD."""
+    if expected_tree_sha is None:
+        return
+    staged_tree = _run_git_commit_command(path, ["write-tree"]).stdout.strip()
+    if staged_tree != expected_tree_sha:
+        raise WorktreeCommitError(
+            str(path), "finalization staged tree differs from accepted graph content"
+        )

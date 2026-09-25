@@ -10,7 +10,9 @@ from orchestrator.runners.agents.claude_cli.config import (
     cli_config_for_codex,
 )
 
-register(AgentRunnerType.CLI_SUBPROCESS, create_cli_agent, graph_capable=True)
+# The CLI adapter reports a root PID but cannot contain detached descendants.
+# Legacy execution remains selectable; graph completion requires full ownership.
+register(AgentRunnerType.CLI_SUBPROCESS, create_cli_agent, graph_capable=False)
 
 __all__ = [
     "CLIAgent",

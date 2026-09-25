@@ -6,6 +6,7 @@ CLI binaries, without a running orchestrator server.
 
 import shutil
 import json
+import os
 import re
 import subprocess
 from datetime import timedelta
@@ -17,6 +18,14 @@ from orchestrator.config import ChecklistStatus
 from orchestrator.config.models import NudgerConfig
 from orchestrator.runners import CLIAgent
 from orchestrator.runners.types import ChecklistUpdateCallback, ExecutionContext, SubmitCallback
+
+pytestmark = [
+    pytest.mark.external_model,
+    pytest.mark.skipif(
+        os.getenv("ORCHESTRATOR_RUN_EXTERNAL_MODEL_TESTS") != "1",
+        reason="external model tests require explicit ORCHESTRATOR_RUN_EXTERNAL_MODEL_TESTS=1",
+    ),
+]
 
 
 def _claude_is_authenticated() -> bool:

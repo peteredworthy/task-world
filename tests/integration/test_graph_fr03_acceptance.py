@@ -202,8 +202,8 @@ async def test_fr03_less_used_contracts_govern_validation_runtime_and_readbacks(
     assert summarizer_edge["binding"]["binding_policy"] == "bind_all"
     assert summarizer_edge["binding"]["record_ids"] == ["candidate-1", "candidate-2"]
     assert summarizer_edge["binding"]["record_bound_positions"] == {
-        "candidate-1": 20,
-        "candidate-2": 21,
+        "candidate-1": 21,
+        "candidate-2": 22,
     }
 
     join_edge = next(edge for edge in topology["edges"] if edge["edge_id"] == "edge-candidate-join")
@@ -462,13 +462,27 @@ def _less_used_contract_ops() -> list[dict[str, Any]]:
         {
             "op": "create_node",
             "node": {
+                "node_id": "worker-authority-target",
+                "kind": "worker",
+                "role": "builder",
+                "state": "planned",
+                "task_region_id": "task-fr03",
+                "objective": "Perform the authority-gated follow-up work.",
+                "acceptance": ["Produce the authorized follow-up candidate."],
+                "access_mode": "write",
+                "effect_contract": "effectful_write",
+            },
+        },
+        {
+            "op": "create_node",
+            "node": {
                 "node_id": "authority-1",
                 "kind": "authority_request",
                 "state": "ready",
                 "task_region_id": "task-fr03",
                 "authority_request_record": {
                     "requested_authority": ["repo:docs/**:write"],
-                    "target_node_id": "worker-source",
+                    "target_node_id": "worker-authority-target",
                     "reason": "FR-03 contract authority fixture.",
                 },
             },
@@ -515,7 +529,7 @@ def _less_used_contract_ops() -> list[dict[str, Any]]:
             "edge_id": "edge-authority-request",
             "from_node_id": "authority-1",
             "from_port": "authority_decision",
-            "to_node_id": "worker-source",
+            "to_node_id": "worker-authority-target",
             "to_port": "authority",
             "required": False,
         },

@@ -239,7 +239,7 @@ database deletion/recreation.
 
 **Event sourcing for recovery.** SQL events are canonical for normal writes. JSONL is a secondary sink and an empty-DB bootstrap source; reconstruct from history on startup.
 
-**Graph projections are grouped and deeply immutable.** Schema-20 `GraphProjection`
+**Graph projections are grouped and deeply immutable.** Schema-22 `GraphProjection`
 uses frozen Pydantic groups, `FrozenMap` dynamic indexes, recursively frozen JSON,
 and tuples for ordered values. Reducers must never mutate a reachable value:
 create replacement models with `model_copy(update={...})` and persistent maps with
@@ -279,17 +279,44 @@ The most common reason an issue appears "pre-existing" is that it was introduced
 
 ## Testing
 
-**Run tests with the foreground `Bash` tool directly — never as background Tasks.** The full test suite (`make test`, ~4,930 tests) completes in about 80 seconds and can be awaited synchronously. Using background Tasks for test commands forces the agent to schedule cascading `sleep N && cat output_file` pollers to retrieve results, which wastes time and produces stale notifications long after the tests have finished. Reserve background Tasks for operations that genuinely take multiple minutes.
+**Run tests in the foreground — never as background Tasks.** `make test` includes
+the default suite, serial graph qualification, and UI checks. It takes several
+minutes; await the running command rather than launching sleep-and-log pollers.
 
 Three strict levels:
 
 | Level | Dependencies | Speed |
 |-------|-------------|-------|
 | Unit | None (pure functions, injected deps) | <1s per test |
-| Integration | Real DB/files, mocked externals | <10s per test |
+| Integration | Real DB/files, injected real or scripted collaborators | <10s per test |
 | E2E | Full running system | <60s per test |
 
 Integration tests requiring credentials use `@pytest.mark.skipif(not os.getenv("OPENAI_API_KEY"), reason="No OPENAI_API_KEY")`. OpenHands tests also require a running server.
+
+### Behavioral proof before acceptance
+
+- Start from the observable failure and name the owning boundary. A UI test
+  that stubs a successful API response proves request construction, not backend
+  acceptance; pair it with validation of the exact serialized request against
+  the real backend route or schema. A runner capability flag does not prove
+  process completion or quiescence; use a real subprocess probe for that claim.
+- Add a counterexample that fails for the reported bug before changing code.
+  Include interacting conditions in one test when the bug arises from their
+  combination (for example one grant, two ready nodes, and one cache mismatch).
+  A test name and assertion must describe the intended behavior. Keep known
+  defect characterization separate from acceptance tests; do not gate a fix by
+  asserting the defect persists.
+- Verify a builder's fix independently through the same API, UI request path,
+  CLI, driver, or artifact that a user consumes. Record the observed status or
+  output in the requirement ledger. A passing focused suite is regression
+  evidence, not product proof by itself.
+- New deterministic graph acceptance cases belong in the
+  `graph_qualification` marker. `make test-graph-qualification` runs them
+  serially. Paid model tests require explicit opt-in and never belong in that
+  marker. `make test` and the pre-commit gate must fail if required UI test
+  dependencies are missing; do not silently skip UI behavior tests.
+- See `docs/dynamic-graph/testing-methodology-ledger-2026-09-24.md` for the
+  current cross-boundary proof gaps and their acceptance criteria.
 
 ### Impact-selected runs during the edit loop
 

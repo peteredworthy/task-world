@@ -979,6 +979,7 @@ class _Compiler:
                 "kind": "verifier",
                 "state": "planned",
                 "role": "verifier",
+                "objective": task.task_context.strip() or task.title,
                 "task_region_id": task_region_id,
                 "attempt_number": 1,
                 "base_snapshot_selection": "candidate_under_test",

@@ -1,10 +1,54 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { spawn } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { GraphPanel } from '../GraphPanel';
 import type { DecisionViewResponse, GraphProjectionResponse, RunResponse } from '../../types';
 
 const originalFetch = globalThis.fetch;
+
+// Send the body emitted by the rendered UI and real API client through the
+// production FastAPI route using an in-memory ASGI transport. This starts no
+// listening server and touches no persistent database.
+interface DecisionRouteProbe {
+  seed_position: number;
+  responses: Array<{
+    status: number;
+    body: { detail?: unknown; events?: Array<{ event_type: string }> };
+  }>;
+  decisions: Array<{ decision: string; reason: string | null; actor_kind: string; actor_id: string }>;
+  readback: { pending_gates: Array<{ node_id: string }> };
+}
+
+function decisionRouteCases(cases: string[][]): Promise<DecisionRouteProbe[]> {
+  return new Promise((resolveStatuses, reject) => {
+    const child = spawn('uv', ['run', 'python', 'tests/integration/graph_decision_asgi_probe.py'], {
+      cwd: resolve(process.cwd(), '..'),
+      env: { ...process.env, UV_CACHE_DIR: process.env.UV_CACHE_DIR ?? resolve(tmpdir(), 'task-world-ui-contract-uv-cache') },
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code !== 0) {
+        reject(new Error(`Backend route check failed: ${stderr}`));
+        return;
+      }
+      const marker = 'DECISION_CONTRACT_RESULT=';
+      const line = stdout.split('\n').find((entry) => entry.startsWith(marker));
+      if (!line) {
+        reject(new Error(`Backend route returned no result: ${stdout} ${stderr}`));
+        return;
+      }
+      resolveStatuses(JSON.parse(line.slice(marker.length)) as DecisionRouteProbe[]);
+    });
+    child.stdin.end(JSON.stringify(cases));
+  });
+}
 
 afterEach(() => {
   cleanup();
@@ -64,6 +108,7 @@ function makeDecisionView(): DecisionViewResponse {
   return {
     run_id: 'run-1',
     event_count: 2,
+    graph_position: 2,
     pending_gates: [
       {
         node_id: 'human-gate-1',
@@ -452,7 +497,7 @@ describe('GraphPanel human-gate decisions', () => {
     expect(document.body.style.overflow).toBe('clip');
   });
 
-  it('submits an approval with the typed human actor and omits a blank reason', async () => {
+  it('submits an approval with the graph-position precondition and omits a blank reason', async () => {
     const requests: Array<{ url: string; init?: RequestInit }> = [];
     globalThis.fetch = async (input, init) => {
       if (init?.method === 'POST') requests.push({ url: String(input), init });
@@ -470,8 +515,9 @@ describe('GraphPanel human-gate decisions', () => {
     expect(JSON.parse(String(requests[0].init?.body))).toEqual({
       decision_type: 'approval',
       node_id: 'human-gate-1',
+      expected_graph_position: 2,
       decision: 'approved',
-      decider: { kind: 'human', id: 'human-operator', role: 'operator' },
+      decider: 'operator',
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
@@ -492,10 +538,84 @@ describe('GraphPanel human-gate decisions', () => {
     expect(JSON.parse(String(requests[0].body))).toEqual({
       decision_type: 'approval',
       node_id: 'human-gate-1',
+      expected_graph_position: 2,
       decision: 'rejected',
-      decider: { kind: 'human', id: 'human-operator', role: 'operator' },
+      decider: 'operator',
       reason: 'Unsafe output',
     });
+  });
+
+  it('records both UI decision requests through the seeded FastAPI route', async () => {
+    async function captureBody(decision: 'approved' | 'rejected'): Promise<string> {
+      const requests: string[] = [];
+      globalThis.fetch = async (input, init) => {
+        if (init?.method === 'POST') requests.push(String(init.body));
+        return graphApiResponse(input, init);
+      };
+      const view = makeDecisionView();
+      view.event_count = 6;
+      view.graph_position = 6;
+      renderPanel(view);
+      fireEvent.click(screen.getByRole('button', { name: 'Review decision' }));
+      fireEvent.change(screen.getByLabelText('Note (optional)'), {
+        target: { value: decision === 'approved' ? '   ' : '  Unsafe output  ' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: decision === 'approved' ? 'Approve' : 'Reject' }));
+      await waitFor(() => expect(requests).toHaveLength(1));
+      cleanup();
+      return requests[0];
+    }
+
+    const bodies = [await captureBody('approved'), await captureBody('rejected')];
+    const cases = bodies.map((body) => {
+      expect(JSON.parse(body).expected_graph_position).toBe(6);
+      const withoutPosition = JSON.parse(body) as Record<string, unknown>;
+      delete withoutPosition.expected_graph_position;
+      return [body, body, JSON.stringify(withoutPosition)];
+    });
+    const probes = await decisionRouteCases(cases);
+
+    for (const [index, probe] of probes.entries()) {
+      const decision = index === 0 ? 'approved' : 'rejected';
+      expect(probe.seed_position).toBe(6);
+      expect(probe.responses[0].status).toBe(200);
+      const events = probe.responses[0].body.events?.map((event) => event.event_type) ?? [];
+      expect(events[0]).toBe('approval_decision_recorded');
+      if (decision === 'approved') {
+        expect(events).toContain('output_record_accepted');
+        expect(events).toContain('node_ready');
+      } else {
+        expect(events).not.toContain('output_record_accepted');
+        expect(events).not.toContain('node_ready');
+      }
+      expect(probe.responses[1].status).toBe(409);
+      expect(probe.responses[2].status).toBe(422);
+      expect(JSON.stringify(probe.responses[2].body.detail)).toContain('expected_graph_position');
+      expect(probe.decisions).toEqual([{
+        decision,
+        reason: decision === 'approved' ? null : 'Unsafe output',
+        actor_kind: 'human',
+        actor_id: 'local-operator',
+      }]);
+      expect(probe.readback.pending_gates).toEqual([]);
+    }
+  }, 15_000);
+
+  it('keeps the gate open when its graph position is stale', async () => {
+    globalThis.fetch = async (input, init) => {
+      if (init?.method === 'POST') {
+        return new Response(JSON.stringify({ detail: 'stale graph position' }), {
+          status: 409, headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return graphApiResponse(input, init);
+    };
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Review decision' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('stale graph position');
+    expect(screen.getByRole('dialog', { name: 'Review graph decision' })).toBeInTheDocument();
   });
 
   it('shows initial file-state failure details and retries without rendering a viewer', async () => {

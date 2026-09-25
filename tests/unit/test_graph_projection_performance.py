@@ -16,10 +16,12 @@ from orchestrator.graph import (
     edges_view,
     initial_projection,
     node_states_view,
+    projection_from_checkpoint,
+    projection_to_checkpoint,
     reduce_event,
 )
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
 
 
 SCENARIOS = ("general", "edge-heavy", "record-heavy")
@@ -185,3 +187,115 @@ def test_two_hundred_distinct_task_regions_replay_under_half_second() -> None:
         assert result == warmup
     assert len(warmup.tasks) == 200
     assert median(samples) < 0.5, samples
+
+
+@pytest.mark.xdist_group(name="graph-projection-performance")
+def test_one_thousand_distinct_planned_regions_replay_subquadratically() -> None:
+    events = tuple(
+        _performance_event(
+            index,
+            "node_created",
+            {
+                "node_id": f"regioned-node-{index:04d}",
+                "kind": "worker",
+                "state": "planned",
+                "task_region_id": f"region-{index:04d}",
+            },
+        )
+        for index in range(1000)
+    )
+    started = perf_counter()
+    projection = _replay(events)
+    duration = perf_counter() - started
+
+    assert len(projection.tasks) == 1000
+    assert all(task.state == "pending" for task in projection.tasks.values())
+    assert duration < 0.5, duration
+
+
+def _region_create_and_ready_events(size: int) -> tuple[EventEnvelope, ...]:
+    events: list[EventEnvelope] = []
+    for number in range(size):
+        node_id = f"regioned-node-{number:04d}"
+        events.append(
+            _performance_event(
+                2 * number,
+                "node_created",
+                {
+                    "node_id": node_id,
+                    "kind": "worker",
+                    "state": "planned",
+                    "task_region_id": f"region-{number:04d}",
+                },
+            )
+        )
+        events.append(
+            _performance_event(
+                2 * number + 1,
+                "node_state_changed",
+                {"node_id": node_id, "new_state": "ready", "reason": "performance"},
+            )
+        )
+    return tuple(events)
+
+
+@pytest.mark.xdist_group(name="graph-projection-performance")
+def test_one_thousand_create_and_ready_regions_replay_subquadratically() -> None:
+    events = _region_create_and_ready_events(1000)
+    started = perf_counter()
+    projection = _replay(events)
+    duration = perf_counter() - started
+
+    assert len(projection.tasks) == 1000
+    assert all(task.state == "pending" for task in projection.tasks.values())
+    assert all(node.runtime.state == "ready" for node in projection.nodes.values())
+    assert duration < 1.0, duration
+
+
+def test_create_and_ready_region_replay_scales_better_than_quadratic() -> None:
+    """A fourfold region increase must not approach quadratic replay growth."""
+    small_events = _region_create_and_ready_events(250)
+    large_events = _region_create_and_ready_events(1000)
+    _replay(small_events)
+    _replay(large_events)
+
+    timings: list[list[float]] = [[], []]
+    for index, events in enumerate((small_events, large_events)):
+        for _ in range(3):
+            started = perf_counter()
+            projection = _replay(events)
+            timings[index].append(perf_counter() - started)
+            assert len(projection.tasks) == len(events) // 2
+            assert all(node.runtime.state == "ready" for node in projection.nodes.values())
+
+    small_median, large_median = (median(samples) for samples in timings)
+    assert large_median < 10 * small_median, timings
+
+
+def test_create_and_ready_regions_match_incremental_and_checkpoint_replay() -> None:
+    events = (
+        *_region_create_and_ready_events(4),
+        _performance_event(
+            8,
+            "node_state_changed",
+            {
+                "node_id": "regioned-node-0000",
+                "new_state": "retired",
+                "reason": "performance",
+            },
+        ),
+    )
+    full = _replay(events)
+    assert full.tasks["region-0000"].state == "accepted"
+    assert all(full.tasks[f"region-{number:04d}"].state == "pending" for number in range(1, 4))
+    for split in range(len(events) + 1):
+        prefix = _replay(events[:split])
+        incremental = prefix
+        for event in events[split:]:
+            incremental = reduce_event(incremental, event)
+        assert incremental == full, split
+
+        checkpoint_tail = projection_from_checkpoint(projection_to_checkpoint(prefix))
+        for event in events[split:]:
+            checkpoint_tail = reduce_event(checkpoint_tail, event)
+        assert checkpoint_tail == full, split

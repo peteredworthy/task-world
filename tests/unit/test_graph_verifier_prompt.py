@@ -192,6 +192,53 @@ def test_plan_verifier_preserves_an_authored_rubric_exactly() -> None:
     assert packet["rubric"] == authored
 
 
+def test_legacy_candidate_summary_is_not_verifier_evidence() -> None:
+    events = [
+        _event(
+            "output_record_accepted",
+            {
+                "record_id": "candidate-legacy",
+                "record_kind": "output",
+                "producer_node_id": "worker-1",
+                "port": "candidate",
+                "schema": "ImplementationCandidate",
+                "candidate_id": "candidate-legacy",
+                "value": {"summary": "Builder says the work is flawless"},
+            },
+            1,
+        ),
+        _event(
+            "input_bound",
+            {
+                "to_node_id": "verifier-1",
+                "to_port": "candidate_under_test",
+                "record_ids": ["candidate-legacy"],
+            },
+            2,
+        ),
+    ]
+    context = GraphDispatchContext(
+        run_id="run-verifier-bias",
+        node_id="verifier-1",
+        node_kind="verifier",
+        node_role="verifier",
+        node_payload={"node_id": "verifier-1", "kind": "verifier", "task_region_id": "task-1"},
+        requirements=[],
+        worktree_path="/tmp/worktree",
+        lease_id="lease-1",
+        lease_generation=1,
+        execution_id="exec-1",
+        base_snapshot_id="routine-snapshot",
+        dispatch_event_id="dispatch-1",
+        graph_projection=_projection(events),
+        graph_events=events,
+    )
+
+    packet = _packet(render_graph_node_prompt(context))
+
+    assert packet["bound_records"]["candidate_under_test"][0]["record_payload"]["value"] == {}
+
+
 @pytest.mark.parametrize("with_final_acceptance", [False, True])
 def test_final_audit_citations_preserve_bound_batch_order(with_final_acceptance: bool) -> None:
     def candidate(batch: int) -> dict[str, Any]:
@@ -334,12 +381,8 @@ def test_final_audit_citations_preserve_bound_batch_order(with_final_acceptance:
         ]
     }
     cited_records = {record["record_id"]: record for record in packet["cited_evidence_records"]}
-    assert cited_records["candidate-batch-1"]["record_payload"]["value"] == {
-        "summary": "candidate 1"
-    }
-    assert cited_records["candidate-batch-2"]["record_payload"]["value"] == {
-        "summary": "candidate 2"
-    }
+    assert cited_records["candidate-batch-1"]["record_payload"]["value"] == {}
+    assert cited_records["candidate-batch-2"]["record_payload"]["value"] == {}
     assert cited_records["file-state-batch-1"]["record_payload"]["verdict"] == "captured"
     assert cited_records["file-state-batch-2"]["record_payload"]["verdict"] == "captured"
 

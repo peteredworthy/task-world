@@ -37,6 +37,7 @@ from orchestrator.graph.contracts import (
 )
 from orchestrator.graph.models import (
     Actor,
+    ActorKind,
     AnalysisSummaryRecord,
     AppealOpenedPayload,
     ApprovalDecisionRecordedPayload,
@@ -2096,6 +2097,7 @@ def _apply_record_decision(
     projection: GraphProjection,
     payload: RecordDecisionCommand,
     make_event: Callable[[str, dict[str, Any]], EventEnvelope],
+    actor: Actor | None,
 ) -> list[EventEnvelope]:
     decision_type = payload.decision_type
     node_id = payload.node_id
@@ -2153,9 +2155,12 @@ def _apply_record_decision(
         "authority_decision_recorded": AuthorityDecisionRecordedPayload,
         "oversight_decision_recorded": OversightDecisionRecordedPayload,
     }[event_type]
-    output = [
-        make_event(event_type, payload_model.model_validate(event_payload).model_dump(mode="json"))
-    ]
+    decision_event = make_event(
+        event_type, payload_model.model_validate(event_payload).model_dump(mode="json")
+    )
+    if actor is not None and actor.kind == ActorKind.HUMAN:
+        decision_event = decision_event.model_copy(update={"actor": actor})
+    output = [decision_event]
     # Deferral records the operator's current disposition while leaving the
     # request open for a later decision. It has no output record and does not
     # release any lease because the node has not reached a terminal state.
@@ -2459,7 +2464,12 @@ def handle_record_decision(
     invocation: CommandInvocation,
     payload: RecordDecisionCommand,
 ) -> list[EventEnvelope]:
-    return _apply_record_decision(invocation.projection, payload, invocation.make_event)
+    return _apply_record_decision(
+        invocation.projection,
+        payload,
+        invocation.make_event,
+        invocation.context.actor,
+    )
 
 
 def handle_record_node_usage(

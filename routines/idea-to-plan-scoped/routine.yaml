@@ -1,5 +1,6 @@
 routine:
   id: "idea-to-plan-scoped"
+  execution_mode: legacy
   name: "Idea to Implementation Plan (Scoped Context)"
   description: |
     Transform an initial idea into a structured, executable plan through an 8-stage

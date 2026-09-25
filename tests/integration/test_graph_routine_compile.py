@@ -6,9 +6,11 @@ from pathlib import Path
 from time import perf_counter
 
 import pytest
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, inspect, select, text
 
-from orchestrator.config import RoutineConfig, load_routine_from_path
+from orchestrator.api.app import create_app
+from orchestrator.config import RoutineConfig, RoutineSource, load_routine_from_path
 from orchestrator.db import (
     GraphNodeDetailSummaryCheckpointModel,
     GraphNodeDetailSummaryModel,
@@ -85,6 +87,38 @@ def test_routine_corpus_loads_and_compiles_cleanly() -> None:
         assert _count_nodes(projection, "check") == _check_count(routine), routine_path
         assert _count_nodes(projection, "gate") == _gate_count(routine), routine_path
         assert len(node_kinds_view(projection)) >= 3, routine_path
+
+
+@pytest.mark.asyncio
+async def test_shipped_legacy_only_routines_create_on_their_default_route() -> None:
+    app = create_app(
+        db_path=":memory:",
+        routine_dirs=[(Path("routines"), RoutineSource.LOCAL)],
+        auth_disabled=True,
+    )
+    await init_db(app.state.engine)
+    configs = {
+        "integration-smoke": {},
+        "idea-to-plan-scoped": {"feature": "sample", "idea": "Make a small plan"},
+        "idea-to-plan-yaml-steps": {"feature": "sample", "idea": "Make a small plan"},
+        "super-parent": {"instruction": "Complete one bounded task"},
+    }
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            for routine_id, config in configs.items():
+                response = await client.post(
+                    "/api/runs",
+                    json={
+                        "routine_id": routine_id,
+                        "repo_name": "sample-repo",
+                        "branch": "main",
+                        "config": config,
+                    },
+                )
+                assert response.status_code == 201, (routine_id, response.text)
+                assert response.json()["execution_mode"] == "legacy"
+    finally:
+        await app.state.engine.dispose()
 
 
 def test_dynamic_graph_feature_routine_loads_with_graph_head_config() -> None:

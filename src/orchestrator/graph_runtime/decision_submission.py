@@ -42,6 +42,7 @@ from orchestrator.graph_runtime.errors import (
     DecisionAnswerDeliveryConflictError,
     DecisionBindingConflictError,
     StaleProjectionError,
+    SubmissionCallbackConflictError,
     SubmissionQualityGateError,
     classify_failure,
 )
@@ -211,7 +212,8 @@ def decision_answer_rejection_is_countable(error: BaseException) -> bool:
         | StaleProjectionError
         | DecisionBindingConflictError
         | DecisionAnswerBudgetExhaustedError
-        | DecisionAnswerDeliveryConflictError,
+        | DecisionAnswerDeliveryConflictError
+        | SubmissionCallbackConflictError,
     ):
         return False
     cause = error.__cause__
@@ -220,7 +222,8 @@ def decision_answer_rejection_is_countable(error: BaseException) -> bool:
             cause,
             StaleProjectionError
             | DecisionBindingConflictError
-            | DecisionAnswerDeliveryConflictError,
+            | DecisionAnswerDeliveryConflictError
+            | SubmissionCallbackConflictError,
         ):
             return False
         cause = cause.__cause__

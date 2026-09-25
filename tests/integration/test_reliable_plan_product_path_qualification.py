@@ -78,7 +78,7 @@ from orchestrator.state.factory import create_run_from_routine
 from orchestrator.workflow import GraphRunDriver, WorkflowService
 
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
 
 
 FIXTURE = Path("tests/fixtures/graph/reliable_plan_fff4f6b7.json")

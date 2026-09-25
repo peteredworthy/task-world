@@ -10,8 +10,10 @@ available for a useful diagnostic.
 from __future__ import annotations
 
 from collections import defaultdict
+from functools import cache
 from hashlib import sha256
 from json import dumps
+from pathlib import Path
 from typing import Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, field_validator
@@ -37,7 +39,26 @@ class ProjectionCheckpointCodecError(ValueError):
     """A serialization failure while writing a disposable checkpoint."""
 
 
-PROJECTION_CHECKPOINT_SCHEMA_VERSION = 20
+PROJECTION_CHECKPOINT_SCHEMA_VERSION = 22
+
+
+@cache
+def _checkpoint_source_fingerprint() -> str:
+    """Bind disposable checkpoints to the code that owns their projections."""
+    digest = sha256()
+    source_root = Path(__file__).parent
+    for name in (
+        "projection_collections.py",
+        "projection_models.py",
+        "projection_queries.py",
+        "projection_codec.py",
+        "projections.py",
+        "payload_registry.py",
+        "event_registry.py",
+    ):
+        digest.update(name.encode("utf-8"))
+        digest.update((source_root / name).read_bytes())
+    return digest.hexdigest()
 
 
 class ProjectionCheckpointEnvelope(BaseModel):
@@ -46,6 +67,7 @@ class ProjectionCheckpointEnvelope(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
 
     schema_version: StrictInt
+    source_fingerprint: StrictStr = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
     position: StrictInt = Field(ge=0)
     state: dict[str, Any]
     checksum: StrictStr = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
@@ -111,12 +133,18 @@ def _projection_state_to_checkpoint(projection: GraphProjection) -> dict[str, An
 
 def _canonical_checkpoint_bytes(
     schema_version: int,
+    source_fingerprint: str,
     position: int,
     state: dict[str, Any],
 ) -> bytes:
     try:
         return dumps(
-            {"schema_version": schema_version, "position": position, "state": state},
+            {
+                "schema_version": schema_version,
+                "source_fingerprint": source_fingerprint,
+                "position": position,
+                "state": state,
+            },
             ensure_ascii=False,
             allow_nan=False,
             separators=(",", ":"),
@@ -126,8 +154,12 @@ def _canonical_checkpoint_bytes(
         raise ProjectionCheckpointCodecError("checkpoint is not canonical JSON") from error
 
 
-def _checkpoint_checksum(schema_version: int, position: int, state: dict[str, Any]) -> str:
-    return sha256(_canonical_checkpoint_bytes(schema_version, position, state)).hexdigest()
+def _checkpoint_checksum(
+    schema_version: int, source_fingerprint: str, position: int, state: dict[str, Any]
+) -> str:
+    return sha256(
+        _canonical_checkpoint_bytes(schema_version, source_fingerprint, position, state)
+    ).hexdigest()
 
 
 def projection_to_checkpoint(
@@ -139,17 +171,23 @@ def projection_to_checkpoint(
     if type(position) is not int or position < 0:
         raise ValueError("checkpoint position must be a non-negative integer")
     state = _projection_state_to_checkpoint(projection)
+    source_fingerprint = _checkpoint_source_fingerprint()
     envelope = ProjectionCheckpointEnvelope(
         schema_version=PROJECTION_CHECKPOINT_SCHEMA_VERSION,
+        source_fingerprint=source_fingerprint,
         position=position,
         state=state,
-        checksum=_checkpoint_checksum(PROJECTION_CHECKPOINT_SCHEMA_VERSION, position, state),
+        checksum=_checkpoint_checksum(
+            PROJECTION_CHECKPOINT_SCHEMA_VERSION, source_fingerprint, position, state
+        ),
     )
     return envelope.model_dump(mode="json")
 
 
 def _validate_envelope_checksum(envelope: ProjectionCheckpointEnvelope) -> None:
-    expected = _checkpoint_checksum(envelope.schema_version, envelope.position, envelope.state)
+    expected = _checkpoint_checksum(
+        envelope.schema_version, envelope.source_fingerprint, envelope.position, envelope.state
+    )
     if envelope.checksum != expected:
         raise ValueError("projection checkpoint checksum does not verify")
 
@@ -159,6 +197,8 @@ def projection_from_checkpoint(raw: object) -> GraphProjection:
     envelope = ProjectionCheckpointEnvelope.model_validate(raw)
     if envelope.schema_version != PROJECTION_CHECKPOINT_SCHEMA_VERSION:
         raise ValueError(f"unsupported projection checkpoint schema {envelope.schema_version!r}")
+    if envelope.source_fingerprint != _checkpoint_source_fingerprint():
+        raise ValueError("projection checkpoint source fingerprint is stale")
     _validate_envelope_checksum(envelope)
     expected_groups = set(GraphProjection.model_fields)
     actual_groups = set(envelope.state)

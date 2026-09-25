@@ -7,10 +7,11 @@ import { Spinner } from './Spinner';
 interface GraphDecisionModalProps {
   runId: string;
   gate: PendingGateDecision;
+  graphPosition: number;
   onClose: () => void;
 }
 
-export function GraphDecisionModal({ runId, gate, onClose }: GraphDecisionModalProps) {
+export function GraphDecisionModal({ runId, gate, graphPosition, onClose }: GraphDecisionModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const mutation = useRecordGraphDecision(runId);
@@ -50,8 +51,9 @@ export function GraphDecisionModal({ runId, gate, onClose }: GraphDecisionModalP
       await mutation.mutateAsync({
         decision_type: 'approval',
         node_id: gate.node_id,
+        expected_graph_position: graphPosition,
         decision,
-        decider: { kind: 'human', id: 'human-operator', role: 'operator' },
+        decider: 'operator',
         ...(reason ? { reason } : {}),
       });
       onClose();

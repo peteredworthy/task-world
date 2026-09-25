@@ -28,7 +28,10 @@ from orchestrator.graph import (
     Actor,
     ActorKind,
     EventEnvelope,
+    LEGACY_CACHE_AUTHORITY_V1,
     boundary_manifest_hash,
+    cache_authority_hash,
+    canonicalize_cache_authority,
     leases_view,
     project_graph_projection_snapshot,
     project_run_state,
@@ -294,6 +297,7 @@ class PlannerPatchAgent(SubmitAgent):
 class GradingAgent(SubmitAgent):
     def __init__(self, grade: str) -> None:
         self._grade = grade
+        self.execution_context: ExecutionContext | None = None
 
     async def execute(
         self,
@@ -305,6 +309,7 @@ class GradingAgent(SubmitAgent):
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self.execution_context = context
         if on_grade is not None:
             await on_grade("req-1", self._grade, None)
         return await self._submit_and_result(on_submit)
@@ -767,6 +772,123 @@ async def test_driver_does_not_queue_unowned_leases_behind_worktree_lock(
     await asyncio.wait_for(drive_task, timeout=15.0)
 
 
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_driver_mismatched_cache_authority_does_not_consume_sole_grant(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    """A historical stale node cannot starve a second ready node on the driver tick."""
+    _, session_factory = file_db
+    repo = tmp_path / "repo-cache-authority-grant"
+    _init_repo(repo)
+    run_id = "graph-driver-cache-authority-grant"
+    await _create_graph_run(session_factory, _routine(), run_id=run_id, repo=repo)
+    authority_hash = cache_authority_hash(LEGACY_CACHE_AUTHORITY_V1)
+    events = [
+        _graph_event(run_id, 1, "run_lifecycle_changed", {"to_state": "active"}),
+        _graph_event(
+            run_id,
+            2,
+            "node_created",
+            {"node_id": "routine-snapshot", "kind": "artifact", "state": "completed"},
+        ),
+        _graph_event(
+            run_id,
+            3,
+            "output_record_accepted",
+            {
+                "record_id": "routine-snapshot-record",
+                "record_kind": "graph_record",
+                "record_type": "routine_snapshot",
+                "producer_node_id": "routine-snapshot",
+                "port": "snapshot",
+                "schema": "RoutineSnapshot",
+                "value": {
+                    "routine_id": "historical-cache-authority-run",
+                    "name": "Historical cache authority run",
+                    "content_hash": "fixture-hash",
+                    "step_count": 1,
+                    "task_count": 2,
+                    "cache_authority_version": "cache-authority-v1",
+                    "cache_authority_preimage": canonicalize_cache_authority(
+                        LEGACY_CACHE_AUTHORITY_V1
+                    ),
+                    "cache_authority_hash": authority_hash,
+                },
+            },
+        ),
+        _graph_event(
+            run_id,
+            4,
+            "node_created",
+            {
+                "node_id": "stale-worker",
+                "kind": "worker",
+                "state": "ready",
+                "cache_authority_hash": "stale-authority",
+            },
+        ),
+        _graph_event(
+            run_id,
+            5,
+            "node_created",
+            {
+                "node_id": "healthy-worker",
+                "kind": "worker",
+                "state": "ready",
+                "cache_authority_hash": authority_hash,
+            },
+        ),
+    ]
+    async with session_factory() as session:
+        await GraphEventStore(session).append_events(run_id, 0, events)
+        await session.commit()
+
+    scheduled = asyncio.Event()
+    release_dispatch = asyncio.Event()
+
+    class PauseAfterScheduling(OutboxDispatcher):
+        async def dispatch_pending(
+            self,
+            *,
+            run_id: str | None = None,
+            allowed_kinds: frozenset[str] | None = None,
+        ) -> Any:
+            if run_id is not None and allowed_kinds is None:
+                stored = await _events(session_factory, run_id)
+                if any(event.event_type == "lease_granted" for event in stored):
+                    scheduled.set()
+                    await release_dispatch.wait()
+            return await super().dispatch_pending(run_id=run_id, allowed_kinds=allowed_kinds)
+
+    driver = _driver(
+        session_factory,
+        repo=repo,
+        agents={"worker": SubmitAgent()},
+        dispatch_order=[],
+        dispatcher_factory=PauseAfterScheduling,
+    )
+    drive_task = asyncio.create_task(driver.run(run_id))
+    try:
+        await asyncio.wait_for(scheduled.wait(), timeout=5.0)
+        persisted = await _events(session_factory, run_id)
+        grants = [event for event in persisted if event.event_type == "lease_granted"]
+        assert len(grants) == 1
+        assert grants[0].payload["node_id"] == "healthy-worker"
+        assert any(
+            event.event_type == "node_deferred"
+            and event.payload.get("node_id") == "stale-worker"
+            and event.payload.get("reason") == "cache_authority_mismatch"
+            for event in persisted
+        )
+    finally:
+        drive_task.cancel()
+        release_dispatch.set()
+        with pytest.raises(asyncio.CancelledError):
+            await drive_task
+
+
 @pytest.mark.asyncio
 async def test_queued_lease_cannot_heartbeat_and_expires_before_worktree_owner_releases(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -1041,6 +1163,45 @@ async def test_driver_runs_single_worker_verifier_to_accepted(
     assert await _run_status(session_factory, run_id) == RunStatus.COMPLETED
 
 
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_real_verifier_dispatch_excludes_builder_summary_but_retains_evidence(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, session_factory = file_db
+    repo = tmp_path / "repo-verifier-independent-context"
+    _init_repo(repo)
+    run_id = "graph-verifier-independent-context"
+    await _create_graph_run(session_factory, _routine(), run_id=run_id, repo=repo)
+    verifier = GradingAgent("A")
+    dispatched: list[str] = []
+    outcome = await _driver(
+        session_factory,
+        repo=repo,
+        agents={"worker": SubmitAgent(), "verifier": verifier},
+        dispatch_order=dispatched,
+    ).run(run_id)
+
+    events = await _events(session_factory, run_id)
+    candidate = next(
+        event.payload
+        for event in events
+        if event.event_type == "output_record_accepted"
+        and event.payload.get("schema") == "ImplementationCandidate"
+    )
+    summary = candidate["value"]["summary"]
+    assert isinstance(summary, str) and summary
+    assert outcome.completed is True
+    assert dispatched == ["worker", "verifier"]
+    assert verifier.execution_context is not None
+    prompt = verifier.execution_context.prompt
+    assert summary not in prompt
+    assert "Requirement passes." in prompt
+    assert candidate["record_id"] in prompt
+    assert "Produce one implementation candidate." in prompt
+
+
 @pytest.mark.asyncio
 async def test_driver_durably_finalizes_worktree_before_completed(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -1134,6 +1295,13 @@ async def test_finalization_rejects_commit_hook_rewriting_accepted_content(
         "#!/bin/sh\nprintf 'rewritten\\n' > graph-finalized.txt\ngit add graph-finalized.txt\n"
     )
     hook.chmod(0o755)
+    head_before = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
     driver = _driver(
         session_factory,
         repo=repo,
@@ -1158,6 +1326,14 @@ async def test_finalization_rejects_commit_hook_rewriting_accepted_content(
         check=True,
     ).stdout.strip()
     assert committed_tree != accepted_tree
+    head_after = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert head_after == head_before
     workflow_events = await _workflow_events(session_factory, run_id)
     assert any(
         event["event_type"] == "run_worktree_commit_failed"
@@ -1668,7 +1844,8 @@ async def test_driver_rejects_codex_cli_graph_configuration_before_seeding(
 
     assert outcome.completed is False
     assert outcome.blocked_reason is not None
-    assert "command 'codex'" in outcome.blocked_reason
+    assert "cli_subprocess" in outcome.blocked_reason
+    assert "OS-enforced containment" in outcome.blocked_reason
     assert await _events(session_factory, run_id) == []
     assert dispatch_order == []
     assert await _run_status(session_factory, run_id) == RunStatus.PAUSED
@@ -2570,3 +2747,128 @@ async def test_configured_runner_start_budget_blocks_seventeenth_start(
     assert run_row.status == RunStatus.PAUSED
     assert run_row.pause_reason == "graph_execution_budget_exhausted"
     assert run_row.last_error == outcome.blocked_reason
+
+
+@pytest.mark.asyncio
+async def test_invalid_stored_graph_budget_pauses_active_run(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, session_factory = file_db
+    repo = tmp_path / "repo-invalid-graph-budget"
+    _init_repo(repo)
+    run_id = "invalid-graph-budget"
+    await _create_graph_run(
+        session_factory,
+        _routine(),
+        run_id=run_id,
+        repo=repo,
+        config={"graph_execution_budget": {"max_runner_starts": 0}},
+    )
+    async with session_factory() as session:
+        await WorkflowService(session).apply_start_run(run_id)
+
+    outcome = await _driver(session_factory, repo=repo, agents={}, dispatch_order=[]).run(run_id)
+
+    assert outcome.completed is False
+    assert "invalid graph_execution_budget" in (outcome.blocked_reason or "")
+    async with session_factory() as session:
+        run_row = await RunRepository(session).get(run_id)
+    assert run_row.status == RunStatus.PAUSED
+    assert run_row.pause_reason == "graph_execution_budget_invalid"
+    assert "max_runner_starts" in (run_row.last_error or "")
+
+
+@pytest.mark.asyncio
+async def test_incompatible_saved_routine_pauses_draft_graph_run(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, session_factory = file_db
+    repo = tmp_path / "repo-invalid-saved-routine"
+    _init_repo(repo)
+    run_id = "invalid-saved-routine"
+    routine_data = _routine().model_dump(mode="json", by_alias=True)
+    routine_data["steps"][0]["condition"] = {"when": "some expression"}
+    routine = RoutineConfig.model_validate(routine_data)
+    await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo)
+
+    outcome = await _driver(session_factory, repo=repo, agents={}, dispatch_order=[]).run(run_id)
+
+    assert outcome.completed is False
+    assert "condition" in (outcome.blocked_reason or "")
+    async with session_factory() as session:
+        run_row = await RunRepository(session).get(run_id)
+    assert run_row.status == RunStatus.PAUSED
+    assert run_row.pause_reason == "graph_routine_invalid"
+    assert "condition" in (run_row.last_error or "")
+
+
+@pytest.mark.asyncio
+async def test_authority_denial_fails_with_causal_disposition(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, session_factory = file_db
+    repo = tmp_path / "repo-authority-denial"
+    _init_repo(repo)
+    run_id = "graph-authority-denial"
+    await _create_graph_run(session_factory, _routine(), run_id=run_id, repo=repo)
+    seeded = [
+        _graph_event(run_id, 1, "run_lifecycle_changed", {"to_state": "active"}),
+        _graph_event(
+            run_id,
+            2,
+            "node_created",
+            {"node_id": "authority-1", "kind": "authority_request", "state": "ready"},
+        ),
+        _graph_event(
+            run_id,
+            3,
+            "node_created",
+            {"node_id": "worker-docs", "kind": "worker", "role": "builder", "state": "planned"},
+        ),
+        _graph_event(
+            run_id,
+            4,
+            "edge_created",
+            {
+                "edge_id": "authority-to-worker",
+                "from_node_id": "authority-1",
+                "from_port": "authority_decision",
+                "to_node_id": "worker-docs",
+                "to_port": "authority",
+                "required": True,
+                "accepted_record_selector": {
+                    "record_type": "authority_decision",
+                    "schema": "AuthorityDecision",
+                },
+            },
+        ),
+    ]
+    async with session_factory() as session:
+        await GraphEventStore(session).append_events(run_id, 0, seeded)
+        await session.commit()
+    controller = GraphController(session_factory, FixedClock(), SequentialIds())
+    await controller.handle_command(
+        run_id,
+        4,
+        "record_decision",
+        {
+            "decision_type": "authority",
+            "node_id": "authority-1",
+            "decision": "denied",
+            "decider": {"kind": "human", "id": "operator"},
+        },
+    )
+
+    outcome = await _driver(session_factory, repo=repo, agents={}, dispatch_order=[]).run(run_id)
+
+    assert outcome.completed is False
+    async with session_factory() as session:
+        run_row = await RunRepository(session).get(run_id)
+        events = await GraphEventStore(session).read_run(run_id)
+    assert outcome.run_state == "failed"
+    assert run_row.status == RunStatus.FAILED
+    assert "authority_not_granted:authority-1" in (run_row.last_error or "")
+    assert not any(event.event_type == "agent_dispatch_requested" for event in events)

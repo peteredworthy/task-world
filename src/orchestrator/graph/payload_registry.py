@@ -69,8 +69,9 @@ def _spec(
     light: str,
     summary: str,
     node_detail: str,
+    replay_refs: str = "",
 ) -> EventPayloadSpec:
-    required = _required_neutral_fields(event_type)
+    required = _required_neutral_fields(event_type) | _fields(replay_refs)
     return EventPayloadSpec(
         model=EVENT_PAYLOAD_MODELS[event_type],
         projection=_fields(projection) | required,
@@ -163,9 +164,9 @@ EVENT_PAYLOAD_SPECS: MappingProxyType[str, EventPayloadSpec] = MappingProxyType(
         ),
         "cleanup_applied": _spec(
             "cleanup_applied",
-            projection="authority cleanup_id execution_id file_state_record_id superseding_record_id old_snapshot_id snapshot_ref commit_sha tree_sha node_id lease_id lease_generation snapshot_role reason deleted_snapshot_ref",
+            projection="authority cleanup_id execution_id file_state_record_id superseding_record_id old_snapshot_id new_snapshot_id snapshot_ref commit_sha tree_sha node_id lease_id lease_generation snapshot_role reason deleted_snapshot_ref",
             light="authority cleanup_id deleted_snapshot_ref execution_id file_state_record_id reason superseding_record_id",
-            summary="authority cleanup_id deleted_snapshot_ref execution_id file_state_record_id reason superseding_record_id",
+            summary="authority cleanup_id deleted_snapshot_ref execution_id file_state_record_id new_snapshot_id reason superseding_record_id",
             node_detail="authority execution_id reason",
         ),
         "cleanup_requested": _spec(
@@ -196,13 +197,14 @@ EVENT_PAYLOAD_SPECS: MappingProxyType[str, EventPayloadSpec] = MappingProxyType(
         ),
         "edge_created": _spec(
             "edge_created",
-            projection="accepted_record_selector binding_policy dependency_type edge_id freshness_policy from_node_id from_node_kind from_node_role from_port metadata prompt_hydration_policy required to_node_id to_port",
+            projection="accepted_record_selector binding_policy dependency_type edge_id freshness_policy from_node_id from_node_kind from_node_role from_port metadata patch_id prompt_hydration_policy required to_node_id to_port",
             light="accepted_record_selector binding_policy dependency_type edge_id freshness_policy from_node_id from_node_kind from_node_role from_port metadata prompt_hydration_policy required to_node_id to_port",
             summary="accepted_record_selector binding_policy dependency_type edge_id freshness_policy from_node_id from_node_kind from_node_role from_port metadata prompt_hydration_policy required to_node_id to_port",
             node_detail="accepted_record_selector binding_policy edge_id from_node_id from_node_kind from_node_role from_port to_node_id to_port",
         ),
         "file_state_accepted": _spec(
             "file_state_accepted",
+            replay_refs="cleanup_applied_event_id cleanup_id patch_bundle_id superseded_by_record_id tree_snapshot_id",
             projection="base_snapshot_id candidate_id git paths port producer_node_id record_id record_kind record_type schema snapshot_id supersedes_record_id task_region_id verdict",
             light="base_snapshot_id candidate_id cleanup_id port producer_node_id record_id record_kind record_type schema supersedes_record_id task_region_id verdict",
             summary="base_snapshot_id candidate_id cleanup_id payload port producer_node_id provenance record_id record_kind record_type run_id schema snapshot_id supersedes_record_id task_region_id verdict",
@@ -210,6 +212,7 @@ EVENT_PAYLOAD_SPECS: MappingProxyType[str, EventPayloadSpec] = MappingProxyType(
         ),
         "file_state_rejected": _spec(
             "file_state_rejected",
+            replay_refs="cleanup_applied_event_id cleanup_id patch_bundle_id superseded_by_record_id tree_snapshot_id",
             projection="base_snapshot_id candidate_id git paths port producer_node_id reason record_id record_kind record_type schema snapshot_id supersedes_record_id task_region_id verdict",
             light="base_snapshot_id candidate_id cleanup_id port producer_node_id reason record_id record_kind record_type schema supersedes_record_id task_region_id verdict",
             summary="base_snapshot_id candidate_id cleanup_id payload port producer_node_id provenance reason record_id record_kind record_type run_id schema snapshot_id supersedes_record_id task_region_id verdict",
@@ -272,13 +275,13 @@ EVENT_PAYLOAD_SPECS: MappingProxyType[str, EventPayloadSpec] = MappingProxyType(
         ),
         "node_authority_changed": _same(
             "node_authority_changed",
-            "allowed_actions authority node_id preconditions resource_claims",
+            "allowed_actions authority base_snapshot_candidate_id base_snapshot_selection node_id preconditions resource_claims",
         ),
         "node_created": _spec(
             "node_created",
-            projection="acceptance_command_timeout_seconds accepted_baseline_failure_fingerprints accepted_plan_amendment_record_id acceptance_commands access_mode access_mode_override_justification acceptance allowed_actions appealed_node_id approval_prompt approval_type artifacts attempt_number authority authority_request authority_request_record authority_request_record_id available_tools base_snapshot_candidate_id base_snapshot_region_id base_snapshot_selection blocker blocker_reason bound_requirement_ids builder_agent cache_authority_hash candidate_id carryover_record_id check_index classified_gap_record_id command_binding command_definition command_definition_id complexity context_source correction_trigger decision_request decision_request_record_id decision_successor_node_id declared_batch_id declared_batch_ids dynamic_feature effect_contract execution_id failed_candidate_id failed_check_record_ids failed_verification_record_id fan_out final_audit_required gate gate_type generation_index guarded_planner_node_id hidden_oracle_command human_prompt id inputs invariants kind max_attempts mcp_servers membership message node_id objective outputs patch_id planner_chain planner_generation_budget planning_horizon preconditions priority profile prohibited_actions prompt reason recovery_of_node_id recovery_of_record_id recovery_reason region_label rejected_patch_id reliable_plan_assignment_carrier reliable_plan_assignment_role reliable_plan_one_horizon_authorized reliable_plan_qualification_evidence_hash reliable_plan_remaining_horizons reliable_plan_selected_runner_type reliable_plan_skeleton_id reliable_plan_successor_model reliable_plan_successor_profile runner_model_override requirement requirement_id resource_claims role routine rubric run_id scope semantic_schema_id semantic_schema_version semantic_stage session_id snapshot state step_context step_id step_index submission_template task_context task_id task_index task_region_id title verifier_agent work_mode",
+            projection="acceptance_command_timeout_seconds accepted_baseline_failure_fingerprints accepted_plan_amendment_record_id acceptance_commands access_mode access_mode_override_justification acceptance allowed_actions appealed_node_id approval_prompt approval_type artifacts attempt_number authority authority_request authority_request_record authority_request_record_id available_tools base_snapshot_candidate_id base_snapshot_region_id base_snapshot_selection blocker blocker_reason bound_requirement_ids builder_agent cache_authority_hash candidate_id carryover_record_id check_index classified_gap_record_id command_binding command_definition command_definition_id complexity context_source correction_trigger decision_request decision_request_record_id decision_successor_node_id declared_batch_id declared_batch_ids dynamic_feature effect_contract execution_id failed_candidate_id failed_check_record_ids failed_verification_record_id fan_out final_audit_required gate gate_type generation_index guarded_planner_node_id hidden_oracle_command human_prompt id inputs invariants kind max_attempts mcp_servers membership message node_id objective outputs patch_id planner_chain planner_generation_budget planning_horizon preconditions predecessor_node_ids priority profile prohibited_actions prompt reason recovery_of_node_id recovery_of_record_id recovery_reason region_label rejected_patch_id reliable_plan_assignment_carrier reliable_plan_assignment_role reliable_plan_one_horizon_authorized reliable_plan_qualification_evidence_hash reliable_plan_remaining_horizons reliable_plan_selected_runner_type reliable_plan_skeleton_id reliable_plan_successor_model reliable_plan_successor_profile runner_model_override requirement requirement_id resource_claims role routine rubric run_id scope semantic_schema_id semantic_schema_version semantic_stage session_id snapshot state step_context step_id step_index submission_template task_context task_id task_index task_region_id title verifier_agent work_mode",
             light="allowed_actions appealed_node_id approval_prompt approval_type attempt_number authority authority_request authority_request_record authority_request_record_id base_snapshot_candidate_id base_snapshot_region_id base_snapshot_selection blocker blocker_reason candidate_id command_binding command_definition command_definition_id decision_request decision_request_record_id execution_id failed_candidate_id gate_type generation_index guarded_planner_node_id hidden_oracle_command human_prompt id inputs kind max_attempts membership message node_id outputs planner_chain planner_generation_budget preconditions priority prompt reason recovery_of_node_id recovery_of_record_id recovery_reason region_label rejected_patch_id requirement requirement_id resource_claims role session_id state task_region_id",
-            summary="allowed_actions appealed_node_id approval_prompt approval_type attempt_number authority authority_request authority_request_record authority_request_record_id base_snapshot_candidate_id base_snapshot_region_id base_snapshot_selection blocker blocker_reason candidate_id command_binding command_definition command_definition_id decision_request decision_request_record_id execution_id failed_candidate_id gate_type generation_index guarded_planner_node_id hidden_oracle_command human_prompt id inputs kind max_attempts membership message node_id outputs planner_chain planner_generation_budget preconditions priority prompt reason recovery_of_node_id recovery_of_record_id recovery_reason region_label rejected_patch_id requirement requirement_id resource_claims role run_id session_id state task_region_id",
+            summary="allowed_actions appealed_node_id approval_prompt approval_type attempt_number authority authority_request authority_request_record authority_request_record_id base_snapshot_candidate_id base_snapshot_region_id base_snapshot_selection blocker blocker_reason candidate_id command_binding command_definition command_definition_id decision_request decision_request_record_id execution_id failed_candidate_id gate_type generation_index guarded_planner_node_id hidden_oracle_command human_prompt id inputs kind max_attempts membership message node_id outputs planner_chain planner_generation_budget preconditions predecessor_node_ids priority prompt reason recovery_of_node_id recovery_of_record_id recovery_reason region_label rejected_patch_id requirement requirement_id resource_claims role run_id session_id state task_region_id",
             node_detail="acceptance_command_timeout_seconds accepted_baseline_failure_fingerprints acceptance acceptance_commands allowed_actions approval_prompt approval_type attempt_number authority authority_request authority_request_record authority_request_record_id base_snapshot_candidate_id base_snapshot_region_id base_snapshot_selection blocker blocker_reason bound_requirement_ids candidate_id classified_gap_record_id command_binding command_definition command_definition_id correction_trigger declared_batch_id declared_batch_ids decision_request decision_request_record_id effect_contract execution_id failed_candidate_id failed_check_record_ids failed_verification_record_id final_audit_required gate_type generation_index guarded_planner_node_id hidden_oracle_command human_prompt id inputs invariants kind max_attempts membership message node_id objective outputs planner_chain planner_generation_budget planning_horizon preconditions priority prohibited_actions prompt reason recovery_of_node_id recovery_of_record_id recovery_reason region_label rejected_patch_id reliable_plan_assignment_carrier reliable_plan_assignment_role reliable_plan_one_horizon_authorized reliable_plan_qualification_evidence_hash reliable_plan_remaining_horizons reliable_plan_selected_runner_type reliable_plan_skeleton_id reliable_plan_successor_model reliable_plan_successor_profile runner_model_override requirement requirement_id resource_claims role rubric scope semantic_schema_id semantic_schema_version semantic_stage session_id state task_region_id work_mode",
         ),
         "node_deferred": _same("node_deferred", "node_id reason"),
@@ -286,9 +289,9 @@ EVENT_PAYLOAD_SPECS: MappingProxyType[str, EventPayloadSpec] = MappingProxyType(
         "node_retired": _same("node_retired", "node_id reason"),
         "node_state_changed": _spec(
             "node_state_changed",
-            projection="attempt_number membership new_state node_id reason retry_not_before trigger",
+            projection="attempt_number completion_decision_record_id join_result_record_id membership new_state node_id reason retry_not_before trigger",
             light="attempt_number membership new_state node_id reason retry_not_before trigger",
-            summary="attempt_number blockers graph_verifier_grades membership new_state node_id operations reason retry_not_before tokens_by_node tokens_by_node_kind trigger",
+            summary="attempt_number blockers completion_decision_record_id graph_verifier_grades join_result_record_id membership new_state node_id operations reason retry_not_before tokens_by_node tokens_by_node_kind trigger",
             node_detail="attempt_number membership new_state node_id prompt_summary reason retry_not_before trigger",
         ),
         "node_usage_recorded": _same(
@@ -304,6 +307,7 @@ EVENT_PAYLOAD_SPECS: MappingProxyType[str, EventPayloadSpec] = MappingProxyType(
         ),
         "output_record_accepted": _spec(
             "output_record_accepted",
+            replay_refs="cleanup_applied_event_id cleanup_id patch_bundle_id superseded_by_record_id tree_snapshot_id",
             projection="attempt_number base_snapshot_id candidate_id candidate_record_id candidate_record_ids evaluated_record_ids evidence file_state_record_id file_state_record_ids outcome paths port producer_node_id provenance record_id record_kind record_type schema snapshot_id supersedes_record_id supersedes_task_region_id supersedes_task_region_ids task_region_id value verdict verification_report_record_ids",
             light="attempt_number base_snapshot_id candidate_id candidate_record_id candidate_record_ids cleanup_id evaluated_record_ids file_state_record_id file_state_record_ids outcome port producer_node_id record_id record_kind record_type schema supersedes_record_id supersedes_task_region_id supersedes_task_region_ids task_region_id verdict",
             summary="attempt_number base_snapshot_id candidate_id candidate_record_id candidate_record_ids cleanup_id evaluated_record_ids evidence file_state_record_id file_state_record_ids outcome payload port producer_node_id provenance record_id record_kind record_type run_id schema snapshot_id supersedes_record_id supersedes_task_region_id supersedes_task_region_ids task_region_id value verdict",
@@ -318,14 +322,14 @@ EVENT_PAYLOAD_SPECS: MappingProxyType[str, EventPayloadSpec] = MappingProxyType(
         ),
         "plan_region_marked_suspect": _spec(
             "plan_region_marked_suspect",
-            projection="node_id reason",
+            projection="node_id node_ids reason region_node_ids",
             light="node_id reason region_id",
-            summary="node_id reason region_id",
+            summary="node_id node_ids reason region_id region_node_ids",
             node_detail="node_id reason",
         ),
         "requirement_revision_recorded": _spec(
             "requirement_revision_recorded",
-            projection="classification id node_id requirement requirement_id requirement_version_id revision_id version_id",
+            projection="active authority_required_reason behavior_change change_classification classification explicit_authority_required id new_behavior node_id patch_id previous_version_id proposal_id requirement requirement_id requirement_version_id requires_authority revision_id revision_index revision_type semantic_change validation_strengthening version_id",
             light="active authority_required_reason behavior_change change_classification classification explicit_authority_required id new_behavior node_id patch_id previous_version_id proposal_id requirement requirement_id requirement_version_id requires_authority revision_id revision_index revision_type semantic_change validation_strengthening version_id",
             summary="active authority_required_reason behavior_change change_classification classification explicit_authority_required id new_behavior node_id patch_id previous_version_id proposal_id requirement requirement_id requirement_version_id requires_authority revision_id revision_index revision_type run_id semantic_change validation_strengthening version_id",
             node_detail="id node_id requirement requirement_id",
@@ -346,7 +350,7 @@ EVENT_PAYLOAD_SPECS: MappingProxyType[str, EventPayloadSpec] = MappingProxyType(
         ),
         "runtime_retry_scheduled": _same(
             "runtime_retry_scheduled",
-            "generation lease_id node_id policy reason retry_not_before",
+            "generation health_evidence_record_id lease_id node_id policy reason retry_not_before",
         ),
         "validation_environment_blockage_resolution_requested": _same(
             "validation_environment_blockage_resolution_requested",

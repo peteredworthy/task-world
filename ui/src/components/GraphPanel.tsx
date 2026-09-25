@@ -425,7 +425,7 @@ function TaskStatesSection({ projection, run }: { projection: GraphProjectionRes
 
 function DecisionsSection({ runId, view }: { runId: string; view: DecisionViewResponse }) {
   const reviewLabel = view.review.ready ? 'Ready' : 'Blocked';
-  const [selectedGate, setSelectedGate] = useState<PendingGateDecision | null>(null);
+  const [selectedGate, setSelectedGate] = useState<{ gate: PendingGateDecision; graphPosition: number } | null>(null);
   return (
     <section>
       <h3 className="mb-2 text-sm font-semibold text-text-primary">Decisions</h3>
@@ -446,7 +446,7 @@ function DecisionsSection({ runId, view }: { runId: string; view: DecisionViewRe
                     {gate.gate_type === 'human_approval' && (
                       <button
                         type="button"
-                        onClick={() => setSelectedGate(gate)}
+                        onClick={() => setSelectedGate({ gate, graphPosition: view.graph_position })}
                         className="shrink-0 text-xs font-medium text-accent-purple underline decoration-dotted hover:text-accent-purple/80"
                       >
                         Review decision
@@ -505,7 +505,7 @@ function DecisionsSection({ runId, view }: { runId: string; view: DecisionViewRe
           )}
         </div>
       </div>
-      {selectedGate && <GraphDecisionModal runId={runId} gate={selectedGate} onClose={() => setSelectedGate(null)} />}
+      {selectedGate && <GraphDecisionModal runId={runId} gate={selectedGate.gate} graphPosition={selectedGate.graphPosition} onClose={() => setSelectedGate(null)} />}
     </section>
   );
 }

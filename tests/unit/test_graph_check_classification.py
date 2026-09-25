@@ -1,11 +1,14 @@
+from pathlib import Path
+
 from orchestrator.graph_runtime.check_execution import (
     DependencyProvisionResult,
     _classify_check_result,
+    _node_package_dirs,
 )
 from orchestrator.graph_runtime.decision_submission import (
     decision_answer_rejection_is_countable,
 )
-from orchestrator.graph_runtime.errors import StaleProjectionError
+from orchestrator.graph_runtime.errors import StaleProjectionError, SubmissionCallbackConflictError
 
 
 def test_candidate_missing_file_output_remains_candidate_failure() -> None:
@@ -76,7 +79,7 @@ def test_dependency_provisioning_failure_is_environment_error_despite_child_text
     )
 
 
-def test_dependency_provisioning_failure_overrides_child_success() -> None:
+def test_successful_check_retains_its_result_after_dependency_setup_failure() -> None:
     assert (
         _classify_check_result(
             status="passed",
@@ -87,7 +90,7 @@ def test_dependency_provisioning_failure_overrides_child_success() -> None:
                 DependencyProvisionResult("ui", "npm_ci", "failed", "npm unavailable")
             ],
         )
-        == "environment_error"
+        == "passed"
     )
 
 
@@ -99,6 +102,23 @@ def test_typed_stale_projection_conflict_is_not_countable() -> None:
     assert not decision_answer_rejection_is_countable(
         StaleProjectionError("expected graph position did not match")
     )
+
+
+def test_typed_nondecision_callback_conflict_is_not_countable() -> None:
+    assert not decision_answer_rejection_is_countable(
+        SubmissionCallbackConflictError("submit callback rejected: conflicting lease")
+    )
+
+
+def test_explicit_package_directory_does_not_provision_unrelated_root(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text('{"name":"root"}', encoding="utf-8")
+    ui = tmp_path / "ui"
+    ui.mkdir()
+    (ui / "package.json").write_text('{"name":"ui"}', encoding="utf-8")
+
+    assert _node_package_dirs(tmp_path, "pnpm --dir ui test") == ["ui"]
+    assert _node_package_dirs(tmp_path, "yarn --cwd ui test") == ["ui"]
+    assert _node_package_dirs(tmp_path, "npm --prefix ui test") == ["ui"]
 
 
 def test_typed_stale_cause_is_not_countable() -> None:

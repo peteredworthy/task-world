@@ -562,17 +562,16 @@ async task alive cannot reset the budget. An owned driver with a staged,
 unwitnessed execution past its durable staging deadline, an expired active
 execution lease, or a canonically observed missing runner process is quiesced
 and re-armed; exhaustion enqueues an ordinary pause signal. Every runner declares
-its runtime-observation capability. CLI and Codex report exact host-process PID
-metadata. Their managed executions monitor that identity and join the runner;
-normal completion requires the exact reported process to have exited before a
-durable exit observation permits witness and finalization. OpenHands local joins
-its in-process conversation worker. OpenHands Docker remains unsupported for
-managed graph execution because it does not report an owned runtime boundary.
-Missing or uninspectable owned resources retain the workspace fence. A child
-that detached before observation is outside this runner-owned resource contract;
-PID and descendant scans do not prove its absence. On liveness transfer, the
-shared process registry invokes the exact
-runner's cancellation boundary before replacing the driver.
+its runtime-observation capability. Host-process PID and process-group scans
+cannot prove that a detached descendant stopped writing. Host-process runners
+are therefore rejected before graph dispatch, and CLI graph runs pause before
+seeding with `graph_runner_unsupported`; CLI remains selectable for legacy runs.
+OpenHands local joins its in-process conversation worker. OpenHands Docker
+remains unsupported for managed graph execution because it does not report an
+owned runtime boundary. Missing or uninspectable owned resources retain the
+workspace fence. A future host-process graph runner needs OS-enforced
+descendant containment and a terminal adapter-completion witness before
+recovery can transfer ownership safely.
 `graph_runtime_supervision` is the disposable observation cache used to
 avoid unbounded event scans.
 
@@ -679,7 +678,7 @@ stale, reused, uninspectable, or mismatched identities.
 
 ### Immutable Graph Projection
 
-`GraphProjection` is a schema-20, grouped, deeply immutable read model. Its
+`GraphProjection` is a schema-22, grouped, deeply immutable read model. Its
 root groups and every reachable projection model are frozen; dynamic indexes use
 `FrozenMap`, ordered collections use tuples, and reducers make persistent
 updates with `model_copy`/`map_set` rather than mutation. `RecordStore.by_id`

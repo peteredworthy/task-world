@@ -905,7 +905,7 @@ async def _exercise_decision_v1_crash_matrix(
             )
             outbox = OutboxDispatcher(sessions, restarted_executor, clock)
             report = await recover(sessions, outbox, run_id=run_id)
-            if uninspectable_observation or point == "pre_stage":
+            if uninspectable_observation or point == "pre_stage" or surviving_child:
                 with pytest.raises(ProcessQuiescenceError):
                     await reconcile_runtime(
                         restarted_controller, restarted_executor, report, outbox
@@ -916,15 +916,18 @@ async def _exercise_decision_v1_crash_matrix(
                 assert blocked.state == (
                     "baseline_captured" if point == "pre_stage" else "submission_staged"
                 )
+                if surviving_child:
+                    assert child is not None
+                    await asyncio.wait_for(child.wait(), timeout=5)
+                    assert child.returncode is not None
+                    assert writer_marker.exists()
+                    async with sessions() as session:
+                        blocked_events = await GraphEventStore(session).read_run(run_id)
+                    assert not any(
+                        event.event_type == "runner_recovery_completed" for event in blocked_events
+                    )
                 return
             await reconcile_runtime(restarted_controller, restarted_executor, report, outbox)
-            if surviving_child:
-                assert child is not None
-                await asyncio.wait_for(child.wait(), timeout=5)
-                assert child.returncode is not None
-                assert not writer_marker.exists()
-                await asyncio.sleep(0.05)
-                assert not writer_marker.exists()
             final_projection = await restarted_controller.read_projection(run_id)
             async with sessions() as session:
                 events = await GraphEventStore(session).read_run(run_id)
@@ -1289,7 +1292,7 @@ async def test_paused_invalid_answer_via_managed_callback_spends_no_allowance(
 
 
 @pytest.mark.asyncio
-async def test_returned_live_child_does_not_finalize_before_owned_exit(
+async def test_returning_live_child_runner_is_rejected_before_spawn(
     tmp_path: Path,
 ) -> None:
     worktree = tmp_path / "worktree"
@@ -1339,14 +1342,21 @@ async def test_returned_live_child_does_not_finalize_before_owned_exit(
         )
         await executor.dispatch(dispatch_item)
         await executor.wait_for_all(timeout_seconds=10)
-        assert runner.child is not None
-        assert marker.exists()
-        attempt = execution_attempts_view(await controller.read_projection(run_id))[
-            lease.execution_id
-        ]
-        assert attempt.state != "finalized"
+        assert runner.child is None
+        assert not marker.exists()
+        assert not execution_attempts_view(await controller.read_projection(run_id))
         async with sessions() as session:
             events = await GraphEventStore(session).read_run(run_id)
+        assert any(
+            event.event_type == "agent_died"
+            and "OS-enforced containment" in str(event.payload.get("reason", ""))
+            for event in events
+        )
+        assert any(
+            event.event_type == "node_state_changed"
+            and event.payload.get("trigger") == "invalid_execution_contract"
+            for event in events
+        )
         assert not any(event.event_type == "runner_completion_witnessed" for event in events)
     finally:
         if runner is not None and runner.child is not None and runner.child.returncode is None:
@@ -1377,7 +1387,7 @@ async def test_ambiguous_close_ack_is_not_resent_after_restart(tmp_path: Path) -
 
 
 @pytest.mark.asyncio
-async def test_restart_drains_exact_owned_writer_before_recovery_capture(
+async def test_restart_drains_observed_writer_but_blocks_uncontained_recovery(
     tmp_path: Path,
 ) -> None:
     await _exercise_decision_v1_crash_matrix(

@@ -26,6 +26,7 @@ from orchestrator.graph import (
     EventEnvelope,
     FakeClock,
     PatchCommandContext,
+    ProjectionReplayConflictError,
     SequentialIdGenerator,
     initial_projection,
     build_projection,
@@ -96,6 +97,104 @@ def _rebuild_projection(events: list[EventEnvelope]) -> dict[str, Any]:
 
 
 OID = "a" * 40
+
+
+@pytest.mark.asyncio
+async def test_event_store_rejects_unknown_agent_death_without_advancing_head(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    run_id = "store-unknown-agent-death"
+    unknown_death = _event(
+        "death-unknown",
+        run_id,
+        "agent_died",
+        {
+            "node_id": "missing-worker",
+            "lease_id": "lease-1",
+            "execution_id": "execution-1",
+            "generation": 1,
+            "reason": "process exited",
+        },
+    )
+    async with session_factory() as session:
+        with pytest.raises(ProjectionReplayConflictError, match="agent death node"):
+            await GraphEventStore(session).append_events(run_id, 0, [unknown_death])
+
+    async with session_factory() as session:
+        store = GraphEventStore(session)
+        assert await store.current_position(run_id) == 0
+        assert await store.read_run(run_id) == []
+
+
+@pytest.mark.asyncio
+async def test_event_store_rejects_dangling_compact_reference_before_append(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    run_id = "store-dangling-completion-decision-record"
+    seed = _event(
+        "seed-completion-decision-record",
+        run_id,
+        "node_created",
+        {"node_id": "worker-1", "kind": "worker"},
+    )
+    dangling = _event(
+        "dangling-completion-decision-record",
+        run_id,
+        "node_state_changed",
+        {
+            "node_id": "worker-1",
+            "new_state": "completed",
+            "completion_decision_record_id": "missing-record",
+        },
+    )
+
+    async with session_factory() as session:
+        await GraphEventStore(session).append_events(run_id, 0, [seed])
+        await session.commit()
+    async with session_factory() as session:
+        with pytest.raises(ProjectionReplayConflictError):
+            await GraphEventStore(session).append_events(run_id, 1, [dangling])
+    async with session_factory() as session:
+        store = GraphEventStore(session)
+        assert await store.current_position(run_id) == 1
+        assert [event.event_id for event in await store.read_run(run_id)] == [seed.event_id]
+
+
+@pytest.mark.asyncio
+async def test_event_store_rejects_unknown_file_state_cleanup_reference(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    run_id = "store-dangling-file-state-cleanup"
+    seed = _event(
+        "seed-file-state-cleanup",
+        run_id,
+        "node_created",
+        {"node_id": "worker-1", "kind": "worker", "state": "planned"},
+    )
+    dangling = _event(
+        "dangling-file-state-cleanup",
+        run_id,
+        "file_state_accepted",
+        {
+            "record_id": "file-state-1",
+            "record_kind": "file_state",
+            "record_type": "file_state",
+            "producer_node_id": "worker-1",
+            "snapshot_id": "snapshot-1",
+            "cleanup_id": "missing-cleanup",
+        },
+    )
+
+    async with session_factory() as session:
+        await GraphEventStore(session).append_events(run_id, 0, [seed])
+        await session.commit()
+    async with session_factory() as session:
+        with pytest.raises(ProjectionReplayConflictError, match="file-state cleanup request"):
+            await GraphEventStore(session).append_events(run_id, 1, [dangling])
+    async with session_factory() as session:
+        store = GraphEventStore(session)
+        assert await store.current_position(run_id) == 1
+        assert [event.event_id for event in await store.read_run(run_id)] == [seed.event_id]
 
 
 def _managed_cleanup_history(run_id: str, *, recovery: bool) -> list[EventEnvelope]:
@@ -813,6 +912,8 @@ async def _exercise_corrupt_runtime_checkpoint(
             public_decisions = dict(snapshot.decisions)
             if corruption == "position":
                 owner.position += 1
+            elif corruption == "source_fingerprint":
+                owner.envelope = {**owner.envelope, "source_fingerprint": "0" * 64}
             else:
                 owner.checksum = "0" * 64
 
@@ -846,6 +947,13 @@ async def test_checksum_corruption_rebuilds_without_deleting_public_snapshot(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     await _exercise_corrupt_runtime_checkpoint(session_factory, "checksum")
+
+
+@pytest.mark.asyncio
+async def test_stale_reducer_source_rebuilds_without_deleting_public_snapshot(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _exercise_corrupt_runtime_checkpoint(session_factory, "source_fingerprint")
 
 
 @pytest.mark.asyncio

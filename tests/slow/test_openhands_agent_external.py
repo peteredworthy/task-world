@@ -68,6 +68,7 @@ def test_external_llm_configuration_requires_credentials_or_endpoint() -> None:
 
 
 @pytest.mark.slow
+@pytest.mark.external_model
 @pytest.mark.timeout(120)
 async def test_openhands_executes_file_creation(tmp_path: Path) -> None:
     """OpenHands creates a file and calls orchestrator callbacks."""

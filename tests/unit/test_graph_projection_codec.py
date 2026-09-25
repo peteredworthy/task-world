@@ -51,8 +51,8 @@ def test_checkpoint_version_tracks_semantic_projection_schema() -> None:
         dumps(schema, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
     assert (PROJECTION_CHECKPOINT_SCHEMA_VERSION, fingerprint) == (
-        20,
-        "17c8a8b3427da148749fdda8d51442cce17b1c52f040aa097be73723b26b2b3e",
+        22,
+        "1b3ca85aed10a28c4d4889f5c72bea771376fb09ec473520f6672995cac596ad",
     )
 
 
@@ -219,10 +219,24 @@ def final_projection_fixture() -> GraphProjection:
 def test_valid_round_trip_has_only_the_disposable_contract() -> None:
     checkpoint = projection_to_checkpoint(final_projection_fixture(), position=23)
 
-    assert set(checkpoint) == {"schema_version", "position", "state", "checksum"}
+    assert set(checkpoint) == {
+        "schema_version",
+        "position",
+        "state",
+        "checksum",
+        "source_fingerprint",
+    }
     assert checkpoint["schema_version"] == PROJECTION_CHECKPOINT_SCHEMA_VERSION
     assert checkpoint["position"] == 23
     assert projection_from_checkpoint(checkpoint) == final_projection_fixture()
+
+
+def test_stale_reducer_source_fingerprint_invalidates_disposable_checkpoint() -> None:
+    checkpoint = projection_to_checkpoint(final_projection_fixture(), position=4)
+    checkpoint["source_fingerprint"] = "0" * 64
+
+    with pytest.raises(ValueError, match="source fingerprint"):
+        projection_from_checkpoint(checkpoint)
 
 
 def test_round_trip_preserves_immutable_nested_json() -> None:

@@ -145,11 +145,11 @@ def test_all_items_ungraded_nice_only_passes() -> None:
     assert result.message == "no grades required"
 
 
-def test_empty_checklist_passes() -> None:
-    """Empty checklist (no items at all) passes grade evaluation."""
+def test_empty_checklist_fails_closed() -> None:
+    """A verifier cannot pass a task with no acceptance criteria."""
     result = evaluate_grades([])
-    assert result.passed is True
-    assert result.message == "no grades required"
+    assert result.passed is False
+    assert result.failing_items == ["No verification requirements were supplied"]
 
 
 def test_revision_guidance_collected() -> None:

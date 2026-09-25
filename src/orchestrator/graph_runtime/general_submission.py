@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import inspect
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Any, Protocol, cast
 
@@ -16,6 +16,7 @@ from orchestrator.artifacts import ArtifactStore
 from orchestrator.config import FailureDiagnostic
 from orchestrator.graph import (
     BoundaryValidationError,
+    EventEnvelope,
     GraphProjection,
     is_decision_family_name,
     MAX_CALLBACK_BYTES,
@@ -36,6 +37,7 @@ from orchestrator.graph_runtime.errors import (
     CompromisedFileStateError,
     DecisionAnswerBudgetExhaustedError,
     DecisionAnswerDeliveryConflictError,
+    SubmissionCallbackConflictError,
     SubmissionQualityGateError,
     classify_failure,
 )
@@ -444,6 +446,8 @@ class GeneralSubmissionOrchestrator:
         )
         reason = self.runtime.callback_conflict_reason(result.events)
         if reason is not None:
+            if _is_callback_conflict(result.events):
+                raise SubmissionCallbackConflictError(f"submit callback rejected: {reason}")
             raise ValueError(f"submit callback rejected: {reason}")
         if not any(event.event_type == "runner_submission_staged" for event in result.events):
             receipt = await self.runtime.read_submission_acknowledgement(context)
@@ -464,6 +468,20 @@ class GeneralSubmissionOrchestrator:
             execution_id=context.execution_id,
             graph_position=result.projection_position,
         )
+
+
+def _is_callback_conflict(events: Sequence[EventEnvelope]) -> bool:
+    for event in events:
+        if event.event_type in {"callback_rejected_conflict", "callback_rejected_stale"}:
+            return True
+        if event.event_type == "callback_duplicate_returned":
+            prior = event.payload.get("prior_result")
+            if isinstance(prior, dict) and cast(dict[str, Any], prior).get("outcome") in {
+                "callback_rejected_conflict",
+                "callback_rejected_stale",
+            }:
+                return True
+    return False
 
 
 class ExecutionSubmissionCoordinator:
@@ -715,16 +733,20 @@ class ExecutionSubmissionCoordinator:
                 raise DecisionAnswerDeliveryConflictError(
                     "a trusted submission delivery identity carried different content"
                 )
+            rejection_evidence = existing.rejection_evidence
             raise SubmissionRejectedError(
                 SubmissionAcknowledgement(
                     disposition="rejected",
-                    message=existing.failure_diagnostic.message,
-                    execution_id=context.execution_id,
-                    rejection_category="submission_format_rejected",
-                    rejection_evidence=SubmissionRejectionEvidence(
-                        category="submission_format_rejected",
-                        final_diagnostic=existing.failure_diagnostic.message,
+                    message=(
+                        rejection_evidence.final_diagnostic
+                        if rejection_evidence is not None
+                        else existing.failure_diagnostic.message
                     ),
+                    execution_id=context.execution_id,
+                    rejection_category=(
+                        rejection_evidence.category if rejection_evidence is not None else None
+                    ),
+                    rejection_evidence=rejection_evidence,
                     failure_diagnostic=existing.failure_diagnostic,
                 )
             )

@@ -353,6 +353,18 @@ def validate_patch(
                     accepted=False,
                     rejection_reason=f"cannot retire active node: {node_id}",
                 )
+        elif op_name == "create_edge":
+            target_node_id = op.get("to_node_id")
+            if isinstance(target_node_id, str):
+                target_state = node_states_view(projection).get(target_node_id)
+                if target_state in RUNNING_STATES | {"completed"}:
+                    return PatchValidationResult(
+                        accepted=False,
+                        rejection_reason=(
+                            f"cannot add edge {op.get('edge_id')} to active or completed node: "
+                            f"{target_node_id} ({target_state})"
+                        ),
+                    )
     seen_created_node_ids: set[str] = set()
     existing_node_ids = set(node_kinds_view(projection))
     for _op_name, _node_key, typed_node in iter_patch_node_payloads(ops):
