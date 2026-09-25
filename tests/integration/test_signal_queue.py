@@ -66,7 +66,13 @@ async def _create_run(
 ) -> dict[str, Any]:
     resp = await client.post(
         "/api/runs",
-        json={"routine_id": routine_id, "repo_name": repo_name, "branch": branch, **extra},
+        json={
+            "execution_mode": "legacy",
+            "routine_id": routine_id,
+            "repo_name": repo_name,
+            "branch": branch,
+            **extra,
+        },
     )
     assert resp.status_code == 201, f"Expected 201, got {resp.status_code}: {resp.text}"
     return resp.json()

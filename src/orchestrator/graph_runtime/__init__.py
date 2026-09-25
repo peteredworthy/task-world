@@ -1,6 +1,18 @@
 """Effectful runtime adapters for the pure execution graph kernel."""
 
 from orchestrator.graph_runtime.controller import GraphCommandResult, GraphController
+from orchestrator.graph_runtime.lifecycle_acceptance import (
+    GraphLifecycleAcceptanceError,
+    GraphLifecycleObligation,
+    GraphLifecycleSignalAcceptor,
+    has_pending_graph_stop,
+    latest_graph_lifecycle_blocked_error,
+    pending_graph_lifecycle_run_ids,
+)
+from orchestrator.graph_runtime.lifecycle_view import (
+    GraphRunLifecycleView,
+    read_graph_lifecycle_view,
+)
 from orchestrator.graph_runtime.crash_barrier import (
     CRASH_BARRIER_AUTHORIZATION,
     CRASH_BARRIER_ENV,
@@ -226,6 +238,8 @@ from orchestrator.graph_runtime.runner_recovery import (
 )
 
 __all__ = [
+    "GraphRunLifecycleView",
+    "read_graph_lifecycle_view",
     "CRASH_BARRIER_AUTHORIZATION",
     "CRASH_BARRIER_ENV",
     "CrashBarrier",
@@ -256,6 +270,12 @@ __all__ = [
     "execute_check_workspace",
     "GraphAgentFactory",
     "GraphController",
+    "GraphLifecycleAcceptanceError",
+    "GraphLifecycleObligation",
+    "GraphLifecycleSignalAcceptor",
+    "has_pending_graph_stop",
+    "latest_graph_lifecycle_blocked_error",
+    "pending_graph_lifecycle_run_ids",
     "GraphDispatchContext",
     "GraphDispatchExecutor",
     "GraphMcpExecutionRegistry",

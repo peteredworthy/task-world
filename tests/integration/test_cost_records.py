@@ -61,6 +61,7 @@ async def session_factory_fixture() -> AsyncGenerator[async_sessionmaker[AsyncSe
 def _run_with_task() -> Run:
     now = datetime.now(timezone.utc)
     return Run(
+        execution_mode="legacy",
         id="cost-run",
         repo_name="test-project",
         source_branch="main",

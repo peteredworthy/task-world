@@ -53,6 +53,7 @@ from orchestrator.graph_runtime.dispatch import (
 )
 from orchestrator.graph_runtime.seeding import seed_run
 from orchestrator.graph_runtime.store import GraphEventStore
+from orchestrator.graph_runtime.lifecycle_view import read_graph_lifecycle_view
 from orchestrator.graph_runtime.reliable_plan_qualification_fixtures import (
     BatchSpec,
     JoinedCaseId,
@@ -97,6 +98,8 @@ class JoinedDriverEvidence(BaseModel):
     run_id: str
     outcome: Literal["completed", "blocked", "cancelled"]
     graph_state: RunLifecycleState | None
+    # Compatibility field for persisted qualification observations. The value
+    # comes from graph lifecycle projection, never the workflow row.
     workflow_status: RunStatus
     finalized_execution_count: int
     active_lease_count: int
@@ -439,7 +442,7 @@ def _candidate_matches(
 
 def _outcome_cause(
     case_id: JoinedCaseId,
-    workflow_status: RunStatus,
+    graph_status: RunStatus,
     records: list[Any],
     events: list[Any],
     projection: Any,
@@ -458,7 +461,7 @@ def _outcome_cause(
             for event in events
         )
         if (
-            workflow_status != RunStatus.CANCELLED
+            graph_status != RunStatus.CANCELLED
             or not cancelled
             or recovery_reasons != ["runner_died"]
         ):
@@ -469,12 +472,15 @@ def _outcome_cause(
     if recovery_reasons:
         raise JoinedQualificationError(f"unrelated runner recovery observed: {recovery_reasons}")
     if case_id == "blocked":
-        if workflow_status != RunStatus.PAUSED or not any(
+        if graph_status != RunStatus.PAUSED or not any(
             decision.get("disposition") == "blocked"
             and decision.get("blocker", {}).get("reason") == "Required operator input is absent."
             for decision in decisions
         ):
-            raise JoinedQualificationError("blocked case lacks its exact durable blocker decision")
+            raise JoinedQualificationError(
+                f"blocked case lacks its exact durable blocker decision: "
+                f"graph_status={graph_status}, decisions={decisions}"
+            )
         return "required_operator_input_absent"
     if case_id == "correction":
         correction_answers = [
@@ -537,7 +543,7 @@ def _outcome_cause(
             for record in records
         )
         if (
-            workflow_status != RunStatus.COMPLETED
+            graph_status != RunStatus.COMPLETED
             or not causal_classifications
             or not repair_check_passed
         ):
@@ -573,15 +579,15 @@ def _outcome_cause(
             for report in records
             for check in records
         )
-        if workflow_status != RunStatus.PAUSED or not expected_failure:
+        if graph_status != RunStatus.PAUSED or not expected_failure:
             raise JoinedQualificationError(f"{case_id} lacks its exact failure and escalation")
         return (
             "mandatory_candidate_check_failed_and_escalated"
             if case_id == "defective-candidate"
             else "independent_verifier_failed_and_escalated"
         )
-    if workflow_status != RunStatus.COMPLETED:
-        raise JoinedQualificationError(f"{case_id} did not reach completed workflow status")
+    if graph_status != RunStatus.COMPLETED:
+        raise JoinedQualificationError(f"{case_id} did not reach completed graph status")
     if case_id == "plan-amendment":
         amended_plans = [
             record
@@ -863,14 +869,12 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
             await restart_consumer.start()
             for _ in range(500):
                 async with sessions() as session:
-                    if (
-                        await WorkflowService(session).get_run(run_id)
-                    ).status == RunStatus.CANCELLED:
+                    if (await read_graph_lifecycle_view(session, run_id)).status == "cancelled":
                         break
                 await asyncio.sleep(0.01)
             else:
                 raise JoinedQualificationError(
-                    "restart did not redeliver cancel to terminal workflow state"
+                    "restart did not redeliver cancel to terminal graph state"
                 )
             await restart_consumer.stop()
             restart_consumer = None
@@ -882,6 +886,18 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
             outcome = None
         else:
             outcome = await asyncio.wait_for(outcome_ready, timeout=CASE_HANG_GUARD_SECONDS)
+            if outcome is not None and not outcome.completed:
+                status = "unknown"
+                for _ in range(500):
+                    async with sessions() as session:
+                        status = (await read_graph_lifecycle_view(session, run_id)).status
+                    if status == "paused":
+                        break
+                    await asyncio.sleep(0.01)
+                else:
+                    raise JoinedQualificationError(
+                        f"blocked graph stop did not apply: status={status}"
+                    )
 
         await executor.wait_for_all(timeout_seconds=10)
         fresh_controller = GraphController(
@@ -893,7 +909,7 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
         )
         projection = await fresh_controller.read_projection(run_id)
         async with sessions() as session:
-            workflow_run = await WorkflowService(session).get_run(run_id)
+            graph_lifecycle = await read_graph_lifecycle_view(session, run_id)
             store = GraphEventStore(session)
             events = await store.read_run(run_id)
             durable_projection, _, _ = await store.load_projection_with_tail(run_id)
@@ -959,9 +975,15 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
             if isinstance(record, CheckResultRecord)
         }
         records = list(output_record_payloads_view(projection).values())
+        try:
+            qualification_status = RunStatus(graph_lifecycle.status)
+        except ValueError as exc:
+            raise JoinedQualificationError(
+                f"joined case graph lifecycle is not settled: {graph_lifecycle.status}"
+            ) from exc
         outcome_cause = _outcome_cause(
             case_id,
-            workflow_run.status,
+            qualification_status,
             records,
             events,
             projection,
@@ -1006,22 +1028,22 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
         candidate_commit = await asyncio.to_thread(_git, worktree, "rev-parse", "HEAD")
         candidate_tree = await asyncio.to_thread(_git, worktree, "rev-parse", "HEAD^{tree}")
         observed_outcome: Literal["completed", "blocked", "cancelled"]
-        if workflow_run.status == RunStatus.COMPLETED:
+        if graph_lifecycle.status == "completed":
             observed_outcome = "completed"
-        elif workflow_run.status == RunStatus.CANCELLED:
+        elif graph_lifecycle.status == "cancelled":
             observed_outcome = "cancelled"
-        elif workflow_run.status == RunStatus.PAUSED:
+        elif graph_lifecycle.status == "paused":
             observed_outcome = "blocked"
         else:
             raise JoinedQualificationError(
-                f"joined case ended in unsupported workflow state {workflow_run.status.value}"
+                f"joined case ended in unsupported graph state {graph_lifecycle.status}"
             )
         evidence = (
             "create_start_path=workflow-service+signal-consumer",
             f"decision_answers_staged={counts['runner_submission_staged']}",
             f"executions_finalized={finalized}",
             f"graph_state={graph_state}",
-            f"workflow_status={workflow_run.status.value}",
+            f"graph_public_status={graph_lifecycle.status}",
             f"candidate_paths={','.join(candidate_paths) or 'none'}",
             f"candidate_name_status={name_status or 'none'}",
             f"candidate_modes={tree_entries or 'none'}",
@@ -1040,7 +1062,7 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
             run_id=run_id,
             outcome=observed_outcome,
             graph_state=graph_state,
-            workflow_status=workflow_run.status,
+            workflow_status=qualification_status,
             finalized_execution_count=finalized,
             active_lease_count=active,
             suspended_lease_count=suspended,

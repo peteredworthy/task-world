@@ -14,6 +14,13 @@ from orchestrator.api.app import create_app
 from orchestrator.cli.main import cli
 from orchestrator.db import init_db
 from orchestrator.db import RunRepository, create_engine, create_session_factory
+from orchestrator.db import RunModel
+from orchestrator.config import RunStatus
+from orchestrator.db.access.mutations import save_run
+from orchestrator.graph import FakeClock
+from orchestrator.graph_runtime import GraphController, seed_run
+from orchestrator.state.factory import create_run_from_routine
+from tests.integration.test_graph_run_driver import SequentialIds, _routine
 from orchestrator.state import Run
 from orchestrator.workflow import InMemorySignalTransport
 from tests.integration.signal_helpers import make_drain_fn
@@ -78,6 +85,49 @@ def test_runs_list_json(runner: CliRunner, tmp_path: Path) -> None:
     assert len(data) == 0
 
 
+def test_runs_list_filters_by_graph_status_with_stale_workflow_row(
+    runner: CliRunner, tmp_path: Path
+) -> None:
+    db_path = tmp_path / "graph-cli.db"
+    run_id = "graph-cli-stale-row"
+
+    async def setup() -> None:
+        engine = create_engine(db_path)
+        await init_db(engine)
+        sessions = create_session_factory(engine)
+        routine = _routine()
+        run = create_run_from_routine(routine, repo_name="repo", source_branch="main")
+        run.id = run_id
+        run.execution_mode = "graph"
+        async with sessions() as session:
+            await save_run(session, run)
+            await session.commit()
+        clock = FakeClock()
+        ids = SequentialIds()
+        seed = await seed_run(sessions, routine, run_id=run_id, clock=clock, id_gen=ids)
+        controller = GraphController(sessions, clock, ids, auto_dispatch=False)
+        accepted = await controller.handle_command(run_id, seed.projection_position, "accept_run")
+        await controller.handle_command(run_id, accepted.projection_position, "start")
+        async with sessions() as session:
+            row = await session.get(RunModel, run_id)
+            assert row is not None
+            row.status = RunStatus.CANCELLED.value
+            await session.commit()
+        await engine.dispose()
+
+    asyncio.run(setup())
+    active = runner.invoke(
+        cli, ["--db", str(db_path), "--json", "runs", "list", "--status", "active"]
+    )
+    assert active.exit_code == 0, active.output
+    assert [run["id"] for run in json.loads(active.output)] == [run_id]
+    cancelled = runner.invoke(
+        cli, ["--db", str(db_path), "--json", "runs", "list", "--status", "cancelled"]
+    )
+    assert cancelled.exit_code == 0, cancelled.output
+    assert json.loads(cancelled.output) == []
+
+
 @pytest.mark.asyncio
 async def test_runs_status_via_api(test_app: FastAPI, runner: CliRunner) -> None:
     """Test runs status command via API."""
@@ -128,7 +178,7 @@ async def test_runs_status_via_api(test_app: FastAPI, runner: CliRunner) -> None
 
 @pytest.mark.asyncio
 async def test_pause_resume_cancel_via_api(test_app: FastAPI) -> None:
-    """Test pause/resume/cancel commands via API endpoints."""
+    """Test the legacy pause/resume/cancel path via API endpoints."""
     from httpx import ASGITransport
 
     signal_transport: InMemorySignalTransport = test_app.state.signal_transport
@@ -139,6 +189,7 @@ async def test_pause_resume_cancel_via_api(test_app: FastAPI) -> None:
         create_response = await client.post(
             "/api/runs",
             json={
+                "execution_mode": "legacy",
                 "repo_name": "test-repo",
                 "branch": "main",
                 "routine_embedded": {
@@ -207,6 +258,7 @@ async def test_resume_with_agent_switch(test_app: FastAPI) -> None:
         create_response = await client.post(
             "/api/runs",
             json={
+                "execution_mode": "legacy",
                 "repo_name": "test-repo",
                 "branch": "main",
                 "routine_embedded": {
@@ -399,17 +451,19 @@ def test_cli_created_graph_run_can_start_through_api(runner: CliRunner) -> None:
             )
             app.state.signal_transport = signal_transport
             await init_db(app.state.engine)
-            drain = make_drain_fn(app, signal_transport)
             try:
                 async with AsyncClient(
                     transport=ASGITransport(app=app), base_url="http://test"
                 ) as client:
                     response = await client.post(f"/api/runs/{run_id}/start")
                     assert response.status_code == 202, response.text
-                    await drain(run_id)
+                    assert response.json()["status"] == "draft"
+                    pending = await signal_transport.pending(run_id)
+                    assert len(pending) == 1
+                    assert pending[0].signal_type.value == "run_start"
                     readback = await client.get(f"/api/runs/{run_id}")
                     assert readback.status_code == 200
-                    assert readback.json()["status"] == "active"
+                    assert readback.json()["status"] == "draft"
             finally:
                 await app.state.engine.dispose()
 

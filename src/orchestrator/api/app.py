@@ -156,7 +156,7 @@ async def _run_startup_recovery(app: FastAPI) -> None:
             active_runs = await repo.list_by_status(RunStatus.ACTIVE, include_action_logs=False)
 
         for run in active_runs:
-            # Graph-execution runs are recovered by _run_graph_startup_recovery,
+            # Graph-execution runs are recovered by run_graph_startup_recovery_once,
             # not the legacy executor loop. Skip them here.
             if getattr(run, "execution_mode", "legacy") == "graph":
                 continue
@@ -187,7 +187,7 @@ async def _run_startup_recovery(app: FastAPI) -> None:
                 if _is_startup_recoverable_pause_reason(r.pause_reason)
                 and r.agent_runner_type is not None
                 and r.agent_runner_type in managed_runner_types
-                # Graph runs are resumed by _run_graph_startup_recovery.
+                # Graph runs are resumed by run_graph_startup_recovery_once.
                 and getattr(r, "execution_mode", "legacy") != "graph"
             ]
 
@@ -267,7 +267,7 @@ async def _run_startup_recovery(app: FastAPI) -> None:
         logger.exception("Startup recovery failed")
 
 
-async def _run_graph_startup_recovery(app: FastAPI) -> None:
+async def run_graph_startup_recovery_once(app: FastAPI) -> None:
     """Re-arm graph-execution runs after a server restart / reload.
 
     Graph runs are driven by ``GraphRunDriver`` (not the legacy executor), so
@@ -279,8 +279,7 @@ async def _run_graph_startup_recovery(app: FastAPI) -> None:
     """
     import asyncio as _asyncio
     from orchestrator.db import RunRepository
-    from orchestrator.graph_runtime import GraphEventStore
-    from orchestrator.workflow import select_graph_runs_to_rearm
+    from orchestrator.graph_runtime import GraphEventStore, read_graph_lifecycle_view
 
     session_factory = app.state.session_factory
     consumer = getattr(app.state, "signal_consumer", None)
@@ -290,16 +289,15 @@ async def _run_graph_startup_recovery(app: FastAPI) -> None:
     try:
         async with session_factory() as session:
             repo = RunRepository(session)
-            active = await repo.list_by_status(RunStatus.ACTIVE, include_action_logs=False)
-            paused = await repo.list_by_status(RunStatus.PAUSED, include_action_logs=False)
+            runs = await repo.list_all(include_action_logs=False)
             store = GraphEventStore(session)
-
-            to_rearm = await select_graph_runs_to_rearm(
-                active,
-                paused,
-                current_position_for_run=store.current_position,
-                is_recoverable_pause=_is_startup_recoverable_pause_reason,
-            )
+            to_rearm: list[Run] = []
+            for run in runs:
+                if run.execution_mode != "graph" or await store.current_position(run.id) == 0:
+                    continue
+                lifecycle = await read_graph_lifecycle_view(session, run.id)
+                if lifecycle.status in {"active", "stopping", "finalizing", "finalization_failed"}:
+                    to_rearm.append(run)
 
         for run in _topological_sort_children_first(to_rearm):
             async with session_factory() as session:
@@ -618,7 +616,7 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
     startup_recovery_task = _asyncio.create_task(_run_startup_recovery(app))
     app.state.startup_recovery_task = startup_recovery_task
 
-    graph_recovery_task = _asyncio.create_task(_run_graph_startup_recovery(app))
+    graph_recovery_task = _asyncio.create_task(run_graph_startup_recovery_once(app))
     app.state.graph_recovery_task = graph_recovery_task
 
     graph_archival_maintenance_task = _asyncio.create_task(run_graph_archival_maintenance(app))

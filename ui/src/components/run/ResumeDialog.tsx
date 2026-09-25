@@ -143,10 +143,12 @@ export function ResumeDialog({ open, run, onClose }: ResumeDialogProps) {
               id={titleId}
               className="text-lg font-semibold text-text-primary"
             >
-              Resume Run
+              {run.status === 'failed' ? 'Reopen Run' : 'Resume Run'}
             </h2>
             <p className="text-text-muted text-[13px] mt-0.5">
-              Continue the paused run with the same or a different agent.
+              {run.status === 'failed'
+                ? 'Authorize a new graph execution attempt with the same or a different agent.'
+                : 'Continue the paused run with the same or a different agent.'}
             </p>
           </div>
           <button

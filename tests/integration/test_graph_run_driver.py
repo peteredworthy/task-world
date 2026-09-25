@@ -18,6 +18,7 @@ from orchestrator.config.models import RoutineConfig
 from orchestrator.db import (
     EventV2Model,
     RunRepository,
+    RunModel,
     create_engine,
     create_session_factory,
     init_db,
@@ -39,6 +40,7 @@ from orchestrator.graph_runtime import (
     GraphDispatchContext,
     GraphDispatchExecutor,
     MANAGED_LEASE_TTL_SECONDS,
+    read_graph_lifecycle_view,
     seed_run,
 )
 from orchestrator.graph_runtime.outbox import OutboxDispatcher
@@ -60,9 +62,8 @@ from orchestrator.runners.types import (
     SubmitCallback,
 )
 from orchestrator.state.factory import create_run_from_routine
-from orchestrator.workflow import WorkflowService
+from orchestrator.workflow import SignalConsumer, WorkflowService
 from orchestrator.workflow.graph_driver import (
-    GRAPH_OPERATOR_REOPEN_PAUSE_REASON,
     GraphRunDriver,
     _renew_running_leases_near_expiry,
 )
@@ -554,6 +555,49 @@ async def _run_status(
         return (await RunRepository(session).get(run_id)).status
 
 
+async def _graph_status(session_factory: async_sessionmaker[AsyncSession], run_id: str) -> str:
+    async with session_factory() as session:
+        return (await read_graph_lifecycle_view(session, run_id)).status
+
+
+@pytest.mark.asyncio
+async def test_graph_driver_uses_graph_lifecycle_when_workflow_row_is_stale(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    """A runnable graph must not activate or consult the legacy run lifecycle."""
+    _, session_factory = file_db
+    repo = tmp_path / "repo-stale-legacy-status"
+    _init_repo(repo)
+    run_id = "graph-stale-legacy-status"
+    routine = _routine()
+    await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo)
+    clock = FixedClock()
+    ids = SequentialIds()
+    await seed_run(session_factory, routine, run_id=run_id, clock=clock, id_gen=ids)
+    controller = GraphController(session_factory, clock, ids, auto_dispatch=False)
+    for command in ("accept_run", "start"):
+        await controller.handle_command(run_id, await controller.current_position(run_id), command)
+
+    dispatch_order: list[str] = []
+    driver = _shared_driver(
+        session_factory,
+        repo=repo,
+        agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
+        dispatch_order=dispatch_order,
+        clock=clock,
+        ids=ids,
+    )
+    await driver.run(run_id)
+
+    assert "worker" in dispatch_order
+    assert await _run_status(session_factory, run_id) == RunStatus.DRAFT
+    assert not any(
+        event["event_type"] == "run_status_changed"
+        for event in await _workflow_events(session_factory, run_id)
+    )
+
+
 @pytest.mark.asyncio
 async def test_live_execution_is_renewed_before_expiry_sweep(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -1013,7 +1057,8 @@ async def test_driver_runs_single_worker_verifier_to_accepted(
     assert project_task_states(events) == {"step-1/task-1": "accepted"}
     assert project_run_state(events) == "completed"
     assert outcome.completed is True
-    assert await _run_status(session_factory, run_id) == RunStatus.COMPLETED
+    assert await _graph_status(session_factory, run_id) == "completed"
+    assert await _run_status(session_factory, run_id) == RunStatus.DRAFT
 
 
 @pytest.mark.graph_qualification
@@ -1090,7 +1135,8 @@ async def test_driver_durably_finalizes_worktree_before_completed(
     outcome = await driver.run(run_id)
 
     assert outcome.completed is True
-    assert await _run_status(session_factory, run_id) == RunStatus.COMPLETED
+    assert await _graph_status(session_factory, run_id) == "completed"
+    assert await _run_status(session_factory, run_id) == RunStatus.DRAFT
     workflow_events = await _workflow_events(session_factory, run_id)
     finalization = next(
         event["payload"]
@@ -1101,21 +1147,7 @@ async def test_driver_durably_finalizes_worktree_before_completed(
     assert finalization["task_id"] == "__run_finalization__"
     assert finalization["created_commit"] is True
     assert finalization["head_before"] != finalization["head_after"]
-    status_events = [
-        event
-        for event in workflow_events
-        if event["event_type"] == "run_status_changed"
-        and event["payload"]["new_status"] == RunStatus.COMPLETED.value
-    ]
-    assert status_events
-    assert workflow_events.index(
-        next(
-            event
-            for event in workflow_events
-            if event["event_type"] == "run_worktree_commit_completed"
-            and event["payload"]["commit_type"] == "graph_run_finalization"
-        )
-    ) < workflow_events.index(status_events[-1])
+    assert not any(event["event_type"] == "run_status_changed" for event in workflow_events)
 
 
 @pytest.mark.asyncio
@@ -1165,7 +1197,7 @@ async def test_finalization_rejects_commit_hook_rewriting_accepted_content(
     outcome = await driver.run(run_id)
 
     assert outcome.completed is False
-    assert await _run_status(session_factory, run_id) == RunStatus.PAUSED
+    assert await _graph_status(session_factory, run_id) == "finalization_failed"
     accepted_tree = next(
         event.payload["final_tree_sha"]
         for event in reversed(await _events(session_factory, run_id))
@@ -1225,32 +1257,34 @@ async def test_finalization_retry_reuses_durable_receipt_after_crash_window(
     )
     run_id = "graph-driver-finalization-retry"
     await _create_graph_run(session_factory, _routine(), run_id=run_id, repo=repo)
-    async with session_factory() as session:
-        await WorkflowService(session).apply_start_run(run_id)
-    (repo / "graph-finalized.txt").write_text("accepted\n")
+    driver = _driver(
+        session_factory,
+        repo=repo,
+        agents={"worker": WritingSubmitAgent(), "verifier": GradingAgent("A")},
+        dispatch_order=[],
+    )
+    completed = await driver.run(run_id)
+    assert completed.completed is True
+    head_after_completion = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
 
-    # Simulate the process dying after the durable finalization receipt commits
-    # and before it can append ACTIVE -> COMPLETED.  This is a separate real
-    # SQLite session, not a mocked lifecycle transition.
-    async with session_factory() as session:
-        service = WorkflowService(session)
-        await service._run_event_sourced_worktree_commit(
-            run_id=run_id,
-            task_id="__run_finalization__",
-            attempt_id=None,
-            worktree_path=str(repo),
-            message=f"Finalize graph run {run_id}",
-            commit_type="graph_run_finalization",
-            reason="graph_run_completion",
-        )
-
-    assert await _run_status(session_factory, run_id) == RunStatus.ACTIVE
-
-    async with session_factory() as session:
-        retry = WorkflowService(session)
-        completed = await retry.finalize_graph_run_completion(run_id)
-
-    assert completed.status == RunStatus.COMPLETED
+    # A new driver instance sees canonical graph completion and its durable
+    # Git receipt, so it returns without repeating the commit operation.
+    retried = await _driver(
+        session_factory,
+        repo=repo,
+        agents={"worker": WritingSubmitAgent(), "verifier": GradingAgent("A")},
+        dispatch_order=[],
+    ).run(run_id)
+    assert retried.completed is True
+    assert await _graph_status(session_factory, run_id) == "completed"
+    assert (
+        subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+        ).stdout.strip()
+        == head_after_completion
+    )
     workflow_events = await _workflow_events(session_factory, run_id)
     finalizations = [
         event
@@ -1273,14 +1307,7 @@ async def test_finalization_retry_reuses_durable_receipt_after_crash_window(
         and event["payload"]["commit_type"] == "graph_run_finalization"
         for event in workflow_events
     )
-    assert (
-        sum(
-            event["event_type"] == "run_status_changed"
-            and event["payload"]["new_status"] == RunStatus.COMPLETED.value
-            for event in workflow_events
-        )
-        == 1
-    )
+    assert not any(event["event_type"] == "run_status_changed" for event in workflow_events)
 
 
 @pytest.mark.asyncio
@@ -1308,9 +1335,11 @@ async def test_driver_keeps_run_recoverable_when_finalization_commit_fails(
     assert "finalization failed" in outcome.blocked_reason
     async with session_factory() as session:
         run = await RunRepository(session).get(run_id)
-    assert run.status == RunStatus.PAUSED
-    assert run.pause_reason == "graph_finalization_failed"
-    assert run.last_error == outcome.blocked_reason
+    assert run.status == RunStatus.DRAFT
+    async with session_factory() as session:
+        view = await read_graph_lifecycle_view(session, run_id)
+    assert view.status == "finalization_failed"
+    assert view.last_error is not None
     workflow_events = await _workflow_events(session_factory, run_id)
     failed = next(
         event["payload"]
@@ -1324,6 +1353,79 @@ async def test_driver_keeps_run_recoverable_when_finalization_commit_fails(
         and event["payload"]["new_status"] == RunStatus.COMPLETED.value
         for event in workflow_events
     )
+
+    # Emulate a process that committed the accepted tree after the durable
+    # request but died before recording its completion receipt. Recovery must
+    # observe HEAD and record one receipt without running a second Git commit.
+    (repo / ".git" / "index.lock").unlink()
+    subprocess.run(["git", "add", "graph-finalized.txt"], cwd=repo, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Test User",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "-m",
+            "Finalize graph run after crash",
+        ],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    committed_head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    # Retry through the operator-facing service signal and the real consumer.
+    # The graph is already completed, so RESUME re-arms only finalization.
+    async with session_factory() as session:
+        await WorkflowService(session).resume_run(run_id)
+    consumer = SignalConsumer(session_factory, _create_service, graph_runner=driver.run)
+    await consumer._process_run(run_id)
+    owned_task = consumer._graph_driver_tasks.get(run_id)
+    assert owned_task is not None
+    await asyncio.wait_for(owned_task, timeout=30)
+    assert await _graph_status(session_factory, run_id) == "completed"
+    again = await driver.run(run_id)
+    assert again.completed is True
+    assert (
+        subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+        ).stdout.strip()
+        == committed_head
+    )
+    recovered_events = await _workflow_events(session_factory, run_id)
+    resume_obligations = [
+        event
+        for event in recovered_events
+        if event["event_type"] == "graph_lifecycle_obligation_accepted"
+        and event["payload"]["signal_type"] == "resume"
+    ]
+    assert len(resume_obligations) == 1
+    assert any(
+        event["event_type"] == "graph_lifecycle_obligation_resolved"
+        and event["payload"]["obligation_id"] == resume_obligations[0]["payload"]["obligation_id"]
+        and event["payload"]["status"] == "applied"
+        for event in recovered_events
+    )
+    assert (
+        sum(
+            event["event_type"] == "run_worktree_commit_requested"
+            and event["payload"].get("commit_type") == "graph_run_finalization"
+            for event in recovered_events
+        )
+        == 1
+    )
+    completions = [
+        event
+        for event in recovered_events
+        if event["event_type"] == "run_worktree_commit_completed"
+        and event["payload"].get("commit_type") == "graph_run_finalization"
+    ]
+    assert len(completions) == 1
+    assert completions[0]["payload"]["created_commit"] is True
 
 
 @pytest.mark.asyncio
@@ -1591,7 +1693,8 @@ async def test_driver_blocks_on_verifier_fail_without_completing(
 
     assert outcome.completed is False
     assert outcome.blocked_reason is not None
-    assert await _run_status(session_factory, run_id) == RunStatus.PAUSED
+    assert await _graph_status(session_factory, run_id) == "stopping"
+    assert await _run_status(session_factory, run_id) == RunStatus.DRAFT
 
 
 @pytest.mark.asyncio
@@ -1625,9 +1728,8 @@ async def test_driver_crash_bridge_persists_pause_and_reraises(
     assert dispatcher is not None and dispatcher.entered is True
     async with session_factory() as session:
         crashed = await RunRepository(session).get(run_id)
-    assert crashed.status == RunStatus.PAUSED
-    assert crashed.pause_reason == "graph_driver_crashed"
-    assert crashed.last_error == "drive loop escaped after entry"
+    assert crashed.status == RunStatus.DRAFT
+    assert await _graph_status(session_factory, run_id) == "stopping"
 
 
 @pytest.mark.asyncio
@@ -1637,7 +1739,7 @@ async def test_driver_rejects_unsupported_graph_runner_before_seeding(
 ) -> None:
     agent_runner_type = AgentRunnerType.OPENHANDS_DOCKER
     expected_runner = "openhands_docker"
-    expected_status = RunStatus.PAUSED
+    expected_status = RunStatus.DRAFT
     _, session_factory = file_db
     repo = tmp_path / f"repo-unsupported-runner-{expected_runner}"
     _init_repo(repo)
@@ -1700,7 +1802,7 @@ async def test_driver_rejects_codex_cli_graph_configuration_before_seeding(
     assert "command 'codex'" in outcome.blocked_reason
     assert await _events(session_factory, run_id) == []
     assert dispatch_order == []
-    assert await _run_status(session_factory, run_id) == RunStatus.PAUSED
+    assert await _run_status(session_factory, run_id) == RunStatus.DRAFT
 
 
 @pytest.mark.asyncio
@@ -1796,7 +1898,8 @@ async def test_driver_planner_run_completes_only_when_no_pending_planner(
     assert dispatch_order == ["planner", "worker", "verifier"]
     assert project_run_state(events) == "completed"
     assert outcome.completed is True
-    assert await _run_status(session_factory, run_id) == RunStatus.COMPLETED
+    assert await _graph_status(session_factory, run_id) == "completed"
+    assert await _run_status(session_factory, run_id) == RunStatus.DRAFT
 
 
 async def _seed_and_force_failed_graph(
@@ -1878,6 +1981,30 @@ def _shared_driver(
     )
 
 
+async def _accept_operator_resume(
+    session_factory: async_sessionmaker[AsyncSession],
+    run_id: str,
+    *,
+    request_id: str,
+) -> None:
+    """Drive the real queue/consumer boundary with a durable operator ID."""
+
+    async def idle_graph_runner(_run_id: str) -> None:
+        return
+
+    async with session_factory() as session:
+        await WorkflowService(session).resume_run(
+            run_id, resume_strategy="continue", operator_request_id=request_id
+        )
+    consumer = SignalConsumer(
+        session_factory,
+        _create_service,
+        graph_runner=idle_graph_runner,
+    )
+    await consumer._process_run(run_id)
+    await asyncio.sleep(0)
+
+
 @pytest.mark.asyncio
 async def test_operator_resume_reopens_failed_graph_run(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -1889,31 +2016,26 @@ async def test_operator_resume_reopens_failed_graph_run(
     run_id = "graph-operator-reopen"
     routine = _routine()
     await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo)
-
-    clock = FixedClock()
-    ids = SequentialIds()
+    clock, ids = FixedClock(), SequentialIds()
     await _seed_and_force_failed_graph(
         session_factory, routine, run_id=run_id, clock=clock, ids=ids
     )
-    assert project_run_state(await _events(session_factory, run_id)) == "failed"
+    assert await _graph_status(session_factory, run_id) == "failed"
+    assert await _run_status(session_factory, run_id) == RunStatus.DRAFT
 
-    # Drive the run row to FAILED (operator-visible terminal state).
-    async with session_factory() as session:
-        service = WorkflowService(session)
-        await service.apply_start_run(run_id)
-        await service.apply_fail_run(run_id, reason="forced_for_test")
-    assert await _run_status(session_factory, run_id) == RunStatus.FAILED
+    await _accept_operator_resume(session_factory, run_id, request_id="operator-request-1")
+    events = await _events(session_factory, run_id)
+    assert project_run_state(events) == "resuming"
+    assert (
+        sum(
+            event.event_type == "run_lifecycle_changed"
+            and event.payload.get("from_state") == "failed"
+            and event.payload.get("to_state") == "resuming"
+            for event in events
+        )
+        == 1
+    )
 
-    # Operator resume flips the row FAILED -> ACTIVE but the service alone does
-    # not touch the kernel: run_state is still "failed" afterwards.
-    async with session_factory() as session:
-        service = WorkflowService(session)
-        await service.apply_resume_run(run_id, resume_strategy="continue")
-    assert await _run_status(session_factory, run_id) == RunStatus.ACTIVE
-    assert project_run_state(await _events(session_factory, run_id)) == "failed"
-
-    # Re-arming the driver issues the kernel resume command so the graph reopens
-    # and the previously-stranded worker node becomes schedulable again.
     dispatch_order: list[str] = []
     driver = _shared_driver(
         session_factory,
@@ -1924,10 +2046,9 @@ async def test_operator_resume_reopens_failed_graph_run(
         ids=ids,
     )
     await driver.run(run_id)
-
-    events_after = await _events(session_factory, run_id)
-    assert project_run_state(events_after) != "failed"
+    assert await _graph_status(session_factory, run_id) == "completed"
     assert "worker" in dispatch_order
+    assert await _run_status(session_factory, run_id) == RunStatus.DRAFT
 
 
 @pytest.mark.asyncio
@@ -1935,33 +2056,21 @@ async def test_paused_graph_resume_dispatches_ready_node_before_blocking(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
-    """A real paused-row resume gives the ready graph node a dispatch turn."""
     _, session_factory = file_db
     repo = tmp_path / "repo-paused-ready-resume"
     _init_repo(repo)
     run_id = "graph-paused-ready-resume"
     routine = _routine()
     await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo)
-
-    clock = FixedClock()
-    ids = SequentialIds()
-    await seed_run(
-        session_factory,
-        routine,
-        run_id=run_id,
-        clock=clock,
-        id_gen=ids,
-        run_config={},
-    )
+    clock, ids = FixedClock(), SequentialIds()
+    await seed_run(session_factory, routine, run_id=run_id, clock=clock, id_gen=ids, run_config={})
     controller = GraphController(session_factory, clock, ids, auto_dispatch=False)
-    for command in ("accept_run", "start"):
+    for command in ("accept_run", "start", "pause", "pause"):
         position = await controller.current_position(run_id)
         await controller.handle_command(run_id, position, command, {})
-    async with session_factory() as session:
-        service = WorkflowService(session)
-        await service.apply_start_run(run_id)
-        await service.apply_pause_run(run_id, reason="ready_for_resume_test")
+    assert await _graph_status(session_factory, run_id) == "paused"
 
+    await _accept_operator_resume(session_factory, run_id, request_id="resume-paused-1")
     dispatch_order: list[str] = []
     driver = _shared_driver(
         session_factory,
@@ -1971,17 +2080,11 @@ async def test_paused_graph_resume_dispatches_ready_node_before_blocking(
         clock=clock,
         ids=ids,
     )
-
     outcome = await driver.run(run_id)
-
     assert outcome.completed is True
     assert dispatch_order == ["worker", "verifier"]
-    events = await _events(session_factory, run_id)
-    dispatch_positions = [
-        event.position for event in events if event.event_type == "agent_dispatch_requested"
-    ]
-    assert dispatch_positions
-    assert await _run_status(session_factory, run_id) == RunStatus.COMPLETED
+    assert await _graph_status(session_factory, run_id) == "completed"
+    assert await _run_status(session_factory, run_id) == RunStatus.DRAFT
 
 
 @pytest.mark.asyncio
@@ -1995,238 +2098,74 @@ async def test_driver_does_not_reopen_failed_graph_without_operator_resume(
     run_id = "graph-no-reopen"
     routine = _routine()
     await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo)
-
-    clock = FixedClock()
-    ids = SequentialIds()
+    clock, ids = FixedClock(), SequentialIds()
     await _seed_and_force_failed_graph(
         session_factory, routine, run_id=run_id, clock=clock, ids=ids
     )
-
-    # Row driven to FAILED and left there: no operator resume occurred.
-    async with session_factory() as session:
-        service = WorkflowService(session)
-        await service.apply_start_run(run_id)
-        await service.apply_fail_run(run_id, reason="forced_for_test")
-    assert await _run_status(session_factory, run_id) == RunStatus.FAILED
-
-    dispatch_order: list[str] = []
+    order: list[str] = []
     driver = _shared_driver(
         session_factory,
         repo=repo,
         agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
-        dispatch_order=dispatch_order,
+        dispatch_order=order,
         clock=clock,
         ids=ids,
     )
     await driver.run(run_id)
-
-    # The kernel stays failed and nothing dispatches: an un-resumed FAILED run
-    # is never silently reopened by the driver.
-    assert project_run_state(await _events(session_factory, run_id)) == "failed"
-    assert dispatch_order == []
-
-
-@pytest.mark.asyncio
-async def test_driver_does_not_reopen_crash_window_stranded_active_run(
-    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    """Row ACTIVE + kernel failed with NO operator resume must self-heal FAILED.
-
-    This is the crash-window stranded-ACTIVE incident: the kernel autonomously
-    failed the run (run_state "failed") but the process died before run() could
-    persist the row FAILED, so the row is still ACTIVE. select_graph_runs_to_rearm
-    re-arms such runs. The driver must NOT treat this as an operator reopen: with
-    no persisted reopen marker it falls through to the drive loop, which
-    re-classifies the failed kernel so _apply_fail persists FAILED. No kernel
-    resume command is issued and nothing is dispatched.
-    """
-    _, session_factory = file_db
-    repo = tmp_path / "repo-stranded-active"
-    _init_repo(repo)
-    run_id = "graph-stranded-active"
-    routine = _routine()
-    await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo)
-
-    clock = FixedClock()
-    ids = SequentialIds()
-    await _seed_and_force_failed_graph(
-        session_factory, routine, run_id=run_id, clock=clock, ids=ids
-    )
-
-    # Crash window: drive the row to ACTIVE but never fail it and never resume it.
-    # No operator involvement => no reopen marker is stamped on pause_reason.
-    async with session_factory() as session:
-        service = WorkflowService(session)
-        await service.apply_start_run(run_id)
-    assert await _run_status(session_factory, run_id) == RunStatus.ACTIVE
-    assert project_run_state(await _events(session_factory, run_id)) == "failed"
-    async with session_factory() as session:
-        stranded = await RunRepository(session).get(run_id)
-    assert stranded.pause_reason != GRAPH_OPERATOR_REOPEN_PAUSE_REASON
-
-    dispatch_order: list[str] = []
-    driver = _shared_driver(
-        session_factory,
-        repo=repo,
-        agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
-        dispatch_order=dispatch_order,
-        clock=clock,
-        ids=ids,
-    )
-    await driver.run(run_id)
-
-    events_after = await _events(session_factory, run_id)
-    # Kernel stays failed, nothing dispatched, no reopen (resuming) transition,
-    # and the row self-heals to FAILED.
-    assert project_run_state(events_after) == "failed"
-    assert dispatch_order == []
-    # A "resuming" lifecycle transition is produced ONLY by the reopen path's
-    # kernel resume command, so its absence proves no reopen was issued.
+    assert await _graph_status(session_factory, run_id) == "failed"
+    assert order == []
     assert not any(
         event.event_type == "run_lifecycle_changed" and event.payload.get("to_state") == "resuming"
-        for event in events_after
+        for event in await _events(session_factory, run_id)
     )
-    assert await _run_status(session_factory, run_id) == RunStatus.FAILED
 
 
 @pytest.mark.asyncio
-async def test_operator_reopen_marker_is_consumed_once(
+async def test_historical_reopen_marker_does_not_authorize_failed_graph(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
-    """The reopen marker is stamped by the resume and cleared by the driver.
-
-    Consume-once: once the driver has acted on the marker it is cleared from the
-    row, so a subsequent autonomous failure + re-arm (which would leave the row
-    ACTIVE with a failed kernel again) is not replayed as another spurious
-    reopen — the absence of the marker routes it back to the self-heal path.
-    """
+    """A pre-cutover row marker needs a fresh identified operator request."""
     _, session_factory = file_db
-    repo = tmp_path / "repo-marker-consume"
+    repo = tmp_path / "repo-historical-marker"
     _init_repo(repo)
-    run_id = "graph-marker-consume"
+    run_id = "graph-historical-marker"
     routine = _routine()
     await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo)
-
-    clock = FixedClock()
-    ids = SequentialIds()
+    clock, ids = FixedClock(), SequentialIds()
     await _seed_and_force_failed_graph(
         session_factory, routine, run_id=run_id, clock=clock, ids=ids
     )
-
     async with session_factory() as session:
-        service = WorkflowService(session)
-        await service.apply_start_run(run_id)
-        await service.apply_fail_run(run_id, reason="forced_for_test")
+        row = await session.get(RunModel, run_id)
+        assert row is not None
+        row.status = RunStatus.ACTIVE.value
+        row.pause_reason = "graph_operator_reopen"
+        await session.commit()
     async with session_factory() as session:
-        service = WorkflowService(session)
-        await service.apply_resume_run(run_id, resume_strategy="continue")
+        historical_view = await read_graph_lifecycle_view(session, run_id)
+    assert historical_view.status == "failed"
+    assert "Historical reopen marker was not accepted" in (historical_view.last_error or "")
 
-    # apply_resume_run stamped the persisted reopen marker on the ACTIVE row.
-    async with session_factory() as session:
-        resumed = await RunRepository(session).get(run_id)
-    assert resumed.status == RunStatus.ACTIVE
-    assert resumed.pause_reason == GRAPH_OPERATOR_REOPEN_PAUSE_REASON
-
-    dispatch_order: list[str] = []
+    order: list[str] = []
     driver = _shared_driver(
         session_factory,
         repo=repo,
         agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
-        dispatch_order=dispatch_order,
+        dispatch_order=order,
         clock=clock,
         ids=ids,
     )
     await driver.run(run_id)
+    assert await _graph_status(session_factory, run_id) == "failed"
+    assert order == []
+    assert await _run_status(session_factory, run_id) == RunStatus.ACTIVE
 
-    # The marker is consumed: it no longer lingers on the row after the driver
-    # acted on it, so a later re-arm cannot replay the reopen.
-    async with session_factory() as session:
-        after = await RunRepository(session).get(run_id)
-    assert after.pause_reason != GRAPH_OPERATOR_REOPEN_PAUSE_REASON
-    assert project_run_state(await _events(session_factory, run_id)) != "failed"
-    assert "worker" in dispatch_order
-
-
-@pytest.mark.asyncio
-async def test_recover_run_then_resume_reopens_failed_graph_run(
-    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    """recover_run parks a FAILED graph run PAUSED; the resume must still reopen.
-
-    recover_run() transitions a FAILED graph run to PAUSED (pause_reason
-    "recovered") without touching the durable kernel run_state, which stays
-    "failed". The operator resume then takes the ordinary PAUSED -> ACTIVE
-    branch. The reopen marker must still be stamped on that resume (it carries
-    operator intent to reopen the failed kernel) so the re-armed driver issues
-    the kernel resume — otherwise the ACTIVE/failed-kernel row would self-heal
-    straight back to FAILED and the operator recover+resume would silently do
-    nothing.
-    """
-    _, session_factory = file_db
-    repo = tmp_path / "repo-recover-resume"
-    _init_repo(repo)
-    run_id = "graph-recover-resume"
-    routine = _routine()
-    await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo)
-
-    clock = FixedClock()
-    ids = SequentialIds()
-    await _seed_and_force_failed_graph(
-        session_factory, routine, run_id=run_id, clock=clock, ids=ids
-    )
-
-    # Drive the row to FAILED (operator-visible terminal state).
-    async with session_factory() as session:
-        service = WorkflowService(session)
-        await service.apply_start_run(run_id)
-        await service.apply_fail_run(run_id, reason="forced_for_test")
-    assert await _run_status(session_factory, run_id) == RunStatus.FAILED
-
-    # Operator recover: FAILED -> PAUSED (pause_reason "recovered"), kernel
-    # untouched so run_state is still "failed".
-    async with session_factory() as session:
-        target_task_id = (await RunRepository(session).get(run_id)).steps[0].tasks[0].id
-    async with session_factory() as session:
-        service = WorkflowService(session)
-        await service.recover_run(run_id, target_task_id=target_task_id, reset_branch=False)
-    async with session_factory() as session:
-        recovered = await RunRepository(session).get(run_id)
-    assert recovered.status == RunStatus.PAUSED
-    assert recovered.pause_reason == "recovered"
-    assert project_run_state(await _events(session_factory, run_id)) == "failed"
-
-    # Operator resume takes the ordinary PAUSED -> ACTIVE branch, but the reopen
-    # marker must still be stamped because this is a graph run.
-    async with session_factory() as session:
-        service = WorkflowService(session)
-        await service.apply_resume_run(run_id, resume_strategy="continue")
-    async with session_factory() as session:
-        resumed = await RunRepository(session).get(run_id)
-    assert resumed.status == RunStatus.ACTIVE
-    assert resumed.pause_reason == GRAPH_OPERATOR_REOPEN_PAUSE_REASON
-    assert project_run_state(await _events(session_factory, run_id)) == "failed"
-
-    # Re-arming the driver issues the kernel resume: the graph reopens instead of
-    # self-healing back to FAILED, and the worker node becomes schedulable again.
-    dispatch_order: list[str] = []
-    driver = _shared_driver(
-        session_factory,
-        repo=repo,
-        agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
-        dispatch_order=dispatch_order,
-        clock=clock,
-        ids=ids,
-    )
+    await _accept_operator_resume(session_factory, run_id, request_id="fresh-operator-retry")
     await driver.run(run_id)
-
-    assert project_run_state(await _events(session_factory, run_id)) != "failed"
-    assert "worker" in dispatch_order
-    async with session_factory() as session:
-        after = await RunRepository(session).get(run_id)
-    assert after.pause_reason != GRAPH_OPERATOR_REOPEN_PAUSE_REASON
+    assert await _graph_status(session_factory, run_id) == "completed"
+    assert "worker" in order
+    assert await _run_status(session_factory, run_id) == RunStatus.ACTIVE
 
 
 @pytest.mark.asyncio
@@ -2234,69 +2173,24 @@ async def test_clarification_resume_does_not_reopen_recovered_failed_graph(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
-    """A clarification response must NOT reopen a graph run parked for recovery.
-
-    The clarification-response endpoint only auto-resumes a PAUSED run when it
-    was paused *for* a clarification / user action. A graph run parked PAUSED
-    with pause_reason "recovered" while its durable kernel is still "failed" is
-    NOT such a run: resuming it here would drive apply_resume_run to stamp the
-    operator-reopen marker and reopen the failed kernel under a fabricated
-    operator role. The clarifications router guard
-    (_is_clarification_pause_reason) blocks that, so the run stays PAUSED and the
-    kernel stays failed with no reopen marker.
-    """
-    from orchestrator.api import is_clarification_pause_reason
-
     _, session_factory = file_db
     repo = tmp_path / "repo-clarif-no-reopen"
     _init_repo(repo)
     run_id = "graph-clarif-no-reopen"
     routine = _routine()
     await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo)
-
-    clock = FixedClock()
-    ids = SequentialIds()
+    clock, ids = FixedClock(), SequentialIds()
     await _seed_and_force_failed_graph(
         session_factory, routine, run_id=run_id, clock=clock, ids=ids
     )
-
-    # Drive the row to FAILED, then operator-recover it: FAILED -> PAUSED
-    # (pause_reason "recovered"), kernel untouched so run_state stays "failed".
     async with session_factory() as session:
-        service = WorkflowService(session)
-        await service.apply_start_run(run_id)
-        await service.apply_fail_run(run_id, reason="forced_for_test")
-    async with session_factory() as session:
-        target_task_id = (await RunRepository(session).get(run_id)).steps[0].tasks[0].id
-    async with session_factory() as session:
-        service = WorkflowService(session)
-        await service.recover_run(run_id, target_task_id=target_task_id, reset_branch=False)
-    async with session_factory() as session:
-        recovered = await RunRepository(session).get(run_id)
-    assert recovered.status == RunStatus.PAUSED
-    assert recovered.pause_reason == "recovered"
-    assert project_run_state(await _events(session_factory, run_id)) == "failed"
-
-    # The clarification-response endpoint gates its auto-resume on this guard.
-    # "recovered" is not a clarification/user-action pause reason, so the resume
-    # branch is skipped entirely.
-    assert is_clarification_pause_reason(recovered.pause_reason) is False
-
-    # Reproduce the exact router branch: because the guard is False, the resume
-    # is not issued. The run must remain PAUSED/"recovered" and the kernel must
-    # remain "failed" — no operator-reopen marker is stamped.
-    if recovered.status == RunStatus.PAUSED and is_clarification_pause_reason(
-        recovered.pause_reason
-    ):  # pragma: no cover - guard is False in this scenario
-        async with session_factory() as session:
-            await WorkflowService(session).apply_resume_run(run_id, resume_strategy="continue")
-
-    async with session_factory() as session:
-        after = await RunRepository(session).get(run_id)
-    assert after.status == RunStatus.PAUSED
-    assert after.pause_reason == "recovered"
-    assert after.pause_reason != GRAPH_OPERATOR_REOPEN_PAUSE_REASON
-    assert project_run_state(await _events(session_factory, run_id)) == "failed"
+        resumed = await WorkflowService(session).enqueue_clarification_resume(run_id)
+    assert resumed is False
+    assert await _graph_status(session_factory, run_id) == "failed"
+    assert not any(
+        event.event_type == "run_lifecycle_changed" and event.payload.get("to_state") == "resuming"
+        for event in await _events(session_factory, run_id)
+    )
 
 
 def test_is_clarification_pause_reason_classification() -> None:
@@ -2530,8 +2424,8 @@ async def test_missing_callback_never_pauses_with_an_active_lease(
 
     async with session_factory() as session:
         run_row = await RunRepository(session).get(run_id)
-    assert run_row.status == RunStatus.PAUSED
-    assert run_row.pause_reason == "graph_blocked"
+    assert run_row.status == RunStatus.DRAFT
+    assert await _graph_status(session_factory, run_id) == "stopping"
 
 
 @pytest.mark.asyncio
@@ -2596,9 +2490,8 @@ async def test_configured_runner_start_budget_blocks_seventeenth_start(
     assert outcome.blocked_reason == "graph_execution_budget_exhausted: runner starts 16/16"
     async with session_factory() as session:
         run_row = await RunRepository(session).get(run_id)
-    assert run_row.status == RunStatus.PAUSED
-    assert run_row.pause_reason == "graph_execution_budget_exhausted"
-    assert run_row.last_error == outcome.blocked_reason
+    assert run_row.status == RunStatus.DRAFT
+    assert await _graph_status(session_factory, run_id) == "stopping"
 
 
 @pytest.mark.asyncio
@@ -2617,18 +2510,14 @@ async def test_invalid_stored_graph_budget_pauses_active_run(
         repo=repo,
         config={"graph_execution_budget": {"max_runner_starts": 0}},
     )
-    async with session_factory() as session:
-        await WorkflowService(session).apply_start_run(run_id)
-
     outcome = await _driver(session_factory, repo=repo, agents={}, dispatch_order=[]).run(run_id)
 
     assert outcome.completed is False
     assert "invalid graph_execution_budget" in (outcome.blocked_reason or "")
     async with session_factory() as session:
         run_row = await RunRepository(session).get(run_id)
-    assert run_row.status == RunStatus.PAUSED
-    assert run_row.pause_reason == "graph_execution_budget_invalid"
-    assert "max_runner_starts" in (run_row.last_error or "")
+    assert run_row.status == RunStatus.DRAFT
+    assert await _graph_status(session_factory, run_id) == "draft"
 
 
 @pytest.mark.asyncio
@@ -2651,9 +2540,8 @@ async def test_incompatible_saved_routine_pauses_draft_graph_run(
     assert "condition" in (outcome.blocked_reason or "")
     async with session_factory() as session:
         run_row = await RunRepository(session).get(run_id)
-    assert run_row.status == RunStatus.PAUSED
-    assert run_row.pause_reason == "graph_routine_invalid"
-    assert "condition" in (run_row.last_error or "")
+    assert run_row.status == RunStatus.DRAFT
+    assert await _graph_status(session_factory, run_id) == "draft"
 
 
 @pytest.mark.asyncio
@@ -2721,6 +2609,7 @@ async def test_authority_denial_fails_with_causal_disposition(
         run_row = await RunRepository(session).get(run_id)
         events = await GraphEventStore(session).read_run(run_id)
     assert outcome.run_state == "failed"
-    assert run_row.status == RunStatus.FAILED
-    assert "authority_not_granted:authority-1" in (run_row.last_error or "")
+    assert run_row.status == RunStatus.DRAFT
+    assert await _graph_status(session_factory, run_id) == "failed"
+    assert "authority_not_granted:authority-1" in (outcome.blocked_reason or "")
     assert not any(event.event_type == "agent_dispatch_requested" for event in events)

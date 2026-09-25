@@ -26,6 +26,11 @@ repos:
         entry: uv run python scripts/check_graph_projection_boundaries.py
         language: system
         pass_filenames: false
+      - id: graph-lifecycle-boundaries
+        name: graph-lifecycle-boundaries
+        entry: uv run python scripts/check_graph_lifecycle_boundaries.py
+        language: system
+        pass_filenames: false
       - id: pytest
         name: pytest
         entry: uv run pytest -x

@@ -25,6 +25,7 @@ from orchestrator.db import RunRepository
 from orchestrator.config import discover_routines
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.graph import validate_graph_routine
+from orchestrator.graph_runtime import read_graph_lifecycle_view
 from orchestrator.workflow.locks import InMemoryLockManager
 from orchestrator.workflow.service import WorkflowService
 
@@ -59,18 +60,29 @@ def list_runs(ctx: click.Context, repo: str | None, status: str | None) -> None:
         async with session_factory() as session:
             repository = RunRepository(session)
 
-            # Apply filters
+            if status and status not in {value.value for value in RunStatus} | {
+                "finalizing",
+                "finalization_failed",
+                "blocked",
+            }:
+                click.echo(f"Error: Invalid status '{status}'", err=True)
+                sys.exit(1)
+
             if repo:
                 runs_list = await repository.list_by_repo(repo)
-            elif status:
-                try:
-                    status_enum = RunStatus(status)
-                    runs_list = await repository.list_by_status(status_enum)
-                except ValueError:
-                    click.echo(f"Error: Invalid status '{status}'", err=True)
-                    sys.exit(1)
             else:
                 runs_list = await repository.list_all()
+
+            run_statuses = {
+                run.id: (
+                    (await read_graph_lifecycle_view(session, run.id)).status
+                    if run.execution_mode == "graph"
+                    else run.status.value
+                )
+                for run in runs_list
+            }
+            if status:
+                runs_list = [run for run in runs_list if run_statuses[run.id] == status]
 
         await engine.dispose()
 
@@ -81,7 +93,7 @@ def list_runs(ctx: click.Context, repo: str | None, status: str | None) -> None:
                     "id": run.id,
                     "routine_id": run.routine_id,
                     "repo_name": run.repo_name,
-                    "status": run.status.value,
+                    "status": run_statuses[run.id],
                     "created_at": run.created_at.isoformat() if run.created_at else None,
                     "started_at": run.started_at.isoformat() if run.started_at else None,
                     "completed_at": run.completed_at.isoformat() if run.completed_at else None,
@@ -96,7 +108,7 @@ def list_runs(ctx: click.Context, repo: str | None, status: str | None) -> None:
                 return
 
             for run in runs_list:
-                status_str = run.status.value
+                status_str = run_statuses[run.id]
                 click.echo(
                     f"{run.id} | {run.routine_id or '<embedded>'} | {status_str} | {run.repo_name}"
                 )
@@ -289,9 +301,20 @@ def start_run(ctx: click.Context, run_id: str) -> None:
             )
 
             try:
-                # Start the run (direct apply, CLI is synchronous)
-                run = await service.apply_start_run(run_id=run_id)
+                current_run = await service.get_run(run_id)
+                # Legacy retains the synchronous local-operator start path. A
+                # graph start is a durable signal consumed by graph policy.
+                run = (
+                    await service.start_run(run_id)
+                    if current_run.execution_mode == "graph"
+                    else await service.apply_start_run(run_id=run_id)
+                )
                 await session.commit()
+                status_value = (
+                    (await read_graph_lifecycle_view(session, run_id)).status
+                    if current_run.execution_mode == "graph"
+                    else run.status.value
+                )
 
             except Exception as e:
                 click.echo(f"Error: {e}", err=True)
@@ -302,7 +325,7 @@ def start_run(ctx: click.Context, run_id: str) -> None:
         if as_json:
             result = {
                 "id": run.id,
-                "status": run.status.value,
+                "status": status_value,
                 "agent_runner_type": run.agent_runner_type.value if run.agent_runner_type else None,
             }
             click.echo(json.dumps(result, indent=2))
@@ -310,7 +333,10 @@ def start_run(ctx: click.Context, run_id: str) -> None:
             agent_str = (
                 f" with agent {run.agent_runner_type.value}" if run.agent_runner_type else ""
             )
-            click.echo(f"Started run {run.id}{agent_str}")
+            click.echo(
+                f"{'Start requested for' if current_run.execution_mode == 'graph' else 'Started'} "
+                f"run {run.id}{agent_str}"
+            )
 
     asyncio.run(_start())
 

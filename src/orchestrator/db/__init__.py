@@ -110,6 +110,7 @@ if TYPE_CHECKING:
         merge_token_usage_by_model,
     )
     from orchestrator.db.access.repositories import (
+        GraphLivenessRecord,
         RunLivenessRecord,
         RunRepository,
     )
@@ -133,6 +134,10 @@ def __getattr__(name: str):
         from orchestrator.db.access.repositories import RunLivenessRecord
 
         return RunLivenessRecord
+    elif name == "GraphLivenessRecord":
+        from orchestrator.db.access.repositories import GraphLivenessRecord
+
+        return GraphLivenessRecord
     elif name == "delete_run":
         from orchestrator.db.access.mutations import delete_run
 
@@ -242,6 +247,7 @@ __all__ = [
     "init_db",
     "RunRepository",
     "RunLivenessRecord",
+    "GraphLivenessRecord",
     "ReliablePlanQualificationReferenceError",
     "ReliablePlanQualificationRepository",
     "create_clarification_request",

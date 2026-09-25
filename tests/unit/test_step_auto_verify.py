@@ -132,6 +132,7 @@ def _make_run_with_step_auto_verify(
     """Build a run whose step has step_auto_verify configured."""
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     return Run(
+        execution_mode="legacy",
         id="run-sav",
         repo_name="test-repo",
         worktree_path=str(tmp_path),

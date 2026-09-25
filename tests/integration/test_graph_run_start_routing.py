@@ -15,11 +15,12 @@ from orchestrator.config.models import RoutineConfig
 from orchestrator.db import EventV2Model, create_engine, create_session_factory, init_db
 from orchestrator.db.access.mutations import save_run
 from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock
-from orchestrator.graph_runtime import GraphEventStore
+from orchestrator.graph_runtime import GraphEventStore, read_graph_lifecycle_view
 from orchestrator.graph import project_graph_projection_snapshot
 from orchestrator.state import Run
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.workflow import SignalConsumer, WorkflowService
+from orchestrator.workflow.graph_driver import apply_graph_pause_after_quiescence
 
 
 def _routine_payload() -> dict[str, Any]:
@@ -147,17 +148,16 @@ async def test_graph_runner_escape_durably_pauses_and_cleans_up_without_duplicat
     async def graph_runner(run_id: str) -> None:
         if run_id == already_paused_run_id:
             async with session_factory() as session:
-                await WorkflowService(session).apply_pause_run(
-                    run_id,
-                    reason="graph_driver_crashed",
-                    error_detail=errors[run_id],
+                await GraphEventStore(session).append_events(
+                    run_id, 1, [_graph_event("run_lifecycle_changed", {"to_state": "paused"})]
                 )
+                await session.commit()
         elif run_id == cancelled_run_id:
             async with session_factory() as session:
-                await WorkflowService(session).apply_cancel_run(
-                    run_id,
-                    reason="runner_cancelled",
+                await GraphEventStore(session).append_events(
+                    run_id, 1, [_graph_event("run_lifecycle_changed", {"to_state": "cancelled"})]
                 )
+                await session.commit()
         raise RuntimeError(errors[run_id])
 
     try:
@@ -174,6 +174,7 @@ async def test_graph_runner_escape_durably_pauses_and_cleans_up_without_duplicat
                 status=status,
                 agent_runner_type=AgentRunnerType.CODEX_SERVER,
             )
+            await _seed_graph_state(session_factory, run_id, "active")
 
         # Model a crash while an ordinary queued pause is already in flight.
         # The public lifecycle boundary makes STOPPING observable before the
@@ -200,6 +201,7 @@ async def test_graph_runner_escape_durably_pauses_and_cleans_up_without_duplicat
 
             async with session_factory() as session:
                 run = await WorkflowService(session).get_run(run_id)
+                view = await read_graph_lifecycle_view(session, run_id)
                 result = await session.execute(
                     select(EventV2Model.payload).where(
                         EventV2Model.aggregate_id == run_id,
@@ -207,22 +209,28 @@ async def test_graph_runner_escape_durably_pauses_and_cleans_up_without_duplicat
                     )
                 )
                 transitions = [json.loads(payload) for payload in result.scalars()]
+                pause_signals = [
+                    json.loads(payload)
+                    for payload in (
+                        await session.execute(
+                            select(EventV2Model.payload).where(
+                                EventV2Model.aggregate_id == run_id,
+                                EventV2Model.event_type == "signal_enqueued",
+                            )
+                        )
+                    ).scalars()
+                    if json.loads(payload).get("signal_type") == "pause"
+                ]
 
+            assert run.status == RunStatus.ACTIVE
+            assert run.pause_reason is None
+            assert transitions == []
             if run_id == cancelled_run_id:
-                assert run.status == RunStatus.CANCELLED
-                assert run.pause_reason is None
-                assert run.last_error is None
-                assert [item["new_status"] for item in transitions] == ["cancelled"]
+                assert view.status == "cancelled"
             else:
-                assert run.status == RunStatus.PAUSED
-                assert run.pause_reason == "graph_driver_crashed"
-                assert run.last_error == errors[run_id]
-                expected_states = (
-                    ["paused"] if run_id == already_paused_run_id else ["stopping", "paused"]
-                )
-                assert [item["new_status"] for item in transitions] == expected_states
-                assert transitions[-1]["pause_reason"] == "graph_driver_crashed"
-                assert transitions[-1]["last_error"] == errors[run_id]
+                assert view.status == "paused"
+                if run_id != already_paused_run_id:
+                    assert pause_signals[-1]["payload"]["error_detail"] == errors[run_id]
             assert run_id not in consumer._active_graph_runs
             assert run_id not in consumer._graph_driver_tasks
     finally:
@@ -283,27 +291,30 @@ async def _exercise_graph_crash_pause_retry(tmp_path: Path, failure_stage: str) 
             status=RunStatus.ACTIVE,
             agent_runner_type=AgentRunnerType.CODEX_SERVER,
         )
+        await _seed_graph_state(session_factory, run_id, "active")
         consumer = SignalConsumer(session_factory, create_service, graph_runner=graph_runner)
 
         assert await consumer.arm_graph_run(run_id) is True
         task = consumer._graph_driver_tasks[run_id]
         await asyncio.wait_for(task, timeout=2)
 
-        assert service_attempts == 2
-        assert len(seen_sessions) == 2
-        assert seen_sessions[0] is not seen_sessions[1]
+        expected_attempts = 1 if failure_stage == "get" else 2
+        assert service_attempts == expected_attempts
+        assert len(seen_sessions) == expected_attempts
+        assert len({id(session) for session in seen_sessions}) == expected_attempts
         async with session_factory() as session:
-            stopping_run = await WorkflowService(session).get_run(run_id)
-        assert stopping_run.status == RunStatus.STOPPING
+            stopping_view = await read_graph_lifecycle_view(session, run_id)
+        assert stopping_view.status == "stopping"
 
         # The successful retry durably enqueued PAUSE; only the signal consumer
         # may apply STOPPING -> PAUSED.
         await consumer._process_run(run_id)
 
-        assert service_attempts == 3
-        assert seen_sessions[1] is not seen_sessions[2]
+        assert service_attempts > expected_attempts
+        assert len({id(session) for session in seen_sessions}) == service_attempts
         async with session_factory() as session:
             run = await WorkflowService(session).get_run(run_id)
+            view = await read_graph_lifecycle_view(session, run_id)
             result = await session.execute(
                 select(EventV2Model.payload).where(
                     EventV2Model.aggregate_id == run_id,
@@ -312,11 +323,9 @@ async def _exercise_graph_crash_pause_retry(tmp_path: Path, failure_stage: str) 
             )
             transitions = [json.loads(payload) for payload in result.scalars()]
 
-        assert run.status == RunStatus.PAUSED
-        assert run.pause_reason == "graph_driver_crashed"
-        assert run.last_error == error_detail
-        assert [item["new_status"] for item in transitions] == ["stopping", "paused"]
-        assert transitions[-1]["last_error"] == error_detail
+        assert run.status == RunStatus.ACTIVE
+        assert view.status == "paused"
+        assert transitions == []
         assert run_id not in consumer._active_graph_runs
         assert run_id not in consumer._graph_driver_tasks
     finally:
@@ -331,7 +340,7 @@ async def test_graph_crash_pause_retries_transient_service_construction_with_fre
 
 
 @pytest.mark.asyncio
-async def test_graph_crash_pause_retries_transient_service_get_with_fresh_session(
+async def test_graph_crash_pause_does_not_require_legacy_service_get(
     tmp_path: Path,
 ) -> None:
     await _exercise_graph_crash_pause_retry(tmp_path, "get")
@@ -368,6 +377,7 @@ async def test_graph_crash_pause_exhaustion_is_bounded_and_observed(tmp_path: Pa
             status=RunStatus.ACTIVE,
             agent_runner_type=AgentRunnerType.CODEX_SERVER,
         )
+        await _seed_graph_state(session_factory, run_id, "active")
         consumer = SignalConsumer(
             session_factory,
             unavailable_service,
@@ -413,6 +423,7 @@ async def test_graph_crash_pause_preserves_cancellation(tmp_path: Path) -> None:
             status=RunStatus.ACTIVE,
             agent_runner_type=AgentRunnerType.CODEX_SERVER,
         )
+        await _seed_graph_state(session_factory, run_id, "active")
         consumer = SignalConsumer(
             session_factory,
             cancelled_service,
@@ -437,7 +448,10 @@ async def test_graph_crash_pause_preserves_cancellation(tmp_path: Path) -> None:
 async def test_graph_cancel_applies_graph_terminal_state_only_during_signal_drain(
     _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
 ) -> None:
-    client, drain, _, _, app = _shared_app_fixture
+    client, _drain, _, _, app = _shared_app_fixture
+    # This graph lifecycle case needs production's durable event transport;
+    # the shared fixture's in-memory legacy transport has no pending-stop fact.
+    app.state.signal_transport = None
     run_id = "graph-cancel-api-run"
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
     await _create_run(
@@ -480,7 +494,10 @@ async def test_graph_cancel_applies_graph_terminal_state_only_during_signal_drai
         before_drain = await GraphEventStore(session).read_run(run_id)
     assert "lease_revoked" not in [event.event_type for event in before_drain]
 
-    await drain(run_id)
+    async def create_service(session: AsyncSession) -> WorkflowService:
+        return WorkflowService(session)
+
+    await SignalConsumer(session_factory, create_service)._process_run(run_id)
     data = (await client.get(f"/api/runs/{run_id}")).json()
     assert data["status"] == "cancelled"
 
@@ -489,7 +506,7 @@ async def test_graph_cancel_applies_graph_terminal_state_only_during_signal_drai
 async def test_server_shutdown_cancellation_pauses_graph_run_and_revokes_lease(
     tmp_path: Path,
 ) -> None:
-    """Consumer shutdown must not strand an ACTIVE graph row with a live lease."""
+    """Shutdown revokes the lease and leaves a durable graph pause to apply."""
     engine = create_engine(tmp_path / "graph-shutdown.db")
     await init_db(engine)
     session_factory = create_session_factory(engine)
@@ -543,17 +560,40 @@ async def test_server_shutdown_cancellation_pauses_graph_run_and_revokes_lease(
         await consumer.stop()
 
         async with session_factory() as session:
+            stopping_view = await read_graph_lifecycle_view(session, run_id)
+        assert stopping_view.status == "stopping"
+        await SignalConsumer(session_factory, create_service)._process_run(run_id)
+
+        async with session_factory() as session:
             run = await WorkflowService(session).get_run(run_id)
+            view = await read_graph_lifecycle_view(session, run_id)
             store = GraphEventStore(session)
             events = await store.read_run(run_id)
             projection, _, _ = await store.load_projection_with_tail(run_id)
             facts = await store.read_bounded_runtime_projection_facts(run_id)
         snapshot = project_graph_projection_snapshot(facts or [], projection=projection)
 
-        assert run.status == RunStatus.PAUSED
-        assert run.pause_reason == "server_shutdown"
+        assert run.status == RunStatus.ACTIVE
+        assert view.status == "paused"
         assert "agent_died" in [event.event_type for event in events]
         assert snapshot.active_leases == {}
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_queued_graph_pause_cannot_be_receipted_as_applied(tmp_path: Path) -> None:
+    engine = create_engine(tmp_path / "queued-pause.db")
+    await init_db(engine)
+    sessions = create_session_factory(engine)
+    run_id = "queued-pause"
+    try:
+        await _create_run(sessions, run_id, execution_mode="graph")
+        await _seed_graph_state(sessions, run_id, "queued")
+        with pytest.raises(RuntimeError, match="no active graph to pause: queued"):
+            await apply_graph_pause_after_quiescence(sessions, run_id)
+        async with sessions() as session:
+            assert (await read_graph_lifecycle_view(session, run_id)).run_state == "queued"
     finally:
         await engine.dispose()
 
@@ -578,6 +618,16 @@ async def _create_run(
         else:
             await save_run(session, run)
             await session.commit()
+
+
+async def _seed_graph_state(
+    session_factory: async_sessionmaker[AsyncSession], run_id: str, state: str
+) -> None:
+    async with session_factory() as session:
+        await GraphEventStore(session).append_events(
+            run_id, 0, [_graph_event("run_lifecycle_changed", {"to_state": state})]
+        )
+        await session.commit()
 
 
 def _graph_event(event_type: str, payload: dict[str, Any]) -> EventEnvelope:

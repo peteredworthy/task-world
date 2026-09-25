@@ -104,6 +104,7 @@ def _checklist(req_id: str = "R1") -> list[ChecklistItem]:
 def _make_run(run_id: str = "run-fanout") -> Run:
     now = _now()
     return Run(
+        execution_mode="legacy",
         id=run_id,
         repo_name="parity-fan-out-repo",
         status=RunStatus.DRAFT,

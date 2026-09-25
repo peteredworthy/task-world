@@ -358,6 +358,7 @@ async def test_apply_resume_run_continue_preserves_current_phase_state() -> None
             repo_name="resume-continue-repo",
             source_branch="main",
         )
+        run.execution_mode = "legacy"
         run.routine_embedded = routine.model_dump(mode="json")
         run.agent_runner_type = AgentRunnerType.CODEX_SERVER
         run.agent_runner_config = {"model": "gpt-5.4-mini"}

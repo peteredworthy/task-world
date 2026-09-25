@@ -31,6 +31,7 @@ async def _create_and_start_run(
     resp = await client.post(
         "/api/runs",
         json={
+            "execution_mode": "legacy",
             "routine_id": "simple-routine",
             "repo_name": project_path.name,
             "branch": "main",
@@ -137,6 +138,7 @@ class TestGetDiff:
         resp = await client.post(
             "/api/runs",
             json={
+                "execution_mode": "legacy",
                 "routine_id": "simple-routine",
                 "repo_name": repo.name,
                 "branch": "main",
@@ -228,6 +230,7 @@ class TestGetDiffFiles:
         resp = await client.post(
             "/api/runs",
             json={
+                "execution_mode": "legacy",
                 "routine_id": "simple-routine",
                 "repo_name": repo.name,
                 "branch": "main",
@@ -330,6 +333,7 @@ class TestGetCommits:
         resp = await client.post(
             "/api/runs",
             json={
+                "execution_mode": "legacy",
                 "routine_id": "simple-routine",
                 "repo_name": repo.name,
                 "branch": "main",

@@ -111,7 +111,7 @@ async def _create_active_run(
             repo_name="test-project",
             source_branch="main",
             routine_source=RoutineSource.LOCAL,
-        )
+        ).model_copy(update={"execution_mode": "legacy"})
         run.routine_embedded = routine.model_dump(mode="json")
         run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         run.agent_runner_config = {}

@@ -148,7 +148,7 @@ async def test_executor_pauses_run_on_agent_not_available(
             repo_name="test-project",
             source_branch="main",
             routine_source=RoutineSource.LOCAL,
-        )
+        ).model_copy(update={"execution_mode": "legacy"})
         run.routine_embedded = routine.config.model_dump(mode="json")
         run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         run.agent_runner_config = {"command": "nonexistent_command_xyz_12345"}
@@ -201,7 +201,7 @@ async def test_executor_pauses_before_spawn_when_worktree_setup_fails(
             repo_name="missing-project",
             source_branch="main",
             routine_source=RoutineSource.LOCAL,
-        )
+        ).model_copy(update={"execution_mode": "legacy"})
         run.routine_embedded = routine.config.model_dump(mode="json")
         run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         run.agent_runner_config = {"command": "false"}
@@ -277,7 +277,7 @@ async def test_executor_pauses_run_on_agent_execution_error(
             repo_name="test-project",
             source_branch="main",
             routine_source=RoutineSource.LOCAL,
-        )
+        ).model_copy(update={"execution_mode": "legacy"})
         run.routine_embedded = routine.config.model_dump(mode="json")
         run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         run.agent_runner_config = {
@@ -323,7 +323,7 @@ async def test_executor_pauses_run_when_agent_returns_unsuccessful_result(
             repo_name="test-project",
             source_branch="main",
             routine_source=RoutineSource.LOCAL,
-        )
+        ).model_copy(update={"execution_mode": "legacy"})
         run.routine_embedded = routine.config.model_dump(mode="json")
         run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         run.agent_runner_config = {
@@ -374,7 +374,7 @@ async def test_executor_pauses_when_agent_fails_to_complete_workflow(
             repo_name="test-project",
             source_branch="main",
             routine_source=RoutineSource.LOCAL,
-        )
+        ).model_copy(update={"execution_mode": "legacy"})
         run.routine_embedded = routine.config.model_dump(mode="json")
         run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         run.agent_runner_config = {"command": "echo", "args": ["hello"]}
@@ -416,7 +416,7 @@ async def test_executor_persists_builder_prompt_before_execution(
             repo_name="test-project",
             source_branch="main",
             routine_source=RoutineSource.LOCAL,
-        )
+        ).model_copy(update={"execution_mode": "legacy"})
         run.routine_embedded = routine.config.model_dump(mode="json")
         run.worktree_path = str(tmp_path)
         run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
@@ -479,7 +479,7 @@ async def test_executor_persists_resolved_verifier_prompt_before_execution(
         source_branch="main",
         config={"feature_name": "auth"},
         routine_source=RoutineSource.LOCAL,
-    )
+    ).model_copy(update={"execution_mode": "legacy"})
     run.routine_embedded = routine.config.model_dump(mode="json", by_alias=True)
     run.worktree_path = str(tmp_path)
     run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
@@ -538,7 +538,7 @@ async def test_agent_metadata_persisted_immediately(
             repo_name="test-project",
             source_branch="main",
             routine_source=RoutineSource.LOCAL,
-        )
+        ).model_copy(update={"execution_mode": "legacy"})
         run.routine_embedded = routine.config.model_dump(mode="json")
         run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         # Use a command that exits immediately — the PID is persisted via
@@ -588,7 +588,7 @@ async def test_agent_death_detection_on_startup(
             repo_name="test-project",
             source_branch="main",
             routine_source=RoutineSource.LOCAL,
-        )
+        ).model_copy(update={"execution_mode": "legacy"})
         run.routine_embedded = routine.config.model_dump(mode="json")
         run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         run.agent_runner_config = {"command": "false"}

@@ -40,6 +40,7 @@ def db_path(tmp_path: Path) -> Path:
 def _make_run() -> Run:
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     return Run(
+        execution_mode="legacy",
         id="run-1",
         repo_name="proj-1",
         source_branch="main",

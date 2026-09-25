@@ -21,6 +21,20 @@ interface RunCardProps {
   loading?: { start?: boolean; pause?: boolean; resume?: boolean; cancel?: boolean; delete?: boolean };
 }
 
+function canAct(run: RunResponse, action: 'start' | 'pause' | 'resume' | 'cancel'): boolean {
+  if (run.available_actions) return run.available_actions.includes(action);
+  return action === 'start' ? run.status === 'draft'
+    : action === 'pause' ? run.status === 'active'
+    : action === 'resume' ? run.status === 'paused'
+    : run.status === 'active' || run.status === 'paused';
+}
+
+function resumeLabel(run: RunResponse): string {
+  if (run.status === 'finalizing' || run.status === 'finalization_failed') return 'Retry finalization';
+  if (run.status === 'failed') return 'Reopen run';
+  return 'Resume';
+}
+
 /* ---------- Status icon (left side of collapsed row) ---------- */
 
 function StatusIcon({ status }: { status: string }) {
@@ -39,7 +53,7 @@ function StatusIcon({ status }: { status: string }) {
     );
   }
 
-  if (status === 'active') {
+  if (status === 'active' || status === 'finalizing') {
     return (
       <span
         className="inline-block h-2.5 w-2.5 rounded-full bg-status-active animate-pulse-dot shrink-0"
@@ -71,10 +85,10 @@ function StatusIcon({ status }: { status: string }) {
     );
   }
 
-  if (status === 'failed' || status === 'cancelled') {
+  if (status === 'failed' || status === 'cancelled' || status === 'finalization_failed' || status === 'blocked') {
     return (
       <svg
-        className={`h-4 w-4 shrink-0 ${status === 'failed' ? 'text-status-failed' : 'text-text-muted'}`}
+        className={`h-4 w-4 shrink-0 ${status === 'cancelled' ? 'text-text-muted' : 'text-status-failed'}`}
         fill="none"
         viewBox="0 0 24 24"
         stroke="currentColor"
@@ -117,7 +131,7 @@ function QuickActions({
 
   return (
     <div className="flex items-center gap-1.5">
-      {run.status === 'active' && (
+      {canAct(run, 'pause') && (
         <button
           onClick={e => { e.stopPropagation(); onPause(run.id); }}
           disabled={loading?.pause}
@@ -136,17 +150,17 @@ function QuickActions({
           Approve
         </button>
       )}
-      {run.status === 'paused' && (
+      {canAct(run, 'resume') && (
         <button
           onClick={e => { e.stopPropagation(); onResume(run.id); }}
           disabled={loading?.resume}
           className={btnBase + ' border-accent-purple/40 text-accent-purple hover:bg-accent-purple/15'}
-          aria-label="Resume run"
+          aria-label={resumeLabel(run)}
         >
-          {loading?.resume ? 'Resuming...' : 'Resume'}
+          {loading?.resume ? 'Resuming...' : resumeLabel(run)}
         </button>
       )}
-      {(run.status === 'failed' || run.status === 'cancelled') && (
+      {(run.status === 'failed' || run.status === 'cancelled') && !canAct(run, 'resume') && (
         <button
           onClick={e => { e.stopPropagation(); onDelete(run.id); }}
           disabled={loading?.delete}
@@ -184,7 +198,7 @@ function FooterActions({
 
   return (
     <div className="flex items-center gap-1.5">
-      {run.status === 'draft' && (
+      {canAct(run, 'start') && (
         <>
           <button
             onClick={() => onStart(run.id)}
@@ -204,7 +218,7 @@ function FooterActions({
           </button>
         </>
       )}
-      {run.status === 'active' && (
+      {canAct(run, 'pause') && (
         <>
           <button
             onClick={() => onPause(run.id)}
@@ -224,16 +238,20 @@ function FooterActions({
           </button>
         </>
       )}
-      {run.status === 'paused' && (
+      {canAct(run, 'resume') && (
         <>
           <button
             onClick={() => onResume(run.id)}
             disabled={loading?.resume}
             className={btnBase + ' border-accent-purple/40 text-accent-purple hover:bg-accent-purple/15'}
-            aria-label="Resume run"
+            aria-label={resumeLabel(run)}
           >
-            {loading?.resume ? 'Resuming...' : 'Resume'}
+            {loading?.resume ? 'Resuming...' : resumeLabel(run)}
           </button>
+        </>
+      )}
+      {canAct(run, 'cancel') && !canAct(run, 'pause') && (
+        <>
           <button
             onClick={() => onCancel(run.id)}
             disabled={loading?.cancel}
@@ -244,7 +262,7 @@ function FooterActions({
           </button>
         </>
       )}
-      {(run.status === 'completed' || run.status === 'failed' || run.status === 'cancelled') && (
+      {(run.status === 'completed' || run.status === 'failed' || run.status === 'cancelled') && !canAct(run, 'resume') && (
         <button
           onClick={() => onDelete(run.id)}
           disabled={loading?.delete}
@@ -386,11 +404,15 @@ function CollapsedRow(props: RunCardProps) {
     !!currentStep &&
     currentStep.has_approval_gate &&
     currentStep.approval_status === 'pending';
-  const totalPendingActions = pendingActionsCount + (hasCurrentStepApprovalPending ? 1 : 0);
-  const clarificationTaskId = currentStep?.tasks.find(
-    (task) => task.pending_action_type === 'clarification',
-  )?.id;
-  const approvalTaskId = hasCurrentStepApprovalPending ? currentStep?.tasks[0]?.id : undefined;
+  const totalPendingActions = run.execution_mode === 'graph'
+    ? (run.pending_action_count ?? 0)
+    : pendingActionsCount + (hasCurrentStepApprovalPending ? 1 : 0);
+  const clarificationTaskId = run.execution_mode === 'graph'
+    ? (run.pending_action_type === 'clarification' ? run.pending_action_task_id ?? undefined : undefined)
+    : currentStep?.tasks.find((task) => task.pending_action_type === 'clarification')?.id;
+  const approvalTaskId = run.execution_mode === 'graph'
+    ? (run.pending_action_type === 'approval' ? run.pending_action_task_id ?? undefined : undefined)
+    : hasCurrentStepApprovalPending ? currentStep?.tasks[0]?.id : undefined;
 
   return (
     <div
@@ -502,14 +524,16 @@ function ExpandedView(props: RunCardProps) {
     effectiveExpandedStepIdx++;
   }
   const currentStep = run.steps[effectiveExpandedStepIdx] ?? null;
-  const clarificationTaskId = currentStep?.tasks.find(
-    (task) => task.pending_action_type === 'clarification',
-  )?.id;
+  const clarificationTaskId = run.execution_mode === 'graph'
+    ? (run.pending_action_type === 'clarification' ? run.pending_action_task_id ?? undefined : undefined)
+    : currentStep?.tasks.find((task) => task.pending_action_type === 'clarification')?.id;
   const hasCurrentStepApprovalPending =
     !!currentStep &&
     currentStep.has_approval_gate &&
     currentStep.approval_status === 'pending';
-  const approvalTaskId = hasCurrentStepApprovalPending ? currentStep?.tasks[0]?.id : undefined;
+  const approvalTaskId = run.execution_mode === 'graph'
+    ? (run.pending_action_type === 'approval' ? run.pending_action_task_id ?? undefined : undefined)
+    : hasCurrentStepApprovalPending ? currentStep?.tasks[0]?.id : undefined;
 
   return (
     <div>

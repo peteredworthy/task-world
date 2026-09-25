@@ -122,6 +122,7 @@ def _make_run() -> Run:
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     return Run(
         id="run-1",
+        execution_mode="legacy",
         repo_name="proj-1",
         source_branch="main",
         status=RunStatus.DRAFT,
@@ -214,6 +215,7 @@ async def test_server_call_tool(server: OrchestratorMCPServer, service: Workflow
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     run = Run(
         id="run-1",
+        execution_mode="legacy",
         repo_name="proj-1",
         source_branch="main",
         status=RunStatus.DRAFT,
@@ -461,6 +463,77 @@ async def test_get_requirements(handler: ToolHandler, service: WorkflowService) 
     assert reqs[0]["priority"] == "critical"
     assert reqs[0]["status"] == "open"
     assert reqs[1]["req_id"] == "R2"
+
+
+async def test_legacy_mcp_task_tool_rejects_graph_run(
+    handler: ToolHandler, service: WorkflowService
+) -> None:
+    from orchestrator.workflow import InvalidTransitionError
+
+    run = _make_run()
+    run.execution_mode = "graph"
+    run.status = RunStatus.ACTIVE  # historical compatibility row must not admit legacy tools
+    await service.create_run(run)
+
+    with pytest.raises(InvalidTransitionError):
+        await handler.handle(
+            "orchestrator_update_checklist",
+            {"run_id": "run-1", "task_id": "task-1", "req_id": "R1", "status": "done"},
+        )
+
+    task = await service.get_task("run-1", "task-1")
+    assert task.checklist[0].status == ChecklistStatus.OPEN
+
+
+async def test_mcp_wait_uses_graph_lifecycle_with_stale_workflow_row(app: FastAPI) -> None:
+    from orchestrator.config.models import RoutineConfig
+    from orchestrator.graph_runtime import GraphController, seed_run
+    from orchestrator.state import create_run_from_routine
+    from tests.integration.test_graph_run_driver import FixedClock, SequentialIds
+
+    routine = {
+        "id": "mcp-graph-wait",
+        "name": "MCP Graph Wait",
+        "steps": [
+            {
+                "id": "step-1",
+                "title": "Step 1",
+                "tasks": [{"id": "task-1", "title": "Do work", "task_context": "Do work"}],
+            }
+        ],
+    }
+    async with app.state.session_factory() as session:
+        service = WorkflowService(session)
+        run = create_run_from_routine(
+            RoutineConfig.model_validate(routine),
+            repo_name="mcp-graph-wait",
+            source_branch="main",
+        )
+        run.id = "mcp-graph-wait"
+        run.execution_mode = "graph"
+        await service.create_run(run)
+    clock, ids = FixedClock(), SequentialIds()
+    await seed_run(
+        app.state.session_factory,
+        RoutineConfig.model_validate(routine),
+        run_id="mcp-graph-wait",
+        clock=clock,
+        id_gen=ids,
+    )
+    controller = GraphController(app.state.session_factory, clock, ids, auto_dispatch=False)
+    for command in ("accept_run", "start"):
+        await controller.handle_command(
+            "mcp-graph-wait", await controller.current_position("mcp-graph-wait"), command
+        )
+
+    async with app.state.session_factory() as session:
+        result = await ToolHandler(WorkflowService(session)).handle(
+            "orchestrator_wait_for_run", {"run_id": "mcp-graph-wait", "timeout_seconds": 0}
+        )
+
+    assert result["status"] == "active"
+    assert result["terminal"] is False
+    assert result["meaningful_state"] is False
 
 
 async def test_update_checklist(handler: ToolHandler, service: WorkflowService) -> None:

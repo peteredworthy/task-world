@@ -48,6 +48,7 @@ def _make_run_with_pending_approval() -> Run:
     """Create a run with a task in PENDING_USER_ACTION state with approval action."""
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     return Run(
+        execution_mode="legacy",
         id="run-1",
         repo_name="proj-1",
         source_branch="main",

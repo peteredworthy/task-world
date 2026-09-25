@@ -11,7 +11,16 @@ from orchestrator.api.schemas.base import ApiModel
 
 CostRollupDimension = Literal["day", "node_kind", "model", "profile", "run"]
 RunStatusFilter = Literal[
-    "draft", "active", "paused", "stopping", "completed", "failed", "cancelled"
+    "draft",
+    "active",
+    "paused",
+    "stopping",
+    "finalizing",
+    "finalization_failed",
+    "blocked",
+    "completed",
+    "failed",
+    "cancelled",
 ]
 SelectableRunnerTypeFilter = Literal[
     "openhands_local", "openhands_docker", "cli_subprocess", "codex_server"
@@ -19,7 +28,7 @@ SelectableRunnerTypeFilter = Literal[
 
 
 class CostRollupFilters(ApiModel):
-    """SQL-level predicates for immutable graph usage facts."""
+    """Predicates for immutable graph usage facts and canonical run status."""
 
     statuses: tuple[RunStatusFilter, ...] = ()
     runner_types: tuple[SelectableRunnerTypeFilter, ...] = ()

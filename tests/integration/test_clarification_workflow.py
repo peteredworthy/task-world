@@ -59,6 +59,7 @@ def event_store(session: AsyncSession) -> SqliteEventStore:
 def _make_simple_run() -> Run:
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     return Run(
+        execution_mode="legacy",
         id="run-1",
         repo_name="proj-1",
         source_branch="main",

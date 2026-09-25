@@ -76,7 +76,7 @@ from orchestrator.api.schemas.graph import (
     FinalInvariantBlockersResponse,
     GraphRegionsResponse,
 )
-from orchestrator.config import GlobalConfig, RunStatus
+from orchestrator.config import GlobalConfig
 from orchestrator.db import (
     EventV2Model,
     GraphOutboxModel,
@@ -612,23 +612,6 @@ def _contains_partial_graph_contract(value: Any) -> bool:
     return False
 
 
-def _graph_api_run_state(
-    projected_run_state: str | None,
-    run_status: RunStatus | None,
-) -> str | None:
-    if projected_run_state is None or run_status is None:
-        return projected_run_state
-    if run_status in {
-        RunStatus.PAUSED,
-        RunStatus.STOPPING,
-        RunStatus.COMPLETED,
-        RunStatus.FAILED,
-        RunStatus.CANCELLED,
-    }:
-        return run_status.value
-    return projected_run_state
-
-
 def build_final_invariant_blockers_response(
     run_id: str,
     events: list[EventEnvelope],
@@ -870,25 +853,12 @@ async def get_run_artifact(
 async def get_graph_projection(
     run_id: str,
     graph_store: GraphEventStore = Depends(get_graph_store),
-    service: Any = Depends(get_workflow_service),
 ) -> GraphProjectionResponse:
     try:
         snapshot = await graph_store.read_current_projection_snapshot(run_id)
     except GraphReadModelUnavailable as error:
         _raise_read_model_unavailable(error)
-    response = build_graph_projection_response_from_snapshot(run_id, snapshot)
-    try:
-        run = await service.get_run(run_id)
-    except RunNotFoundError:
-        return response
-    return response.model_copy(
-        update={
-            "run_state": _graph_api_run_state(
-                response.run_state,
-                cast(RunStatus | None, run.status),
-            ),
-        }
-    )
+    return build_graph_projection_response_from_snapshot(run_id, snapshot)
 
 
 @router.get("/{run_id}/graph/health", response_model=GraphHealthResponse)

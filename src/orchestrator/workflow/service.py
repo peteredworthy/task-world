@@ -1,7 +1,6 @@
 """Async workflow service wiring WorkflowEngine to persistent storage."""
 
 import asyncio
-import json
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -9,7 +8,8 @@ from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.config.enums import (
@@ -27,7 +27,7 @@ from orchestrator.artifacts import (
 )
 from orchestrator.db import (
     AttemptModel,
-    EventV2Model,
+    ClarificationRequestModel,
     RunModel,
     RunRepository,
     SqliteEventStore,
@@ -131,7 +131,6 @@ from orchestrator.workflow.engine.errors import (
     GateBlockedError,
     InvalidTransitionError,
     RetiredAgentRunnerError,
-    RunFinalizationError,
 )
 from orchestrator.workflow.engine.gates import evaluate_checklist_gate
 from orchestrator.workflow.events.logger import PersistentEventEmitter
@@ -181,9 +180,10 @@ from orchestrator.workflow.delegation import (
     work_from_fan_out_child,
 )
 from orchestrator.workflow.legacy_run_facts import durable_parent_oversight_patch
-from orchestrator.workflow.graph_driver import GRAPH_OPERATOR_REOPEN_PAUSE_REASON
-from orchestrator.graph import run_state as query_run_state
-from orchestrator.graph_runtime import GraphEventStore, graph_aggregate_id
+from orchestrator.graph_runtime import (
+    GraphEventStore,
+    read_graph_lifecycle_view,
+)
 from orchestrator.git import (
     WorktreeCommitError,
     WorktreeResetError,
@@ -210,6 +210,19 @@ class RecoveryResult:
     status: str
     pause_reason: str | None = None
     current_step_index: int | None = None
+
+
+class RunLifecycleReadback(BaseModel):
+    """Mode-routed status returned by long-poll interaction surfaces."""
+
+    model_config = ConfigDict(frozen=True)
+
+    run_id: str
+    status: str
+    pause_reason: str | None = None
+    last_error: str | None = None
+    terminal: bool
+    meaningful_state: bool
 
 
 def find_task_config(
@@ -586,17 +599,23 @@ class WorkflowService:
         Returns the run in its current (pre-transition) state.
         """
         run = await self._repo.get(run_id)
+        if _is_graph_run(run):
+            view = await read_graph_lifecycle_view(self._session, run_id)
+            if view.status == "cancelled":
+                return run
+            if "cancel" not in view.available_actions:
+                raise InvalidTransitionError(view.status, "cancelled")
+            payload = {"reason": reason} if reason else None
+            await self._get_signal_queue().enqueue(run_id, WorkflowSignal.CANCEL, payload)
+            await commit_with_event_outbox(self._session)
+            return run
         # Idempotency: if run is already in a terminal state, return it as-is.
         if run.status in (RunStatus.FAILED, RunStatus.COMPLETED, RunStatus.CANCELLED):
             return run
         # DRAFT runs cannot be cancelled.
         if run.status == RunStatus.DRAFT:
             raise InvalidTransitionError(run.status.value, "cancelled")
-        pending_run = (
-            await self.apply_stop_run(run_id, stop_intent="cancel")
-            if run.status == RunStatus.ACTIVE
-            else run
-        )
+        pending_run = await self.apply_stop_run(run_id) if run.status == RunStatus.ACTIVE else run
         queue = self._get_signal_queue()
         payload: dict[str, Any] | None = {"reason": reason} if reason else None
         await queue.enqueue(run_id, WorkflowSignal.CANCEL, payload)
@@ -614,9 +633,8 @@ class WorkflowService:
     async def apply_fail_run(self, run_id: str, reason: str | None = None) -> Run:
         """Fail a run (ACTIVE/PAUSED -> FAILED) via event append and projection.
 
-        Called by the graph driver when the graph kernel reaches run_state
-        "failed". Distinct from apply_cancel_run: FAILED means the run's own
-        work failed; CANCELLED means an operator or parent stopped it.
+        This legacy transition represents failed workflow work. Graph failure
+        is owned by the graph lifecycle stream.
         """
         return await self._apply_terminal_stop(run_id, RunStatus.FAILED, reason)
 
@@ -624,6 +642,8 @@ class WorkflowService:
         self, run_id: str, new_status: RunStatus, reason: str | None
     ) -> Run:
         run = await self._repo.get(run_id)
+        if _is_graph_run(run):
+            raise InvalidTransitionError("graph lifecycle", new_status.value)
 
         # Idempotency: if run is already in a terminal state, return it as-is.
         if run.status in (RunStatus.FAILED, RunStatus.COMPLETED, RunStatus.CANCELLED):
@@ -685,6 +705,14 @@ class WorkflowService:
         Returns the run in its current (pre-transition) state.
         """
         run = await self._repo.get(run_id)
+        if _is_graph_run(run):
+            view = await read_graph_lifecycle_view(self._session, run_id)
+            if "start" not in view.available_actions:
+                raise InvalidTransitionError(view.status, "start")
+            ensure_executable_agent_runner(run.agent_runner_type)
+            await self._get_signal_queue().enqueue(run_id, WorkflowSignal.RUN_START)
+            await commit_with_event_outbox(self._session)
+            return run
         if run.status != RunStatus.DRAFT:
             raise InvalidTransitionError(run.status.value, "start_run (requires DRAFT)")
         ensure_executable_agent_runner(run.agent_runner_type)
@@ -703,6 +731,8 @@ class WorkflowService:
         logger = logging.getLogger(__name__)
 
         run = await self._repo.get(run_id)
+        if _is_graph_run(run):
+            raise InvalidTransitionError("graph lifecycle", RunStatus.ACTIVE.value)
         logger.info(
             f"Starting run {run_id}: agent_runner_type={run.agent_runner_type}, "
             f"repo={run.repo_name}, routine={run.routine_id}"
@@ -741,18 +771,15 @@ class WorkflowService:
 
         return result
 
-    async def apply_stop_run(
-        self,
-        run_id: str,
-        *,
-        stop_intent: Literal["pause", "cancel"] | None = None,
-    ) -> Run:
+    async def apply_stop_run(self, run_id: str) -> Run:
         """Transition a run from ACTIVE to STOPPING via the event stream.
 
         Called from pause_run() to make the stop observable before the
         PAUSE signal is processed by the consumer.
         """
         run = await self._repo.get(run_id)
+        if _is_graph_run(run):
+            raise InvalidTransitionError("graph lifecycle", RunStatus.STOPPING.value)
         if run.status != RunStatus.ACTIVE:
             raise InvalidTransitionError(run.status.value, RunStatus.STOPPING.value)
         events = await handle_update_run_status(
@@ -760,36 +787,7 @@ class WorkflowService:
                 run_id=run_id,
                 old_status=run.status,
                 new_status=RunStatus.STOPPING,
-                pause_reason=(
-                    f"graph_{stop_intent}_requested" if stop_intent is not None else None
-                ),
-            ),
-            self._store_v2,
-            self._session,
-        )
-        self._event_emitter.notify_persisted(events[0])
-        await commit_with_event_outbox(self._session)
-        return await self._repo.get(run_id)
-
-    async def record_graph_quiescence_failure(
-        self,
-        run_id: str,
-        *,
-        error_detail: str,
-    ) -> Run:
-        """Keep an incomplete lifecycle stop visible and retryable in STOPPING."""
-        run = await self._repo.get(run_id)
-        if run.status != RunStatus.STOPPING:
-            return run
-        bounded_detail = error_detail[:2_000]
-        events = await handle_update_run_status(
-            UpdateRunStatusCommand(
-                run_id=run_id,
-                old_status=RunStatus.STOPPING,
-                new_status=RunStatus.STOPPING,
-                pause_reason="graph_quiescence_failed",
-                last_error=bounded_detail,
-                timestamp=self._clock.now(),
+                pause_reason=None,
             ),
             self._store_v2,
             self._session,
@@ -801,6 +799,8 @@ class WorkflowService:
     async def apply_complete_run(self, run_id: str) -> Run:
         """Complete a run (ACTIVE -> COMPLETED) via event append and projection."""
         run = await self._repo.get(run_id)
+        if _is_graph_run(run):
+            raise InvalidTransitionError("graph lifecycle", RunStatus.COMPLETED.value)
         if run.status == RunStatus.COMPLETED:
             return run
         if run.status != RunStatus.ACTIVE:
@@ -835,95 +835,6 @@ class WorkflowService:
 
         return result
 
-    async def finalize_graph_run_completion(self, run_id: str) -> Run:
-        """Durably finish a graph run's worktree before its terminal transition.
-
-        A graph kernel reaching ``completed`` is not sufficient to advertise a
-        completed Run: the worktree must first have a durable, event-recorded
-        run-level commit outcome.  Re-entry after a crash is safe: a clean
-        worktree records an explicit ``created_commit=False`` completion event
-        and then performs the still-pending lifecycle transition.
-        """
-        run = await self._repo.get(run_id)
-        if run.status == RunStatus.COMPLETED:
-            return run
-        if run.status != RunStatus.ACTIVE:
-            raise InvalidTransitionError(run.status.value, RunStatus.COMPLETED.value)
-        accepted_tree_sha = await self._latest_accepted_graph_tree(run_id)
-        # The finalization outcome is its own durable receipt.  A process can
-        # crash after that receipt commits but before the ACTIVE -> COMPLETED
-        # transition below.  Do not re-run the Git operation on retry: use the
-        # receipt keyed by this run and commit type, then only complete the run.
-        if not await self._has_completed_worktree_commit(
-            run_id, commit_type="graph_run_finalization"
-        ):
-            if not run.worktree_path:
-                raise RunFinalizationError(run_id, "graph run has no worktree path")
-            try:
-                await self._run_event_sourced_worktree_commit(
-                    run_id=run_id,
-                    task_id="__run_finalization__",
-                    attempt_id=None,
-                    worktree_path=run.worktree_path,
-                    message=f"Finalize graph run {run_id}",
-                    commit_type="graph_run_finalization",
-                    reason="graph_run_completion",
-                    expected_tree_sha=accepted_tree_sha,
-                )
-            except WorktreeCommitError as exc:
-                # Keep the durable failure event as the recovery authority and
-                # surface a domain error the driver can turn into a resumable
-                # paused run.
-                raise RunFinalizationError(run_id, str(exc)) from exc
-        if accepted_tree_sha is not None and run.worktree_path is not None:
-            committed_tree_sha = await asyncio.to_thread(get_head_tree, Path(run.worktree_path))
-            if committed_tree_sha != accepted_tree_sha:
-                raise RunFinalizationError(
-                    run_id, "finalized branch tree differs from the accepted graph content"
-                )
-        return await self.apply_complete_run(run_id)
-
-    async def _latest_accepted_graph_tree(self, run_id: str) -> str | None:
-        """Read the final accepted execution tree from the durable graph stream."""
-        result = await self._session.execute(
-            select(EventV2Model.payload)
-            .where(
-                EventV2Model.aggregate_id == graph_aggregate_id(run_id),
-                EventV2Model.event_type == "runner_execution_finalized",
-            )
-            .order_by(EventV2Model.version.desc())
-            .limit(1)
-        )
-        payload = result.scalar_one_or_none()
-        if payload is None:
-            return None
-        envelope = cast(dict[str, object], json.loads(payload))
-        event_payload = envelope.get("payload")
-        if not isinstance(event_payload, dict):
-            return None
-        tree_sha = cast(dict[str, object], event_payload).get("final_tree_sha")
-        return tree_sha if isinstance(tree_sha, str) else None
-
-    async def _has_completed_worktree_commit(self, run_id: str, *, commit_type: str) -> bool:
-        """Return whether a durable successful worktree-commit receipt exists.
-
-        The append-only workflow event stream is authoritative across service
-        instances, so this closes the crash window between an acknowledged Git
-        finalization and the following lifecycle transition.
-        """
-        statement = (
-            select(EventV2Model.position)
-            .where(
-                EventV2Model.aggregate_id == run_id,
-                EventV2Model.event_type == "run_worktree_commit_completed",
-                func.json_extract(EventV2Model.payload, "$.commit_type") == commit_type,
-            )
-            .order_by(EventV2Model.position)
-            .limit(1)
-        )
-        result = await self._session.execute(statement)
-        return result.scalar_one_or_none() is not None
-
     async def _pause_or_cancel_run_for_parent_control(
         self,
         parent: Run,
@@ -949,10 +860,20 @@ class WorkflowService:
         Raises InvalidTransitionError if the run is not ACTIVE.
         """
         run = await self._repo.get(run_id)
+        if _is_graph_run(run):
+            view = await read_graph_lifecycle_view(self._session, run_id)
+            if "pause" not in view.available_actions:
+                raise InvalidTransitionError(view.status, "paused")
+            payload: dict[str, Any] = {"reason": reason}
+            if error_detail:
+                payload["error_detail"] = error_detail
+            await self._get_signal_queue().enqueue(run_id, WorkflowSignal.PAUSE, payload)
+            await commit_with_event_outbox(self._session)
+            return run
         if run.status != RunStatus.ACTIVE:
             raise InvalidTransitionError(run.status.value, "paused")
         # Immediately visible: ACTIVE → STOPPING
-        stopping_run = await self.apply_stop_run(run_id, stop_intent="pause")
+        stopping_run = await self.apply_stop_run(run_id)
         queue = self._get_signal_queue()
         payload: dict[str, Any] = {"reason": reason}
         if error_detail:
@@ -1086,12 +1007,11 @@ class WorkflowService:
         Called by the signal consumer and internal executor code.
         """
         run = await self._repo.get(run_id)
+        if _is_graph_run(run):
+            raise InvalidTransitionError("graph lifecycle", RunStatus.PAUSED.value)
         if run.status == RunStatus.PAUSED:
-            # A resume can discover that the graph runtime checkpoint is
-            # unavailable before the PAUSED -> ACTIVE transition.  Preserve a
-            # durable, operator-visible reason for that otherwise invisible
-            # failed resume instead of treating the already-paused row as a
-            # complete no-op.
+            # Preserve a durable reason for a failed legacy resume even when
+            # the workflow row was already paused.
             if run.pause_reason != reason or run.last_error != error_detail:
                 events = await handle_update_run_status(
                     UpdateRunStatusCommand(
@@ -1168,6 +1088,7 @@ class WorkflowService:
         agent_runner_type: AgentRunnerType | None = None,
         agent_runner_config: dict[str, object] | None = None,
         resume_strategy: str | None = None,
+        operator_request_id: str | None = None,
     ) -> Run:
         """Resume a run (PAUSED -> ACTIVE) via signal queue.
 
@@ -1175,17 +1096,32 @@ class WorkflowService:
         Returns the run in its current (pre-transition) state.
         Raises InvalidTransitionError if the run is not in a resumable state.
 
-        Graph-mode runs may also be resumed from FAILED (operator reopen).
-        The row-level transition alone does not reopen the graph: the graph
-        kernel's run_state must first be moved failed -> resuming -> active
-        via two `resume` commands with actor_role "human"/"operator" (see
-        RUN_LIFECYCLE_TRANSITIONS in graph/commands.py); otherwise the
-        re-armed driver just re-fails the run from the graph state.
+        A failed graph may be reopened only by an identified operator request.
+        The consumer applies that request to the graph kernel.
         """
         run = await self._repo.get(run_id)
-        if run.status != RunStatus.PAUSED and not (
-            run.status == RunStatus.FAILED and _is_graph_run(run)
-        ):
+        if _is_graph_run(run):
+            view = await read_graph_lifecycle_view(self._session, run_id)
+            if "resume" not in view.available_actions:
+                raise InvalidTransitionError(view.status, "resume")
+            if view.run_state == "failed" and not operator_request_id:
+                raise InvalidTransitionError(
+                    view.status, "operator resume requires request identity"
+                )
+            ensure_executable_agent_runner(run.agent_runner_type, agent_runner_type)
+            payload: dict[str, Any] = {}
+            if agent_runner_type is not None:
+                payload["agent_runner_type"] = agent_runner_type.value
+            if agent_runner_config is not None:
+                payload["agent_runner_config"] = agent_runner_config
+            if resume_strategy is not None:
+                payload["resume_strategy"] = resume_strategy
+            if operator_request_id is not None:
+                payload["operator_request_id"] = operator_request_id
+            await self._get_signal_queue().enqueue(run_id, WorkflowSignal.RESUME, payload or None)
+            await commit_with_event_outbox(self._session)
+            return run
+        if run.status != RunStatus.PAUSED:
             raise InvalidTransitionError(run.status.value, "active")
         ensure_executable_agent_runner(run.agent_runner_type, agent_runner_type)
         queue = self._get_signal_queue()
@@ -1221,6 +1157,8 @@ class WorkflowService:
             The updated run
         """
         run = await self._repo.get(run_id)
+        if _is_graph_run(run):
+            raise InvalidTransitionError("graph lifecycle", RunStatus.ACTIVE.value)
         ensure_executable_agent_runner(run.agent_runner_type, agent_runner_type)
 
         # Apply revert strategy if requested
@@ -1306,9 +1244,7 @@ class WorkflowService:
             await commit_with_event_outbox(self._session)
             return await self._repo.get(run_id)
 
-        if run.status != RunStatus.PAUSED and not (
-            run.status == RunStatus.FAILED and _is_graph_run(run)
-        ):
+        if run.status != RunStatus.PAUSED:
             raise InvalidTransitionError(run.status.value, RunStatus.ACTIVE.value)
 
         # For continue strategy: clear paused_at/outcome on paused attempts so they
@@ -1366,68 +1302,10 @@ class WorkflowService:
                 await self._store_v2.append([event])
                 self._event_emitter.notify_persisted(event)
 
-        # Operator reopen of a graph run: stamp a persisted, consume-once marker
-        # in pause_reason so the re-armed GraphRunDriver knows this ACTIVE row
-        # carries genuine operator intent to reopen a failed kernel, and issues
-        # the kernel resume — as opposed to a crash-window stranded-ACTIVE run
-        # (failed kernel, no operator), which must self-heal to FAILED instead.
-        # See GRAPH_OPERATOR_REOPEN_PAUSE_REASON.
-        #
-        # Invariant: every operator resume of a graph run whose durable kernel
-        # run_state is still "failed"/"resuming" carries the reopen marker. The
-        # marker cannot be gated on the pre-transition row status alone: a FAILED
-        # graph run resumes FAILED -> ACTIVE, but recover_run() first parks such a
-        # run PAUSED (pause_reason "recovered") WITHOUT touching the kernel, so the
-        # operator resume then takes the ordinary PAUSED -> ACTIVE branch while the
-        # kernel is still "failed". Gating on pre-status FAILED would drop the
-        # reopen intent there and the driver would self-heal the ACTIVE/failed-
-        # kernel row straight back to FAILED — "operator resume appears to succeed
-        # yet does nothing". So key off the kernel run_state instead of the row
-        # status: this stamps for both FAILED->ACTIVE and recover-then-resume, and
-        # crucially does NOT stamp for a normal resume of a healthy (non-failed)
-        # graph run — leaving pause_reason cleared as before, so no observer sees a
-        # spurious reopen marker on an ordinary pause/resume cycle.
-        reopen_marker: str | None = None
-        if _is_graph_run(run):
-            projection, _, _ = await GraphEventStore(self._session).load_projection_with_tail(
-                run_id
-            )
-            if query_run_state(projection) in {"failed", "resuming"}:
-                reopen_marker = GRAPH_OPERATOR_REOPEN_PAUSE_REASON
         events = await handle_update_run_status(
             UpdateRunStatusCommand(
                 run_id=run_id,
                 old_status=run.status,
-                new_status=RunStatus.ACTIVE,
-                pause_reason=reopen_marker,
-                last_error=None,
-                timestamp=self._clock.now(),
-            ),
-            self._store_v2,
-            self._session,
-        )
-        self._event_emitter.notify_persisted(events[0])
-        await commit_with_event_outbox(self._session)
-        return await self._repo.get(run_id)
-
-    async def clear_graph_reopen_marker(self, run_id: str) -> None:
-        """Clear the operator-reopen marker once the driver has acted on it.
-
-        ``apply_resume_run`` stamps ``pause_reason`` with
-        ``GRAPH_OPERATOR_REOPEN_PAUSE_REASON`` when an operator reopens a FAILED
-        graph run, so the re-armed ``GraphRunDriver`` can tell a genuine reopen
-        from a crash-stranded ACTIVE run. The driver clears it immediately after
-        issuing the kernel resume so a *later* autonomous failure + re-arm is not
-        replayed as another spurious reopen (consume-once). No-op unless the
-        marker is actually present on an ACTIVE row.
-        """
-        run = await self._repo.get(run_id)
-        if run.status != RunStatus.ACTIVE or run.pause_reason != GRAPH_OPERATOR_REOPEN_PAUSE_REASON:
-            return
-        events = await handle_update_run_status(
-            UpdateRunStatusCommand(
-                run_id=run_id,
-                old_status=RunStatus.ACTIVE,
                 new_status=RunStatus.ACTIVE,
                 pause_reason=None,
                 last_error=None,
@@ -1438,6 +1316,7 @@ class WorkflowService:
         )
         self._event_emitter.notify_persisted(events[0])
         await commit_with_event_outbox(self._session)
+        return await self._repo.get(run_id)
 
     async def _run_event_sourced_worktree_reset(
         self,
@@ -1696,6 +1575,8 @@ class WorkflowService:
         - Run is transitioned to PAUSED with pause_reason="recovered"
         """
         run = await self._repo.get(run_id)
+        if _is_graph_run(run):
+            raise InvalidTransitionError("graph lifecycle", "legacy task recovery")
         if run.status not in (RunStatus.FAILED, RunStatus.PAUSED):
             raise InvalidTransitionError(run.status.value, RunStatus.PAUSED.value)
 
@@ -3824,8 +3705,42 @@ class WorkflowService:
         _ = run
         return False
 
+    async def wait_for_run_lifecycle(
+        self, run_id: str, timeout_seconds: float
+    ) -> RunLifecycleReadback:
+        """Wait on the lifecycle owner selected by the run's execution mode."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout_seconds
+        while True:
+            run = await self._repo.get(run_id)
+            if _is_graph_run(run):
+                view = await read_graph_lifecycle_view(self._session, run_id)
+                status = view.status
+                pause_reason = view.pause_reason
+                last_error = view.last_error
+            else:
+                status = run.status.value
+                pause_reason = run.pause_reason
+                last_error = run.last_error
+            terminal = status in {"completed", "failed", "cancelled"}
+            meaningful = terminal or status in {"paused", "blocked", "finalization_failed"}
+            result = RunLifecycleReadback(
+                run_id=run_id,
+                status=status,
+                pause_reason=pause_reason,
+                last_error=last_error,
+                terminal=terminal,
+                meaningful_state=meaningful,
+            )
+            if meaningful or loop.time() >= deadline:
+                return result
+            await asyncio.sleep(0.25)
+
     async def wait_for_run_terminal(self, run_id: str, timeout_seconds: float) -> Run:
-        """Wait for a run to reach terminal or paused state, then return current state."""
+        """Retain the historical long poll for legacy workflow callers."""
+        initial = await self._repo.get(run_id)
+        if _is_graph_run(initial):
+            raise InvalidTransitionError("graph lifecycle", "legacy wait")
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout_seconds
         while True:
@@ -4669,6 +4584,17 @@ class WorkflowService:
         """Queue resume after an accepted answer, including before PAUSE is consumed."""
 
         run = await self._repo.get(run_id)
+        if _is_graph_run(run):
+            view = await read_graph_lifecycle_view(self._session, run_id)
+            if view.run_state not in {"active", "paused", "resuming", "pausing"}:
+                return False
+            await self._get_signal_queue().enqueue(
+                run_id,
+                WorkflowSignal.RESUME,
+                {"source": "clarification_response"},
+            )
+            await commit_with_event_outbox(self._session)
+            return True
         if run.status == RunStatus.PAUSED and run.pause_reason not in {
             "awaiting_user_input",
             "awaiting_clarification",
@@ -4897,6 +4823,34 @@ class WorkflowService:
     ) -> list[dict[str, Any]]:
         """Get all pending user actions for a run."""
         run = await self._repo.get(run_id)
+
+        if _is_graph_run(run):
+            # Graph clarifications are mapped to durable runtime task IDs.
+            # Their pending requests, rather than legacy current_step_index
+            # or workflow-row lifecycle, decide what the operator can answer.
+            rows = await self._session.execute(
+                select(ClarificationRequestModel.task_id, TaskModel.step_id)
+                .join(TaskModel, TaskModel.id == ClarificationRequestModel.task_id)
+                .where(
+                    ClarificationRequestModel.run_id == run_id,
+                    ClarificationRequestModel.responded_at.is_(None),
+                )
+                .order_by(ClarificationRequestModel.created_at)
+            )
+            graph_actions: list[dict[str, Any]] = []
+            for task_id, step_id in rows:
+                clarification = await self._repo.get_pending_clarification(run_id, task_id)
+                if clarification is not None:
+                    graph_actions.append(
+                        {
+                            "task_id": task_id,
+                            "step_id": step_id,
+                            "action_type": "clarification",
+                            "is_gate_approval": False,
+                            "clarification_request": clarification.model_dump(mode="json"),
+                        }
+                    )
+            return graph_actions
 
         actions: list[dict[str, Any]] = []
         current_step_index = run.current_step_index

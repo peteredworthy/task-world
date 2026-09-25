@@ -80,7 +80,7 @@ def _create_test_run(
         repo_name="test-project",
         source_branch="main",
         id_generator=lambda: run_id,
-    )
+    ).model_copy(update={"execution_mode": "legacy"})
     run.agent_runner_type = agent_runner_type
     run.agent_runner_config = agent_runner_config or {}
     return run

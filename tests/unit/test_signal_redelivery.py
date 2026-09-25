@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
 
 import pytest
@@ -11,8 +12,7 @@ import pytest_asyncio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from orchestrator.db import Base
-from orchestrator.db import EventV2Model
+from orchestrator.db import Base, EventV2Model, RunModel
 from orchestrator.workflow import (
     SignalConsumer,
     WorkflowSignal,
@@ -125,6 +125,18 @@ async def _insert_signal_event(
     from orchestrator.workflow import SignalEnqueued
 
     async with session_factory() as session:
+        if await session.get(RunModel, run_id) is None:
+            now = datetime.now(timezone.utc)
+            session.add(
+                RunModel(
+                    id=run_id,
+                    repo_name="test-repo",
+                    status="active",
+                    execution_mode="legacy",
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
         store = SqliteEventStore(session)
         event = SignalEnqueued(
             run_id=run_id,

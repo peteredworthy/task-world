@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.artifacts import ArtifactRootResolver, ArtifactStoreResolver
 
-from orchestrator.config.enums import AgentRunnerType, RunStatus
+from orchestrator.config.enums import AgentRunnerType
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -23,7 +23,7 @@ from orchestrator.git import dirty_paths, find_leaked_paths, resolve_main_worktr
 from orchestrator.graph import (
     run_state as query_run_state,
     Actor,
-    ActorKind,
+    GraphProjection,
     GraphProjectionSnapshot,
     GraphRunOutcome,
     GraphCommandContext,
@@ -51,6 +51,7 @@ from orchestrator.graph_runtime import (
     reconcile_graph,
     reconcile_runtime,
     require_reliable_plan_qualification_for_run,
+    read_graph_lifecycle_view,
     seed_run,
     verified_reliable_plan_seed_config,
 )
@@ -59,6 +60,7 @@ from orchestrator.runners import (
     is_graph_capable_configuration,
 )
 from orchestrator.workflow.engine.errors import RunFinalizationError
+from orchestrator.workflow.graph_finalization import GraphRunFinalizer
 
 if TYPE_CHECKING:
     from orchestrator.workflow.service import WorkflowService
@@ -94,22 +96,6 @@ def get_supported_graph_runner_types() -> frozenset[AgentRunnerType]:
     return get_graph_capable_agent_runner_types()
 
 
-# Persisted, consume-once discriminator written to a run row's pause_reason by
-# WorkflowService.apply_resume_run when — and only when — an operator resumes a
-# FAILED graph run (row FAILED -> ACTIVE while the kernel run_state stays
-# "failed"). The driver's ACTIVE branch reopens the kernel ONLY when it sees this
-# marker, then clears it immediately. Without the marker, a row that is ACTIVE
-# with a failed kernel is a *crash-window stranded* run (the kernel autonomously
-# failed — e.g. a recovery-planner no-successor sweep — and the process died
-# before run() could persist the row FAILED). Those must self-heal by falling
-# through to the drive loop (which re-classifies failed and _apply_fail persists
-# FAILED), NOT be silently un-failed under a falsely-asserted operator role.
-# It is persisted so it survives a crash between the operator resume and the
-# driver start, and consumed (cleared) so a *later* autonomous failure + re-arm
-# is not replayed as another spurious reopen.
-GRAPH_OPERATOR_REOPEN_PAUSE_REASON = "graph_operator_reopen"
-
-
 class SystemClock:
     """Wall-clock time source for production graph runs (real lease expiry)."""
 
@@ -136,12 +122,7 @@ async def apply_graph_cancel_until_terminal(
     reason: str | None = None,
     journal_max_bytes: int = 64 * 1024 * 1024,
 ) -> None:
-    """Durably cancel graph runtime state before external callbacks can win.
-
-    Run-row lifecycle still flows through the signal queue. This helper only
-    records graph-kernel cancellation facts, including lease revocation and
-    terminal graph state, so active runner callbacks are rejected consistently.
-    """
+    """Durably cancel graph runtime state before external callbacks can win."""
     controller = GraphController(
         session_factory,
         SystemClock(),
@@ -155,29 +136,21 @@ async def apply_graph_cancel_until_terminal(
     for attempt in range(4):
         try:
             projection = await controller.read_projection(run_id)
-        except GraphReadModelUnavailable as exc:
-            # Every graph callback and command crosses the same bounded
-            # projection boundary.  When that boundary is unavailable, no
-            # callback can win a race with cancellation because graph writes
-            # are already fenced by the unavailable read model.  Let the
-            # signal consumer finish cancelling the workflow row instead of
-            # retrying the same permanently unreadable cancel forever.  A
-            # later projection repair still sees the cancelled workflow row
-            # and no managed executor remains attached to the run.
-            logger.warning(
-                "Graph cancel for %s could not append kernel cancellation facts; "
-                "bounded read model already fences graph writes: %s",
-                run_id,
-                exc,
-            )
-            return
+        except GraphReadModelUnavailable:
+            # Keep the accepted stop obligation blocked and visible. Its
+            # durable pending intent continues fencing admission until repair.
+            raise
         run_state = query_run_state(projection)
-        if run_state is None or run_state in {"cancelled", "completed", "failed"}:
+        if run_state in {"cancelled", "completed", "failed"}:
             return
+        if run_state not in {"queued", "active", "paused", "cancelling"}:
+            raise RuntimeError(
+                f"graph cancel for {run_id} cannot apply from {run_state or 'unseeded'}"
+            )
 
         position = await controller.current_position(run_id)
         if position == 0:
-            return
+            raise RuntimeError(f"graph cancel for {run_id} has no canonical history")
         try:
             result = await controller.handle_command(
                 run_id,
@@ -207,9 +180,16 @@ async def apply_graph_cancel_until_terminal(
             event.event_type == "command_rejected" and event.payload.get("command_type") == "cancel"
             for event in result.events
         ):
-            return
+            latest = query_run_state(await controller.read_projection(run_id))
+            if latest in {"cancelled", "completed", "failed"}:
+                return
+            raise RuntimeError(
+                f"graph cancel for {run_id} rejected before terminal state: {latest}"
+            )
 
-    logger.warning("Graph cancel for %s stayed stale after retries", run_id)
+    latest = query_run_state(await controller.read_projection(run_id))
+    if latest not in {"cancelled", "completed", "failed"}:
+        raise RuntimeError(f"graph cancel for {run_id} stayed nonterminal after retries: {latest}")
 
 
 async def apply_graph_pause_after_quiescence(
@@ -230,10 +210,12 @@ async def apply_graph_pause_after_quiescence(
     for attempt in range(4):
         projection = await controller.read_projection(run_id)
         state = query_run_state(projection)
-        if state in {None, "draft", "queued", "paused", "completed", "failed", "cancelled"}:
+        if state in {None, "draft", "queued"}:
+            raise RuntimeError(f"graph pause for {run_id} has no active graph to pause: {state}")
+        if state in {"paused", "completed", "failed", "cancelled"}:
             return
         if state not in {"active", "pausing"}:
-            return
+            raise RuntimeError(f"graph pause for {run_id} has unsupported state: {state}")
         position = await controller.current_position(run_id)
         try:
             result = await controller.handle_command(
@@ -282,7 +264,7 @@ async def apply_graph_server_shutdown_pause(
     hold a graph lease.  Recording only the workflow-row pause leaves that
     lease active, and the next startup cannot distinguish a live runner from
     an orphan.  Revoke each active lease through the normal ``agent_died``
-    command first, then persist the recoverable row pause.  The caller must
+    command first, then enqueue a recoverable graph pause.  The caller must
     re-raise its original cancellation after this helper returns.
     """
     logger.warning("Graph shutdown: reconciling cancelled driver for run %s", run_id)
@@ -306,7 +288,7 @@ async def apply_graph_server_shutdown_pause(
             snapshot = project_graph_projection_snapshot(facts or [], projection=projection)
         except GraphReadModelUnavailable as exc:
             logger.warning(
-                "Graph shutdown: cannot inspect leases for %s; pausing row anyway: %s",
+                "Graph shutdown: cannot inspect leases for %s; requesting pause: %s",
                 run_id,
                 exc,
             )
@@ -365,16 +347,10 @@ async def apply_graph_server_shutdown_pause(
 
     async with session_factory() as session:
         service = await create_service(session)
-        run = await service.get_run(run_id)
-        if run.status in (RunStatus.ACTIVE, RunStatus.STOPPING):
-            await service.apply_pause_run(run_id, reason="server_shutdown")
-            logger.info("Graph shutdown: paused run %s with reason=server_shutdown", run_id)
-        else:
-            logger.info(
-                "Graph shutdown: run %s already transitioned to %s; no pause overwrite",
-                run_id,
-                run.status.value,
-            )
+        state = await read_graph_lifecycle_view(session, run_id)
+        if "pause" in state.available_actions:
+            await service.pause_run(run_id, reason="server_shutdown")
+            logger.info("Graph shutdown: stop requested for run %s", run_id)
 
 
 async def _graph_seed_run_config(
@@ -430,6 +406,8 @@ def _read_relative_text(root: Path, relative_path: str) -> str | None:
 
 class GraphLoopController(Protocol):
     async def current_position(self, run_id: str) -> int: ...
+
+    async def read_projection(self, run_id: str) -> GraphProjection: ...
 
     async def handle_command(
         self,
@@ -538,15 +516,26 @@ class GraphRunDriver:
                     "Graph execution requires an active runner; unsupported runner 'retired'."
                 ),
             )
-        resume_graph_after_recovery = run.status in {RunStatus.PAUSED, RunStatus.ACTIVE}
-        if run.status == RunStatus.DRAFT:
-            await self._apply_start(run_id)
-            run = await self._get_run(run_id)
-        elif run.status == RunStatus.PAUSED:
-            # Re-armed after a restart / recoverable pause: return the run to
-            # ACTIVE so the lifecycle bridge can complete it from a valid state.
-            await self._apply_resume(run_id)
-            run = await self._get_run(run_id)
+        initial_graph_state = await self._read_run_state(run_id)
+        resume_graph_after_recovery = initial_graph_state == "resuming"
+        if initial_graph_state == "completed":
+            try:
+                await self._ensure_finalization_receipt(run_id)
+            except RunFinalizationError as exc:
+                return GraphRunOutcome(
+                    run_id=run_id,
+                    run_state="completed",
+                    completed=False,
+                    blocked_reason=str(exc),
+                )
+            return GraphRunOutcome(run_id=run_id, run_state="completed", completed=True)
+        if initial_graph_state in {"failed", "cancelled", "paused", "pausing", "cancelling"}:
+            return GraphRunOutcome(
+                run_id=run_id,
+                run_state=initial_graph_state,
+                completed=False,
+                blocked_reason=f"graph lifecycle is {initial_graph_state}",
+            )
 
         try:
             execution_budget = (
@@ -676,6 +665,15 @@ class GraphRunDriver:
                     selected_runner_type=run.agent_runner_type.value,
                 )
             try:
+                await GraphRunFinalizer(self._session_factory).ensure_initial_baseline(run_id)
+            except RunFinalizationError as exc:
+                return GraphRunOutcome(
+                    run_id=run_id,
+                    run_state=None,
+                    completed=False,
+                    blocked_reason=str(exc),
+                )
+            try:
                 await seed_run(
                     self._session_factory,
                     routine,
@@ -697,30 +695,11 @@ class GraphRunDriver:
                     blocked_reason=message,
                 )
             await self._bootstrap_graph_lifecycle(run_id)
-        elif (
-            run.status == RunStatus.ACTIVE
-            and run.pause_reason == GRAPH_OPERATOR_REOPEN_PAUSE_REASON
-        ):
-            # Operator reopen bridge. WorkflowService.apply_resume_run flips a
-            # FAILED graph run's row to ACTIVE (an operator-only reopen — see
-            # _is_graph_run / RUN_LIFECYCLE_TRANSITIONS), but the durable graph
-            # run_state stays "failed". Without moving the kernel too, the drive
-            # loop below would classify the run failed and immediately re-fail
-            # it, so the operator resume would appear to succeed yet do nothing.
-            # Issue the kernel resume command(s) here so the graph actually
-            # reopens, keeping the row status and kernel run_state in step.
-            #
-            # Gated on the persisted GRAPH_OPERATOR_REOPEN_PAUSE_REASON marker
-            # (set by apply_resume_run) so a row that is ACTIVE with a failed
-            # kernel but NO operator resume — the crash-window stranded-ACTIVE
-            # incident, re-armed by select_graph_runs_to_rearm — is NOT
-            # spuriously un-failed here. Such a run has no marker and falls
-            # through to the drive loop, which re-classifies the failed kernel
-            # and lets _apply_fail persist FAILED (the pre-reopen self-heal).
-            # Clear the marker immediately after acting so a later autonomous
-            # failure + re-arm cannot replay the reopen.
-            await self._reopen_failed_graph_lifecycle(run_id)
-            await self._clear_reopen_marker(run_id)
+        elif initial_graph_state in {None, "draft", "queued"}:
+            # A crash may land after seed or accept_run but before start.
+            # The accepted RUN_START obligation re-arms this same driver;
+            # finish the legal graph transition before scheduling work.
+            await self._bootstrap_graph_lifecycle(run_id)
 
         main_worktree = await asyncio.to_thread(resolve_main_worktree, Path(run.worktree_path))
         if main_worktree is None:
@@ -800,13 +779,15 @@ class GraphRunDriver:
         )
 
         async def _still_active() -> bool:
-            current = await self._get_run(run_id)
-            if current.status != RunStatus.ACTIVE:
+            if await self._read_run_state(run_id) != "active":
                 return False
-            # A clarification PAUSE is owned by the signal consumer. Stop the
-            # graph loop as soon as that durable lifecycle intent exists;
-            # otherwise the still-ACTIVE row could dispatch another attempt
-            # before the consumer applies the pause.
+            from orchestrator.graph_runtime import has_pending_graph_stop
+
+            async with self._session_factory() as session:
+                if await has_pending_graph_stop(session, run_id):
+                    return False
+            # Clarification PAUSE is owned by the signal consumer. Stop the
+            # graph loop as soon as its durable lifecycle intent exists.
             return not await self._has_pending_clarification_lifecycle(run_id)
 
         try:
@@ -837,23 +818,13 @@ class GraphRunDriver:
                 blocked_reason=str(exc),
             )
         except Exception as exc:
-            # Crash-path bridge. A driver-loop exception (e.g. a transient
-            # "database is locked" escaping outbox bookkeeping) would otherwise
-            # propagate to _safe_run_graph_driver, which logs and DISCARDS it —
-            # leaving the run ACTIVE with no driver, no pause_reason, and no
-            # re-arm (the stranded-ACTIVE incident). Pause the run
-            # graph_driver_crashed so the stall is visible and resumable,
-            # mirroring the graph_blocked bridge below; a later resume re-arms
-            # the driver and dispatches bound-and-ready nodes on the first tick.
-            # Re-raise so _safe_run_graph_driver still logs the failure.
+            # Preserve crash intent durably so the consumer can quiesce the
+            # owner and apply the graph pause. Re-raise for supervision logs.
             logger.exception("GraphRunDriver: drive loop for %s crashed; pausing run", run_id)
             await self._apply_pause(run_id, "graph_driver_crashed", str(exc))
             raise
-        # Only bridge graph state onto a run that is still ACTIVE. If the run was
-        # cancelled/paused/failed out from under the driver, leave its status as
-        # the operator/other path set it.
-        current = await self._get_run(run_id)
-        if current.status == RunStatus.ACTIVE:
+        # Graph lifecycle and finalization receipts are the sole outcome owners.
+        if await self._read_run_state(run_id) in {"active", "completed"}:
             if not outcome.completed and outcome.run_state == "active":
                 blocked_projection = await self._read_projection(run_id)
                 denied_dependencies = sorted(
@@ -885,18 +856,15 @@ class GraphRunDriver:
                     )
             if outcome.completed:
                 try:
-                    await self._apply_complete(run_id)
+                    await self._ensure_finalization_receipt(run_id)
                 except RunFinalizationError as exc:
                     reason = str(exc)
-                    await self._apply_pause(run_id, "graph_finalization_failed", reason)
                     outcome = GraphRunOutcome(
                         run_id=run_id,
                         run_state=outcome.run_state,
                         completed=False,
                         blocked_reason=reason,
                     )
-            elif outcome.run_state == "failed":
-                await self._apply_fail(run_id, outcome.blocked_reason)
             elif outcome.blocked_reason and outcome.blocked_reason.startswith(
                 f"{GRAPH_EXECUTION_BUDGET_EXHAUSTED}:"
             ):
@@ -1130,6 +1098,8 @@ class GraphRunDriver:
                     "base_snapshot_id": "routine-snapshot",
                 },
             )
+            if should_continue is not None and not await should_continue():
+                return project_graph_outcome(run_id, await read_projection(run_id))
             logger.info("GraphRunDriver: dispatch pass starting for %s", run_id)
             await dispatcher.dispatch_pending(run_id=run_id)
             logger.info("GraphRunDriver: dispatch pass complete for %s", run_id)
@@ -1195,7 +1165,11 @@ class GraphRunDriver:
                 # that the graph is quiescent or attempting final completion.
                 await dispatcher.dispatch_pending(run_id=run_id)
                 projection = await read_projection(run_id)
-                if project_graph_completion_eligible(projection):
+                canonical_state = query_run_state(await controller.read_projection(run_id))
+                if canonical_state == "active" and (
+                    project_graph_completion_eligible(projection)
+                    or projection.run_state == "completed"
+                ):
                     await self._handle_command_at_head(controller, run_id, "complete")
                     projection = await read_projection(run_id)
                 elif projection.run_state == "active":
@@ -1212,7 +1186,27 @@ class GraphRunDriver:
                     ):
                         previous_position = None
                         continue
-                return project_graph_outcome(run_id, projection)
+                # Reconciliation may accept the last required result and
+                # make the snapshot complete. Commit the canonical lifecycle
+                # command before reporting completion in that same pass.
+                if query_run_state(await controller.read_projection(run_id)) == "active" and (
+                    project_graph_completion_eligible(projection)
+                    or projection.run_state == "completed"
+                ):
+                    await self._handle_command_at_head(controller, run_id, "complete")
+                    projection = await read_projection(run_id)
+                outcome = project_graph_outcome(run_id, projection)
+                if (
+                    outcome.completed
+                    and query_run_state(await controller.read_projection(run_id)) != "completed"
+                ):
+                    return GraphRunOutcome(
+                        run_id=run_id,
+                        run_state="active",
+                        completed=False,
+                        blocked_reason="graph completion command was not accepted",
+                    )
+                return outcome
             # No-progress guard: compare the event-log head AFTER the loop has
             # finished its schedule/dispatch/wait/read/renew/quiescence pass.
             # wait_for_all() blocks while an agent is genuinely running, so
@@ -1265,37 +1259,6 @@ class GraphRunDriver:
         elif run_state == "queued":
             await self._handle_command_at_head(controller, run_id, "start")
 
-    async def _reopen_failed_graph_lifecycle(self, run_id: str) -> bool:
-        """Reopen a graph run that an operator resumed from FAILED.
-
-        The kernel gates the ``failed -> resuming`` edge on an operator/human
-        ``actor_role`` (see _apply_lifecycle_command / REOPEN_ACTOR_ROLES), so
-        only this sanctioned driver path — reached solely after an operator
-        resume flipped the run row to ACTIVE — can un-fail a run; an agent
-        cannot. Reopening takes two lifecycle commands (failed -> resuming ->
-        active); the second is ungated. A crash between them leaves the run
-        "resuming", from which a re-arm issues only the remaining command.
-        Returns True when a reopen command was issued.
-
-        Routed through _handle_command_at_head so a transient "database is
-        locked" is retried instead of stranding the run ACTIVE with a still-
-        failed kernel (mirrors _bootstrap_graph_lifecycle).
-        """
-        run_state = await self._read_run_state(run_id)
-        if run_state not in {"failed", "resuming"}:
-            return False
-        controller = GraphController(
-            self._session_factory,
-            self._clock,
-            self._id_gen,
-            journal_max_bytes=self._journal_max_bytes,
-        )
-        actor = Actor(kind=ActorKind.HUMAN, id="human-operator", role="operator")
-        if run_state == "failed":
-            await self._handle_command_at_head(controller, run_id, "resume", actor=actor)
-        await self._handle_command_at_head(controller, run_id, "resume", actor=actor)
-        return True
-
     async def _resume_graph_lifecycle_after_recovery(self, run_id: str) -> None:
         """Resume a previously paused graph only after recovery reconciliation."""
         run_state = await self._read_run_state(run_id)
@@ -1339,30 +1302,8 @@ class GraphRunDriver:
             service = await self._create_service(session)
             return await service.get_run(run_id)
 
-    async def _apply_start(self, run_id: str) -> None:
-        async with self._session_factory() as session:
-            service = await self._create_service(session)
-            await service.apply_start_run(run_id)
-
-    async def _apply_resume(self, run_id: str) -> None:
-        async with self._session_factory() as session:
-            service = await self._create_service(session)
-            await service.apply_resume_run(run_id, resume_strategy="continue")
-
-    async def _clear_reopen_marker(self, run_id: str) -> None:
-        async with self._session_factory() as session:
-            service = await self._create_service(session)
-            await service.clear_graph_reopen_marker(run_id)
-
-    async def _apply_complete(self, run_id: str) -> None:
-        async with self._session_factory() as session:
-            service = await self._create_service(session)
-            await service.finalize_graph_run_completion(run_id)
-
-    async def _apply_fail(self, run_id: str, reason: str | None = None) -> None:
-        async with self._session_factory() as session:
-            service = await self._create_service(session)
-            await service.apply_fail_run(run_id, reason=reason or "graph failed")
+    async def _ensure_finalization_receipt(self, run_id: str) -> None:
+        await GraphRunFinalizer(self._session_factory).ensure_receipt(run_id)
 
     async def _apply_pause(
         self,
@@ -1372,22 +1313,21 @@ class GraphRunDriver:
     ) -> None:
         async with self._session_factory() as session:
             service = await self._create_service(session)
-            run = await service.get_run(run_id)
-            if run.status in (RunStatus.ACTIVE, RunStatus.STOPPING):
-                await service.apply_pause_run(run_id, reason=reason, error_detail=error_detail)
+            view = await read_graph_lifecycle_view(session, run_id)
+            if "pause" in view.available_actions:
+                await service.pause_run(run_id, reason=reason, error_detail=error_detail)
 
     async def _record_writer_quiescence_failure(self, run_id: str, detail: str) -> None:
-        """Leave failed restart fencing visible as a STOPPING pause intent."""
+        """Leave failed restart fencing visible as a durable stop intent."""
         async with self._session_factory() as session:
             service = await self._create_service(session)
-            run = await service.get_run(run_id)
-            if run.status == RunStatus.ACTIVE:
+            view = await read_graph_lifecycle_view(session, run_id)
+            if "pause" in view.available_actions:
                 await service.pause_run(
                     run_id,
                     reason="graph_writer_not_quiescent",
                     error_detail=detail,
                 )
-            await service.record_graph_quiescence_failure(run_id, error_detail=detail)
 
     async def _has_pending_clarification_lifecycle(self, run_id: str) -> bool:
         async with self._session_factory() as session:

@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import secrets
+from uuid import uuid4
 from tempfile import TemporaryDirectory
 from collections.abc import Callable
 from datetime import datetime, timezone
@@ -97,6 +98,8 @@ from orchestrator.graph import (
     validate_graph_routine,
 )
 from orchestrator.graph_runtime import (
+    GraphRunLifecycleView,
+    read_graph_lifecycle_view,
     consume_reliable_plan_qualification,
     has_caller_supplied_reliable_plan_authorization,
     issue_reliable_plan_qualification,
@@ -157,7 +160,7 @@ async def _merge_receipt_payload(
 
 def _resolve_merge_disposition(
     *,
-    run_status: RunStatus,
+    run_status: RunStatus | str,
     ahead_count: int,
     behind_count: int,
     can_merge_cleanly: bool,
@@ -175,10 +178,11 @@ def _resolve_merge_disposition(
             reason="A durable merge-back receipt confirms this run was accepted into its source branch.",
             merge_commit=merge_commit if isinstance(merge_commit, str) else None,
         )
-    if run_status != RunStatus.COMPLETED:
+    status_value = run_status.value if isinstance(run_status, RunStatus) else run_status
+    if status_value != RunStatus.COMPLETED.value:
         return MergeDispositionSnapshot(
             status="blocked",
-            reason=f"Run is {run_status.value}; only completed, finalized runs can be merged back.",
+            reason=f"Run is {status_value}; only completed, finalized runs can be merged back.",
         )
     if finalization_receipt is None:
         return MergeDispositionSnapshot(
@@ -250,7 +254,11 @@ async def _get_merge_disposition(
         finalized_tree_matches = current_tree_sha == accepted_tree_sha
     uncommitted: set[str] = dirty_paths(run.worktree_path) if run.worktree_path else set()
     return _resolve_merge_disposition(
-        run_status=run.status,
+        run_status=(
+            (await read_graph_lifecycle_view(session, run.id)).status
+            if run.execution_mode == "graph"
+            else run.status
+        ),
         ahead_count=status.ahead_count,
         behind_count=status.behind_count,
         can_merge_cleanly=status.can_merge_cleanly,
@@ -406,7 +414,13 @@ def _truncate_activity_string(value: str) -> str:
     return value[:ACTIVITY_SUMMARY_MAX_STRING_CHARS] + "... [truncated]"
 
 
-def _run_to_response(run: Run, *, is_graph_backed: bool = False) -> RunResponse:
+def _run_to_response(
+    run: Run,
+    *,
+    is_graph_backed: bool = False,
+    graph_lifecycle: GraphRunLifecycleView | None = None,
+    graph_pending_actions: list[dict[str, Any]] | None = None,
+) -> RunResponse:
     """Convert domain Run to API response."""
     # Parse routine config if available for gate information
     routine_config: RoutineConfig | None = None
@@ -517,10 +531,20 @@ def _run_to_response(run: Run, *, is_graph_backed: bool = False) -> RunResponse:
     return RunResponse(
         id=run.id,
         repo_name=run.repo_name,
-        status=run.status.value,
-        pause_reason=run.pause_reason,
+        status=graph_lifecycle.status if graph_lifecycle else run.status.value,
+        pause_reason=graph_lifecycle.pause_reason if graph_lifecycle else run.pause_reason,
+        available_actions=list(graph_lifecycle.available_actions) if graph_lifecycle else None,
+        pending_action_count=(
+            len(graph_pending_actions) if graph_pending_actions is not None else None
+        ),
+        pending_action_task_id=(
+            str(graph_pending_actions[0]["task_id"]) if graph_pending_actions else None
+        ),
+        pending_action_type=(
+            str(graph_pending_actions[0]["action_type"]) if graph_pending_actions else None
+        ),
         is_graph_backed=is_graph_backed,
-        last_error=run.last_error,
+        last_error=graph_lifecycle.last_error if graph_lifecycle else run.last_error,
         execution_mode=run.execution_mode,
         routine_id=run.routine_id,
         routine_sha=run.routine_sha,
@@ -858,7 +882,11 @@ async def list_runs(
     dashboard.max_recent_runs from global config (unless overridden by limit parameter).
     """
     if status is not None:
-        valid_statuses = [e.value for e in RunStatus]
+        valid_statuses = [e.value for e in RunStatus] + [
+            "finalizing",
+            "finalization_failed",
+            "blocked",
+        ]
         if status not in valid_statuses:
             raise HTTPException(
                 status_code=422,
@@ -866,21 +894,34 @@ async def list_runs(
             )
     if recent_hours is not None:
         runs = await service.list_runs_recent(recent_hours)
-    elif repo_name is not None and status is not None:
-        runs = await service.list_runs_by_repo_and_status(repo_name, RunStatus(status))
     elif repo_name is not None:
         runs = await service.list_runs_by_repo(repo_name)
     elif status is not None:
-        runs = await service.list_runs_by_status(RunStatus(status))
+        runs = await service.list_runs()
     else:
         # Apply max_recent_runs from config when no other filters are specified
         effective_limit = limit if limit is not None else config.dashboard.max_recent_runs
         runs = await service.list_runs(limit=effective_limit)
 
     graph_backed = await _graph_backed_run_ids(session, [r.id for r in runs])
-    return RunListResponse(
-        runs=[_run_to_response(r, is_graph_backed=r.id in graph_backed) for r in runs]
-    )
+    responses = [
+        _run_to_response(
+            run,
+            is_graph_backed=run.id in graph_backed,
+            graph_lifecycle=(
+                await read_graph_lifecycle_view(session, run.id)
+                if run.execution_mode == "graph"
+                else None
+            ),
+            graph_pending_actions=(
+                await service.get_pending_actions(run.id) if run.execution_mode == "graph" else None
+            ),
+        )
+        for run in runs
+    ]
+    if status is not None:
+        responses = [run for run in responses if run.status == status]
+    return RunListResponse(runs=responses)
 
 
 @router.get("/{run_id}/trace", response_model=RunTraceResponse)
@@ -898,11 +939,22 @@ async def get_run(
     run_id: str,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
     graph_store: Annotated[Any, Depends(get_graph_store)],
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> RunResponse:
     """Get a run by ID."""
     run = await service.get_run(run_id)
     graph_position = await graph_store.current_position(run_id)
-    return _run_to_response(run, is_graph_backed=graph_position > 0)
+    graph_lifecycle = (
+        await read_graph_lifecycle_view(session, run_id) if run.execution_mode == "graph" else None
+    )
+    return _run_to_response(
+        run,
+        is_graph_backed=graph_position > 0,
+        graph_lifecycle=graph_lifecycle,
+        graph_pending_actions=(
+            await service.get_pending_actions(run_id) if run.execution_mode == "graph" else None
+        ),
+    )
 
 
 async def _pending_control_signal_facts(
@@ -1034,6 +1086,11 @@ async def get_run_evidence_digest(
         effort_accounting=(
             await graph_store.run_effort_accounting(run_id) if graph_position > 0 else None
         ),
+        graph_lifecycle=(
+            await read_graph_lifecycle_view(session, run_id)
+            if run.execution_mode == "graph"
+            else None
+        ),
     )
 
 
@@ -1041,6 +1098,7 @@ async def get_run_evidence_digest(
 async def start_run(
     run_id: str,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> RunResponse:
     """Start a run (DRAFT -> ACTIVE).
 
@@ -1049,7 +1107,10 @@ async def start_run(
     """
     logger.info(f"API: Enqueueing RUN_START for run {run_id}")
     run = await service.start_run(run_id)
-    return _run_to_response(run)
+    view = (
+        await read_graph_lifecycle_view(session, run_id) if run.execution_mode == "graph" else None
+    )
+    return _run_to_response(run, graph_lifecycle=view)
 
 
 @router.post("/{run_id}/cancel", response_model=RunResponse, status_code=202)
@@ -1058,18 +1119,21 @@ async def cancel_run(
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
     executor: Annotated[AgentRunnerExecutor, Depends(get_runner_executor)],
     graph_store: Annotated[Any, Depends(get_graph_store)],
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> RunResponse:
     """Cancel a run (ACTIVE/PAUSED -> CANCELLED).
 
     Enqueues a CANCEL signal and returns 202 Accepted.
     """
     run = await service.get_run(run_id)
-    if run.status == RunStatus.STOPPING:
-        raise HTTPException(status_code=409, detail="Cannot cancel a run in STOPPING state")
     if getattr(run, "execution_mode", "legacy") == "graph":
         run = await service.cancel_run(run_id)
         graph_position = await graph_store.current_position(run_id)
-        return _run_to_response(run, is_graph_backed=graph_position > 0)
+        view = await read_graph_lifecycle_view(session, run_id)
+        return _run_to_response(run, is_graph_backed=graph_position > 0, graph_lifecycle=view)
+
+    if run.status == RunStatus.STOPPING:
+        raise HTTPException(status_code=409, detail="Cannot cancel a run in STOPPING state")
 
     # Cancel any running agent first
     await executor.cancel_run(run_id)
@@ -1083,12 +1147,19 @@ async def pause_run(
     run_id: str,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
     executor: Annotated[AgentRunnerExecutor, Depends(get_runner_executor)],
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> RunResponse:
     """Pause a run (ACTIVE -> PAUSED).
 
     Enqueues a PAUSE signal and returns 202 Accepted.
     """
     run = await service.get_run(run_id)
+    if run.execution_mode == "graph":
+        run = await service.pause_run(run_id)
+        view = await read_graph_lifecycle_view(session, run_id)
+        return _run_to_response(
+            run, is_graph_backed=view.run_state is not None, graph_lifecycle=view
+        )
     if run.status == RunStatus.STOPPING:
         raise HTTPException(status_code=409, detail="Cannot pause a run in STOPPING state")
     # Cancel any running agent first
@@ -1111,6 +1182,7 @@ async def _cancel_active_child_executors(
 async def resume_run(
     run_id: str,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    session: Annotated[AsyncSession, Depends(get_session)],
     request: ResumeRunRequest | None = None,
 ) -> RunResponse:
     """Resume a run (PAUSED -> ACTIVE), optionally changing the agent.
@@ -1119,7 +1191,7 @@ async def resume_run(
     Returns 409 if the run is in STOPPING state.
     """
     current_run = await service.get_run(run_id)
-    if current_run.status == RunStatus.STOPPING:
+    if current_run.execution_mode != "graph" and current_run.status == RunStatus.STOPPING:
         raise HTTPException(status_code=409, detail="Cannot resume a run in STOPPING state")
 
     agent_runner_type = request.agent_runner_type if request else None
@@ -1133,9 +1205,14 @@ async def resume_run(
         agent_runner_type=agent_runner_type,
         agent_runner_config=agent_runner_config,
         resume_strategy=resume_strategy,
+        operator_request_id=str(uuid4()) if current_run.execution_mode == "graph" else None,
     )
-
-    return _run_to_response(run)
+    view = (
+        await read_graph_lifecycle_view(session, run_id) if run.execution_mode == "graph" else None
+    )
+    return _run_to_response(
+        run, is_graph_backed=view is not None and view.run_state is not None, graph_lifecycle=view
+    )
 
 
 @router.post("/{run_id}/recover", response_model=RecoverResponse)
@@ -1146,6 +1223,11 @@ async def recover_run(
 ) -> RecoverResponse:
     """Recover a FAILED run by rewinding to a target task and pausing."""
     run = await service.get_run(run_id)
+    if run.execution_mode == "graph":
+        raise HTTPException(
+            status_code=409,
+            detail="Graph runs reopen through resume; task rewind is a legacy operation",
+        )
     if run.status == RunStatus.STOPPING:
         raise HTTPException(status_code=409, detail="Cannot recover a run in STOPPING state")
     agent_runner_type = body.agent_runner_type
@@ -1191,18 +1273,29 @@ def _is_deletable_startup_orphan(run: Run) -> bool:
 async def delete_run(
     run_id: str,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> None:
     """Delete a run."""
     # Fetch run to check status
     run = await service.get_run(run_id)
 
     # Reject deletion if run is ACTIVE or PAUSED
-    if run.status == RunStatus.ACTIVE or (
-        run.status == RunStatus.PAUSED and not _is_deletable_startup_orphan(run)
-    ):
+    public_status = (
+        (await read_graph_lifecycle_view(session, run_id)).status
+        if run.execution_mode == "graph"
+        else run.status.value
+    )
+    if public_status in {
+        "active",
+        "stopping",
+        "paused",
+        "finalizing",
+        "finalization_failed",
+        "blocked",
+    } and not (run.execution_mode != "graph" and _is_deletable_startup_orphan(run)):
         raise HTTPException(
             status_code=409,
-            detail=f"Cannot delete run with status {run.status.value}. Cancel or complete the run first.",
+            detail=f"Cannot delete run with status {public_status}. Cancel or complete the run first.",
         )
 
     await service.delete_run(run_id)
@@ -1419,6 +1512,8 @@ async def approve_step(
     """
     # Get the run
     run = await repository.get(run_id)
+    if run.execution_mode == "graph":
+        raise HTTPException(status_code=409, detail="Step approval is a legacy run operation")
 
     # Find the step
     step = None
@@ -1521,6 +1616,8 @@ async def skip_step(
     """
     # Get the run
     run = await repository.get(run_id)
+    if run.execution_mode == "graph":
+        raise HTTPException(status_code=409, detail="Step skipping is a legacy run operation")
 
     # Validate that the run is paused at a manual gate
     if run.status != RunStatus.PAUSED or run.pause_reason != "manual_gate":
@@ -1716,6 +1813,7 @@ async def get_branch_status_endpoint(
 async def back_merge_endpoint(
     run_id: str,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> BackMergeResponse:
     """Pull source branch changes into run branch.
 
@@ -1725,10 +1823,20 @@ async def back_merge_endpoint(
 
     run = await service.get_run(run_id)
 
-    if run.status not in (RunStatus.ACTIVE, RunStatus.PAUSED):
+    public_status = (
+        (await read_graph_lifecycle_view(session, run_id)).status
+        if run.execution_mode == "graph"
+        else run.status.value
+    )
+    allowed = (
+        public_status == "paused"
+        if run.execution_mode == "graph"
+        else public_status in {"active", "paused"}
+    )
+    if not allowed:
         raise HTTPException(
             status_code=409,
-            detail=f"Back-merge only allowed for ACTIVE or PAUSED runs, got {run.status.value}",
+            detail=f"Back-merge is unavailable for run status {public_status}",
         )
 
     if not run.worktree_path or not run.source_branch:
@@ -1781,10 +1889,15 @@ async def merge_back_endpoint(
 
     run = await service.get_run(run_id)
 
-    if run.status != RunStatus.COMPLETED:
+    public_status = (
+        (await read_graph_lifecycle_view(session, run_id)).status
+        if run.execution_mode == "graph"
+        else run.status.value
+    )
+    if public_status != "completed":
         raise HTTPException(
             status_code=409,
-            detail=f"Merge-back only allowed for COMPLETED runs, got {run.status.value}",
+            detail=f"Merge-back only allowed for COMPLETED runs, got {public_status}",
         )
 
     if not run.worktree_path or not run.source_branch:

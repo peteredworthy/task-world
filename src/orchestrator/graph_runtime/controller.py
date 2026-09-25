@@ -40,7 +40,6 @@ from orchestrator.artifacts import ArtifactIntegrityError, ArtifactNotFoundError
 from orchestrator.state import ModelTokenUsage
 from orchestrator.db import (
     CommittedSecondaryOutputError,
-    EventV2Model,
     GraphOutboxModel,
     commit_with_event_outbox,
     retry_committed_secondary_output,
@@ -53,6 +52,7 @@ from orchestrator.graph_runtime.retry_policy import (
 )
 from orchestrator.graph_runtime.outbox import OutboxDispatcher, OutboxItem, append_outbox_rows
 from orchestrator.graph_runtime.store import GraphEventStore
+from orchestrator.graph_runtime.lifecycle_acceptance import has_pending_graph_stop
 
 if TYPE_CHECKING:
     from orchestrator.graph_runtime.dispatch import GraphDispatchContext
@@ -81,31 +81,6 @@ MAX_NODE_USAGE_WRITE_RETRIES = 5
 logger = logging.getLogger(__name__)
 MutationResult = TypeVar("MutationResult")
 DEFAULT_GRAPH_JOURNAL_MAX_BYTES = 64 * 1024 * 1024
-
-
-async def _has_pending_lifecycle_stop_signal(session: AsyncSession, run_id: str) -> bool:
-    """Check the durable queue for an unapplied PAUSE/CANCEL without replaying it."""
-    from sqlalchemy import func, select
-
-    processed_positions = (
-        select(func.json_extract(EventV2Model.payload, "$.enqueued_position"))
-        .where(
-            EventV2Model.aggregate_id == run_id,
-            EventV2Model.event_type == "signal_processed",
-        )
-        .scalar_subquery()
-    )
-    pending_position = await session.scalar(
-        select(EventV2Model.position)
-        .where(
-            EventV2Model.aggregate_id == run_id,
-            EventV2Model.event_type == "signal_enqueued",
-            func.json_extract(EventV2Model.payload, "$.signal_type").in_(("pause", "cancel")),
-            EventV2Model.position.not_in(processed_positions),
-        )
-        .limit(1)
-    )
-    return pending_position is not None
 
 
 async def _has_pending_required_effects(session: AsyncSession, run_id: str) -> bool:
@@ -368,7 +343,7 @@ class GraphController:
             raise ValueError(msg)
         if command_type in {"schedule_tick", "record_runner_baseline"}:
             async with self._session_factory() as signal_session:
-                pending_stop = await _has_pending_lifecycle_stop_signal(signal_session, run_id)
+                pending_stop = await has_pending_graph_stop(signal_session, run_id)
             command_context = command_context.model_copy(
                 update={"lifecycle_stop_pending": pending_stop}
             )
@@ -459,7 +434,7 @@ class GraphController:
                 # lock. Recheck after BEGIN IMMEDIATE so a stop intent written
                 # after command planning cannot admit another schedule/baseline.
                 if command_type in {"schedule_tick", "record_runner_baseline"}:
-                    pending_stop = await _has_pending_lifecycle_stop_signal(session, run_id)
+                    pending_stop = await has_pending_graph_stop(session, run_id)
                     if pending_stop and not command_context.lifecycle_stop_pending:
                         command_context = command_context.model_copy(
                             update={"lifecycle_stop_pending": True}

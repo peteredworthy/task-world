@@ -69,6 +69,7 @@ def _make_run_with_auto_verify(
     """Create an in-memory Run with a single must:true auto_verify item."""
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     return Run(
+        execution_mode="legacy",
         id="run-timing",
         repo_name="test-repo",
         worktree_path=project_path,
@@ -275,6 +276,7 @@ async def test_api_auto_verify_configured_failure_returns_409(
             "routine_embedded": _embedded_routine_with_auto_verify(cmd="false", must=True),
             "repo_name": "timing-test-repo",
             "branch": "main",
+            "execution_mode": "legacy",
         },
     )
     assert resp.status_code in (200, 201), resp.text

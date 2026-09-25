@@ -39,7 +39,12 @@ RUN_LIFECYCLE_TRANSITIONS: dict[str, dict[str, str]] = {
     # recovery_planner_no_successor false positives (2026-07-04) left runs
     # terminally failed with no kernel-legal recovery path.
     "resume": {"paused": "resuming", "resuming": "active", "failed": "resuming"},
-    "cancel": {"active": "cancelling", "paused": "cancelling", "cancelling": "cancelled"},
+    "cancel": {
+        "queued": "cancelled",
+        "active": "cancelling",
+        "paused": "cancelling",
+        "cancelling": "cancelled",
+    },
     "complete": {"active": "completed"},
 }
 REOPEN_ACTOR_ROLES = {"human", "operator"}

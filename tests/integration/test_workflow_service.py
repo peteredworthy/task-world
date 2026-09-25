@@ -79,6 +79,7 @@ def service(session: AsyncSession, tmp_path: Path) -> WorkflowService:
 def _make_simple_run() -> Run:
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     return Run(
+        execution_mode="legacy",
         id="run-1",
         repo_name="proj-1",
         source_branch="main",
@@ -1045,7 +1046,7 @@ async def test_multi_step_routine(service: WorkflowService) -> None:
         source_branch="main",
         config={"feature_name": "auth"},
         routine_source=RoutineSource.LOCAL,
-    )
+    ).model_copy(update={"execution_mode": "legacy"})
 
     created = await service.create_run(run)
     assert len(created.steps) == 2
@@ -1275,6 +1276,7 @@ async def test_revision_cycle(service: WorkflowService) -> None:
 def _make_failed_run_with_downstream() -> Run:
     now = datetime(2025, 1, 15, 11, 0, 0, tzinfo=timezone.utc)
     return Run(
+        execution_mode="legacy",
         id="run-recover-1",
         repo_name="proj-1",
         source_branch="main",

@@ -60,6 +60,7 @@ def _run_with_task() -> Run:
         max_attempts=3,
     )
     return Run(
+        execution_mode="legacy",
         id="attempt-store-run",
         repo_name="test-project",
         status=RunStatus.DRAFT,

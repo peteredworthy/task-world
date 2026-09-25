@@ -293,7 +293,7 @@ class ReliablePlanProductPathRunner:
                 _require(observed.finalized_execution_count > 0, " | ".join(observed.evidence))
             elif observed.outcome == "blocked":
                 _require(observed.workflow_status.value == "paused", " | ".join(observed.evidence))
-                _require(observed.graph_state == "active", " | ".join(observed.evidence))
+                _require(observed.graph_state == "paused", " | ".join(observed.evidence))
             observations.append(
                 ReliablePlanJoinedCaseObservation(
                     case_id=case.case_id,

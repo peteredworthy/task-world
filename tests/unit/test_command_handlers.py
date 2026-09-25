@@ -187,7 +187,9 @@ async def _run_handler(
     ]
 
 
-async def _create_run(harness: CommandHarness, run_id: str = "run-1") -> None:
+async def _create_run(
+    harness: CommandHarness, run_id: str = "run-1", execution_mode: str = "graph"
+) -> None:
     await _run_handler(
         harness,
         handle_create_run,
@@ -197,6 +199,7 @@ async def _create_run(harness: CommandHarness, run_id: str = "run-1") -> None:
             project_path="/tmp/project",
             repo_name="repo-1",
             status=RunStatus.DRAFT,
+            execution_mode=execution_mode,
             config={"feature": "command-tests"},
         ),
     )
@@ -756,7 +759,7 @@ async def test_create_task_emits_event_and_projects_task(harness: CommandHarness
 async def test_update_run_status_emits_event_and_projects_status(
     harness: CommandHarness,
 ) -> None:
-    await _create_run(harness)
+    await _create_run(harness, execution_mode="legacy")
 
     await _run_handler(
         harness,
@@ -777,6 +780,26 @@ async def test_update_run_status_emits_event_and_projects_status(
     run = await _get_run(harness.session)
     assert run.status == "active"
     assert run.started_at == NOW.replace(tzinfo=None)
+
+
+async def test_update_run_status_rejects_graph_run_at_command_boundary(
+    harness: CommandHarness,
+) -> None:
+    from orchestrator.workflow import InvalidTransitionError
+
+    await _create_run(harness)
+    with pytest.raises(InvalidTransitionError):
+        await _run_handler(
+            harness,
+            handle_update_run_status,
+            UpdateRunStatusCommand(
+                run_id="run-1",
+                old_status=RunStatus.DRAFT,
+                new_status=RunStatus.ACTIVE,
+            ),
+        )
+    run = await _get_run(harness.session)
+    assert run.status == "draft"
 
 
 async def test_update_run_worktree_emits_event_and_projects_metadata(

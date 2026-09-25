@@ -95,7 +95,7 @@ def _make_run(routine: RoutineConfig, run_id: str = "run-recovery") -> Any:
         repo_name="parity-recovery-repo",
         source_branch="main",
         id_generator=iter([run_id, "step-1", "task-1", "step-2", "task-2"]).__next__,
-    )
+    ).model_copy(update={"execution_mode": "legacy"})
 
 
 async def _complete_task_via_service(service: WorkflowService, run_id: str, task_id: str) -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from typing import Annotated
+from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.encoders import jsonable_encoder
@@ -23,7 +23,7 @@ from orchestrator.api.schemas.cost_rollup import (
     SelectableRunnerTypeFilter,
 )
 from orchestrator.db import EventV2Model, RunModel
-from orchestrator.graph_runtime import graph_aggregate_id
+from orchestrator.graph_runtime import graph_aggregate_id, read_graph_lifecycle_view
 
 router = APIRouter(prefix="/api/runs", tags=["runs"])
 MAX_ROLLUP_FACTS = 100_000
@@ -46,18 +46,19 @@ async def load_cost_rollup_facts(
     *,
     max_facts: int = MAX_ROLLUP_FACTS,
 ) -> list[CostRollupFact]:
-    """Load only canonical graph ``node_usage_recorded`` facts with SQL filters."""
+    """Load canonical graph usage with mode-aware lifecycle status filters."""
     statement = (
         select(RunModel.id, EventV2Model.timestamp, EventV2Model.payload)
         .join(
             EventV2Model,
             EventV2Model.aggregate_id == (literal(graph_aggregate_id("")) + RunModel.id),
         )
-        .where(EventV2Model.event_type == "node_usage_recorded")
+        .where(
+            EventV2Model.event_type == "node_usage_recorded",
+            RunModel.execution_mode == "graph",
+        )
         .order_by(EventV2Model.position)
     )
-    if filters.statuses:
-        statement = statement.where(RunModel.status.in_(filters.statuses))
     if filters.runner_types:
         statement = statement.where(RunModel.runner_type.in_(filters.runner_types))
     if filters.start is not None:
@@ -65,20 +66,48 @@ async def load_cost_rollup_facts(
     if filters.end is not None:
         statement = statement.where(EventV2Model.timestamp < _utc_isoformat(filters.end))
 
+    if filters.statuses:
+        candidate_ids = (
+            await session.scalars(
+                statement.with_only_columns(RunModel.id)
+                .order_by(None)
+                .distinct()
+                .limit(max_facts + 1)
+            )
+        ).all()
+        if len(candidate_ids) > max_facts:
+            raise CostRollupInputLimitError(
+                f"cost rollup exceeds maximum of {max_facts} facts; narrow time range or filters"
+            )
+        selected_ids = [
+            run_id
+            for run_id in candidate_ids
+            if (await read_graph_lifecycle_view(session, run_id)).status in filters.statuses
+        ]
+        if not selected_ids:
+            return []
+        statement = statement.where(RunModel.id.in_(selected_ids))
+
     result = await session.execute(statement.limit(max_facts + 1))
     rows = result.all()
     if len(rows) > max_facts:
         raise CostRollupInputLimitError(
             f"cost rollup exceeds maximum of {max_facts} facts; narrow time range or filters"
         )
-    return [
-        CostRollupFact(
-            run_id=run_id,
-            timestamp=datetime.fromisoformat(timestamp.replace("Z", "+00:00")),
-            **json.loads(payload),
-        )
-        for run_id, timestamp, payload in rows
-    ]
+    facts: list[CostRollupFact] = []
+    for run_id, timestamp, payload in rows:
+        decoded: object = json.loads(payload)
+        if not isinstance(decoded, dict):
+            raise ValueError(f"invalid graph usage event for run {run_id}")
+        event = cast(dict[str, object], decoded)
+        usage = event.get("payload", event)
+        if not isinstance(usage, dict):
+            raise ValueError(f"invalid graph usage event for run {run_id}")
+        fact_data = dict(cast(dict[str, object], usage))
+        fact_data["run_id"] = run_id
+        fact_data["timestamp"] = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        facts.append(CostRollupFact.model_validate(fact_data))
+    return facts
 
 
 @router.get("/cost-rollup", response_model=CostRollupResponse)

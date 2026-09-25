@@ -70,6 +70,7 @@ def _make_run_with_auto_verify(
     """Create a run with an embedded routine containing auto_verify config."""
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     return Run(
+        execution_mode="legacy",
         id="run-av",
         repo_name="test-repo",
         worktree_path=project_path,  # Set worktree_path for auto-verify to work
@@ -107,6 +108,7 @@ def _make_run_without_auto_verify(project_path: str) -> Run:
     """Create a run with no auto_verify config (routine_embedded with empty items)."""
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     return Run(
+        execution_mode="legacy",
         id="run-no-av",
         repo_name="test-repo",
         worktree_path=project_path,
@@ -264,6 +266,7 @@ class TestResolveAutoVerifyConfig:
     def test_returns_none_when_no_routine_embedded(self) -> None:
         now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
         run = Run(
+            execution_mode="legacy",
             id="run-1",
             repo_name="/tmp",
             status=RunStatus.DRAFT,
@@ -285,6 +288,7 @@ class TestResolveAutoVerifyConfig:
         # Create Run with routine_embedded having two steps with "T-01" but different auto_verify
         now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
         run = Run(
+            execution_mode="legacy",
             id="run-multi-step",
             repo_name="test-repo",
             worktree_path="/tmp",

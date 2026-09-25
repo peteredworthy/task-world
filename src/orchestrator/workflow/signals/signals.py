@@ -182,7 +182,11 @@ class EventSignalTransport(SignalTransport):
         # validates who may resume what BEFORE enqueueing; legacy failed runs
         # are still rejected there with InvalidTransitionError).
         if signal_type is not WorkflowSignal.RESUME and self._projector.is_terminal(run_id):
-            raise SignalForInactiveRunError(run_id)
+            from orchestrator.db import RunRepository
+
+            run = await RunRepository(self._store.session).get(run_id)
+            if run.execution_mode != "graph":
+                raise SignalForInactiveRunError(run_id)
 
         from orchestrator.workflow import SignalEnqueued
 

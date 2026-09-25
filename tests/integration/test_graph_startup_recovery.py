@@ -10,13 +10,16 @@ agents injected via constructor.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from orchestrator.api import run_graph_startup_recovery_once
 from orchestrator.config.enums import RunStatus
-from orchestrator.db import GraphOutboxModel
+from orchestrator.db import GraphOutboxModel, RunModel
 from orchestrator.graph import (
     FailureRecord,
     RecoveryPlanRecord,
@@ -27,6 +30,8 @@ from orchestrator.graph import (
 )
 from orchestrator.graph_runtime import GraphController, GraphDispatchExecutor, seed_run
 from orchestrator.runners import AgentRunner
+from orchestrator.state.factory import create_run_from_routine
+from orchestrator.workflow import SignalConsumer, WorkflowService
 
 # Reuse the driver-test harness (real SQLite tmp-file DB, real git repo,
 # hand-written agents, real build via GraphController/GraphDispatchExecutor).
@@ -42,12 +47,79 @@ from tests.integration.test_graph_run_driver import (
     _init_repo,
     _routine,
     _run_status,
+    _graph_status,
+    _seed_and_force_failed_graph,
     file_db,  # noqa: F401  (pytest fixture)
 )
 from orchestrator.workflow.graph_driver import GraphRunDriver
 from orchestrator.graph_runtime.store import GraphEventStore
 
 pytestmark = pytest.mark.slow
+
+
+@pytest.mark.asyncio
+async def test_startup_rearms_canonical_active_graph_among_stale_and_legacy_rows(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """One database can supervise graph history without consulting workflow status."""
+    _, session_factory = file_db
+    routine = _routine()
+    active_repo = tmp_path / "startup-active"
+    failed_repo = tmp_path / "startup-failed"
+    legacy_repo = tmp_path / "startup-legacy"
+    for repo in (active_repo, failed_repo, legacy_repo):
+        _init_repo(repo)
+
+    await _create_graph_run(session_factory, routine, run_id="startup-active", repo=active_repo)
+    await _create_graph_run(session_factory, routine, run_id="startup-failed", repo=failed_repo)
+    clock, ids = FixedClock(), SequentialIds()
+    await seed_run(session_factory, routine, run_id="startup-active", clock=clock, id_gen=ids)
+    controller = GraphController(session_factory, clock, ids, auto_dispatch=False)
+    for command in ("accept_run", "start"):
+        await controller.handle_command(
+            "startup-active", await controller.current_position("startup-active"), command
+        )
+    await _seed_and_force_failed_graph(
+        session_factory,
+        routine,
+        run_id="startup-failed",
+        clock=FixedClock(),
+        ids=SequentialIds(),
+    )
+    async with session_factory() as session:
+        legacy = create_run_from_routine(routine, repo_name=legacy_repo.name, source_branch="main")
+        legacy.id = "startup-legacy"
+        legacy.execution_mode = "legacy"
+        legacy.worktree_path = str(legacy_repo)
+        await WorkflowService(session).create_run(legacy)
+    async with session_factory() as session:
+        await WorkflowService(session).apply_start_run("startup-legacy")
+        historical = await session.get(RunModel, "startup-failed")
+        assert historical is not None
+        historical.status = RunStatus.ACTIVE.value
+        historical.pause_reason = "graph_operator_reopen"
+        await session.commit()
+
+    armed: list[str] = []
+
+    async def graph_runner(run_id: str) -> None:
+        armed.append(run_id)
+
+    app = FastAPI()
+    app.state.session_factory = session_factory
+    app.state.signal_consumer = SignalConsumer(
+        session_factory, _create_service, graph_runner=graph_runner
+    )
+    await run_graph_startup_recovery_once(app)
+    await asyncio.sleep(0)
+
+    assert armed == ["startup-active"]
+    assert await _graph_status(session_factory, "startup-active") == "active"
+    assert await _run_status(session_factory, "startup-active") == RunStatus.DRAFT
+    assert await _graph_status(session_factory, "startup-failed") == "failed"
+    assert await _run_status(session_factory, "startup-failed") == RunStatus.ACTIVE
+    assert await _run_status(session_factory, "startup-legacy") == RunStatus.ACTIVE
 
 
 def _build_driver(
@@ -136,6 +208,7 @@ async def _seed_active_worker_lease(
             row.status = "completed"
 
 
+@pytest.mark.graph_qualification
 @pytest.mark.asyncio
 async def test_resume_blocks_dead_lease_until_recovery_is_differentiated(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],  # noqa: F811
@@ -200,7 +273,8 @@ async def test_resume_blocks_dead_lease_until_recovery_is_differentiated(
     assert project_task_states(events) == {"step-1/task-1": "pending"}
     assert project_run_state(events) == "active"
     assert outcome2.completed is False
-    assert await _run_status(session_factory, run_id) == RunStatus.PAUSED
+    assert await _graph_status(session_factory, run_id) == "stopping"
+    assert await _run_status(session_factory, run_id) == RunStatus.DRAFT
     assert order2 == []
     assert "runtime_retry_scheduled" not in event_types
     assert any(
@@ -218,7 +292,16 @@ async def test_resume_blocks_dead_lease_until_recovery_is_differentiated(
     assert recovery.value.retry_basis == "no_differentiating_action"
     assert recovery.value.retry_base_snapshot_id == "routine-snapshot"
 
+    # The driver records durable pause intent; the consumer applies graph
+    # lifecycle only after quiescence, without changing the legacy row.
+    consumer = SignalConsumer(session_factory, _create_service)
+    await consumer._process_run(run_id)
+    assert await _graph_status(session_factory, run_id) == "paused"
+    assert project_run_state(await _events(session_factory, run_id)) == "paused"
+    assert await _run_status(session_factory, run_id) == RunStatus.DRAFT
 
+
+@pytest.mark.graph_qualification
 @pytest.mark.asyncio
 async def test_resume_after_clean_completion_is_idempotent_noop(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],  # noqa: F811
@@ -256,4 +339,5 @@ async def test_resume_after_clean_completion_is_idempotent_noop(
     events = await _events(session_factory, run_id)
     assert project_run_state(events) == "completed"
     assert position_after_second == position_after_first
-    assert await _run_status(session_factory, run_id) == RunStatus.COMPLETED
+    assert await _graph_status(session_factory, run_id) == "completed"
+    assert await _run_status(session_factory, run_id) == RunStatus.DRAFT

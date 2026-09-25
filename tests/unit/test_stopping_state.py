@@ -10,6 +10,7 @@ from tests.conftest import CollectingEmitter, FakeClock
 
 def _active_run() -> Run:
     return Run(
+        execution_mode="legacy",
         id="run-1",
         repo_name="proj-1",
         source_branch="main",

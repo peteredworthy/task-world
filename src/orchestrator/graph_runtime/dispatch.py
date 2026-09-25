@@ -24,7 +24,6 @@ from orchestrator.artifacts import ArtifactIntegrityError, ArtifactNotFoundError
 from orchestrator.config import (
     AgentRunnerType,
     ChecklistStatus,
-    RunStatus,
     TaskStatus,
 )
 from orchestrator.db import (
@@ -2730,10 +2729,11 @@ class GraphDispatchExecutor(SideEffectExecutor):
         return await self._agent_dispatch_admission(run_id)
 
     async def _run_is_stopping_for_pause(self, run_id: str) -> bool:
-        """Read the durable stop intent when cancellation beats signal handling."""
+        """Read durable pause intent without converting cancellation into retry."""
+        from orchestrator.graph_runtime.lifecycle_acceptance import has_pending_graph_pause
+
         async with self._session_factory() as session:
-            run = await RunRepository(session).get(run_id)
-        return run.status == RunStatus.STOPPING and run.pause_reason == "graph_pause_requested"
+            return await has_pending_graph_pause(session, run_id)
 
     def is_running(self, execution_id: str) -> bool:
         task = self._running.get(execution_id)
@@ -4992,34 +4992,13 @@ def build_graph_runtime(
     """Assemble graph controller and dispatch executor without API imports."""
 
     async def agent_dispatch_admission(run_id: str) -> bool:
+        from orchestrator.graph_runtime.lifecycle_acceptance import has_pending_graph_stop
+
         async with session_factory() as session:
-            run = await RunRepository(session).get(run_id)
-            if run.status != RunStatus.ACTIVE:
-                return False
             projection, _, _ = await GraphEventStore(session).load_projection_with_tail(run_id)
             if run_state(projection) != "active":
                 return False
-            processed_positions = (
-                select(func.json_extract(EventV2Model.payload, "$.enqueued_position"))
-                .where(
-                    EventV2Model.aggregate_id == run_id,
-                    EventV2Model.event_type == "signal_processed",
-                )
-                .scalar_subquery()
-            )
-            pending_stop = await session.scalar(
-                select(EventV2Model.position)
-                .where(
-                    EventV2Model.aggregate_id == run_id,
-                    EventV2Model.event_type == "signal_enqueued",
-                    func.json_extract(EventV2Model.payload, "$.signal_type").in_(
-                        ("pause", "cancel")
-                    ),
-                    EventV2Model.position.not_in(processed_positions),
-                )
-                .limit(1)
-            )
-            return pending_stop is None
+            return not await has_pending_graph_stop(session, run_id)
 
     capability = RuntimeBoundaryCapability()
     controller = GraphController(

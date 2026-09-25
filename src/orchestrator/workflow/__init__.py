@@ -91,7 +91,10 @@ from orchestrator.workflow.events import (
     FanOutSpawned,
     GradeDetail,
     GradesEvaluated,
+    GraphFinalizationBaselineAccepted,
     GraphRuntimeReconciled,
+    GraphLifecycleObligationAccepted,
+    GraphLifecycleObligationResolved,
     GraphRunnerCloseDeliveryObserved,
     GraphRunnerRuntimeObserved,
     GraphSubmissionGateAudited,
@@ -257,6 +260,7 @@ from orchestrator.workflow.agent import (
 if TYPE_CHECKING:
     from orchestrator.graph import GraphRunOutcome
     from orchestrator.workflow.graph_driver import GraphRunDriver
+    from orchestrator.workflow.graph_finalization import GraphRunFinalizer
     from orchestrator.workflow.service import WorkflowService, find_step_config, find_task_config
 from orchestrator.workflow.completion import handle_run_completion
 from orchestrator.workflow.delegation import (
@@ -285,10 +289,6 @@ from orchestrator.workflow.legacy_run_facts import (
     DURABLE_PARENT_OVERSIGHT_FACT_KEYS,
     SET_UNION_OVERSIGHT_LIST_KEYS,
     durable_parent_oversight_patch,
-)
-from orchestrator.workflow.graph_recovery import (
-    select_graph_runs_to_rearm,
-    select_graph_runs_to_recover,
 )
 from orchestrator.workflow.merge_readiness import (
     Gate,
@@ -389,7 +389,10 @@ __all__ = [
     "FanOutSpawned",
     "GradeDetail",
     "GradesEvaluated",
+    "GraphFinalizationBaselineAccepted",
     "GraphRuntimeReconciled",
+    "GraphLifecycleObligationAccepted",
+    "GraphLifecycleObligationResolved",
     "GraphRunnerCloseDeliveryObserved",
     "GraphRunnerRuntimeObserved",
     "GraphSubmissionGateAudited",
@@ -548,13 +551,12 @@ __all__ = [
     "truncate_to_tokens",
     # Service & Completion
     "GraphRunDriver",
+    "GraphRunFinalizer",
     "GraphRunOutcome",
     "WorkflowService",
     "find_step_config",
     "find_task_config",
     "handle_run_completion",
-    "select_graph_runs_to_rearm",
-    "select_graph_runs_to_recover",
     # Delegation
     "DelegateCommand",
     "DelegateCommandKind",
@@ -588,6 +590,10 @@ def __getattr__(name: str) -> Any:  # noqa: ANN401
         from orchestrator.workflow.graph_driver import GraphRunDriver
 
         return GraphRunDriver
+    if name == "GraphRunFinalizer":
+        from orchestrator.workflow.graph_finalization import GraphRunFinalizer
+
+        return GraphRunFinalizer
     if name == "GraphRunOutcome":
         from orchestrator.graph import GraphRunOutcome
 

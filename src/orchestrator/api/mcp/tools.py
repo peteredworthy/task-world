@@ -199,6 +199,18 @@ ORCHESTRATOR_TOOLS: list[dict[str, Any]] = [
     },
 ]
 
+_LEGACY_TASK_TOOLS = frozenset(
+    {
+        "orchestrator_get_requirements",
+        "orchestrator_update_checklist",
+        "orchestrator_submit",
+        "orchestrator_set_grade",
+        "orchestrator_complete_recovery",
+        "orchestrator_request_clarification",
+        "orchestrator_escalate_requirement",
+    }
+)
+
 
 class ToolHandler:
     """Dispatches MCP tool calls to WorkflowService methods."""
@@ -217,6 +229,12 @@ class ToolHandler:
         Raises:
             ValueError: If the tool name is unknown.
         """
+        if tool_name in _LEGACY_TASK_TOOLS:
+            from orchestrator.workflow import InvalidTransitionError
+
+            run = await self._service.get_run(arguments["run_id"])
+            if run.execution_mode == "graph":
+                raise InvalidTransitionError("graph lifecycle", tool_name)
         if tool_name == "orchestrator_get_requirements":
             return await self._get_requirements(arguments)
         elif tool_name == "orchestrator_update_checklist":
@@ -528,19 +546,17 @@ class ToolHandler:
         # verifier failures. Keep the cap below the nudger kill window
         # (default 600s kill_after_seconds).
         timeout_seconds = min(requested_timeout_seconds, 600.0)
-        run = await self._service.wait_for_run_terminal(run_id, timeout_seconds)
-        terminal = run.status.value in ("completed", "failed")
-        meaningful_state = terminal or run.status.value == "paused"
+        lifecycle = await self._service.wait_for_run_lifecycle(run_id, timeout_seconds)
         return {
-            "run_id": run.id,
-            "status": run.status.value,
-            "terminal": terminal,
-            "meaningful_state": meaningful_state,
-            "timed_out": timeout_seconds > 0 and not meaningful_state,
+            "run_id": lifecycle.run_id,
+            "status": lifecycle.status,
+            "terminal": lifecycle.terminal,
+            "meaningful_state": lifecycle.meaningful_state,
+            "timed_out": timeout_seconds > 0 and not lifecycle.meaningful_state,
             "timeout_seconds": timeout_seconds,
             "requested_timeout_seconds": requested_timeout_seconds,
-            "pause_reason": run.pause_reason,
-            "last_error": run.last_error,
+            "pause_reason": lifecycle.pause_reason,
+            "last_error": lifecycle.last_error,
         }
 
     async def _get_run_evidence(self, args: dict[str, Any]) -> dict[str, Any]:

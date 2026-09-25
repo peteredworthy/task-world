@@ -71,6 +71,7 @@ def _create_test_run(
     )
     run.agent_runner_type = agent_runner_type
     run.agent_runner_config = agent_runner_config or {}
+    run.execution_mode = "legacy"
     return run
 
 
@@ -122,6 +123,33 @@ async def test_on_agent_died_transitions_run_to_paused(
         assert status_payload["old_status"] == "active"
         assert status_payload["new_status"] == "paused"
         assert status_payload["pause_reason"] == "agent_process_died"
+
+
+@pytest.mark.asyncio
+async def test_legacy_agent_monitor_cannot_pause_graph_run(
+    db_setup: async_sessionmaker[AsyncSession],
+) -> None:
+    session_factory = db_setup
+    monitor = AgentRunnerMonitor(session_factory)
+    async with session_factory() as session:
+        run = _create_test_run(run_id="graph-monitor")
+        run.execution_mode = "graph"
+        run.status = RunStatus.ACTIVE
+        await save_run(session, run)
+        await session.commit()
+
+    await monitor.on_agent_died(
+        run_id="graph-monitor",
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+        exit_code=1,
+        reason="agent_process_died",
+    )
+
+    async with session_factory() as session:
+        run = await RunRepository(session).get("graph-monitor")
+        assert run.status == RunStatus.ACTIVE
+        events = await SqliteEventStore(session).get_stream("graph-monitor")
+        assert not any(event.event_type == "run_status_changed" for event in events)
 
 
 @pytest.mark.asyncio

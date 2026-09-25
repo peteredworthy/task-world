@@ -91,6 +91,7 @@ async def _create_and_start_run(
     resp = await client.post(
         "/api/runs",
         json={
+            "execution_mode": "legacy",
             "routine_id": "simple-routine",
             "repo_name": project_path.name,  # Use just the repo name, not the full path
             "branch": "main",
@@ -178,6 +179,7 @@ async def test_back_merge_requires_active_or_paused(
     resp = await client.post(
         "/api/runs",
         json={
+            "execution_mode": "legacy",
             "routine_id": "simple-routine",
             "repo_name": str(repo),
             "branch": "main",
@@ -198,6 +200,7 @@ async def test_branch_status_no_worktree(
     resp = await client.post(
         "/api/runs",
         json={
+            "execution_mode": "legacy",
             "routine_id": "simple-routine",
             "repo_name": "not-a-git-repo",
             "branch": "main",

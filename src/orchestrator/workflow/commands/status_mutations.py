@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
+from sqlalchemy import select
 
 from orchestrator.config.enums import RunStatus, TaskStatus
 from orchestrator.workflow.events import RunStatusChanged, StepIndexRewound, TaskStatusChanged
@@ -31,6 +32,14 @@ async def handle_update_run_status(
     event_store: "SqliteEventStore",
     session: "AsyncSession",
 ) -> "list[WorkflowEvent]":
+    from orchestrator.db import RunModel
+    from orchestrator.workflow.engine.errors import InvalidTransitionError
+
+    execution_mode = await session.scalar(
+        select(RunModel.execution_mode).where(RunModel.id == cmd.run_id)
+    )
+    if execution_mode == "graph":
+        raise InvalidTransitionError("graph lifecycle", "legacy status mutation")
     event = RunStatusChanged(
         **({"timestamp": cmd.timestamp} if cmd.timestamp is not None else {}),
         run_id=cmd.run_id,

@@ -273,6 +273,8 @@ task-world/
 	│   │   ├── completion.py      # Completion witness, staged-payload, finalization, and recovery owner
 	│   │   ├── controller.py      # Applies graph commands and appends events/outbox rows
 │   │   ├── dispatch.py        # Outbox-to-runner/controller execution bridge
+│   │   ├── lifecycle_acceptance.py # Identified graph signal obligations and applied/blocked receipts
+│   │   ├── lifecycle_view.py # Graph product status from canonical facts and receipts
 │   │   ├── prompts.py         # Bounded prompt packets and explicit artifact excerpts
 │   │   ├── rejection_evidence.py # Private bounded rejected-plan capture and isolated replay
 │   │   ├── outbox.py          # Durable side-effect outbox mapping/dispatcher
@@ -341,7 +343,7 @@ task-world/
 │       ├── locks.py           # Task-level pessimistic locking
 │       ├── worktree_mutations.py # Process-external checkout ownership; drains cancelled Git work
 │       ├── graph_driver.py    # Production driver for graph-mode runs
-│       ├── graph_recovery.py  # Startup recovery selection for graph-mode runs
+│       ├── graph_finalization.py # Graph accepted-tree commit request and receipt owner
 │       ├── agent/             # Agent interaction layer
 │       │   ├── prompts.py     # Builder/verifier prompt generation
 │       │   ├── templates.py   # Prompt template rendering
@@ -573,40 +575,74 @@ not, because it has no teardown contract.
 `graph_runtime_supervision` is the disposable observation cache used to
 avoid unbounded event scans.
 
-Manual graph pause and cancel use a per-run quiescence fence. Once the workflow
-row enters `STOPPING`, the signal consumer blocks driver admission and re-arm,
-cancels and awaits the outer driver, invokes the exact runner cancellation
-boundary and awaits every registry owner, then drains only runner-recovery and
-owned snapshot effects. It verifies that driver ownership, runner ownership,
-and canonical active leases are all absent before applying `PAUSED` or
-`CANCELLED`. Agent dispatch is status-checked before reservation and again
-before task creation, so a pending or newly produced dispatch cannot cross the
-fence. A failed proof leaves the row in `STOPPING` with
-`graph_quiescence_failed` evidence and the lifecycle signal unprocessed for
-retry. Liveness replacement uses the same ordering, with runner-loss recovery
-instead of manual-cancellation recovery.
+### Independent run lifecycles and transaction boundaries
 
-Lifecycle REST responses with status `202 Accepted` confirm that a durable
-signal was enqueued; they do not claim that the graph transition has applied.
-For graph runs, the workflow row is the existing product-facing mirror and the
-graph lifecycle projection is the applied execution state: `STOPPING` and a
-pending `PAUSE`/`CANCEL` signal are intent, while `PAUSED`/`CANCELLED` are
-written only after quiescence and the corresponding graph lifecycle command.
-Admission checks both the mirror and graph state. Schedule and baseline writes
-also recheck unapplied stop signals under the same SQLite `BEGIN IMMEDIATE`
-transaction used to append graph events, closing the enqueue-versus-dispatch
-race. Resume first applies workflow intent, performs bounded outbox/runtime
-recovery, and only then advances graph `paused`/`resuming` to `active`.
-Startup recovery while the graph is paused/resuming drains only safe snapshot
-and runner-recovery effects; queued `agent_dispatch` remains pending until the
-graph is active and the normal driver dispatch pass can legally admit it.
-Clarification answers remain bound to the pending request and task action; a
-stale or duplicate answer cannot consume a later action. A graph run can
-complete only with accepted task outcomes, no open execution attempt or
-recovery, and no outstanding required graph-outbox effect. Graph outbox rows
-are required effects (dispatch, publication, cleanup, recovery, and validation
-environment work); token/output telemetry is not a graph-outbox obligation and
-cannot indefinitely hold terminal completion.
+Execution mode selects the lifecycle owner. Legacy runs continue through
+`WorkflowService`, `RunWorkflow`, and legacy `RunStatusChanged` transitions.
+Graph runs use graph commands and canonical graph events for applied lifecycle
+and transition legality. The shared run row still supplies configuration,
+worktree location, and historical compatibility data; its `status` and
+`pause_reason` do not authorize graph work. The graph driver, dispatch, callback
+admission, supervision, and startup re-arm read graph facts and pending durable
+intent. `scripts/check_graph_lifecycle_boundaries.py` enforces this source
+boundary as a pre-commit hook.
+
+Graph lifecycle REST requests enqueue a durable signal and return `202 Accepted`.
+That response establishes requested intent, not an applied transition.
+`SignalConsumer` selects graph mode before applying lifecycle policy. The graph
+acceptor appends `GraphLifecycleObligationAccepted` and `SignalProcessed` in one
+database transaction owned by the consumer. The lower-level acceptor does not
+commit. Each obligation uses the enqueued signal position as its stable identity;
+duplicate delivery with matching payload returns the same obligation, while a
+conflicting payload is rejected. A pending stop signal or accepted stop
+obligation fences new graph admission. The scheduler and baseline capture
+recheck the stop fence within their graph event write transaction.
+
+Legacy signal enqueue is also durable acceptance, but its application has a
+different transaction boundary: legacy `apply_*` operations may commit their
+status event before the consumer records `SignalProcessed`. An interrupted
+delivery is retried from the unprocessed signal, and the legacy transition
+must tolerate that redelivery. The consumer does not promise atomic legacy
+application and acknowledgement; `test_error_leaves_signal_unprocessed_for_redelivery`
+in `tests/unit/test_signal_consumer.py` exercises handler failure, and
+`test_legacy_pause_redelivery_after_committed_transition_before_ack` in
+`tests/integration/test_signal_events.py` exercises the committed-transition
+crash window with real SQLite and `WorkflowService`.
+
+Physical stop, runner recovery, graph commands, and Git work run outside that
+acceptance transaction. For pause and cancel, the consumer first prevents new
+driver admission, cancels and joins the driver and exact runner owners, drains
+owned recovery work, and verifies that no owned writer or active lease remains.
+Only then does the graph command apply `paused` or `cancelled`; an identified
+`GraphLifecycleObligationResolved` event records `applied`. Failed quiescence
+records a `blocked` receipt with an error and leaves the stop fence in force.
+Restart scans unresolved obligations and resumes or explicitly blocks their
+work. Runner ownership covers registered tasks and processes, not arbitrary
+detached processes.
+
+Operator reopen is an identified resume request with an operator request ID
+and human actor supplied to the graph command. Automatic restart, liveness
+reconciliation, and clarification answers do not create that authorization.
+Recovery of active graph history uses graph state and outstanding obligations;
+legacy startup recovery separately uses legacy status and pause reasons.
+Clarification answers remain bound to their pending task action. Graph work can
+complete only with accepted outcomes, no open execution attempt or recovery,
+and no outstanding required graph outbox effect. Outbox rows are required
+effects (dispatch, publication, cleanup, recovery, and validation environment
+work); token/output telemetry does not hold terminal completion.
+
+Canonical graph `completed` means graph work passed its completion command.
+`GraphRunFinalizer` then records a worktree commit request, performs Git under
+process-external checkout ownership, and records a commit receipt or failure.
+The accepted tree and receipt are checked on retry; if Git succeeded before
+the receipt committed, recovery observes the matching branch tree and records
+the missing receipt without repeating the commit. Public graph status is
+`finalizing` before the receipt, `finalization_failed` after a failed attempt,
+and `completed` only with the completed receipt. `GraphRunLifecycleView`
+combines graph state, pending intent, blocked obligations, and finalization
+events for API/CLI status and available actions. This read projection cannot
+grant transition authority. Historical graph histories remain readable; a
+missing graph fact cannot be replaced by workflow-row status.
 
 A managed staged submission emits `runner_submission_staged` followed by the
 typed `runner_close_requested` event. Each canonical event owns one required
@@ -795,10 +831,10 @@ Events record every observable state change. All event types inherit from `Workf
 
 ### How Events Flow
 
-Workflow transitions emit immutable events to `events_v2`, and event-backed read-model updates are applied through projectors. Some read-model tables still have compatibility mutation paths for migration-era utilities and tests, so the system is event-backed but not purely event-sourced.
+Legacy workflow transitions emit immutable events to `events_v2`, and event-backed read-model updates are applied through projectors. Graph lifecycle commands emit separate canonical graph events. Some read-model tables still have compatibility mutation paths for migration-era utilities and tests, so the system is event-backed but not purely event-sourced.
 
 ```
-API call → command handler (WorkflowService)
+Legacy API call → command handler (WorkflowService)
         ↓
 WorkflowEngine.emit(event)          ← pure, synchronous, no I/O
         ↓
@@ -824,7 +860,7 @@ loop.create_task(manager.broadcast_event(event))   ← WebSocket fan-out to all 
 
 ### Signals
 
-Signals are **one-time control commands** sent to an active run's executor loop. Unlike events (append-only history), signals are consumed exactly once.
+Signals are durable control requests routed by execution mode. Unlike applied lifecycle events, a queued signal records intent; for graph runs, acceptance creates an identified obligation and acknowledgement in one transaction, followed by a separate applied or blocked receipt.
 
 **Signal types** (`WorkflowSignal` enum in `src/orchestrator/workflow/signals/signals.py`):
 
@@ -845,20 +881,21 @@ Signals are **one-time control commands** sent to an active run's executor loop.
 ```
 API route (e.g. POST /api/runs/{id}/pause)
         ↓
-WorkflowService.pause_run()
+Mode-aware request handler
         ↓
 EventSignalTransport.enqueue()      ← writes SignalEnqueued event to events_v2
         ↓  (on next executor loop tick)
-RunWorkflow.on_signal()
+SignalConsumer selects graph or legacy policy
         ↓
-EventSignalTransport.drain()        → dispatch to @signal_handler(WorkflowSignal.X)
+Graph: accept obligation, then quiesce/apply/receipt
+Legacy: RunWorkflow and WorkflowService transition
         ↓
-handler returns True to stop the loop, False to continue
+consumer advances only the selected execution mechanism
 ```
 
 ### Interaction Between Signals and Agent Runners
 
-Agent runners (`AgentRunner.execute()`) are long-running async tasks. The executor loop drives state transitions between runner invocations; it cannot interrupt a runner mid-execution via signals. The flow is:
+For legacy runs, agent runners (`AgentRunner.execute()`) are long-running async tasks. The executor loop drives state transitions between runner invocations; it cannot interrupt a runner mid-execution via signals. The flow is:
 
 ```
 RunWorkflow._run_loop():
@@ -869,7 +906,7 @@ RunWorkflow._run_loop():
   5. loop back to step 1
 ```
 
-Signals received while an agent is executing (step 3) are **queued** in `events_v2` via `EventSignalTransport` and processed at the next loop iteration (step 1). A running agent cannot be interrupted mid-stream — cancellation takes effect between phases.
+Signals received while a legacy agent is executing (step 3) are **queued** in `events_v2` via `EventSignalTransport` and processed at the next loop iteration (step 1). Graph pause/cancel use the quiescence protocol described above to stop registered runner owners and verify their exit before reporting the applied stop.
 
 Agent runners communicate completion back to the orchestrator through **async closure callbacks** injected by `PhaseHandler`:
 

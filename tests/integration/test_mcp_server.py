@@ -74,6 +74,7 @@ async def test_server_call_tool(server: OrchestratorMCPServer, service: Workflow
     """Can call a tool through the server's FastMCP instance."""
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     run = Run(
+        execution_mode="legacy",
         id="run-1",
         repo_name="proj-1",
         source_branch="main",
@@ -133,6 +134,7 @@ async def test_full_workflow_through_mcp_server(
     """Full builder→verifier workflow exercised entirely through MCP call_tool."""
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     run = Run(
+        execution_mode="legacy",
         id="run-1",
         repo_name="proj-1",
         source_branch="main",
@@ -233,6 +235,7 @@ async def test_escalate_requirement_through_mcp_server(
 ) -> None:
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     run = Run(
+        execution_mode="legacy",
         id="run-escalation",
         repo_name="proj-1",
         source_branch="main",

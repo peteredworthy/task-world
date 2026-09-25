@@ -66,7 +66,12 @@ async def _create_and_start_run(client: AsyncClient) -> str:
     """Create and start a run, return run_id."""
     resp = await client.post(
         "/api/runs",
-        json={"routine_id": "simple-routine", "repo_name": "proj-1", "branch": "main"},
+        json={
+            "routine_id": "simple-routine",
+            "repo_name": "proj-1",
+            "branch": "main",
+            "execution_mode": "legacy",
+        },
     )
     assert resp.status_code == 201
     run_id = resp.json()["id"]
@@ -180,6 +185,7 @@ async def svc_session() -> AsyncGenerator[tuple[WorkflowService, AsyncSession], 
 def _make_run_with_checklist() -> Run:
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     return Run(
+        execution_mode="legacy",
         id="run-1",
         repo_name="proj-1",
         source_branch="main",

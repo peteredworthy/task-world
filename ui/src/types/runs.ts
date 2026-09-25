@@ -119,7 +119,12 @@ export interface ParentOversightState {
 export interface RunResponse {
   id: string;
   repo_name: string;
-  status: RunStatus;
+  execution_mode: 'graph' | 'legacy';
+  status: RunStatus | 'finalizing' | 'finalization_failed' | 'blocked';
+  available_actions?: string[] | null;
+  pending_action_count?: number | null;
+  pending_action_task_id?: string | null;
+  pending_action_type?: 'clarification' | 'approval' | null;
   pause_reason: string | null;
   last_error: string | null;
   is_graph_backed: boolean;

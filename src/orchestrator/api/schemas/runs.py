@@ -211,6 +211,10 @@ class RunResponse(ApiModel):
     id: str
     repo_name: str
     status: str
+    available_actions: list[str] | None = None
+    pending_action_count: int | None = None
+    pending_action_task_id: str | None = None
+    pending_action_type: str | None = None
     pause_reason: str | None = None
     last_error: str | None = None
     is_graph_backed: bool = False

@@ -121,6 +121,7 @@ async def test_approve_step_endpoint(
     create_response = await client.post(
         "/api/runs",
         json={
+            "execution_mode": "legacy",
             "repo_name": "test-project",
             "branch": "main",
             "routine_embedded": routine_with_human_gate.model_dump(mode="json"),
@@ -184,6 +185,7 @@ async def test_approve_step_without_comment(
     create_response = await client.post(
         "/api/runs",
         json={
+            "execution_mode": "legacy",
             "repo_name": "test-project",
             "branch": "main",
             "routine_embedded": routine_with_human_gate.model_dump(mode="json"),
@@ -219,6 +221,7 @@ async def test_approve_nonexistent_step(
     create_response = await client.post(
         "/api/runs",
         json={
+            "execution_mode": "legacy",
             "repo_name": "test-project",
             "branch": "main",
             "routine_embedded": routine_with_human_gate.model_dump(mode="json"),
@@ -269,6 +272,7 @@ async def test_approve_step_multiple_times(
     create_response = await client.post(
         "/api/runs",
         json={
+            "execution_mode": "legacy",
             "repo_name": "test-project",
             "branch": "main",
             "routine_embedded": routine_with_human_gate.model_dump(mode="json"),
@@ -317,6 +321,7 @@ async def test_approve_future_step_rejected(
     create_response = await client.post(
         "/api/runs",
         json={
+            "execution_mode": "legacy",
             "repo_name": "test-project",
             "branch": "main",
             "routine_embedded": routine_with_human_gate.model_dump(mode="json"),
@@ -347,6 +352,7 @@ async def test_approve_step_audit_trail(
     create_response = await client.post(
         "/api/runs",
         json={
+            "execution_mode": "legacy",
             "repo_name": "test-project",
             "branch": "main",
             "routine_embedded": routine_with_human_gate.model_dump(mode="json"),
@@ -446,7 +452,7 @@ async def test_executor_stops_at_human_approval_gate(
             repo_name="test-project",
             source_branch="main",
             routine_source=RoutineSource.EMBEDDED,
-        )
+        ).model_copy(update={"execution_mode": "legacy"})
         run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
         run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         run = await service.create_run(run)
@@ -533,7 +539,7 @@ async def test_executor_proceeds_after_gate_approved(
             repo_name="test-project",
             source_branch="main",
             routine_source=RoutineSource.EMBEDDED,
-        )
+        ).model_copy(update={"execution_mode": "legacy"})
         run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
         run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         run = await service.create_run(run)
@@ -600,6 +606,7 @@ async def test_approve_step_respawns_agent_for_active_run(
     create_resp = await client.post(
         "/api/runs",
         json={
+            "execution_mode": "legacy",
             "repo_name": "test-project",
             "branch": "main",
             "routine_embedded": routine.model_dump(mode="json"),
@@ -702,7 +709,7 @@ async def test_step_without_gate_not_blocked(
             repo_name="test-project",
             source_branch="main",
             routine_source=RoutineSource.EMBEDDED,
-        )
+        ).model_copy(update={"execution_mode": "legacy"})
         run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
         run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         run = await service.create_run(run)
@@ -762,7 +769,7 @@ async def test_executor_does_not_start_future_step_when_current_waiting_for_user
         repo_name="test-project",
         source_branch="main",
         routine_source=RoutineSource.EMBEDDED,
-    )
+    ).model_copy(update={"execution_mode": "legacy"})
     run.current_step_index = 0
     run.steps[0].tasks[0].status = TaskStatus.PENDING_USER_ACTION
     run.steps[1].tasks[0].status = TaskStatus.PENDING

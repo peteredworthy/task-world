@@ -239,6 +239,7 @@ async def test_empty_db_rebuild(
             CreateRunCommand(
                 run_id=run_id,
                 routine_id="rebuild-routine",
+                execution_mode="legacy",
                 project_path="",
                 repo_name="rebuild-repo",
                 status=RunStatus.DRAFT,
@@ -434,6 +435,7 @@ async def test_parity_run_status_update(
             CreateRunCommand(
                 run_id=run_id,
                 routine_id="parity-routine",
+                execution_mode="legacy",
                 project_path="",
                 repo_name="parity-repo",
                 status=RunStatus.DRAFT,

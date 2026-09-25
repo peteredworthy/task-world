@@ -77,7 +77,7 @@ from orchestrator.runners.types import (
     SubmitCallback,
 )
 from orchestrator.state.factory import create_run_from_routine
-from orchestrator.workflow import GraphRunDriver, WorkflowService
+from orchestrator.workflow import GraphRunDriver, SignalConsumer, WorkflowService
 
 
 pytestmark = [pytest.mark.slow, pytest.mark.graph_qualification]
@@ -1952,6 +1952,11 @@ async def test_oversized_semantic_persistence_exhaustion_is_publicly_observable(
         assert outcome.completed is False
         assert agent.attempts == 3
 
+        # The driver requests a graph pause; the consumer owns its application
+        # after runner quiescence. Read the API after that delivery boundary.
+        consumer = SignalConsumer(sessions, create_service)
+        await consumer._process_run(run_id)
+
         transport = ASGITransport(app=app)  # type: ignore[arg-type]
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             run_response = await client.get(f"/api/runs/{run_id}")
@@ -1983,10 +1988,7 @@ async def test_oversized_semantic_persistence_exhaustion_is_publicly_observable(
 
         run_json = run_response.json()
         assert run_json["status"] == RunStatus.PAUSED.value
-        assert run_json["pause_reason"] == "graph_blocked"
-        assert "worker-discovery" in run_json["last_error"]
-        assert "maximum is 32768 bytes" in run_json["last_error"]
-        assert "verification_report" not in run_json["last_error"]
+        assert run_json["pause_reason"] == "graph_paused"
 
         health_json = health_response.json()
         assert health_json["status"] == "blocked"
@@ -2525,7 +2527,7 @@ async def test_joined_decision_v1_correction_and_failure_cases_are_bounded(
     assert by_id["correction"].unfinished_node_ids == ()
     assert by_id["blocked"].outcome == "blocked"
     assert by_id["blocked"].intervention_recorded is True
-    assert by_id["blocked"].graph_state == "active"
+    assert by_id["blocked"].graph_state == "paused"
     assert by_id["blocked"].workflow_status == RunStatus.PAUSED
     assert by_id["blocked"].unfinished_node_ids
     assert by_id["cancellation-restart"].outcome == "cancelled"

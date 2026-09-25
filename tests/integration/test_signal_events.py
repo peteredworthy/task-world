@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
 
 import pytest
@@ -17,9 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.db import SqliteEventStore
-from orchestrator.db import EventV2Model
+from orchestrator.db import EventV2Model, RunModel
 from orchestrator.db import RunLifecycleProjector
-from orchestrator.workflow import SignalConsumer
+from orchestrator.workflow import SignalConsumer, SignalEnqueued, WorkflowService
 from orchestrator.workflow import (
     EventSignalTransport,
     SignalForInactiveRunError,
@@ -89,6 +90,21 @@ async def _event_types(session: AsyncSession, run_id: str) -> list[str]:
     return list(result.scalars())
 
 
+async def _insert_legacy_run(session: AsyncSession, run_id: str, status: str) -> None:
+    now = datetime.now(timezone.utc)
+    session.add(
+        RunModel(
+            id=run_id,
+            repo_name="test-repo",
+            status=status,
+            execution_mode="legacy",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    await session.flush()
+
+
 @pytest.mark.asyncio
 async def test_enqueue_writes_signal_enqueued_to_events_v2(session: AsyncSession) -> None:
     """enqueue() creates a SignalEnqueued row in events_v2."""
@@ -141,6 +157,7 @@ async def test_drain_idempotent_after_processed(session: AsyncSession) -> None:
 @pytest.mark.asyncio
 async def test_enqueue_raises_for_terminal_run(session: AsyncSession) -> None:
     """enqueue() raises SignalForInactiveRunError for a terminal run."""
+    await _insert_legacy_run(session, "run-done", "completed")
     projector = RunLifecycleProjector()
     projector._terminal.add("run-done")
     transport = _transport(session, projector)
@@ -234,6 +251,7 @@ async def test_startup_recovery_redelivers_unprocessed_signal(
     """
     # Pre-seed a PAUSE signal that was never processed
     async with session_factory() as s:
+        await _insert_legacy_run(s, "run-crashed", "active")
         store = SqliteEventStore(s)
         from orchestrator.workflow import SignalEnqueued
 
@@ -266,3 +284,52 @@ async def test_startup_recovery_redelivers_unprocessed_signal(
 
     # Verify the handler was invoked
     assert any("pause:run-crashed" in c for c in svc.calls)
+
+
+@pytest.mark.asyncio
+async def test_legacy_pause_redelivery_after_committed_transition_before_ack(
+    session_factory: async_sessionmaker,
+) -> None:
+    """A real legacy transition survives a crash before its signal acknowledgement."""
+    run_id = "run-pause-ack-gap"
+    async with session_factory() as session:
+        await _insert_legacy_run(session, run_id, "active")
+        stored = await SqliteEventStore(session).append(
+            [
+                SignalEnqueued(
+                    run_id=run_id,
+                    event_type="signal_enqueued",
+                    signal_type="pause",
+                    payload={"reason": "manual_pause"},
+                )
+            ]
+        )
+        enqueued_position = stored[0].position
+        await session.commit()
+
+    # The handler commits its transition, then the process dies before the
+    # consumer can append SignalProcessed. Recreate the consumer from SQLite.
+    async with session_factory() as session:
+        await WorkflowService(session).apply_pause_run(run_id, reason="manual_pause")
+    async with session_factory() as session:
+        assert await _event_types(session, run_id) == [
+            "signal_enqueued",
+            "run_status_changed",
+        ]
+        assert await _processed_positions(session, run_id) == set()
+
+    async def create_service(session: AsyncSession) -> WorkflowService:
+        return WorkflowService(session)
+
+    consumer = SignalConsumer(session_factory, create_service, poll_interval=100.0)
+    await consumer._process_run(run_id)
+
+    async with session_factory() as session:
+        run = await WorkflowService(session).get_run(run_id)
+        assert run.status.value == "paused"
+        assert await _processed_positions(session, run_id) == {enqueued_position}
+        assert await _event_types(session, run_id) == [
+            "signal_enqueued",
+            "run_status_changed",
+            "signal_processed",
+        ]

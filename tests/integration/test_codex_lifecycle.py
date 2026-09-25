@@ -67,6 +67,7 @@ async def _create_codex_run(
         "routine_id": "simple-routine",
         "repo_name": repo_name,
         "branch": "main",
+        "execution_mode": "legacy",
         "agent_runner_type": agent_runner_type,
     }
     if agent_runner_config:

@@ -94,6 +94,13 @@ class RunLivenessRecord:
     agent_runner_config: dict[str, Any]
 
 
+@dataclass(frozen=True)
+class GraphLivenessRecord:
+    """Graph supervision candidate identity; lifecycle comes from graph facts."""
+
+    id: str
+
+
 def _agent_runner_type(value: str | None) -> AgentRunnerType | None:
     """Parse persisted runner type, tolerating legacy runner markers."""
     if value is None or value in {"script", "user_managed"}:
@@ -671,6 +678,26 @@ class RunRepository:
             )
             for row in result
         ]
+
+    async def list_graph_liveness_records(
+        self,
+        *,
+        after_run_id: str | None = None,
+        limit: int = 100,
+    ) -> list[GraphLivenessRecord]:
+        """Enumerate graph metadata without consulting compatibility status."""
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        query = (
+            select(RunModel.id)
+            .where(RunModel.execution_mode == "graph")
+            .order_by(RunModel.id)
+            .limit(limit)
+        )
+        if after_run_id is not None:
+            query = query.where(RunModel.id > after_run_id)
+        result = await self._session.execute(query)
+        return [GraphLivenessRecord(id=run_id) for run_id in result.scalars()]
 
     async def list_child_runs(
         self,

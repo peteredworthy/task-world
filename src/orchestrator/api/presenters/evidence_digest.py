@@ -26,7 +26,7 @@ from orchestrator.graph import (
     project_node_states,
     project_scheduler_view,
 )
-from orchestrator.graph_runtime import RunEffortAccounting
+from orchestrator.graph_runtime import GraphRunLifecycleView, RunEffortAccounting
 from orchestrator.state import Run
 
 
@@ -356,12 +356,15 @@ def build_run_evidence_digest_response(
     pending_control_signals: list[dict[str, Any]] | None = None,
     pending_control_signals_truncated: bool = False,
     effort_accounting: RunEffortAccounting | None = None,
+    graph_lifecycle: GraphRunLifecycleView | None = None,
 ) -> RunEvidenceDigestResponse:
     """Build a bounded evidence digest from the run and graph projections."""
     event_count = graph_event_count if graph_event_count is not None else _graph_event_count(events)
     is_graph_backed = event_count > 0
     metrics: RunMetricSummary = compute_run_metrics(run)
     pending_actions = pending_actions or []
+    pause_reason = graph_lifecycle.pause_reason if graph_lifecycle else run.pause_reason
+    last_error = graph_lifecycle.last_error if graph_lifecycle else run.last_error
 
     scheduler = RunEvidenceDigestScheduler(
         graph_event_count=event_count if is_graph_backed else 0,
@@ -393,10 +396,10 @@ def build_run_evidence_digest_response(
             active_lease_count=active_lease_count,
             suspended_lease_count=suspended_lease_count,
         )
-        if run.pause_reason:
-            blockers.append(f"pause_reason:{run.pause_reason}")
-        if run.last_error:
-            blockers.append(f"last_error:{run.last_error}")
+        if pause_reason:
+            blockers.append(f"pause_reason:{pause_reason}")
+        if last_error:
+            blockers.append(f"last_error:{last_error}")
         blockers.extend(read_model_blockers)
         representative_nodes = _representative_nodes_from_read_model(
             read_model_nodes,
@@ -423,10 +426,10 @@ def build_run_evidence_digest_response(
             suspended_lease_count=len(lease_view["suspended"]),
         )
 
-        if run.pause_reason:
-            blockers.append(f"pause_reason:{run.pause_reason}")
-        if run.last_error:
-            blockers.append(f"last_error:{run.last_error}")
+        if pause_reason:
+            blockers.append(f"pause_reason:{pause_reason}")
+        if last_error:
+            blockers.append(f"last_error:{last_error}")
         blockers.extend(
             f"scheduler:{bucket}:{entry['node_id']}:{entry['reason']}"
             for bucket in ("blocked", "waiting_resources", "waiting_gates")
@@ -449,10 +452,10 @@ def build_run_evidence_digest_response(
             projection_available=projection_available,
         )
     else:
-        if run.pause_reason:
-            blockers.append(f"pause_reason:{run.pause_reason}")
-        if run.last_error:
-            blockers.append(f"last_error:{run.last_error}")
+        if pause_reason:
+            blockers.append(f"pause_reason:{pause_reason}")
+        if last_error:
+            blockers.append(f"last_error:{last_error}")
 
     for action in pending_actions:
         action_type = action.get("action_type")
@@ -466,13 +469,13 @@ def build_run_evidence_digest_response(
         step_count=len(run.steps),
         task_count=sum(len(step.tasks) for step in run.steps),
         task_status_counts=_task_status_counts(run),
-        pause_reason=run.pause_reason,
-        last_error=run.last_error,
+        pause_reason=pause_reason,
+        last_error=last_error,
     )
 
     return RunEvidenceDigestResponse(
         run_id=run.id,
-        status=run.status.value,
+        status=graph_lifecycle.status if graph_lifecycle else run.status.value,
         execution_mode=run.execution_mode,
         is_graph_backed=is_graph_backed,
         graph_position=graph_position if graph_position is not None else event_count,

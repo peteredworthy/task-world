@@ -31,6 +31,7 @@ from orchestrator.workflow.signals.signals import WorkflowSignal
 
 if TYPE_CHECKING:
     from orchestrator.db import RunLifecycleProjector
+    from orchestrator.graph_runtime import GraphRunLifecycleView
     from orchestrator.workflow.service import WorkflowService
 
 logger = logging.getLogger(__name__)
@@ -221,7 +222,8 @@ class SignalConsumer:
         graph_execution_quiescer: Callable[[str, bool, bool], Awaitable[None]] | None = None,
         graph_safe_effect_drainer: Callable[[str, str, bool], Awaitable[None]] | None = None,
         graph_owner_checker: Callable[[str], bool] | None = None,
-        graph_run_status_checker: Callable[[str], Awaitable[bool]] | None = None,
+        graph_lifecycle_view_reader: Callable[[str], Awaitable[GraphRunLifecycleView]]
+        | None = None,
         workflow_preparer: Callable[[str, dict[str, Any] | None], Awaitable[bool]] | None = None,
         projector: RunLifecycleProjector | None = None,
         journal_max_bytes: int = 64 * 1024 * 1024,
@@ -243,7 +245,7 @@ class SignalConsumer:
         self._graph_execution_quiescer = graph_execution_quiescer
         self._graph_safe_effect_drainer = graph_safe_effect_drainer
         self._graph_owner_checker = graph_owner_checker
-        self._graph_run_status_checker = graph_run_status_checker
+        self._graph_lifecycle_view_reader = graph_lifecycle_view_reader
         self._workflow_preparer = workflow_preparer
         if projector is None:
             from orchestrator.db import RunLifecycleProjector
@@ -295,6 +297,7 @@ class SignalConsumer:
         """Start the consumer: rebuild projector, redeliver crashed signals, begin polling."""
         await self._rebuild_projector()
         await self._redeliver_on_startup()
+        await self._retry_blocked_graph_obligations_once()
         self._poll_task = asyncio.create_task(self._poll_loop())
         if self._graph_runner is not None:
             self._graph_reconcile_task = asyncio.create_task(self._graph_reconcile_loop())
@@ -347,13 +350,35 @@ class SignalConsumer:
                 pass
             try:
                 await self.reconcile_graph_liveness_once()
+                await self._retry_blocked_graph_obligations_once()
             except asyncio.CancelledError:
                 raise
             except Exception:
                 logger.exception("SignalConsumer: graph liveness reconciliation failed")
 
+    async def _retry_blocked_graph_obligations_once(self) -> None:
+        """Retry blocked graph physical obligations at startup and bounded intervals."""
+        from orchestrator.graph_runtime import (
+            GraphLifecycleSignalAcceptor,
+            pending_graph_lifecycle_run_ids,
+        )
+
+        async with self._session_factory() as session:
+            run_ids = await pending_graph_lifecycle_run_ids(session, include_blocked=True)
+        for run_id in run_ids:
+            active_task = self._run_tasks.get(run_id)
+            if active_task is not None and not active_task.done():
+                continue
+            async with self._session_factory() as session:
+                obligations = await GraphLifecycleSignalAcceptor().pending(session, run_id)
+            for obligation in obligations:
+                if obligation.status != "blocked":
+                    continue
+                if not await self._apply_graph_obligation(run_id, obligation.obligation_id):
+                    break
+
     async def reconcile_graph_liveness_once(self) -> GraphLivenessReconciliation:
-        """Reconcile one bounded page of ACTIVE graph rows against driver ownership.
+        """Reconcile canonical-active graphs against driver ownership.
 
         A graph driver is responsible for converting expired leases and staged
         submissions into durable recovery outcomes when it is re-entered.  This
@@ -362,27 +387,30 @@ class SignalConsumer:
         disposition is stopped through the ordinary signal queue, keeping the
         HTTP/executor boundary single-writer invariant intact.
         """
-        from orchestrator.config import RunStatus
-        from orchestrator.db import RunRepository
+        from orchestrator.db import GraphLivenessRecord, RunRepository
+        from orchestrator.graph_runtime import read_graph_lifecycle_view
 
         async with self._session_factory() as session:
-            records = await RunRepository(session).list_liveness_records_by_status(
-                RunStatus.ACTIVE,
+            records = await RunRepository(session).list_graph_liveness_records(
                 after_run_id=self._graph_reconcile_after_run_id,
                 limit=self._graph_reconcile_batch_size,
             )
         if not records and self._graph_reconcile_after_run_id is not None:
             self._graph_reconcile_after_run_id = None
             async with self._session_factory() as session:
-                records = await RunRepository(session).list_liveness_records_by_status(
-                    RunStatus.ACTIVE,
+                records = await RunRepository(session).list_graph_liveness_records(
                     limit=self._graph_reconcile_batch_size,
                 )
 
         self._graph_reconcile_after_run_id = (
             records[-1].id if len(records) == self._graph_reconcile_batch_size else None
         )
-        graph_runs = [record for record in records if record.execution_mode == "graph"]
+        graph_runs: list[GraphLivenessRecord] = []
+        async with self._session_factory() as session:
+            for record in records:
+                view = await read_graph_lifecycle_view(session, record.id)
+                if view.run_state == "active" and view.status == "active":
+                    graph_runs.append(record)
         already_owned = 0
         rearmed: list[str] = []
         pause_enqueued: list[str] = []
@@ -944,6 +972,7 @@ class SignalConsumer:
     async def _find_pending_run_ids(self) -> list[str]:
         """Return distinct run_ids that have unhandled SignalEnqueued events in events_v2."""
         from orchestrator.db import EventV2Model
+        from orchestrator.graph_runtime import pending_graph_lifecycle_run_ids
 
         watermark = self._pending_signal_watermark
         async with self._session_factory() as session:
@@ -956,8 +985,9 @@ class SignalConsumer:
                 .order_by(EventV2Model.position)
             )
             enqueued_rows = [(str(run_id), int(position)) for run_id, position in result.all()]
+            obligation_run_ids = await pending_graph_lifecycle_run_ids(session)
             if not enqueued_rows:
-                return []
+                return obligation_run_ids
             # A signal_processed event is always appended after the signal it
             # processes, so only rows above the watermark can matter.
             result2 = await session.execute(
@@ -981,7 +1011,7 @@ class SignalConsumer:
         pending_run_ids, self._pending_signal_watermark = pending_signal_runs(
             enqueued_rows, processed_positions
         )
-        return pending_run_ids
+        return list(dict.fromkeys([*pending_run_ids, *obligation_run_ids]))
 
     # ------------------------------------------------------------------
     # Per-run serial processing
@@ -989,12 +1019,93 @@ class SignalConsumer:
 
     async def _process_run(self, run_id: str) -> None:
         """Drain all pending signals for *run_id* serially in FIFO (position) order."""
+        if not await self._apply_pending_graph_obligations(run_id):
+            return
         while True:
             signal_data = await self._fetch_next_event_signal(run_id)
             if signal_data is None:
                 break
             if not await self._dispatch_event_signal(run_id, signal_data):
                 break
+
+    async def _apply_pending_graph_obligations(self, run_id: str) -> bool:
+        from orchestrator.graph_runtime import GraphLifecycleSignalAcceptor
+
+        async with self._session_factory() as session:
+            obligations = await GraphLifecycleSignalAcceptor().pending(session, run_id)
+        for obligation in obligations:
+            if obligation.status != "pending":
+                continue
+            if not await self._apply_graph_obligation(run_id, obligation.obligation_id):
+                return False
+        return True
+
+    async def _apply_graph_obligation(self, run_id: str, obligation_id: str) -> bool:
+        """Drive an accepted graph obligation after its acknowledgement commits."""
+        from orchestrator.db import commit_with_event_outbox
+        from orchestrator.graph_runtime import GraphLifecycleSignalAcceptor
+
+        async with self._session_factory() as session:
+            obligations = await GraphLifecycleSignalAcceptor().pending(session, run_id)
+            obligation = next(
+                (item for item in obligations if item.obligation_id == obligation_id), None
+            )
+            if obligation is None or obligation.status == "applied":
+                return True
+            signal_type = WorkflowSignal(obligation.signal_type)
+            payload = obligation.payload
+            signal_position = obligation.enqueued_position
+        try:
+            if signal_type == WorkflowSignal.RUN_START:
+                from orchestrator.graph_runtime import read_graph_lifecycle_view
+
+                async with self._session_factory() as session:
+                    before = await read_graph_lifecycle_view(session, run_id)
+                if (
+                    before.run_state in {None, "draft", "queued"}
+                    and self.graph_driver_ownership(run_id).owned
+                ):
+                    # Driver delivery is still in flight. Preserve the
+                    # obligation until a canonical graph transition lands.
+                    return True
+                if before.run_state not in {None, "draft", "queued"}:
+                    async with self._session_factory() as session:
+                        await GraphLifecycleSignalAcceptor().mark_applied(session, obligation_id)
+                        await commit_with_event_outbox(session)
+                    return True
+            async with self._session_factory() as session:
+                service = await self._create_service(session)
+                await self._handle_signal(
+                    run_id,
+                    signal_type,
+                    payload,
+                    session,
+                    service,
+                    signal_position=signal_position,
+                )
+            if signal_type == WorkflowSignal.RUN_START:
+                from orchestrator.graph_runtime import read_graph_lifecycle_view
+
+                async with self._session_factory() as session:
+                    after = await read_graph_lifecycle_view(session, run_id)
+                if after.run_state in {None, "draft", "queued"}:
+                    if self.graph_driver_ownership(run_id).owned:
+                        return True
+                    raise GraphLifecycleQuiescenceError(
+                        "graph start driver exited before canonical activation"
+                    )
+            async with self._session_factory() as session:
+                await GraphLifecycleSignalAcceptor().mark_applied(session, obligation_id)
+                await commit_with_event_outbox(session)
+            return True
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.exception("SignalConsumer: graph lifecycle obligation %s blocked", obligation_id)
+            async with self._session_factory() as session:
+                await GraphLifecycleSignalAcceptor().mark_blocked(session, obligation_id, str(exc))
+                await commit_with_event_outbox(session)
+            return False
 
     async def _fetch_next_event_signal(
         self, run_id: str
@@ -1057,11 +1168,13 @@ class SignalConsumer:
         run_id: str,
         signal_data: tuple[int, WorkflowSignal, dict[str, Any] | None],
     ) -> bool:
-        """Run handler, then append SignalProcessed only after handler success.
+        """Accept graph intent atomically; acknowledge legacy handlers on success.
 
-        Handler effects and the processed marker commit atomically. If the
-        handler fails, no SignalProcessed event is appended, leaving the
-        signal eligible for redelivery.
+        Graph lifecycle acceptance appends a durable obligation and
+        SignalProcessed in one transaction before physical work. Legacy
+        handlers retain their existing idempotent status writes, some of which
+        commit before this method appends SignalProcessed. A crash in that
+        legacy window redelivers the signal to its status guard.
         """
         from orchestrator.db import (
             commit_with_event_outbox,
@@ -1078,7 +1191,47 @@ class SignalConsumer:
         async with self._session_factory() as session:
             service = await self._create_service(session)
             try:
-                await self._handle_signal(run_id, signal_type, payload, session, service)
+                run = await service.get_run(run_id)
+            except RunNotFoundError:
+                # A deleted run can leave an enqueued signal behind. Acknowledge
+                # that stale delivery so it cannot spin on every poll.
+                await create_wired_event_store_v2(session).append(
+                    [
+                        SignalProcessed(
+                            run_id=run_id,
+                            event_type="signal_processed",
+                            enqueued_position=enqueued_position,
+                        )
+                    ]
+                )
+                await commit_with_event_outbox(session)
+                return True
+            if getattr(run, "execution_mode", "legacy") == "graph" and signal_type in {
+                WorkflowSignal.RUN_START,
+                WorkflowSignal.RESUME,
+                WorkflowSignal.PAUSE,
+                WorkflowSignal.CANCEL,
+            }:
+                from orchestrator.graph_runtime import GraphLifecycleSignalAcceptor
+
+                await GraphLifecycleSignalAcceptor().accept(
+                    session,
+                    run_id=run_id,
+                    signal_type=signal_type.value,
+                    enqueued_position=enqueued_position,
+                    payload=payload,
+                )
+                await commit_with_event_outbox(session)
+                return await self._apply_graph_obligation(run_id, f"signal:{enqueued_position}")
+            try:
+                await self._handle_signal(
+                    run_id,
+                    signal_type,
+                    payload,
+                    session,
+                    service,
+                    signal_position=enqueued_position,
+                )
                 store = create_wired_event_store_v2(session)
                 processed_event = SignalProcessed(
                     run_id=run_id,
@@ -1113,12 +1266,7 @@ class SignalConsumer:
                     "signal remains pending",
                     run_id,
                 )
-                async with self._session_factory() as fresh_session:
-                    fresh_service = await self._create_service(fresh_session)
-                    await fresh_service.record_graph_quiescence_failure(
-                        run_id,
-                        error_detail=str(exc),
-                    )
+                del exc
                 return False
             except Exception:
                 await rollback_with_event_outbox(session)
@@ -1138,12 +1286,15 @@ class SignalConsumer:
         payload: dict[str, Any] | None,
         session: AsyncSession,
         service: WorkflowService,
+        signal_position: int | None = None,
     ) -> None:
         """Dispatch to the appropriate typed handler."""
         if signal_type == WorkflowSignal.RUN_START:
             await self._handle_run_start(run_id, payload, session, service)
         elif signal_type == WorkflowSignal.RESUME:
-            await self._handle_resume(run_id, payload, session, service)
+            await self._handle_resume(
+                run_id, payload, session, service, signal_position=signal_position
+            )
         elif signal_type == WorkflowSignal.PAUSE:
             await self._handle_pause(run_id, payload, session, service)
         elif signal_type == WorkflowSignal.CANCEL:
@@ -1178,18 +1329,25 @@ class SignalConsumer:
         if self._workflow_preparer is not None:
             prepared = await self._workflow_preparer(run_id, payload)
             if not prepared:
+                if getattr(current_run, "execution_mode", "legacy") == "graph":
+                    raise GraphLifecycleQuiescenceError("graph start preparation did not complete")
                 logger.info(
                     "SignalConsumer: RUN_START for %s did not activate; preparation failed",
                     run_id,
                 )
                 return
 
-        run = await service.apply_start_run(run_id)
-        if getattr(run, "execution_mode", "legacy") == "graph":
+        if getattr(current_run, "execution_mode", "legacy") == "graph":
             self._graph_admission_blocked.discard(run_id)
-            if await self.arm_graph_run(run_id):
+            if await self.arm_graph_run(run_id, allow_unseeded=True):
                 logger.info("SignalConsumer: RUN_START for %s — graph driver registered", run_id)
+            elif not self.graph_driver_ownership(run_id).owned:
+                raise GraphLifecycleQuiescenceError(
+                    "graph start accepted but no graph driver could be armed"
+                )
             return
+
+        run = await service.apply_start_run(run_id)
 
         workflow = RunWorkflow(
             run_id=run_id,
@@ -1208,6 +1366,7 @@ class SignalConsumer:
         payload: dict[str, Any] | None,
         session: AsyncSession,
         service: WorkflowService,
+        signal_position: int | None = None,
     ) -> None:
         """RESUME: PAUSED → ACTIVE, create RunWorkflow, register."""
         from orchestrator.config.enums import AgentRunnerType as _AT
@@ -1225,6 +1384,28 @@ class SignalConsumer:
         from orchestrator.workflow.service import ensure_executable_agent_runner
 
         ensure_executable_agent_runner(current_run.agent_runner_type, agent_runner_type)
+        if getattr(current_run, "execution_mode", "legacy") == "graph":
+            accepted = await self._accept_graph_resume(
+                run_id, payload, signal_position=signal_position
+            )
+            if not accepted:
+                raise GraphLifecycleQuiescenceError(
+                    "graph resume was not accepted by graph lifecycle policy"
+                )
+            self._graph_admission_blocked.discard(run_id)
+            if (
+                not await self.arm_graph_run(run_id)
+                and not self.graph_driver_ownership(run_id).owned
+            ):
+                from orchestrator.graph_runtime import read_graph_lifecycle_view
+
+                async with self._session_factory() as view_session:
+                    view = await read_graph_lifecycle_view(view_session, run_id)
+                if view.status != "completed":
+                    raise GraphLifecycleQuiescenceError(
+                        "graph resume accepted but no graph driver could be armed"
+                    )
+            return
         if self._status_value(getattr(current_run, "status", None)) == "active":
             ensure_executable_agent_runner(current_run.agent_runner_type)
             logger.info(
@@ -1252,53 +1433,20 @@ class SignalConsumer:
         if self._workflow_preparer is not None:
             prepared = await self._workflow_preparer(run_id, payload)
             if not prepared:
+                if getattr(current_run, "execution_mode", "legacy") == "graph":
+                    raise GraphLifecycleQuiescenceError("graph resume preparation did not complete")
                 logger.info(
                     "SignalConsumer: RESUME for %s did not activate; preparation failed",
                     run_id,
                 )
                 return
 
-        # Import only when the graph resume path needs the typed boundary
-        # failure.  Importing graph_runtime while workflow is initializing
-        # creates a runner/workflow cycle during application startup.
-        from orchestrator.graph_runtime import GraphEventStore, GraphReadModelUnavailable
-
-        try:
-            if getattr(current_run, "execution_mode", "legacy") == "graph":
-                # Explicit operator resume is also the supported upgrade path
-                # for graph runs that predate the dedicated runtime checkpoint.
-                # The maintenance replay is keyset-batched; ordinary runtime
-                # reads remain bounded to the checkpoint plus its small tail.
-                await GraphEventStore(session).ensure_runtime_projection_checkpoint(run_id)
-            run = await service.apply_resume_run(
-                run_id,
-                agent_runner_type=agent_runner_type,
-                agent_runner_config=agent_runner_config,
-                resume_strategy=resume_strategy,
-            )
-        except GraphReadModelUnavailable as exc:
-            # ``apply_resume_run`` probes the bounded graph checkpoint to
-            # decide whether an operator reopen marker is needed.  The probe
-            # must not leak through the signal loop (which would redeliver the
-            # same RESUME forever while leaving an ambiguous PAUSED row).
-            await service.apply_pause_run(
-                run_id,
-                reason="graph_read_model_unavailable",
-                error_detail=str(exc),
-            )
-            logger.warning(
-                "SignalConsumer: RESUME for %s remains paused; graph read model unavailable",
-                run_id,
-            )
-            return
-        if getattr(run, "execution_mode", "legacy") == "graph":
-            # Graph runs resume onto the (re-enterable) GraphRunDriver, not the
-            # legacy RunWorkflow. The driver picks up from the durable graph
-            # position without re-seeding.
-            self._graph_admission_blocked.discard(run_id)
-            if await self.arm_graph_run(run_id):
-                logger.info("SignalConsumer: RESUME for %s — graph driver re-armed", run_id)
-            return
+        run = await service.apply_resume_run(
+            run_id,
+            agent_runner_type=agent_runner_type,
+            agent_runner_config=agent_runner_config,
+            resume_strategy=resume_strategy,
+        )
 
         workflow = RunWorkflow(
             run_id=run_id,
@@ -1310,6 +1458,69 @@ class SignalConsumer:
 
         if self._workflow_runner is not None:
             asyncio.create_task(self._safe_run_workflow(run_id, workflow))
+
+    async def _accept_graph_resume(
+        self,
+        run_id: str,
+        payload: dict[str, Any] | None,
+        *,
+        signal_position: int | None,
+    ) -> bool:
+        """Apply an identified graph resume; only an operator request reopens failure."""
+        from orchestrator.graph import Actor, ActorKind, GraphCommandContext, run_state
+        from orchestrator.graph_runtime import GraphController, GraphEventStore
+        from orchestrator.workflow.graph_driver import SystemClock, UuidIdGenerator
+
+        async with self._session_factory() as session:
+            store = GraphEventStore(session)
+            await store.ensure_runtime_projection_checkpoint(run_id)
+            projection, _, _ = await store.load_projection_with_tail(run_id)
+            # Rebuilds are disposable read-model maintenance, but they must
+            # survive this session so the newly armed driver can read them.
+            await session.commit()
+        state = run_state(projection)
+        if state == "failed" and not (payload or {}).get("operator_request_id"):
+            logger.warning(
+                "SignalConsumer: RESUME for failed graph %s lacks operator request",
+                run_id,
+            )
+            return False
+        if state not in {"failed", "paused", "resuming", "active", "completed"}:
+            return False
+        if state in {"resuming", "active", "completed"}:
+            return True
+        request_id = (payload or {}).get("operator_request_id")
+        actor = (
+            Actor(kind=ActorKind.HUMAN, id=request_id, role="operator")
+            if isinstance(request_id, str) and request_id
+            else Actor(kind=ActorKind.SYSTEM)
+        )
+        controller = GraphController(
+            self._session_factory,
+            SystemClock(),
+            UuidIdGenerator(),
+            auto_dispatch=False,
+            journal_max_bytes=self._journal_max_bytes,
+        )
+        for _ in range(4):
+            position = await controller.current_position(run_id)
+            result = await controller.handle_command(
+                run_id,
+                position,
+                "resume",
+                {"trigger": f"signal:{signal_position or request_id or 'resume'}"},
+                context=GraphCommandContext(
+                    run_id=run_id,
+                    current_graph_position=position,
+                    actor=actor,
+                ),
+            )
+            if any(event.event_type == "run_lifecycle_changed" for event in result.events):
+                return True
+            state = run_state(await controller.read_projection(run_id))
+            if state in {"resuming", "active"}:
+                return True
+        return False
 
     async def _handle_pause(
         self,
@@ -1347,7 +1558,8 @@ class SignalConsumer:
                     f"graph lifecycle pause did not apply after quiescence: {exc}"
                 ) from exc
 
-        await service.apply_pause_run(run_id, reason=reason, error_detail=error_detail)
+        if getattr(current_run, "execution_mode", "legacy") != "graph":
+            await service.apply_pause_run(run_id, reason=reason, error_detail=error_detail)
         logger.info("SignalConsumer: PAUSE applied for %s (reason=%s)", run_id, reason)
 
     async def _handle_cancel(
@@ -1380,7 +1592,8 @@ class SignalConsumer:
                 journal_max_bytes=self._journal_max_bytes,
             )
 
-        await service.apply_cancel_run(run_id, reason=reason)
+        if getattr(current_run, "execution_mode", "legacy") != "graph":
+            await service.apply_cancel_run(run_id, reason=reason)
         logger.info("SignalConsumer: CANCEL applied for %s", run_id)
 
     async def _handle_activity_completed(
@@ -1456,7 +1669,7 @@ class SignalConsumer:
         finally:
             self._active_workflows.pop(run_id, None)
 
-    async def arm_graph_run(self, run_id: str) -> bool:
+    async def arm_graph_run(self, run_id: str, *, allow_unseeded: bool = False) -> bool:
         """Start (or re-arm) the graph driver for a run, guarding double-arm.
 
         Used by RUN_START, RESUME, and startup recovery. Returns True if a
@@ -1469,16 +1682,19 @@ class SignalConsumer:
             return False
         if run_id in self._graph_admission_blocked:
             return False
-        if self._graph_run_status_checker is not None:
-            active = await self._graph_run_status_checker(run_id)
+        if self._graph_lifecycle_view_reader is not None:
+            view = await self._graph_lifecycle_view_reader(run_id)
         else:
-            from orchestrator.config import RunStatus
-            from orchestrator.db import RunRepository
+            from orchestrator.graph_runtime import read_graph_lifecycle_view
 
             async with self._session_factory() as session:
-                run = await RunRepository(session).get(run_id)
-            active = run.status == RunStatus.ACTIVE
-        if not active or run_id in self._graph_admission_blocked:
+                view = await read_graph_lifecycle_view(session, run_id)
+        active = (
+            view.run_state in {"active", "resuming"}
+            or (view.run_state in {None, "draft", "queued"} and allow_unseeded)
+            or view.status in {"finalizing", "finalization_failed"}
+        )
+        if not active or view.pending_stop or run_id in self._graph_admission_blocked:
             return False
         if run_id in self._active_graph_runs:
             return False
@@ -1633,10 +1849,47 @@ class SignalConsumer:
             # left untouched, so this does not duplicate its transition.
             await self._pause_crashed_graph_run(run_id, error_detail=str(exc))
         finally:
+            try:
+                await self._settle_graph_activation_after_driver_exit(run_id)
+            except Exception:
+                logger.exception(
+                    "SignalConsumer: failed to settle unstarted graph activation for %s",
+                    run_id,
+                )
             # A stale task must never clear a newer driver's ownership marker.
             if self._graph_driver_generations.get(run_id) == generation:
                 self._graph_driver_tasks.pop(run_id, None)
                 self._active_graph_runs.discard(run_id)
+
+    async def _settle_graph_activation_after_driver_exit(self, run_id: str) -> None:
+        """Receipt graph start only after canonical activation; block an empty exit."""
+        from orchestrator.db import commit_with_event_outbox
+        from orchestrator.graph_runtime import (
+            GraphLifecycleSignalAcceptor,
+            read_graph_lifecycle_view,
+        )
+
+        async with self._session_factory() as session:
+            view = await read_graph_lifecycle_view(session, run_id)
+            acceptor = GraphLifecycleSignalAcceptor()
+            obligations = await acceptor.pending(session, run_id)
+            changed = False
+            for obligation in obligations:
+                if obligation.signal_type != "run_start":
+                    continue
+                if view.run_state in {None, "draft", "queued"}:
+                    if obligation.status != "pending":
+                        continue
+                    await acceptor.mark_blocked(
+                        session,
+                        obligation.obligation_id,
+                        "graph driver exited before canonical activation",
+                    )
+                else:
+                    await acceptor.mark_applied(session, obligation.obligation_id)
+                changed = True
+            if changed:
+                await commit_with_event_outbox(session)
 
     async def _pause_crashed_graph_run(self, run_id: str, *, error_detail: str) -> None:
         """Best-effort durable pause of an ACTIVE/STOPPING escaped graph run.
@@ -1651,11 +1904,10 @@ class SignalConsumer:
             try:
                 async with self._session_factory() as session:
                     service = await self._create_service(session)
-                    run = await service.get_run(run_id)
-                    if self._status_value(getattr(run, "status", None)) not in {
-                        "active",
-                        "stopping",
-                    }:
+                    from orchestrator.graph_runtime import read_graph_lifecycle_view
+
+                    view = await read_graph_lifecycle_view(session, run_id)
+                    if "pause" not in view.available_actions:
                         return
                     await service.pause_run(
                         run_id,
@@ -1700,7 +1952,15 @@ class SignalConsumer:
         """
         run_ids = await self._find_pending_run_ids()
 
-        redelivery_ids = [run_id for run_id in run_ids if not self._projector.is_active(run_id)]
+        from orchestrator.db import RunRepository
+
+        redelivery_ids: list[str] = []
+        async with self._session_factory() as session:
+            repo = RunRepository(session)
+            for run_id in run_ids:
+                run = await repo.get(run_id)
+                if run.execution_mode == "graph" or not self._projector.is_active(run_id):
+                    redelivery_ids.append(run_id)
 
         if redelivery_ids:
             logger.info(

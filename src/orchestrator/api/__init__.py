@@ -8,6 +8,7 @@ from orchestrator.api.app import (
     advance_graph_archival_maintenance_once,
     create_app,
     run_graph_archival_maintenance,
+    run_graph_startup_recovery_once,
 )
 from orchestrator.api.deps import (
     get_artifact_garbage_collector,
@@ -91,6 +92,7 @@ from orchestrator.api.schemas.tasks import (
 )
 
 __all__ = [
+    "run_graph_startup_recovery_once",
     "AddRepoRequest",
     "ApiModel",
     "ActionLogSchema",

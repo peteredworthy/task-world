@@ -76,6 +76,11 @@ class SqliteEventStore:
         self._listeners: list[EventOutboxObserver] = []
         self._projection_listeners: list[Callable[..., Awaitable[None]]] = []
 
+    @property
+    def session(self) -> AsyncSession:
+        """Return the caller-owned session for shared transaction reads."""
+        return self._session
+
     def add_listener(self, listener: EventOutboxObserver) -> None:
         """Register a post-commit secondary output listener."""
         self._listeners.append(listener)

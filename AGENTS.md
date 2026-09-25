@@ -18,6 +18,7 @@ Design documentation lives in `docs/intent/`. Implementation follows the phased 
 - Legacy submit, commit, and reset operations use `workflow/worktree_mutations.py` for process-external checkout ownership. Keep Git work off the API event loop and drain cancelled operations before releasing ownership; do not replace this with shared API/executor memory locks.
 - Run commits (`start_commit`/`end_commit`) are recorded from the worktree branch (`orchestrator/run-<run-id>`), then merged back according to completion actions.
 - If expected files are not visible in the main repo root, check the run worktree before assuming generation failed.
+- Graph runs use graph commands and events for applied lifecycle. `graph_runtime/lifecycle_acceptance.py` owns identified signal obligations; `graph_runtime/lifecycle_view.py` derives public status; `workflow/graph_finalization.py` owns accepted-tree commit receipts. Legacy `WorkflowService` lifecycle mutations must not advance graph execution. See `docs/ARCHITECTURE.md` for transaction and quiescence boundaries.
 
 ## Quick Navigation
 

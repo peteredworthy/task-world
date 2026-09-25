@@ -131,6 +131,13 @@ class AgentRunnerMonitor:
 
             run = await repo.get(run_id)
 
+            if run.execution_mode == "graph":
+                logger.info(
+                    "Run %s: legacy agent monitor ignores graph-owned lifecycle",
+                    run_id,
+                )
+                return
+
             # Only handle if the run is still ACTIVE
             # (might have been manually paused/stopped in the meantime)
             if run.status != RunStatus.ACTIVE:

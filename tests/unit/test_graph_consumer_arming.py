@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from orchestrator.graph_runtime import GraphRunLifecycleView
 from orchestrator.workflow import SignalConsumer
 
 
@@ -20,15 +21,18 @@ class _ServiceFactory:
         raise AssertionError("service factory should not be called by arm_graph_run")
 
 
-def _consumer(graph_runner: Any) -> SignalConsumer:
-    async def active(_run_id: str) -> bool:
-        return True
+def _consumer(
+    graph_runner: Any,
+    view_reader: Any = None,
+) -> SignalConsumer:
+    async def graph_view(_run_id: str) -> GraphRunLifecycleView:
+        return GraphRunLifecycleView(run_state="active", status="active")
 
     return SignalConsumer(
         session_factory=None,  # type: ignore[arg-type]
         create_service=_ServiceFactory(),
         graph_runner=graph_runner,
-        graph_run_status_checker=active,
+        graph_lifecycle_view_reader=view_reader or graph_view,
     )
 
 
@@ -61,6 +65,22 @@ async def test_arm_graph_run_starts_once_and_guards_double_arm() -> None:
 async def test_arm_graph_run_noop_without_graph_runner() -> None:
     consumer = _consumer(None)
     assert await consumer.arm_graph_run("run-1") is False
+
+
+@pytest.mark.asyncio
+async def test_arm_graph_run_refuses_accepted_stop_even_when_kernel_is_active() -> None:
+    started: list[str] = []
+
+    async def runner(run_id: str) -> None:
+        started.append(run_id)
+
+    async def stopping_view(_run_id: str) -> GraphRunLifecycleView:
+        return GraphRunLifecycleView(run_state="active", status="stopping", pending_stop=True)
+
+    consumer = _consumer(runner, stopping_view)
+    assert await consumer.arm_graph_run("run-1") is False
+    await asyncio.sleep(0)
+    assert started == []
 
 
 @pytest.mark.asyncio

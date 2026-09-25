@@ -18,10 +18,12 @@ from orchestrator.api import (
     advance_graph_archival_maintenance_once,
     build_expired_lease_rows,
     get_crash_barrier_status_reader,
+    run_graph_startup_recovery_once,
 )
-from orchestrator.config import RunStatus
+from orchestrator.config import AgentRunnerType, RunStatus
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import (
+    ClarificationRequestModel,
     EventV2Model,
     GraphArchivalViewCheckpointModel,
     GraphEventSummaryModel,
@@ -33,6 +35,7 @@ from orchestrator.db import (
     GraphRegionViewEntryModel,
     GraphTopologyViewEntryModel,
     RunModel,
+    RunRepository,
     SqliteEventStore,
 )
 from orchestrator.graph import (
@@ -349,6 +352,209 @@ async def _seed_graph_run(
     async with session_factory() as session:
         await save_run(session, run)
         await session.commit()
+
+
+async def test_graph_api_readback_ignores_stale_workflow_status(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = "graph-api-stale-workflow-status"
+    await _seed_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        run = await session.get(RunModel, run_id)
+        assert run is not None
+        run.status = RunStatus.CANCELLED.value
+        run.pause_reason = "stale_workflow_pause"
+        run.last_error = "stale workflow error"
+        await session.commit()
+
+    detail = await client.get(f"/api/runs/{run_id}")
+    assert detail.status_code == 200
+    assert detail.json()["status"] == "active"
+    assert detail.json()["pause_reason"] is None
+    assert detail.json()["last_error"] is None
+    assert "pause" in detail.json()["available_actions"]
+
+    active_list = await client.get("/api/runs", params={"status": "active"})
+    assert active_list.status_code == 200
+    assert run_id in {run["id"] for run in active_list.json()["runs"]}
+    cancelled_list = await client.get("/api/runs", params={"status": "cancelled"})
+    assert cancelled_list.status_code == 200
+    assert run_id not in {run["id"] for run in cancelled_list.json()["runs"]}
+
+    graph = await client.get(f"/api/runs/{run_id}/graph")
+    assert graph.status_code == 200
+    assert graph.json()["run_state"] == "active"
+
+    digest = await client.get(f"/api/runs/{run_id}/evidence-digest")
+    assert digest.status_code == 200
+    assert digest.json()["status"] == "active"
+    assert digest.json()["run_summary"]["pause_reason"] is None
+    assert "last_error:stale workflow error" not in digest.json()["blockers"]
+
+    # Exercise the production durable signal transport through the exact HTTP route.
+    app.state.signal_transport = None
+    pause = await client.post(f"/api/runs/{run_id}/pause")
+    assert pause.status_code == 202, pause.text
+    async with app.state.session_factory() as session:
+        signals = (
+            (
+                await session.execute(
+                    select(EventV2Model).where(
+                        EventV2Model.aggregate_id == run_id,
+                        EventV2Model.event_type == "signal_enqueued",
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert any(json.loads(signal.payload)["signal_type"] == "pause" for signal in signals)
+
+
+async def test_graph_operator_reopen_api_enqueues_authorized_identity_with_stale_row(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = "graph-api-operator-reopen-stale-row"
+    await _seed_graph_run(app, run_id)
+    controller = GraphController(
+        app.state.session_factory, FakeClock(), _RunSeedIdGenerator(run_id)
+    )
+    await controller.handle_command(
+        run_id, await controller.current_position(run_id), "fail", {"reason": "test failure"}
+    )
+    async with app.state.session_factory() as session:
+        run = await session.get(RunModel, run_id)
+        assert run is not None
+        run.status = RunStatus.DRAFT.value
+        run.agent_runner_type = AgentRunnerType.CODEX_SERVER.value
+        await session.commit()
+
+    detail = await client.get(f"/api/runs/{run_id}")
+    assert detail.status_code == 200
+    assert detail.json()["status"] == "failed"
+    assert detail.json()["available_actions"] == ["resume"]
+
+    # This is the exact request emitted by useResumeRun when the user presses Reopen.
+    app.state.signal_transport = None
+    resume = await client.post(f"/api/runs/{run_id}/resume")
+    assert resume.status_code == 202, resume.text
+    async with app.state.session_factory() as session:
+        signals = (
+            (
+                await session.execute(
+                    select(EventV2Model).where(
+                        EventV2Model.aggregate_id == run_id,
+                        EventV2Model.event_type == "signal_enqueued",
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    reopen_signals = [
+        json.loads(signal.payload)
+        for signal in signals
+        if json.loads(signal.payload)["signal_type"] == "resume"
+    ]
+    assert len(reopen_signals) == 1
+    assert reopen_signals[0]["payload"]["operator_request_id"]
+
+
+async def test_graph_startup_rearms_active_graph_despite_stale_cancelled_row(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    _client, _drain, _, _, app = _shared_app_fixture
+    run_id = "graph-startup-stale-workflow-row"
+    await _seed_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        run = await session.get(RunModel, run_id)
+        assert run is not None
+        run.status = RunStatus.CANCELLED.value
+        await session.commit()
+
+    class RecordingGraphArmer:
+        def __init__(self) -> None:
+            self.armed: list[str] = []
+
+        async def arm_graph_run(self, target_run_id: str) -> bool:
+            self.armed.append(target_run_id)
+            return True
+
+    armer = RecordingGraphArmer()
+    app.state.signal_consumer = armer
+    await run_graph_startup_recovery_once(app)
+    assert armer.armed == [run_id]
+
+
+async def test_graph_destructive_controls_ignore_stale_completed_workflow_row(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = "graph-controls-stale-completed-row"
+    await _seed_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        run = await session.get(RunModel, run_id)
+        assert run is not None
+        run.status = RunStatus.COMPLETED.value
+        await session.commit()
+
+    delete = await client.delete(f"/api/runs/{run_id}")
+    assert delete.status_code == 409
+    merge_back = await client.post(f"/api/runs/{run_id}/merge-back")
+    assert merge_back.status_code == 409
+    assert "active" in str(merge_back.json()["detail"])
+    recover = await client.post(
+        f"/api/runs/{run_id}/recover",
+        json={"target_task_id": "missing"},
+    )
+    assert recover.status_code == 409
+
+
+async def test_graph_pending_clarification_ignores_legacy_step_pointer(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = "graph-pending-action-stale-pointer"
+    await _seed_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        domain_run = await RunRepository(session).get(run_id)
+        task_id = domain_run.steps[0].tasks[0].id
+        run = await session.get(RunModel, run_id)
+        assert run is not None
+        run.status = RunStatus.CANCELLED.value
+        run.current_step_index = len(domain_run.steps)
+        session.add(
+            ClarificationRequestModel(
+                id="graph-pending-clarification",
+                run_id=run_id,
+                task_id=task_id,
+                attempt_num=1,
+                questions=[
+                    {
+                        "id": "question-1",
+                        "question": "Which path should the run take?",
+                        "context": "Select a direction for the worker.",
+                        "options": ["A", "B"],
+                    }
+                ],
+                created_at=FakeClock().now(),
+            )
+        )
+        await session.commit()
+
+    actions = await client.get(f"/api/runs/{run_id}/pending-actions")
+    assert actions.status_code == 200
+    assert [action["task_id"] for action in actions.json()] == [task_id]
+    detail = await client.get(f"/api/runs/{run_id}")
+    assert detail.status_code == 200
+    assert detail.json()["pending_action_count"] == 1
+    assert detail.json()["pending_action_task_id"] == task_id
+    listed = await client.get("/api/runs", params={"status": "active"})
+    assert listed.status_code == 200
+    listed_run = next(run for run in listed.json()["runs"] if run["id"] == run_id)
+    assert listed_run["pending_action_count"] == 1
 
 
 async def _seed_control_topology_graph_run(app: Any, run_id: str) -> None:
@@ -2707,7 +2913,7 @@ async def test_operator_graph_patch_rejects_noncanonical_payload_fields(
     assert response.status_code == 422
 
 
-async def test_graph_projection_uses_paused_run_row_as_effective_state(
+async def test_graph_projection_ignores_stale_paused_workflow_row(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
     client, _drain, _, _, app = _shared_app_fixture
@@ -2726,7 +2932,11 @@ async def test_graph_projection_uses_paused_run_row_as_effective_state(
     assert response.status_code == 200
     projection = response.json()
     assert projection["event_count"] > 0
-    assert projection["run_state"] == "paused"
+    assert projection["run_state"] == "active"
+    detail = await client.get(f"/api/runs/{run_id}")
+    assert detail.status_code == 200
+    assert detail.json()["status"] == "active"
+    assert detail.json()["pause_reason"] is None
 
 
 async def test_graph_projection_uses_current_snapshot_task_states(

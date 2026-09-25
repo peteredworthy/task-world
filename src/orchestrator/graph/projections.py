@@ -5537,10 +5537,18 @@ def project_node_max_attempts(events: list[EventEnvelope] | GraphProjection) -> 
 
 
 def project_graph_completion_eligible(projection: GraphProjectionSnapshot) -> bool:
-    return (
-        projection.run_state == "active"
-        and bool(projection.task_states)
-        and all(state == "accepted" for state in projection.task_states.values())
+    if projection.run_state != "active":
+        return False
+    if projection.task_states:
+        return all(state == "accepted" for state in projection.task_states.values())
+    # A valid empty routine has no runner finalization event. It can complete
+    # once its baseline tree is accepted and no graph work was created.
+    return not (
+        any(state != "completed" for state in projection.node_states.values())
+        or projection.ready_nodes
+        or projection.schedulable_nodes
+        or projection.active_leases
+        or projection.environment_failures
     )
 
 

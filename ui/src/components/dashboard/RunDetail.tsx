@@ -329,7 +329,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
 
             {/* Action buttons */}
             <div className="flex items-center gap-2 shrink-0">
-              {run.status === 'active' && (
+              {(run.available_actions ? run.available_actions.includes('pause') : run.status === 'active') && (
                 <button
                   onClick={() => {
                     setMutationError(null);
@@ -342,16 +342,26 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
                   {pauseRun.isPending ? 'Pausing...' : 'Pause'}
                 </button>
               )}
-              {run.status === 'paused' && (
+              {(run.available_actions ? run.available_actions.includes('resume') : run.status === 'paused') && !['finalizing', 'finalization_failed'].includes(run.status) && (
                 <button
                   onClick={() => setShowResumeDialog(true)}
                   className="px-3 py-1.5 text-xs font-medium text-text-primary bg-accent-purple rounded-md hover:bg-accent-purple/80 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                  aria-label="Resume this run"
+                  aria-label={run.status === 'failed' ? 'Reopen this run' : 'Resume this run'}
                 >
-                  Resume
+                  {run.status === 'failed' ? 'Reopen' : 'Resume'}
                 </button>
               )}
-              {(run.status === 'active' || run.status === 'paused') && (
+              {run.available_actions?.includes('resume') && ['finalizing', 'finalization_failed'].includes(run.status) && (
+                <button
+                  onClick={() => resumeRun.mutate({ runId: run.id }, { onError: handleMutationError('retry finalization') })}
+                  disabled={resumeRun.isPending}
+                  className="px-3 py-1.5 text-xs font-medium text-text-primary bg-accent-purple rounded-md hover:bg-accent-purple/80 disabled:opacity-50"
+                  aria-label="Retry finalization"
+                >
+                  {resumeRun.isPending ? 'Retrying...' : 'Retry Finalization'}
+                </button>
+              )}
+              {(run.available_actions ? run.available_actions.includes('cancel') : run.status === 'active' || run.status === 'paused') && (
                 <button
                   onClick={() => {
                     setMutationError(null);
@@ -365,7 +375,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
                 </button>
               )}
               {/* Back Merge button */}
-              {run.worktree_path && (
+              {run.worktree_path && (run.execution_mode !== 'graph' || run.status === 'paused') && (
                 <button
                   type="button"
                   onClick={onOpenBackMergeModal}
@@ -620,7 +630,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
             </div>
           )}
 
-          {run.status === 'failed' && <RecoveryPanel run={run} /> /* FAILED runs only */}
+          {run.status === 'failed' && run.execution_mode !== 'graph' && <RecoveryPanel run={run} />}
 
           {['active', 'paused'].includes(run.status) && run.worktree_path && (
             <BranchStatusPanel runId={run.id} />

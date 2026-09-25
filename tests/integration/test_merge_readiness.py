@@ -60,6 +60,7 @@ async def _create_and_start_run(
     resp = await client.post(
         "/api/runs",
         json={
+            "execution_mode": "legacy",
             "routine_id": routine_id,
             "repo_name": project_path.name,
             "branch": "main",

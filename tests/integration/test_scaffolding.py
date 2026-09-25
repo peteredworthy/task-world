@@ -389,6 +389,7 @@ steps:
                 source_branch="main",
                 routine_source=RoutineSource.PROJECT,
             )
+            run.execution_mode = "legacy"
             run.routine_embedded = routine.config.model_dump(mode="json")
             # For PROJECT routines, path is already relative to repo root
             run.routine_path = routine.path
@@ -538,6 +539,7 @@ steps:
                 source_branch="main",
                 routine_source=RoutineSource.PROJECT,
             )
+            run.execution_mode = "legacy"
             run.routine_embedded = routine.config.model_dump(mode="json")
             # For PROJECT routines, path is already relative to repo root
             run.routine_path = routine.path

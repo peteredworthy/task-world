@@ -48,6 +48,7 @@ from orchestrator.graph_runtime import (
     RunnerOwnedProcessRegistry,
     SelectedRunnerGraphToolCatalog,
     StaticGraphAgentFactory,
+    read_graph_lifecycle_view,
     seed_run,
 )
 from orchestrator.runners import (
@@ -69,7 +70,7 @@ from orchestrator.runners import (
     ensure_gitignore,
 )
 from orchestrator.state import create_run_from_routine
-from orchestrator.workflow import GraphRunDriver, SignalConsumer, WorkflowService
+from orchestrator.workflow import GraphRunDriver, GraphRunFinalizer, SignalConsumer, WorkflowService
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -634,8 +635,7 @@ async def run_lifecycle(
                     read_projection=read_projection,
                 )
                 if driven.completed:
-                    async with sessions() as session:
-                        await WorkflowService(session).finalize_graph_run_completion(_run_id)
+                    await GraphRunFinalizer(sessions).ensure_receipt(_run_id)
                 outcome_ready.set_result(driven)
             except BaseException as exc:
                 if not outcome_ready.done():
@@ -660,7 +660,7 @@ async def run_lifecycle(
         pending = await dispatcher.dispatch_pending(run_id=run_id)
         await executor.wait_for_all()
         async with sessions() as session:
-            finalized_run = await WorkflowService(session).get_run(run_id)
+            lifecycle = await read_graph_lifecycle_view(session, run_id)
         final_snapshot = await read_projection(run_id)
         projection = await controller.read_projection(run_id)
         async with sessions() as session:
@@ -735,7 +735,7 @@ async def run_lifecycle(
             and set(checks.values()) == {"passed"}
             and completion is not None
             and completion.value.status == "passed"
-            and finalized_run.status.value == "completed"
+            and lifecycle.status == "completed"
             and not {
                 "agent_died",
                 "callback_rejected_conflict",
@@ -750,8 +750,8 @@ async def run_lifecycle(
             ),
         )
         explanation = (
-            f"Accepted result: graph={final_snapshot.run_state}, workflow="
-            f"{finalized_run.status.value}, candidate_paths={changed_paths}, "
+            f"Accepted result: graph={final_snapshot.run_state}, status="
+            f"{lifecycle.status}, candidate_paths={changed_paths}, "
             f"candidate_mode={candidate_mode}, oracle={'passed' if oracle_passed else 'failed'}, "
             f"checks={dict(sorted(checks.items()))}, finalized_executions="
             f"{finalized_execution_count}, active_leases={active_lease_count}, "
@@ -760,7 +760,7 @@ async def run_lifecycle(
             if accepted
             else (
                 f"Result not accepted: graph={final_snapshot.run_state}, "
-                f"workflow={finalized_run.status.value}, candidate_paths={changed_paths}, "
+                f"status={lifecycle.status}, candidate_paths={changed_paths}, "
                 f"oracle={'passed' if oracle_passed else 'failed'}, "
                 f"unfinished_nodes={sorted(remaining_node_states)}."
             )
@@ -768,7 +768,7 @@ async def run_lifecycle(
         public_readback = LifecyclePublicReadback(
             accepted=accepted,
             graph_state=final_snapshot.run_state,
-            workflow_status=finalized_run.status.value,
+            workflow_status=lifecycle.status,
             candidate_paths=changed_paths,
             candidate_bytes_sha256=hashlib.sha256(candidate_bytes).hexdigest(),
             candidate_mode=candidate_mode,
@@ -808,7 +808,7 @@ async def run_lifecycle(
             remaining_node_states=remaining_node_states,
             outcome_completed=outcome.completed,
             outcome_blocked_reason=outcome.blocked_reason,
-            workflow_status=finalized_run.status.value,
+            workflow_status=lifecycle.status,
             source_commit=source_commit,
             source_tree=source_tree,
             source_dirty=bool(source_status),

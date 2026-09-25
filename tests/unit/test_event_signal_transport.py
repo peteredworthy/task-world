@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncGenerator
+from datetime import datetime, timezone
 
 import pytest
 import pytest_asyncio
@@ -13,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from orchestrator.config.enums import RunStatus
 from orchestrator.db import Base
 from orchestrator.db import SqliteEventStore
-from orchestrator.db import EventV2Model
+from orchestrator.db import EventV2Model, RunModel
 from orchestrator.db import RunLifecycleProjector
 from orchestrator.workflow import RunStatusChanged, SignalProcessed
 from orchestrator.workflow import (
@@ -104,6 +105,21 @@ async def _event_types(session: AsyncSession, run_id: str) -> list[str]:
     return list(result.scalars())
 
 
+async def _insert_legacy_run(session: AsyncSession, run_id: str, status: str) -> None:
+    now = datetime.now(timezone.utc)
+    session.add(
+        RunModel(
+            id=run_id,
+            repo_name="test-repo",
+            status=status,
+            execution_mode="legacy",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    await session.flush()
+
+
 # ---------------------------------------------------------------------------
 # enqueue()
 # ---------------------------------------------------------------------------
@@ -136,6 +152,7 @@ async def test_enqueue_returns_pending_signal_with_position_as_id(session: Async
 
 @pytest.mark.asyncio
 async def test_enqueue_raises_for_terminal_run(session: AsyncSession) -> None:
+    await _insert_legacy_run(session, "run-done", "completed")
     projector = RunLifecycleProjector()
     projector._terminal.add("run-done")
     transport = _transport(session, projector)
@@ -150,6 +167,7 @@ async def test_enqueue_raises_for_terminal_run(session: AsyncSession) -> None:
 async def test_fresh_transport_replays_terminal_run_before_enqueue(
     session: AsyncSession,
 ) -> None:
+    await _insert_legacy_run(session, "run-done", "completed")
     await _append_status_changed(session, "run-done", RunStatus.ACTIVE)
     await _append_status_changed(session, "run-done", RunStatus.COMPLETED)
     transport = _transport(session)

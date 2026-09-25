@@ -93,7 +93,9 @@ async def test_worktree_deleted_on_successful_completion(
     assert wt_info.path.exists()
 
     # Create a run with worktree configured (use "repo" to match directory name)
-    run = create_run_from_routine(simple_routine, "repo", source_branch="main")
+    run = create_run_from_routine(simple_routine, "repo", source_branch="main").model_copy(
+        update={"execution_mode": "legacy"}
+    )
     run.id = run_id
     run.worktree_path = str(wt_info.path)
     run.delete_worktree_on_completion = True
@@ -146,7 +148,9 @@ async def test_worktree_kept_when_flag_false(
     assert wt_info.path.exists()
 
     # Create a run with delete flag set to False (use "repo" to match directory name)
-    run = create_run_from_routine(simple_routine, "repo", source_branch="main")
+    run = create_run_from_routine(simple_routine, "repo", source_branch="main").model_copy(
+        update={"execution_mode": "legacy"}
+    )
     run.id = run_id
     run.worktree_path = str(wt_info.path)
     run.delete_worktree_on_completion = False  # Keep worktree
@@ -202,7 +206,9 @@ async def test_worktree_deleted_on_cancelled_run(
     assert wt_info.path.exists()
 
     # Create a run with worktree configured (use "repo" to match directory name)
-    run = create_run_from_routine(simple_routine, "repo", source_branch="main")
+    run = create_run_from_routine(simple_routine, "repo", source_branch="main").model_copy(
+        update={"execution_mode": "legacy"}
+    )
     run.id = run_id
     run.worktree_path = str(wt_info.path)
     run.delete_worktree_on_completion = True
@@ -271,7 +277,9 @@ async def test_worktree_deleted_on_failed_run(
     )
 
     # Create a run with worktree configured (use "repo" to match directory name)
-    run = create_run_from_routine(routine, "repo", source_branch="main")
+    run = create_run_from_routine(routine, "repo", source_branch="main").model_copy(
+        update={"execution_mode": "legacy"}
+    )
     run.id = run_id
     run.worktree_path = str(wt_info.path)
     run.delete_worktree_on_completion = True
@@ -318,7 +326,9 @@ async def test_no_error_when_worktree_manager_not_configured(
 ) -> None:
     """Test that completion works when WorktreeManager is not configured."""
     # Create a run (no worktree created)
-    run = create_run_from_routine(simple_routine, "repo", source_branch="main")
+    run = create_run_from_routine(simple_routine, "repo", source_branch="main").model_copy(
+        update={"execution_mode": "legacy"}
+    )
     run.worktree_path = "/some/path"  # Set path but no manager
     run.delete_worktree_on_completion = True
     run.status = RunStatus.ACTIVE
@@ -353,7 +363,9 @@ async def test_no_error_when_worktree_path_not_set(
     repo_path, worktrees_dir = git_repo
 
     # Create a run without worktree_path
-    run = create_run_from_routine(simple_routine, "repo", source_branch="main")
+    run = create_run_from_routine(simple_routine, "repo", source_branch="main").model_copy(
+        update={"execution_mode": "legacy"}
+    )
     run.worktree_path = None  # No worktree configured
     run.delete_worktree_on_completion = True
     run.status = RunStatus.ACTIVE

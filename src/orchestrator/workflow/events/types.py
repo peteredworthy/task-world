@@ -697,6 +697,15 @@ class RunWorktreeCommitRequested(WorkflowEvent):
     head_before: str | None = None
 
 
+class GraphFinalizationBaselineAccepted(WorkflowEvent):
+    """The worktree tree accepted before a graph's first execution command."""
+
+    event_type: str = "graph_finalization_baseline_accepted"
+    worktree_path: str = Field(min_length=1)
+    accepted_tree_sha: str = Field(min_length=1)
+    head_commit: str = Field(min_length=1)
+
+
 class RunWorktreeCommitCompleted(WorkflowEvent):
     """Emitted after orchestrator auto-commit completes or no-ops."""
 
@@ -858,6 +867,25 @@ class SignalProcessed(WorkflowEvent):
 
     event_type: str = "signal_processed"
     enqueued_position: int = 0
+
+
+class GraphLifecycleObligationAccepted(WorkflowEvent):
+    """Durable graph-owned work accepted from one lifecycle signal."""
+
+    event_type: str = "graph_lifecycle_obligation_accepted"
+    obligation_id: str
+    signal_type: Literal["run_start", "resume", "pause", "cancel"]
+    enqueued_position: int
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class GraphLifecycleObligationResolved(WorkflowEvent):
+    """Applied or blocked receipt for an accepted graph obligation."""
+
+    event_type: str = "graph_lifecycle_obligation_resolved"
+    obligation_id: str
+    status: Literal["applied", "blocked"]
+    last_error: str | None = None
 
 
 class BufferingEmitter:

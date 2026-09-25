@@ -25,13 +25,16 @@ from orchestrator.graph import (
     EventEnvelope,
     FakeClock,
     GraphCommandContext,
+    GraphProjection,
     GraphProjectionSnapshot,
+    LifecycleProjection,
     earliest_overdue_execution_id,
     runtime_retry_is_allowed,
     project_active_lease_wait_plan,
     project_graph_outcome,
     project_graph_projection_snapshot,
     project_node_max_attempts,
+    initial_projection,
 )
 from orchestrator.graph_runtime import StaleProjectionError
 from orchestrator.workflow import GraphRunOutcome as WorkflowGraphRunOutcome
@@ -171,6 +174,13 @@ class RecordingController:
     def __init__(self) -> None:
         self.positions: list[int] = []
         self.commands: list[str] = []
+        self._state = "active"
+
+    async def read_projection(self, run_id: str) -> GraphProjection:
+        assert run_id == "run-1"
+        return initial_projection().model_copy(
+            update={"lifecycle": LifecycleProjection(run_state=self._state)}
+        )
 
     async def current_position(self, run_id: str) -> int:
         self.positions.append(len(self.positions))
@@ -187,6 +197,8 @@ class RecordingController:
     ) -> object:
         assert context is not None
         self.commands.append(command_type)
+        if command_type == "complete":
+            self._state = "completed"
         events: list[object] = []
         if command_type == "record_heartbeat":
             events = [type("Event", (), {"event_type": "lease_renewed"})()]
@@ -494,7 +506,7 @@ async def test_loop_terminates_on_quiescence() -> None:
         read_projection=reader.read,
     )
 
-    assert controller.commands == ["schedule_tick"]
+    assert controller.commands == ["schedule_tick", "complete"]
     assert dispatcher.calls == 2
     assert executor.calls == 1
     assert outcome.completed is True
@@ -818,7 +830,7 @@ async def test_driver_renews_expired_lease_when_execution_is_still_running() -> 
         read_projection=reader.read,
     )
 
-    assert controller.commands == ["record_heartbeat", "schedule_tick"]
+    assert controller.commands == ["record_heartbeat", "schedule_tick", "complete"]
     assert executor.waits[0] == (3540.0, {"exec-live"})
     assert outcome.completed is True
 
@@ -850,8 +862,8 @@ async def test_driver_retries_locked_schedule_tick_at_new_head() -> None:
         read_projection=reader.read,
     )
 
-    assert controller.commands == ["schedule_tick"]
-    assert controller.positions == [0, 1]
+    assert controller.commands == ["schedule_tick", "complete"]
+    assert controller.positions == [0, 1, 2]
     assert outcome.completed is True
 
 
@@ -952,10 +964,10 @@ async def test_driver_runs_reconcile_before_quiescent_classification() -> None:
         read_projection=reader.read,
     )
 
-    assert controller.commands == ["schedule_tick", "reconcile"]
+    assert controller.commands == ["schedule_tick", "reconcile", "complete"]
     assert dispatcher.calls == 2
     assert executor.calls == 1
-    assert reader.calls == 5
+    assert reader.calls == 6
     assert outcome.completed is True
     assert outcome.blocked_reason is None
 

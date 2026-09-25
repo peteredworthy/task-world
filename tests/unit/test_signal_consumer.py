@@ -20,7 +20,7 @@ from orchestrator.db import (
 )
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock
-from orchestrator.graph_runtime import GraphEventStore
+from orchestrator.graph_runtime import GraphEventStore, read_graph_lifecycle_view
 from orchestrator.workflow import (
     RunWorkflow,
     SignalConsumer,
@@ -258,12 +258,9 @@ async def test_fifo_ordering_per_run_id(session_factory) -> None:
 
     await consumer._process_run("run-1")
 
-    assert [name for name, _, _ in service.calls] == [
-        "get_run",
-        "apply_pause_run",
-        "get_run",
-        "apply_cancel_run",
-    ]
+    assert [
+        name for name, _, _ in service.calls if name in {"apply_pause_run", "apply_cancel_run"}
+    ] == ["apply_pause_run", "apply_cancel_run"]
     processed = await _get_processed_positions(session_factory, "run-1")
     assert pos_pause in processed
     assert pos_cancel in processed
@@ -514,9 +511,7 @@ async def test_cancel_graph_run_appends_graph_cancel_before_run_row_failure(
     await consumer._process_run(run_id)
 
     assert run_id not in consumer._active_graph_runs
-    assert _calls(service, "apply_cancel_run") == [
-        (("graph-cancel-run",), {"reason": "user_cancel"})
-    ]
+    assert _calls(service, "apply_cancel_run") == []
     async with session_factory() as session:
         events = await GraphEventStore(session).read_run(run_id)
     event_types = [event.event_type for event in events]
@@ -547,7 +542,7 @@ async def test_cancel_graph_run_appends_graph_cancel_before_run_row_failure(
 
 
 @pytest.mark.asyncio
-async def test_cancel_graph_run_drains_signal_when_projection_checkpoint_is_unavailable(
+async def test_cancel_graph_run_blocks_stop_when_projection_checkpoint_is_unavailable(
     session_factory,
 ) -> None:
     run_id = "graph-cancel-unavailable-projection"
@@ -603,12 +598,16 @@ async def test_cancel_graph_run_drains_signal_when_projection_checkpoint_is_unav
 
     await consumer._process_run(run_id)
 
-    assert _calls(service, "apply_cancel_run") == [((run_id,), {"reason": "user_cancel"})]
+    assert _calls(service, "apply_cancel_run") == []
     processed = await _get_processed_positions(session_factory, run_id)
     assert pos in processed
     async with session_factory() as session:
         graph_events = await GraphEventStore(session).read_run(run_id)
+        view = await read_graph_lifecycle_view(session, run_id)
     assert graph_events[-1].event_type == "node_created"
+    assert view.status == "stopping"
+    assert view.pending_stop is True
+    assert "read model unavailable" in (view.last_error or "")
 
 
 @pytest.mark.parametrize("checkpoint_state", ["missing", "stale"])
@@ -621,7 +620,15 @@ async def test_resume_graph_run_rebuilds_runtime_checkpoint_independently_of_pub
     service = RecordingWorkflowService()
     service.run.execution_mode = "graph"
     service.run.status = "paused"
-    consumer = _consumer(session_factory, service)
+
+    async def graph_runner(_received_run_id: str) -> None:
+        return
+
+    consumer = SignalConsumer(
+        session_factory,
+        ServiceFactory(service),
+        graph_runner=graph_runner,
+    )
     events = [
         _graph_event(
             run_id,
@@ -675,16 +682,7 @@ async def test_resume_graph_run_rebuilds_runtime_checkpoint_independently_of_pub
 
     await consumer._process_run(run_id)
 
-    assert _calls(service, "apply_resume_run") == [
-        (
-            (run_id,),
-            {
-                "agent_runner_type": None,
-                "agent_runner_config": None,
-                "resume_strategy": "continue",
-            },
-        )
-    ]
+    assert _calls(service, "apply_resume_run") == []
     assert pos in await _get_processed_positions(session_factory, run_id)
     async with session_factory() as session:
         runtime_checkpoint = await session.get(GraphProjectionCheckpointModel, run_id)

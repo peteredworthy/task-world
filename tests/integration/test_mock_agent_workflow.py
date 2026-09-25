@@ -32,6 +32,7 @@ def service(session: AsyncSession) -> WorkflowService:
 def _make_run_with_requirements(req_ids: list[str]) -> Run:
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     return Run(
+        execution_mode="legacy",
         id="run-1",
         repo_name="proj-1",
         source_branch="main",

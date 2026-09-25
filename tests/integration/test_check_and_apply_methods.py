@@ -72,6 +72,7 @@ def _make_run(
 
     now = _now()
     return Run(
+        execution_mode="legacy",
         id=run_id,
         repo_name="test-repo",
         worktree_path=worktree_path,

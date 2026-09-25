@@ -51,11 +51,9 @@ _CLARIFICATION_PAUSE_REASONS = frozenset(
 def _is_clarification_pause_reason(reason: str | None) -> bool:
     """True when a PAUSED run was parked to await clarification / user action.
 
-    Resuming for any *other* pause reason from the clarification-response path
-    is unsafe: it un-pauses runs held for unrelated reasons (e.g. "recovered",
-    "manual_gate", "agent_execution_error") and — for graph runs — lets
-    ``apply_resume_run`` stamp the operator-reopen marker onto a still-failed
-    kernel, reopening it under a fabricated operator role.
+    Resuming for another pause reason can release an unrelated legacy gate.
+    Graph clarification resumes use canonical graph policy and cannot reopen
+    a failed graph without an identified operator request.
     """
     if reason is None:
         return False

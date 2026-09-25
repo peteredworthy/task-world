@@ -89,6 +89,7 @@ async def test_update_run_agent_runner_type_to_codex_server(
             "routine_id": "simple-routine",
             "repo_name": "proj-codex",
             "branch": "main",
+            "execution_mode": "legacy",
             "agent_runner_type": "cli_subprocess",
             "agent_runner_config": {"callback_channel": "rest"},
         },

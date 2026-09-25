@@ -1,11 +1,14 @@
 import type { ChecklistStatus, Priority, RunStatus, TaskStatus } from '../types';
 
-export function runStatusColor(status: RunStatus): string {
+export function runStatusColor(status: RunStatus | 'finalizing' | 'finalization_failed' | 'blocked'): string {
   switch (status) {
     case 'draft': return 'bg-status-pending/20 text-status-pending';
     case 'active': return 'bg-status-active/20 text-status-active';
     case 'paused': return 'bg-status-paused/20 text-status-paused';
     case 'stopping': return 'bg-status-paused/20 text-status-paused';
+    case 'finalizing': return 'bg-status-active/20 text-status-active';
+    case 'finalization_failed': return 'bg-status-failed/20 text-status-failed';
+    case 'blocked': return 'bg-status-failed/20 text-status-failed';
     case 'completed': return 'bg-status-completed/20 text-status-completed';
     case 'failed': return 'bg-status-failed/20 text-status-failed';
     case 'cancelled': return 'bg-status-pending/20 text-status-pending';

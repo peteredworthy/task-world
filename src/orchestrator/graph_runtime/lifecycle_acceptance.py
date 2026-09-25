@@ -1,0 +1,311 @@
+"""Event-sourced graph lifecycle acceptance and physical-operation receipts.
+
+The caller owns the acceptance transaction: one append contains the accepted
+obligation and SignalProcessed. Physical quiescence and graph commands happen
+after commit; their applied or blocked receipts are separate canonical events.
+No helper here commits. JSONL bootstrap restores every obligation and receipt.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import exists, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from orchestrator.db import EventV2Model, create_wired_event_store_v2
+from orchestrator.workflow import (
+    GraphLifecycleObligationAccepted,
+    GraphLifecycleObligationResolved,
+    SignalProcessed,
+)
+
+GRAPH_LIFECYCLE_SIGNAL_TYPES = frozenset({"run_start", "resume", "pause", "cancel"})
+GRAPH_STOP_SIGNAL_TYPES = frozenset({"pause", "cancel"})
+
+
+class GraphLifecycleAcceptanceError(ValueError):
+    """A signal conflicts with an accepted lifecycle identity."""
+
+
+class GraphLifecycleObligation(BaseModel):
+    """Current state folded from one accepted obligation and its receipts."""
+
+    model_config = ConfigDict(frozen=True)
+    obligation_id: str
+    run_id: str
+    signal_type: Literal["run_start", "resume", "pause", "cancel"]
+    enqueued_position: int
+    payload: dict[str, Any]
+    status: Literal["pending", "applied", "blocked"] = "pending"
+    last_error: str | None = None
+
+
+async def _fold_obligations(
+    session: AsyncSession, run_id: str | None = None
+) -> dict[str, GraphLifecycleObligation]:
+    statement = select(EventV2Model).where(
+        EventV2Model.event_type.in_(
+            ("graph_lifecycle_obligation_accepted", "graph_lifecycle_obligation_resolved")
+        )
+    )
+    if run_id is not None:
+        statement = statement.where(EventV2Model.aggregate_id == run_id)
+    rows = (await session.scalars(statement.order_by(EventV2Model.position))).all()
+    obligations: dict[str, GraphLifecycleObligation] = {}
+    for row in rows:
+        payload = json.loads(row.payload)
+        if row.event_type == "graph_lifecycle_obligation_accepted":
+            event = GraphLifecycleObligationAccepted.model_validate(payload)
+            obligations[event.obligation_id] = GraphLifecycleObligation(
+                obligation_id=event.obligation_id,
+                run_id=event.run_id,
+                signal_type=event.signal_type,
+                enqueued_position=event.enqueued_position,
+                payload=event.payload,
+            )
+        else:
+            event = GraphLifecycleObligationResolved.model_validate(payload)
+            prior = obligations.get(event.obligation_id)
+            if prior is not None:
+                obligations[event.obligation_id] = prior.model_copy(
+                    update={"status": event.status, "last_error": event.last_error}
+                )
+    return obligations
+
+
+class GraphLifecycleSignalAcceptor:
+    """Append obligations and signal acknowledgements without committing."""
+
+    async def accept(
+        self,
+        session: AsyncSession,
+        *,
+        run_id: str,
+        signal_type: str,
+        enqueued_position: int,
+        payload: dict[str, Any] | None,
+    ) -> GraphLifecycleObligation:
+        if signal_type not in GRAPH_LIFECYCLE_SIGNAL_TYPES:
+            raise GraphLifecycleAcceptanceError(
+                f"unsupported graph lifecycle signal: {signal_type}"
+            )
+        if not run_id or enqueued_position < 1:
+            raise GraphLifecycleAcceptanceError("run_id and positive enqueued_position required")
+        accepted_payload = dict(payload or {})
+        request_id = accepted_payload.get("operator_request_id")
+        if request_id is not None and (
+            signal_type != "resume" or not isinstance(request_id, str) or not request_id
+        ):
+            raise GraphLifecycleAcceptanceError("operator_request_id requires identified resume")
+
+        obligation_id = f"signal:{enqueued_position}"
+        existing = (await _fold_obligations(session, run_id)).get(obligation_id)
+        if existing is not None:
+            if (
+                existing.run_id != run_id
+                or existing.signal_type != signal_type
+                or existing.payload != accepted_payload
+            ):
+                raise GraphLifecycleAcceptanceError(
+                    "lifecycle signal identity was already accepted"
+                )
+            return existing
+
+        accepted = GraphLifecycleObligationAccepted.model_validate(
+            {
+                "run_id": run_id,
+                "obligation_id": obligation_id,
+                "signal_type": signal_type,
+                "enqueued_position": enqueued_position,
+                "payload": accepted_payload,
+            }
+        )
+        acknowledged = SignalProcessed(
+            run_id=run_id,
+            event_type="signal_processed",
+            enqueued_position=enqueued_position,
+        )
+        await create_wired_event_store_v2(session).append([accepted, acknowledged])
+        return GraphLifecycleObligation(
+            obligation_id=obligation_id,
+            run_id=run_id,
+            signal_type=accepted.signal_type,
+            enqueued_position=enqueued_position,
+            payload=accepted_payload,
+        )
+
+    async def pending(self, session: AsyncSession, run_id: str) -> list[GraphLifecycleObligation]:
+        obligations = (await _fold_obligations(session, run_id)).values()
+        return sorted(
+            (item for item in obligations if item.status != "applied"),
+            key=lambda item: item.enqueued_position,
+        )
+
+    async def mark_applied(self, session: AsyncSession, obligation_id: str) -> None:
+        await self._resolve(session, obligation_id, "applied", None)
+
+    async def mark_blocked(self, session: AsyncSession, obligation_id: str, error: str) -> None:
+        await self._resolve(session, obligation_id, "blocked", error)
+
+    async def _resolve(
+        self,
+        session: AsyncSession,
+        obligation_id: str,
+        status: Literal["applied", "blocked"],
+        error: str | None,
+    ) -> None:
+        accepted_run_id = await session.scalar(
+            select(EventV2Model.aggregate_id)
+            .where(
+                EventV2Model.event_type == "graph_lifecycle_obligation_accepted",
+                func.json_extract(EventV2Model.payload, "$.obligation_id") == obligation_id,
+            )
+            .limit(1)
+        )
+        if accepted_run_id is None:
+            raise GraphLifecycleAcceptanceError(f"unknown lifecycle obligation: {obligation_id}")
+        obligations = await _fold_obligations(session, accepted_run_id)
+        current = obligations.get(obligation_id)
+        if current is None:
+            raise GraphLifecycleAcceptanceError(f"unknown lifecycle obligation: {obligation_id}")
+        if current.status == "applied" or (
+            current.status == "blocked" and status == "blocked" and current.last_error == error
+        ):
+            return
+        await create_wired_event_store_v2(session).append(
+            GraphLifecycleObligationResolved(
+                run_id=current.run_id,
+                obligation_id=obligation_id,
+                status=status,
+                last_error=error,
+            )
+        )
+
+
+async def pending_graph_lifecycle_run_ids(
+    session: AsyncSession, *, include_blocked: bool = False
+) -> list[str]:
+    """Find accepted work; optionally include blocked obligations for recovery."""
+    accepted = EventV2Model.__table__.alias("accepted_lifecycle")
+    resolved = EventV2Model.__table__.alias("resolved_lifecycle")
+    accepted_id = func.json_extract(accepted.c.payload, "$.obligation_id")
+    resolved_id = func.json_extract(resolved.c.payload, "$.obligation_id")
+    receipt_predicates = [
+        resolved.c.aggregate_id == accepted.c.aggregate_id,
+        resolved.c.event_type == "graph_lifecycle_obligation_resolved",
+        resolved_id == accepted_id,
+    ]
+    if include_blocked:
+        receipt_predicates.append(func.json_extract(resolved.c.payload, "$.status") == "applied")
+    receipt = exists(select(resolved.c.position).where(*receipt_predicates))
+    run_ids = await session.scalars(
+        select(accepted.c.aggregate_id)
+        .where(
+            accepted.c.event_type == "graph_lifecycle_obligation_accepted",
+            ~receipt,
+        )
+        .distinct()
+    )
+    return sorted(run_ids)
+
+
+async def latest_graph_lifecycle_blocked_error(session: AsyncSession, run_id: str) -> str | None:
+    """Read the latest still-blocked obligation without replaying its event stream."""
+    accepted = EventV2Model.__table__.alias("accepted_lifecycle")
+    blocked = EventV2Model.__table__.alias("blocked_lifecycle")
+    later = EventV2Model.__table__.alias("later_lifecycle_receipt")
+    accepted_id = func.json_extract(accepted.c.payload, "$.obligation_id")
+    blocked_id = func.json_extract(blocked.c.payload, "$.obligation_id")
+    later_receipt = exists(
+        select(later.c.position).where(
+            later.c.aggregate_id == run_id,
+            later.c.event_type == "graph_lifecycle_obligation_resolved",
+            func.json_extract(later.c.payload, "$.obligation_id") == blocked_id,
+            later.c.position > blocked.c.position,
+        )
+    )
+    return await session.scalar(
+        select(func.json_extract(blocked.c.payload, "$.last_error"))
+        .select_from(
+            blocked.join(
+                accepted,
+                (accepted.c.aggregate_id == blocked.c.aggregate_id)
+                & (accepted.c.event_type == "graph_lifecycle_obligation_accepted")
+                & (accepted_id == blocked_id),
+            )
+        )
+        .where(
+            blocked.c.aggregate_id == run_id,
+            blocked.c.event_type == "graph_lifecycle_obligation_resolved",
+            func.json_extract(blocked.c.payload, "$.status") == "blocked",
+            ~later_receipt,
+        )
+        .order_by(func.json_extract(accepted.c.payload, "$.enqueued_position").desc())
+        .limit(1)
+    )
+
+
+async def has_pending_graph_stop(session: AsyncSession, run_id: str) -> bool:
+    """Fence queued stops and accepted stops until quiescence and graph apply."""
+    return await _has_pending_graph_signals(session, run_id, GRAPH_STOP_SIGNAL_TYPES)
+
+
+async def has_pending_graph_pause(session: AsyncSession, run_id: str) -> bool:
+    """Identify pause intent without treating cancel as a request to retry work."""
+    return await _has_pending_graph_signals(session, run_id, frozenset({"pause"}))
+
+
+async def has_pending_graph_activation(session: AsyncSession, run_id: str) -> bool:
+    """Find accepted or queued start/resume intent awaiting its physical effect."""
+    return await _has_pending_graph_signals(session, run_id, frozenset({"run_start", "resume"}))
+
+
+async def _has_pending_graph_signals(
+    session: AsyncSession, run_id: str, signal_types: frozenset[str]
+) -> bool:
+    accepted = EventV2Model.__table__.alias("accepted_stop")
+    applied = EventV2Model.__table__.alias("applied_stop")
+    accepted_id = func.json_extract(accepted.c.payload, "$.obligation_id")
+    applied_id = func.json_extract(applied.c.payload, "$.obligation_id")
+    applied_receipt = exists(
+        select(applied.c.position).where(
+            applied.c.aggregate_id == run_id,
+            applied.c.event_type == "graph_lifecycle_obligation_resolved",
+            applied_id == accepted_id,
+            func.json_extract(applied.c.payload, "$.status") == "applied",
+        )
+    )
+    pending_accepted_stop = await session.scalar(
+        select(accepted.c.position)
+        .where(
+            accepted.c.aggregate_id == run_id,
+            accepted.c.event_type == "graph_lifecycle_obligation_accepted",
+            func.json_extract(accepted.c.payload, "$.signal_type").in_(signal_types),
+            ~applied_receipt,
+        )
+        .limit(1)
+    )
+    if pending_accepted_stop is not None:
+        return True
+    processed_positions = (
+        select(func.json_extract(EventV2Model.payload, "$.enqueued_position"))
+        .where(
+            EventV2Model.aggregate_id == run_id,
+            EventV2Model.event_type == "signal_processed",
+        )
+        .scalar_subquery()
+    )
+    pending_signal = await session.scalar(
+        select(EventV2Model.position)
+        .where(
+            EventV2Model.aggregate_id == run_id,
+            EventV2Model.event_type == "signal_enqueued",
+            func.json_extract(EventV2Model.payload, "$.signal_type").in_(signal_types),
+            EventV2Model.position.not_in(processed_positions),
+        )
+        .limit(1)
+    )
+    return pending_signal is not None
