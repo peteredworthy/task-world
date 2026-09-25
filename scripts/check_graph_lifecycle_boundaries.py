@@ -26,6 +26,7 @@ NON_PRODUCTION_GRAPH_FIXTURES = frozenset(
 )
 CONSUMER_FILE = "src/orchestrator/workflow/signals/consumer.py"
 LEGACY_SERVICE_FILE = "src/orchestrator/workflow/service.py"
+STARTUP_FILE = "src/orchestrator/api/app.py"
 SHARED_API_PREFIX = "src/orchestrator/api/"
 SHARED_CLI_PREFIX = "src/orchestrator/cli/"
 LEGACY_LIFECYCLE_METHODS = frozenset(
@@ -183,7 +184,65 @@ def _check_graph_only(relative: str, tree: ast.AST) -> list[Violation]:
 
 
 def _check_consumer(relative: str, tree: ast.AST) -> list[Violation]:
-    return _check_reopen_marker(relative, tree) + _graph_branch_violations(relative, tree)
+    violations = _check_reopen_marker(relative, tree) + _graph_branch_violations(relative, tree)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.AsyncFunctionDef) or node.name != "_handle_resume":
+            continue
+        for branch in ast.walk(node):
+            if not isinstance(branch, ast.If):
+                continue
+            graph_parts = _graph_branch(branch)
+            if graph_parts is None:
+                continue
+            graph_body, _ = graph_parts
+            if not any(
+                isinstance(descendant, ast.Attribute) and descendant.attr == "arm_graph_run"
+                for statement in graph_body
+                for descendant in ast.walk(statement)
+            ):
+                continue
+            selection_lines = [
+                descendant.lineno
+                for statement in graph_body
+                for descendant in ast.walk(statement)
+                if isinstance(descendant, ast.Attribute)
+                and descendant.attr == "apply_graph_runner_selection"
+            ]
+            arm_lines = [
+                descendant.lineno
+                for statement in graph_body
+                for descendant in ast.walk(statement)
+                if isinstance(descendant, ast.Attribute) and descendant.attr == "arm_graph_run"
+            ]
+            if not selection_lines or min(selection_lines) > min(arm_lines):
+                violations.append(
+                    Violation(relative, branch.lineno, "graph-resume-runner-before-dispatch")
+                )
+    return violations
+
+
+def _check_startup_retention(relative: str, tree: ast.AST) -> list[Violation]:
+    violations = _check_reopen_marker(relative, tree) + _graph_branch_violations(relative, tree)
+    for node in ast.walk(tree):
+        if (
+            not isinstance(node, ast.AsyncFunctionDef)
+            or node.name != "cleanup_startup_worktrees_once"
+        ):
+            continue
+        graph_branches = [
+            branch
+            for branch in ast.walk(node)
+            if isinstance(branch, ast.If)
+            and _graph_branch(branch) is not None
+            and "execution_mode" in ast.unparse(branch.test)
+        ]
+        if not graph_branches or not any(
+            isinstance(descendant, ast.Name) and descendant.id == "read_graph_lifecycle_view"
+            for branch in graph_branches
+            for descendant in ast.walk(branch)
+        ):
+            violations.append(Violation(relative, node.lineno, "graph-retention-needs-lifecycle"))
+    return violations
 
 
 def _check_reopen_marker(relative: str, tree: ast.AST) -> list[Violation]:
@@ -217,6 +276,8 @@ def check_graph_lifecycle_boundaries(
         tree = ast.parse(path.read_text(), filename=str(path))
         if _is_graph_only(relative):
             violations.extend(_check_graph_only(relative, tree))
+        elif relative == STARTUP_FILE:
+            violations.extend(_check_startup_retention(relative, tree))
         else:
             violations.extend(_check_consumer(relative, tree))
     return sorted(set(violations), key=lambda item: (item.path, item.line, item.code))

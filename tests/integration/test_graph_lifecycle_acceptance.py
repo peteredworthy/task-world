@@ -217,3 +217,54 @@ async def test_latest_blocked_error_reads_one_current_receipt(tmp_path):
     finally:
         event.remove(engine.sync_engine, "before_cursor_execute", observe)
         await engine.dispose()
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_stop_error_uses_current_stop_obligation_not_earlier_blocked_resume(tmp_path):
+    engine = create_engine(tmp_path / "stop-error.db")
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    acceptor = GraphLifecycleSignalAcceptor()
+    try:
+        async with factory() as session:
+            await acceptor.accept(
+                session,
+                run_id="graph-run",
+                signal_type="resume",
+                enqueued_position=11,
+                payload={},
+            )
+            await acceptor.mark_blocked(session, "signal:11", "older resume failure")
+            await acceptor.accept(
+                session,
+                run_id="graph-run",
+                signal_type="pause",
+                enqueued_position=12,
+                payload={},
+            )
+            await session.commit()
+            assert (
+                await latest_graph_lifecycle_blocked_error(
+                    session, "graph-run", signal_types=frozenset({"pause", "cancel"})
+                )
+                is None
+            )
+            await acceptor.mark_blocked(session, "signal:12", "current stop failure")
+            await session.commit()
+            assert (
+                await latest_graph_lifecycle_blocked_error(
+                    session, "graph-run", signal_types=frozenset({"pause", "cancel"})
+                )
+                == "current stop failure"
+            )
+            await acceptor.mark_applied(session, "signal:12")
+            await session.commit()
+            assert (
+                await latest_graph_lifecycle_blocked_error(
+                    session, "graph-run", signal_types=frozenset({"pause", "cancel"})
+                )
+                is None
+            )
+    finally:
+        await engine.dispose()

@@ -1020,6 +1020,7 @@ class RunLifecycleChangedPayload(StrictEventPayload):
     recovery_of_record_id: str | None = None
     recovery_reason: str | None = None
     reason: str | None = None
+    error_detail: str | None = None
 
 
 class CommandRejectedPayload(StrictEventPayload):

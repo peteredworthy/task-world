@@ -141,7 +141,7 @@ class StartCommand(TriggerCommand):
 
 
 class PauseCommand(TriggerCommand):
-    pass
+    error_detail: str | None = None
 
 
 class ResumeCommand(TriggerCommand):

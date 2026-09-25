@@ -616,6 +616,8 @@ owned recovery work, and verifies that no owned writer or active lease remains.
 Only then does the graph command apply `paused` or `cancelled`; an identified
 `GraphLifecycleObligationResolved` event records `applied`. Failed quiescence
 records a `blocked` receipt with an error and leaves the stop fence in force.
+While stopping, public readback exposes the current stop obligation's blocked
+error; an older blocked start or resume error cannot replace it.
 Restart scans unresolved obligations and resumes or explicitly blocks their
 work. Runner ownership covers registered tasks and processes, not arbitrary
 detached processes.
@@ -623,6 +625,19 @@ detached processes.
 Operator reopen is an identified resume request with an operator request ID
 and human actor supplied to the graph command. Automatic restart, liveness
 reconciliation, and clarification answers do not create that authorization.
+When a graph resume requests a runner or configuration change, the consumer
+commits a neutral `AgentChangedEvent` before accepting the graph resume command
+or arming its driver. Redelivery compares the persisted selection and does not
+repeat an identical change. Graph resume supports `continue`; the REST boundary
+rejects `reset_worktree` for graph runs because destructive preparation has no
+graph replay receipt. Legacy resume retains its worktree reset behavior. A
+graph pause records its reason and optional error detail in the canonical
+pause transition. Public pause diagnostics come from the latest applied graph
+pause and clear on resume or replacement by a later pause; legacy row
+`pause_reason` and `last_error` do not supply them.
+The shared worktree preparer can create or recover a missing graph checkout
+before start or resume. Its failure records a worktree effect and leaves the
+graph obligation blocked for retry; it does not write a legacy PAUSED status.
 Recovery of active graph history uses graph state and outstanding obligations;
 legacy startup recovery separately uses legacy status and pause reasons.
 Clarification answers remain bound to their pending task action. Graph work can
@@ -643,6 +658,16 @@ combines graph state, pending intent, blocked obligations, and finalization
 events for API/CLI status and available actions. This read projection cannot
 grant transition authority. Historical graph histories remain readable; a
 missing graph fact cannot be replaced by workflow-row status.
+
+Startup worktree retention rechecks each run's lifecycle immediately before
+Git deletion while holding a database write transaction. Only a graph whose
+public lifecycle is `completed` with an accepted-tree finalization receipt can
+expire; the receipt timestamp starts its retention period. Active, paused,
+stopping, failed but resumable, finalizing, failed finalization, cancelled, and
+unresolved graph worktrees remain retained. Legacy retention continues to use
+legacy terminal status and completion time. This prevents a stale FAILED row
+from deleting a reopened graph and allows a completed graph with a DRAFT
+compatibility row to expire.
 
 A managed staged submission emits `runner_submission_staged` followed by the
 typed `runner_close_requested` event. Each canonical event owns one required

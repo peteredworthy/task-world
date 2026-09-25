@@ -398,6 +398,13 @@ class ResumeRunRequest(ApiModel):
         return self
 
 
+class PauseRunRequest(ApiModel):
+    """Operator or supervisor supplied pause diagnostics."""
+
+    reason: str = Field(default="manual_pause", min_length=1, max_length=256)
+    error_detail: str | None = Field(default=None, max_length=4096)
+
+
 class RecoverRequest(ApiModel):
     """Request to recover a failed run to a target task."""
 

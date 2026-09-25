@@ -202,6 +202,41 @@ describe('Manual Gate Panel', () => {
     expect(screen.getByText('Choose to execute or skip this step.')).toBeInTheDocument();
   });
 
+  it('shows durable graph crash pause diagnostics in run detail', () => {
+    vi.mocked(useApiModule.useRun).mockReturnValue({
+      data: createMockRun({
+        is_graph_backed: true,
+        pause_reason: 'graph_driver_crashed',
+        last_error: 'runner transport disconnected',
+      }),
+      isLoading: false,
+      error: null,
+    } as any);
+
+    renderRunDetail();
+
+    expect(screen.getByText('Paused (graph_driver_crashed)')).toBeInTheDocument();
+    expect(screen.getByText('runner transport disconnected')).toBeInTheDocument();
+    expect(screen.queryByText(/Manual gate: Step/)).not.toBeInTheDocument();
+  });
+
+  it('shows a later manual pause detail without a generic manual pause banner', () => {
+    vi.mocked(useApiModule.useRun).mockReturnValue({
+      data: createMockRun({
+        is_graph_backed: true,
+        pause_reason: 'manual_pause',
+        last_error: 'Paused by operator after review',
+      }),
+      isLoading: false,
+      error: null,
+    } as any);
+
+    renderRunDetail();
+
+    expect(screen.getByText('Paused by operator after review')).toBeInTheDocument();
+    expect(screen.queryByText('Paused (manual_pause)')).not.toBeInTheDocument();
+  });
+
   it('shows and invokes bounded graph mapping continuation', async () => {
     const fetchNextPage = vi.fn();
     vi.mocked(useApiModule.useRun).mockReturnValue({

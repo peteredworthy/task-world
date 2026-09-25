@@ -67,6 +67,7 @@ def _lifecycle_event(
     from_state: str,
     to_state: str,
     trigger: Any,
+    error_detail: str | None = None,
 ) -> EventEnvelope:
     return make_event(
         "run_lifecycle_changed",
@@ -75,6 +76,7 @@ def _lifecycle_event(
             "from_state": from_state,
             "to_state": to_state,
             "trigger": trigger,
+            **({"error_detail": error_detail} if error_detail is not None else {}),
         },
     )
 
@@ -184,6 +186,9 @@ def _apply_lifecycle_command(
             current_state,
             next_state,
             trigger,
+            payload.error_detail
+            if isinstance(payload, PauseCommand) and next_state == "paused"
+            else None,
         )
     )
     if command_type == "cancel":

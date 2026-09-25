@@ -53,6 +53,7 @@ from orchestrator.api.schemas.runs import (
     MergeBackResponse,
     MergeDispositionSnapshot,
     MergeReadinessSnapshot,
+    PauseRunRequest,
     RecoverRequest,
     RecoverResponse,
     ReliablePlanQualificationRequest,
@@ -1148,14 +1149,17 @@ async def pause_run(
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
     executor: Annotated[AgentRunnerExecutor, Depends(get_runner_executor)],
     session: Annotated[AsyncSession, Depends(get_session)],
+    request: PauseRunRequest | None = None,
 ) -> RunResponse:
     """Pause a run (ACTIVE -> PAUSED).
 
     Enqueues a PAUSE signal and returns 202 Accepted.
     """
     run = await service.get_run(run_id)
+    reason = request.reason if request is not None else "manual_pause"
+    error_detail = request.error_detail if request is not None else None
     if run.execution_mode == "graph":
-        run = await service.pause_run(run_id)
+        run = await service.pause_run(run_id, reason=reason, error_detail=error_detail)
         view = await read_graph_lifecycle_view(session, run_id)
         return _run_to_response(
             run, is_graph_backed=view.run_state is not None, graph_lifecycle=view
@@ -1165,7 +1169,7 @@ async def pause_run(
     # Cancel any running agent first
     await executor.cancel_run(run_id)
     await _cancel_active_child_executors(run_id, service, executor)
-    run = await service.pause_run(run_id)
+    run = await service.pause_run(run_id, reason=reason, error_detail=error_detail)
     return _run_to_response(run)
 
 
@@ -1195,10 +1199,13 @@ async def resume_run(
         raise HTTPException(status_code=409, detail="Cannot resume a run in STOPPING state")
 
     agent_runner_type = request.agent_runner_type if request else None
-    agent_runner_config = (
-        request.agent_runner_config if request and request.agent_runner_config else None
-    )
+    agent_runner_config = request.agent_runner_config if request else None
     resume_strategy = request.resume_strategy if request else None
+    if current_run.execution_mode == "graph" and resume_strategy not in {None, "continue"}:
+        raise HTTPException(
+            status_code=422,
+            detail="Graph resume supports only the continue strategy; reset_worktree is a legacy operation",
+        )
 
     run = await service.resume_run(
         run_id,

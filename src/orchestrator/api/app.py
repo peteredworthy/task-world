@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -71,6 +71,116 @@ def _is_startup_recoverable_pause_reason(reason: str | None) -> bool:
 
 
 _STARTUP_RECOVERY_RUN_STAGGER_SECONDS = 0.25
+
+
+async def cleanup_startup_worktrees_once(
+    app: FastAPI,
+    *,
+    before_expiry_recheck: Callable[[str], Awaitable[None]] | None = None,
+) -> int:
+    """Expire checkouts only after rechecking the owning lifecycle under a DB lock.
+
+    A graph is eligible only after accepted-tree finalization. Failed and
+    finalization-failed graphs remain resumable, so they are retained. Holding
+    SQLite's writer lock through the final check and Git removal prevents a
+    queued resume from reopening between the decision and deletion.
+    """
+    import asyncio
+    import subprocess
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import func, select, text
+
+    from orchestrator.db import EventV2Model, RunModel, RunRepository
+    from orchestrator.git import WorktreeManager, WorktreeNotFoundError
+    from orchestrator.graph_runtime import read_graph_lifecycle_view
+
+    session_factory = app.state.session_factory
+    global_config = app.state.global_config
+    async with session_factory() as session:
+        all_runs = await RunRepository(session).list_all()
+    all_run_ids = {run.id for run in all_runs}
+    retention = timedelta(days=global_config.paths.worktree_retention_days)
+    cutoff = datetime.now(timezone.utc) - retention
+    repos_dir = global_config.paths.get_repos_path()
+    worktrees_dir = global_config.paths.get_worktrees_path()
+    if not repos_dir.is_dir():
+        return 0
+    total_removed = 0
+    for repo_dir in repos_dir.iterdir():
+        if repo_dir.is_dir() and (repo_dir / ".git").exists():
+            await asyncio.to_thread(
+                subprocess.run,
+                ["git", "worktree", "prune"],
+                cwd=repo_dir,
+                capture_output=True,
+            )
+            wt_mgr = WorktreeManager(
+                repo_dir,
+                worktrees_dir,
+                server_port=global_config.server.port,
+                worktree_base_port=global_config.server.worktree_base_port,
+            )
+            worktree_list = await asyncio.to_thread(wt_mgr.list)
+            if not all_run_ids and any(
+                wt.branch.startswith("orchestrator/run-") for wt in worktree_list
+            ):
+                logger.warning(
+                    "Startup worktree cleanup found an empty run database; retaining checkouts"
+                )
+                return total_removed
+            for worktree in worktree_list:
+                if not worktree.branch.startswith("orchestrator/run-"):
+                    continue
+                run_id = worktree.branch.removeprefix("orchestrator/run-")
+                if before_expiry_recheck is not None:
+                    await before_expiry_recheck(run_id)
+                async with session_factory() as session:
+                    # The lock protects the final eligibility read and Git deletion
+                    # from concurrent signal acceptance or graph finalization.
+                    await session.execute(text("BEGIN IMMEDIATE"))
+                    row = await session.get(RunModel, run_id)
+                    expired = False
+                    if row is None:
+                        expired = True
+                    elif row.execution_mode == "graph":
+                        view = await read_graph_lifecycle_view(session, run_id)
+                        if view.status == "completed" and view.finalization_receipt:
+                            receipt_time = await session.scalar(
+                                select(EventV2Model.timestamp)
+                                .where(
+                                    EventV2Model.aggregate_id == run_id,
+                                    EventV2Model.event_type == "run_worktree_commit_completed",
+                                    func.json_extract(EventV2Model.payload, "$.commit_type")
+                                    == "graph_run_finalization",
+                                    func.json_extract(
+                                        EventV2Model.payload, "$.accepted_tree_sha"
+                                    ).is_not(None),
+                                )
+                                .order_by(EventV2Model.position.desc())
+                                .limit(1)
+                            )
+                            if receipt_time is not None:
+                                timestamp = datetime.fromisoformat(receipt_time)
+                                expired = timestamp.astimezone(timezone.utc) < cutoff
+                    elif (
+                        row.status
+                        in {
+                            RunStatus.COMPLETED.value,
+                            RunStatus.FAILED.value,
+                            RunStatus.CANCELLED.value,
+                        }
+                        and row.completed_at is not None
+                    ):
+                        expired = row.completed_at.astimezone(timezone.utc) < cutoff
+                    if expired:
+                        try:
+                            await asyncio.to_thread(wt_mgr.delete_path, worktree.path, force=True)
+                            total_removed += 1
+                        except WorktreeNotFoundError:
+                            pass
+                    await session.commit()
+    return total_removed
 
 
 def _topological_sort_children_first(runs: list[Run]) -> list[Run]:
@@ -453,50 +563,9 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
 
     # Clean up expired worktrees
     try:
-        from datetime import timedelta
-
-        from orchestrator.git.worktree import WorktreeManager
-
-        async with session_factory() as session:
-            repo = RunRepository(session)
-            all_runs = await repo.list_all()
-
-        all_run_ids = {r.id for r in all_runs}
-        terminal = {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED}
-        run_completed_at = {
-            r.id: r.completed_at
-            for r in all_runs
-            if r.status in terminal and r.completed_at is not None
-        }
-        retention = timedelta(days=global_config.paths.worktree_retention_days)
-
-        repos_dir = global_config.paths.get_repos_path()
-        worktrees_dir = global_config.paths.get_worktrees_path()
-
-        if repos_dir.is_dir():
-            total_removed = 0
-            for repo_dir in repos_dir.iterdir():
-                if repo_dir.is_dir() and (repo_dir / ".git").exists():
-                    # Prune stale git worktree entries (directories deleted outside
-                    # of WorktreeManager) so that cleanup_expired sees an accurate list.
-                    import subprocess as _subproc
-
-                    _subproc.run(
-                        ["git", "worktree", "prune"],
-                        cwd=repo_dir,
-                        capture_output=True,
-                    )
-                    wt_mgr = WorktreeManager(
-                        repo_dir,
-                        worktrees_dir,
-                        server_port=global_config.server.port,
-                        worktree_base_port=global_config.server.worktree_base_port,
-                    )
-                    total_removed += wt_mgr.cleanup_expired(
-                        all_run_ids, run_completed_at, retention
-                    )
-            if total_removed:
-                logger.info(f"Cleaned up {total_removed} expired/orphaned worktree(s)")
+        total_removed = await cleanup_startup_worktrees_once(app)
+        if total_removed:
+            logger.info(f"Cleaned up {total_removed} expired/orphaned worktree(s)")
     except Exception as e:
         logger.warning(f"Worktree cleanup failed: {e}")
 

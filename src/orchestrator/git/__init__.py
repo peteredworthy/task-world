@@ -27,6 +27,7 @@ from orchestrator.git.errors import (
     WorktreeCommitError,
     WorktreeResetError,
     WorktreeError,
+    WorktreeNotFoundError,
     SnapshotPathLimitError,
 )
 from orchestrator.git.ops import (
@@ -178,6 +179,7 @@ __all__ = [
     "TestRunner",
     "TestSummary",
     "WorktreeError",
+    "WorktreeNotFoundError",
     "SnapshotPathLimitError",
     "WorktreeInfo",
     "WorktreeManager",

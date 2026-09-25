@@ -56,6 +56,37 @@ def test_graph_module_cannot_filter_by_legacy_run_model_status(tmp_path: Path) -
     assert [item.code for item in violations] == ["graph-workflow-status"]
 
 
+def test_startup_retention_requires_graph_lifecycle_selection(tmp_path: Path) -> None:
+    source = _source(
+        tmp_path,
+        "src/orchestrator/api/app.py",
+        """async def cleanup_startup_worktrees_once(app):
+    all_runs = await list_runs()
+    return {run.id: run.completed_at for run in all_runs if run.status == 'failed'}
+""",
+    )
+
+    violations = check_graph_lifecycle_boundaries(tmp_path, paths=(source,))
+
+    assert [item.code for item in violations] == ["graph-retention-needs-lifecycle"]
+
+
+def test_graph_resume_must_apply_runner_before_arming(tmp_path: Path) -> None:
+    source = _source(
+        tmp_path,
+        "src/orchestrator/workflow/signals/consumer.py",
+        """async def _handle_resume(self, current_run, service, run_id):
+    if current_run.execution_mode == 'graph':
+        await self.arm_graph_run(run_id)
+        await service.apply_graph_runner_selection(run_id)
+""",
+    )
+
+    violations = check_graph_lifecycle_boundaries(tmp_path, paths=(source,))
+
+    assert [item.code for item in violations] == ["graph-resume-runner-before-dispatch"]
+
+
 def test_graph_recovery_cannot_use_legacy_status_or_reopen_marker(tmp_path: Path) -> None:
     source = _source(
         tmp_path,

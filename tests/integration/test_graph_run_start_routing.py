@@ -6,11 +6,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.config.enums import AgentRunnerType, RunStatus
+from orchestrator.api import create_app
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import EventV2Model, create_engine, create_session_factory, init_db
 from orchestrator.db.access.mutations import save_run
@@ -231,8 +232,19 @@ async def test_graph_runner_escape_durably_pauses_and_cleans_up_without_duplicat
                 assert view.status == "paused"
                 if run_id != already_paused_run_id:
                     assert pause_signals[-1]["payload"]["error_detail"] == errors[run_id]
+                    assert view.pause_reason == "graph_driver_crashed"
+                    assert view.last_error == errors[run_id]
             assert run_id not in consumer._active_graph_runs
             assert run_id not in consumer._graph_driver_tasks
+
+        app = create_app(db_path=str(tmp_path / "graph-runner-escape.db"))
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            readback = await client.get(f"/api/runs/{fallback_run_id}")
+        assert readback.status_code == 200, readback.text
+        assert readback.json()["status"] == "paused"
+        assert readback.json()["pause_reason"] == "graph_driver_crashed"
+        assert readback.json()["last_error"] == errors[fallback_run_id]
+        await app.state.engine.dispose()
     finally:
         await engine.dispose()
 

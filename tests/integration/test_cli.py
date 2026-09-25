@@ -57,6 +57,16 @@ def test_serve_command_is_registered(runner: CliRunner) -> None:
     assert "--reload" in result.output
 
 
+def test_resume_cli_exposes_continue_and_legacy_reset_contract(runner: CliRunner) -> None:
+    result = runner.invoke(cli, ["runs", "resume", "--help"])
+    assert result.exit_code == 0
+    assert "--resume-strategy" in result.output
+    assert "legacy-only" in result.output
+    invalid = runner.invoke(cli, ["runs", "resume", "run-1", "--resume-strategy", "unsupported"])
+    assert invalid.exit_code != 0
+    assert "Invalid value" in invalid.output
+
+
 def test_runs_list_empty(runner: CliRunner, tmp_path: Path) -> None:
     """Test runs list with no runs."""
     db_path = tmp_path / "test.db"

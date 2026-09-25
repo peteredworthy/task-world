@@ -212,7 +212,12 @@ async def pending_graph_lifecycle_run_ids(
     return sorted(run_ids)
 
 
-async def latest_graph_lifecycle_blocked_error(session: AsyncSession, run_id: str) -> str | None:
+async def latest_graph_lifecycle_blocked_error(
+    session: AsyncSession,
+    run_id: str,
+    *,
+    signal_types: frozenset[str] | None = None,
+) -> str | None:
     """Read the latest still-blocked obligation without replaying its event stream."""
     accepted = EventV2Model.__table__.alias("accepted_lifecycle")
     blocked = EventV2Model.__table__.alias("blocked_lifecycle")
@@ -227,7 +232,7 @@ async def latest_graph_lifecycle_blocked_error(session: AsyncSession, run_id: st
             later.c.position > blocked.c.position,
         )
     )
-    return await session.scalar(
+    query = (
         select(func.json_extract(blocked.c.payload, "$.last_error"))
         .select_from(
             blocked.join(
@@ -246,6 +251,18 @@ async def latest_graph_lifecycle_blocked_error(session: AsyncSession, run_id: st
         .order_by(func.json_extract(accepted.c.payload, "$.enqueued_position").desc())
         .limit(1)
     )
+    if signal_types is not None:
+        newest_matching_acceptance = (
+            select(func.max(EventV2Model.position))
+            .where(
+                EventV2Model.aggregate_id == run_id,
+                EventV2Model.event_type == "graph_lifecycle_obligation_accepted",
+                func.json_extract(EventV2Model.payload, "$.signal_type").in_(signal_types),
+            )
+            .scalar_subquery()
+        )
+        query = query.where(accepted.c.position == newest_matching_acceptance)
+    return await session.scalar(query)
 
 
 async def has_pending_graph_stop(session: AsyncSession, run_id: str) -> bool:

@@ -1385,6 +1385,18 @@ class SignalConsumer:
 
         ensure_executable_agent_runner(current_run.agent_runner_type, agent_runner_type)
         if getattr(current_run, "execution_mode", "legacy") == "graph":
+            if resume_strategy not in {None, "continue"}:
+                raise GraphLifecycleQuiescenceError("graph resume supports only continue strategy")
+            if self._workflow_preparer is not None:
+                prepared = await self._workflow_preparer(run_id, payload)
+                if not prepared:
+                    raise GraphLifecycleQuiescenceError("graph resume preparation did not complete")
+            if agent_runner_type is not None or agent_runner_config is not None:
+                await service.apply_graph_runner_selection(
+                    run_id,
+                    agent_runner_type=agent_runner_type,
+                    agent_runner_config=agent_runner_config,
+                )
             accepted = await self._accept_graph_resume(
                 run_id, payload, signal_position=signal_position
             )
@@ -1412,13 +1424,6 @@ class SignalConsumer:
                 "SignalConsumer: ignoring stale RESUME for already active run %s",
                 run_id,
             )
-            if getattr(current_run, "execution_mode", "legacy") == "graph":
-                if await self.arm_graph_run(run_id):
-                    logger.info(
-                        "SignalConsumer: active RESUME for %s — graph driver re-armed",
-                        run_id,
-                    )
-                return
             if run_id not in self._active_workflows:
                 workflow = RunWorkflow(
                     run_id=run_id,
@@ -1551,6 +1556,8 @@ class SignalConsumer:
                 await apply_graph_pause_after_quiescence(
                     self._session_factory,
                     run_id,
+                    reason=reason,
+                    error_detail=error_detail,
                     journal_max_bytes=self._journal_max_bytes,
                 )
             except Exception as exc:

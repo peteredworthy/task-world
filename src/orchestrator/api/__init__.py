@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.api.app import (
     advance_graph_archival_maintenance_once,
+    cleanup_startup_worktrees_once,
     create_app,
     run_graph_archival_maintenance,
     run_graph_startup_recovery_once,
@@ -78,6 +79,7 @@ from orchestrator.api.schemas.runs import (
     RecoverRequest,
     RecoverResponse,
     ResumeRunRequest,
+    PauseRunRequest,
     RunTracePhase,
     RunTraceResponse,
     get_agent_runner_display_name,
@@ -117,6 +119,7 @@ __all__ = [
     "RecoverRequest",
     "RecoverResponse",
     "ResumeRunRequest",
+    "PauseRunRequest",
     "RunEvidenceDigestMetrics",
     "RunEvidenceDigestResponse",
     "RunEvidenceDigestRunSummary",
@@ -131,6 +134,7 @@ __all__ = [
     "UpdateChecklistRequest",
     "create_app",
     "advance_graph_archival_maintenance_once",
+    "cleanup_startup_worktrees_once",
     "activity_payload_for_mode",
     "run_graph_archival_maintenance",
     "compute_run_totals_from_attempts",

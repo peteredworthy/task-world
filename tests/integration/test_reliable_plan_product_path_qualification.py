@@ -1988,7 +1988,7 @@ async def test_oversized_semantic_persistence_exhaustion_is_publicly_observable(
 
         run_json = run_response.json()
         assert run_json["status"] == RunStatus.PAUSED.value
-        assert run_json["pause_reason"] == "graph_paused"
+        assert run_json["pause_reason"] == "graph_blocked"
 
         health_json = health_response.json()
         assert health_json["status"] == "blocked"

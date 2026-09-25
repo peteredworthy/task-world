@@ -6,6 +6,7 @@ import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { AgentRunnerConfigForm } from '../AgentRunnerConfigForm';
 import { buildDefaultAgentConfig } from '../agentRunnerConfigUtils';
 import type { RunResponse } from '../../types';
+import { canResetWorktreeOnResume } from './resumeOptions';
 
 interface ResumeDialogProps {
   open: boolean;
@@ -90,7 +91,7 @@ export function ResumeDialog({ open, run, onClose }: ResumeDialogProps) {
   const allAgents = agents ?? [];
   const selectedAgent = state.selectedAgentIndex !== '' ? allAgents[Number(state.selectedAgentIndex)] : null;
   const titleId = 'resume-dialog-title';
-  const hasWorktree = !!run.worktree_path;
+  const hasWorktree = canResetWorktreeOnResume(run);
 
   async function handleResumeWithCurrentAgent() {
     if (!run) return;

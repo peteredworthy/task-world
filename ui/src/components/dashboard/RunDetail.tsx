@@ -315,9 +315,9 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
                   onOpen={() => setShowGraphPanel(true)}
                 />
               </div>
-              {run.status === 'paused' && run.pause_reason && run.pause_reason !== 'manual_pause' && (
+              {run.status === 'paused' && run.pause_reason && (run.pause_reason !== 'manual_pause' || run.last_error) && (
                 <div className="mt-1.5 text-xs text-status-paused">
-                  <div>{getPauseReasonMessage(run)}</div>
+                  {run.pause_reason !== 'manual_pause' && <div>{getPauseReasonMessage(run)}</div>}
                   {run.last_error && (
                     <div className="mt-1 text-xs text-gray-400 font-mono truncate max-w-md" title={run.last_error}>
                       {run.last_error}

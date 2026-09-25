@@ -461,6 +461,11 @@ def pause_run(ctx: click.Context, run_id: str, url: str) -> None:
     multiple=True,
     help="Agent runner config key=value pairs",
 )
+@click.option(
+    "--resume-strategy",
+    type=click.Choice(["continue", "reset_worktree"]),
+    help="Keep the checkout or reset it (reset_worktree is legacy-only)",
+)
 @click.pass_context
 def resume_run(
     ctx: click.Context,
@@ -468,6 +473,7 @@ def resume_run(
     url: str,
     agent: str | None,
     agent_runner_config: tuple[str, ...],
+    resume_strategy: str | None,
 ) -> None:
     """Resume a run (PAUSED -> ACTIVE), optionally changing the agent runner."""
 
@@ -502,6 +508,8 @@ def resume_run(
                 key, value = kv.split("=", 1)
                 agent_cfg[key] = value
             request_body["agent_runner_config"] = agent_cfg
+        if resume_strategy is not None:
+            request_body["resume_strategy"] = resume_strategy
 
         try:
             async with httpx.AsyncClient() as client:
@@ -575,6 +583,53 @@ def cancel_run(ctx: click.Context, run_id: str, url: str) -> None:
     asyncio.run(_cancel())
 
 
+def format_run_status(result: dict[str, Any]) -> str:
+    """Render the API run readback for the human-readable status command."""
+    lines = [f"Run: {result.get('id')}", f"Status: {result.get('status')}"]
+    if result.get("pause_reason"):
+        lines.append(f"Pause reason: {result['pause_reason']}")
+    if result.get("last_error"):
+        lines.append(f"Error detail: {result['last_error']}")
+    lines.append(f"Repository: {result.get('repo_name')}")
+    if result.get("routine_id"):
+        lines.append(f"Routine: {result['routine_id']}")
+    if result.get("agent_runner_type"):
+        lines.append(f"Agent Runner: {result['agent_runner_type']}")
+
+    steps = result.get("steps", [])
+    current_step_idx = result.get("current_step_index", 0)
+    lines.append(f"\nSteps ({current_step_idx + 1}/{len(steps)}):")
+    for i, step in enumerate(steps):
+        status_icon = "✓" if step.get("completed") else "○"
+        current_marker = "→" if i == current_step_idx else " "
+        lines.append(f"  {current_marker} {status_icon} {step.get('title', 'Untitled')}")
+        for task in step.get("tasks", []):
+            lines.append(f"       - {task.get('title', 'Untitled')}: {task.get('status')}")
+
+    lines.append(f"\nCreated: {result.get('created_at')}")
+    if result.get("started_at"):
+        lines.append(f"Started: {result['started_at']}")
+    if result.get("completed_at"):
+        lines.append(f"Completed: {result['completed_at']}")
+
+    total_tokens = (
+        result.get("total_tokens_read", 0)
+        + result.get("total_tokens_write", 0)
+        + result.get("total_tokens_cache", 0)
+    )
+    if total_tokens > 0:
+        lines.append(f"\nTokens used: {total_tokens:,}")
+        total_actions = result.get("total_num_actions", 0)
+        if total_actions > 0:
+            lines.append(f"Tool calls: {total_actions:,}")
+        total_duration = result.get("total_duration_ms", 0)
+        if total_duration > 0:
+            lines.append(f"Duration: {total_duration / 1000:.0f}s")
+        if result.get("estimated_cost_usd"):
+            lines.append(f"Estimated cost: ${result['estimated_cost_usd']:.4f}")
+    return "\n".join(lines)
+
+
 @runs.command("status")
 @click.argument("run_id")
 @click.option("--url", default="http://localhost:8000", help="API server URL")
@@ -587,7 +642,7 @@ def status_run(ctx: click.Context, run_id: str, url: str) -> None:
         api_url = f"{url.rstrip('/')}/api/runs/{run_id}"
 
         try:
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(transport=ctx.obj.get("status_transport")) as client:
                 response = await client.get(api_url)
                 response.raise_for_status()
                 result = response.json()
@@ -608,54 +663,7 @@ def status_run(ctx: click.Context, run_id: str, url: str) -> None:
         if as_json:
             click.echo(json.dumps(result, indent=2))
         else:
-            # Human-readable format
-            click.echo(f"Run: {result.get('id')}")
-            click.echo(f"Status: {result.get('status')}")
-            click.echo(f"Repository: {result.get('repo_name')}")
-            if result.get("routine_id"):
-                click.echo(f"Routine: {result.get('routine_id')}")
-            if result.get("agent_runner_type"):
-                click.echo(f"Agent Runner: {result.get('agent_runner_type')}")
-
-            # Show step progress
-            steps = result.get("steps", [])
-            current_step_idx = result.get("current_step_index", 0)
-            click.echo(f"\nSteps ({current_step_idx + 1}/{len(steps)}):")
-            for i, step in enumerate(steps):
-                status_icon = "✓" if step.get("completed") else "○"
-                current_marker = "→" if i == current_step_idx else " "
-                click.echo(f"  {current_marker} {status_icon} {step.get('title', 'Untitled')}")
-
-                # Show task status
-                tasks = step.get("tasks", [])
-                for task in tasks:
-                    task_status = task.get("status")
-                    task_title = task.get("title", "Untitled")
-                    click.echo(f"       - {task_title}: {task_status}")
-
-            # Show timestamps
-            click.echo(f"\nCreated: {result.get('created_at')}")
-            if result.get("started_at"):
-                click.echo(f"Started: {result.get('started_at')}")
-            if result.get("completed_at"):
-                click.echo(f"Completed: {result.get('completed_at')}")
-
-            # Show token usage if any
-            total_tokens = (
-                result.get("total_tokens_read", 0)
-                + result.get("total_tokens_write", 0)
-                + result.get("total_tokens_cache", 0)
-            )
-            if total_tokens > 0:
-                click.echo(f"\nTokens used: {total_tokens:,}")
-                total_actions = result.get("total_num_actions", 0)
-                if total_actions > 0:
-                    click.echo(f"Tool calls: {total_actions:,}")
-                total_duration = result.get("total_duration_ms", 0)
-                if total_duration > 0:
-                    click.echo(f"Duration: {total_duration / 1000:.0f}s")
-                if result.get("estimated_cost_usd"):
-                    click.echo(f"Estimated cost: ${result.get('estimated_cost_usd'):.4f}")
+            click.echo(format_run_status(result))
 
     asyncio.run(_status())
 

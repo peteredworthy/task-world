@@ -71,6 +71,25 @@ async def read_graph_lifecycle_view(session: AsyncSession, run_id: str) -> Graph
             .order_by(EventV2Model.position.desc())
             .limit(1)
         )
+    pause_diagnostics: tuple[str | None, str | None] = (None, None)
+    if state == "paused":
+        pause_row = (
+            await session.execute(
+                select(
+                    func.json_extract(EventV2Model.payload, "$.payload.trigger"),
+                    func.json_extract(EventV2Model.payload, "$.payload.error_detail"),
+                )
+                .where(
+                    EventV2Model.aggregate_id == graph_aggregate_id(run_id),
+                    EventV2Model.event_type == "run_lifecycle_changed",
+                    func.json_extract(EventV2Model.payload, "$.payload.to_state") == "paused",
+                )
+                .order_by(EventV2Model.position.desc())
+                .limit(1)
+            )
+        ).one_or_none()
+        if pause_row is not None:
+            pause_diagnostics = (pause_row[0], pause_row[1])
     historical_row = None
     if health.event_count == 0 or state == "failed":
         historical_row = (
@@ -173,6 +192,13 @@ async def read_graph_lifecycle_view(session: AsyncSession, run_id: str) -> Graph
     pending_activation = await has_pending_graph_activation(session, run_id)
     pending_pause = await has_pending_graph_pause(session, run_id) if pending_stop else False
     blocked_error = await latest_graph_lifecycle_blocked_error(session, run_id)
+    stop_error = (
+        await latest_graph_lifecycle_blocked_error(
+            session, run_id, signal_types=frozenset({"pause", "cancel"})
+        )
+        if pending_stop
+        else None
+    )
     if missing_history_after_legacy_activity:
         status: GraphPublicStatus = "blocked"
     elif health.event_count > 0 and not health.summaries_complete:
@@ -222,24 +248,34 @@ async def read_graph_lifecycle_view(session: AsyncSession, run_id: str) -> Graph
         actions = ("cancel",)
     elif status == "blocked" and state == "failed" and not missing_history_after_legacy_activity:
         actions = ("resume",)
+    if missing_history_after_legacy_activity:
+        visible_error = (
+            "Canonical graph history is missing for a previously active run; "
+            "operator repair is required"
+        )
+    elif status == "blocked" and not health.summaries_complete:
+        visible_error = "graph read model unavailable"
+    elif status == "paused":
+        visible_error = pause_diagnostics[1]
+    elif status == "stopping":
+        visible_error = stop_error
+    elif status in {"finalization_failed", "blocked"} and finalization_error:
+        visible_error = finalization_error
+    elif status == "blocked":
+        visible_error = blocked_error
+    elif status == "failed":
+        visible_error = (
+            "Historical reopen marker was not accepted; send a new operator resume request"
+            if historical_reopen_marker
+            else failure_reason
+        )
+    else:
+        visible_error = None
     return GraphRunLifecycleView(
         run_state=state,
         status=status,
-        pause_reason="graph_paused" if status == "paused" else None,
-        last_error=(
-            "Canonical graph history is missing for a previously active run; operator repair is required"
-            if missing_history_after_legacy_activity
-            else "graph read model unavailable"
-            if status == "blocked" and not health.summaries_complete
-            else finalization_error
-            or blocked_error
-            or (
-                "Historical reopen marker was not accepted; send a new operator resume request"
-                if historical_reopen_marker
-                else None
-            )
-            or failure_reason
-        ),
+        pause_reason=(pause_diagnostics[0] or "graph_paused") if status == "paused" else None,
+        last_error=visible_error,
         pending_stop=pending_stop,
         pending_activation=pending_activation,
         finalization_receipt=finalization_receipt,
