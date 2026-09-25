@@ -160,6 +160,32 @@ class _GraphRuntimeStall(BaseModel):
     confirmed_process_exit: bool = False
 
 
+def pending_signal_runs(
+    enqueued_rows: list[tuple[str, int]],
+    processed_positions: set[int],
+) -> tuple[list[str], int]:
+    """Return run_ids with unprocessed signals and the next scan watermark.
+
+    ``enqueued_rows`` are ``(run_id, position)`` pairs in position order. The
+    watermark is the lowest unprocessed position, or one past the newest
+    enqueued position when every signal has been processed.
+    """
+    pending_run_ids: list[str] = []
+    seen: set[str] = set()
+    lowest_pending: int | None = None
+    for run_id, position in enqueued_rows:
+        if position in processed_positions:
+            continue
+        if lowest_pending is None:
+            lowest_pending = position
+        if run_id not in seen:
+            pending_run_ids.append(run_id)
+            seen.add(run_id)
+    if lowest_pending is not None:
+        return pending_run_ids, lowest_pending
+    return pending_run_ids, enqueued_rows[-1][1] + 1 if enqueued_rows else 0
+
+
 class SignalConsumer:
     """Consumer loop for the events_v2 signal queue.
 
@@ -208,6 +234,9 @@ class SignalConsumer:
         self._session_factory = session_factory
         self._create_service = create_service
         self._poll_interval = poll_interval
+        # Lowest signal_enqueued position that may still be unprocessed. Each
+        # poll reads only rows at or above it instead of the whole history.
+        self._pending_signal_watermark = 0
         self._workflow_runner = workflow_runner
         self._graph_runner = graph_runner
         self._graph_execution_quiescence_preparer = graph_execution_quiescence_preparer
@@ -916,21 +945,26 @@ class SignalConsumer:
         """Return distinct run_ids that have unhandled SignalEnqueued events in events_v2."""
         from orchestrator.db import EventV2Model
 
+        watermark = self._pending_signal_watermark
         async with self._session_factory() as session:
-            # Fetch all SignalEnqueued events
             result = await session.execute(
                 select(EventV2Model.aggregate_id, EventV2Model.position)
-                .where(EventV2Model.event_type == "signal_enqueued")
+                .where(
+                    EventV2Model.event_type == "signal_enqueued",
+                    EventV2Model.position >= watermark,
+                )
                 .order_by(EventV2Model.position)
             )
-            enqueued_rows = list(result.all())
-
+            enqueued_rows = [(str(run_id), int(position)) for run_id, position in result.all()]
             if not enqueued_rows:
                 return []
-
-            # Fetch all processed positions
+            # A signal_processed event is always appended after the signal it
+            # processes, so only rows above the watermark can matter.
             result2 = await session.execute(
-                select(EventV2Model.payload).where(EventV2Model.event_type == "signal_processed")
+                select(EventV2Model.payload).where(
+                    EventV2Model.event_type == "signal_processed",
+                    EventV2Model.position > watermark,
+                )
             )
             processed_payloads = list(result2.scalars())
 
@@ -944,13 +978,9 @@ class SignalConsumer:
             except (json.JSONDecodeError, AttributeError):
                 pass
 
-        pending_run_ids: list[str] = []
-        seen: set[str] = set()
-        for run_id, position in enqueued_rows:
-            if position not in processed_positions and run_id not in seen:
-                pending_run_ids.append(run_id)
-                seen.add(run_id)
-
+        pending_run_ids, self._pending_signal_watermark = pending_signal_runs(
+            enqueued_rows, processed_positions
+        )
         return pending_run_ids
 
     # ------------------------------------------------------------------

@@ -291,3 +291,45 @@ async def test_success_path_submits_once_without_extra_spawn(tmp_path: object) -
     assert result.success is True
     assert len(submit_calls) == 1
     assert len(spawned) == 1  # no fix pass when the gate passes
+
+
+async def test_every_spawned_turn_reports_its_pid(tmp_path: object) -> None:
+    """A repair turn reports its own PID so a restarted server can stop it."""
+    spawned: list[_FakeProcess] = []
+
+    async def numbered_factory(*_args: object, **_kwargs: object) -> _FakeProcess:
+        proc = _FakeProcess([b"working...\n"], returncode=0)
+        proc.pid = 5000 + len(spawned)
+        spawned.append(proc)
+        return proc
+
+    acknowledgements = [
+        SubmissionAcknowledgement(disposition="rejected", message="lint failed: unused import"),
+        SubmissionAcknowledgement(disposition="durably_staged", message="durably staged"),
+    ]
+
+    async def on_submit() -> SubmissionAcknowledgement:
+        return acknowledgements.pop(0)
+
+    reported: list[object] = []
+
+    async def on_agent_metadata(metadata: dict[str, Any]) -> None:
+        reported.append(metadata["pid"])
+
+    agent = CLIAgent(
+        command="sh",
+        parser=None,
+        subprocess_factory=numbered_factory,
+        max_commit_fix_attempts=1,
+    )
+
+    result = await agent.execute(
+        _ctx(tmp_path),
+        _noop_checklist,
+        on_submit,
+        on_output=None,
+        on_agent_metadata=on_agent_metadata,
+    )
+
+    assert result.success is True
+    assert reported == [5000, 5001]

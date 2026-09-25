@@ -4060,10 +4060,19 @@ class GraphDispatchExecutor(SideEffectExecutor):
             runner.execute(execution_context, on_checklist_update, on_submit, **kwargs)
         )
 
+        stop_heartbeat = asyncio.Event()
+
         async def heartbeat() -> None:
-            while not runner_task.done():
-                await asyncio.sleep(self._runner_health_interval)
-                if not runner_task.done():
+            # Stopped by the event, never cancelled: a cancel landing inside a
+            # heartbeat write can leave SQLite's write lock held and stall the
+            # next writer for the full busy timeout.
+            while True:
+                try:
+                    await asyncio.wait_for(
+                        stop_heartbeat.wait(), timeout=self._runner_health_interval
+                    )
+                    return
+                except TimeoutError:
                     await self._record_start_heartbeat(context)
 
         heartbeat_task = asyncio.create_task(heartbeat())
@@ -4077,8 +4086,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     raise heartbeat_error
             return await runner_task
         finally:
-            if not heartbeat_task.done():
-                heartbeat_task.cancel()
+            stop_heartbeat.set()
             if not runner_task.done():
                 runner_task.cancel()
             try:

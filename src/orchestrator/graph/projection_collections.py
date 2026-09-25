@@ -77,6 +77,9 @@ class FrozenMap[K, V](Mapping[K, V]):
             keys_schema=key_schema,
             values_schema=value_schema,
         )
+        # JSON-valued maps serialize directly: running pydantic's union check
+        # over every nested value builds a repr for each failed union member.
+        json_valued = len(arguments) > 1 and arguments[1] is FrozenJsonValue
         return core_schema.no_info_after_validator_function(
             cls,
             core_schema.no_info_before_validator_function(
@@ -84,8 +87,9 @@ class FrozenMap[K, V](Mapping[K, V]):
                 dictionary_schema,
             ),
             serialization=core_schema.wrap_serializer_function_ser_schema(
-                _serialize_frozen_map,
+                _serialize_frozen_json_map if json_valued else _serialize_frozen_map,
                 schema=dictionary_schema,
+                info_arg=json_valued,
             ),
         )
 
@@ -96,6 +100,16 @@ def _serialize_frozen_map(
 ) -> Any:
     backend = cast(Map[Any, Any], object.__getattribute__(value, "_FrozenMap__map"))
     return handler(dict(backend))
+
+
+def _serialize_frozen_json_map(
+    value: FrozenMap[Any, Any],
+    handler: core_schema.SerializerFunctionWrapHandler,
+    info: core_schema.SerializationInfo,
+) -> Any:
+    if info.mode_is_json():
+        return thaw_json(value)
+    return _serialize_frozen_map(value, handler)
 
 
 def _mapping_to_dict(value: object) -> object:

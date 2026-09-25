@@ -162,20 +162,15 @@ def publish_snapshot(worktree_path: str | Path, prepared: PreparedSnapshot) -> S
     """CAS-create the exact owned ref, accepting only identical redelivery."""
     path = _require_worktree_path(worktree_path)
     env = _git_env()
-    existing = subprocess.run(
-        [_git_executable(), "rev-parse", "--verify", "--quiet", prepared.ref],
-        cwd=path,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        env=env,
-        check=False,
-    )
-    if existing.returncode == 0:
-        if existing.stdout.strip() != prepared.commit_sha:
-            raise WorktreeError("Snapshot ref already exists with a different commit")
-    else:
+    try:
         _run_git(path, ["update-ref", prepared.ref, prepared.commit_sha, ""], env)
+    except GitCommandError:
+        # Create-only failed: accept an identical redelivery, reject anything else.
+        existing = _read_snapshot_ref(path, prepared.ref, env)
+        if existing is None:
+            raise
+        if existing[0] != prepared.commit_sha:
+            raise WorktreeError("Snapshot ref already exists with a different commit") from None
     return SnapshotResult(**prepared.__dict__)
 
 
@@ -291,12 +286,12 @@ def verify_snapshot_ref(
     if expected_ref != ref:
         raise WorktreeError("Snapshot verification ref does not match its snapshot id")
     env = _git_env()
-    actual_commit = _run_git(path, ["rev-parse", "--verify", ref], env).stdout.strip()
+    observed = _read_snapshot_ref(path, ref, env)
+    if observed is None:
+        raise WorktreeError("Snapshot verification ref does not exist")
+    actual_commit, actual_tree = observed
     if actual_commit != expected_commit_sha:
         raise WorktreeError("Snapshot verification ref does not match owned commit")
-    actual_tree = _run_git(
-        path, ["rev-parse", "--verify", f"{actual_commit}^{{tree}}"], env
-    ).stdout.strip()
     if actual_tree != expected_tree_sha:
         raise WorktreeError("Snapshot verification commit does not match owned tree")
     return SnapshotResult(
@@ -561,28 +556,29 @@ def delete_snapshot_ref(
     if expected_ref is not None and expected_ref != ref:
         raise WorktreeError("Snapshot cleanup ref does not match its snapshot id")
     env = _git_env()
-    exists = subprocess.run(
-        [_git_executable(), "rev-parse", "--verify", "--quiet", ref],
-        cwd=path,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        env=env,
-        check=False,
-    )
-    if exists.returncode != 0:
+    observed = _read_snapshot_ref(path, ref, env)
+    if observed is None:
         return False
-    commit_sha = exists.stdout.strip()
+    commit_sha, tree_sha = observed
     if expected_commit_sha is not None and commit_sha != expected_commit_sha:
         raise WorktreeError("Snapshot cleanup commit does not match owned snapshot")
-    if expected_tree_sha is not None:
-        tree_sha = _run_git(
-            path, ["rev-parse", "--verify", f"{commit_sha}^{{tree}}"], env
-        ).stdout.strip()
-        if tree_sha != expected_tree_sha:
-            raise WorktreeError("Snapshot cleanup tree does not match owned snapshot")
+    if expected_tree_sha is not None and tree_sha != expected_tree_sha:
+        raise WorktreeError("Snapshot cleanup tree does not match owned snapshot")
     _run_git(path, ["update-ref", "-d", ref, commit_sha], env)
     return True
+
+
+def _read_snapshot_ref(path: Path, ref: str, env: dict[str, str]) -> tuple[str, str] | None:
+    """Return ``(commit, tree)`` for exactly ``ref`` in one Git call, or None if absent."""
+    output = _run_git(
+        path, ["for-each-ref", "--format=%(refname) %(objectname) %(tree)", ref], env
+    ).stdout
+    for line in output.splitlines():
+        name, _, identity = line.partition(" ")
+        if name == ref:
+            commit_sha, _, tree_sha = identity.partition(" ")
+            return commit_sha, tree_sha
+    return None
 
 
 def _require_worktree_path(worktree_path: str | Path) -> Path:
