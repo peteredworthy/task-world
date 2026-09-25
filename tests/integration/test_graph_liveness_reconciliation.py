@@ -31,10 +31,7 @@ from orchestrator.graph_runtime import (
     GraphDispatchExecutor,
     OutboxDispatcher,
     RunnerOwnedProcessRegistry,
-    recover,
-    reconcile_runtime,
 )
-from orchestrator.graph_runtime.errors import ProcessQuiescenceError
 from orchestrator.graph_runtime.process_ownership import (
     read_runner_process_identity,
     signal_exact_runner_process,
@@ -813,75 +810,6 @@ async def test_owned_driver_with_expired_baseline_execution_is_quiesced_and_rear
         await engine.dispose()
 
 
-@pytest.mark.asyncio
-async def test_uncontained_subprocess_is_rejected_before_liveness_monitoring(
-    tmp_path: Path,
-) -> None:
-    """Graph dispatch does not spawn a runner with only root-PID ownership."""
-    engine = create_engine(tmp_path / "graph-host-preflight-blocked.db")
-    await init_db(engine)
-    session_factory = create_session_factory(engine)
-    repo = tmp_path / "repo-host-preflight-blocked"
-    _init_repo(repo)
-    run_id = "host-preflight-blocked"
-    graph_clock = FixedClock()
-    ids = SequentialIds()
-    agent = LostSubprocessAgent()
-
-    try:
-        await _create_graph_run(session_factory, _graph_routine(), run_id=run_id, repo=repo)
-        controller = await _seed_active_run(
-            session_factory, run_id, graph_clock, ids, routine=_graph_routine()
-        )
-        executor = GraphDispatchExecutor(
-            session_factory,
-            controller,
-            GraphAgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
-            worktree_path=repo,
-            artifact_store=FilesystemArtifactStore(tmp_path / "artifacts-host-preflight"),
-            runner_health_interval=0.02,
-            runner_metadata_start_deadline=0.5,
-        )
-        dispatcher = OutboxDispatcher(session_factory, executor, graph_clock)
-        await controller.handle_command(
-            run_id,
-            await controller.current_position(run_id),
-            "schedule_tick",
-            {"lease_seconds": 60, "max_grants": 1},
-        )
-        await dispatcher.dispatch_pending()
-        await executor.wait_for_all(timeout_seconds=10)
-
-        events = await _events(session_factory, run_id)
-        assert agent.execute_started is False
-        assert agent.process is None
-        projection = await controller.read_projection(run_id)
-        assert not execution_attempts_view(projection)
-        assert any(
-            event.event_type == "agent_died"
-            and "OS-enforced containment" in str(event.payload.get("reason", ""))
-            for event in events
-        )
-        assert any(
-            event.event_type == "node_state_changed"
-            and event.payload.get("trigger") == "invalid_execution_contract"
-            for event in events
-        )
-        assert not any(
-            event.event_type
-            in {
-                "runner_completion_witnessed",
-                "runner_execution_finalized",
-            }
-            for event in events
-        )
-    finally:
-        if "executor" in locals():
-            executor.cancel_all()
-            await executor.wait_for_all()
-        await engine.dispose()
-
-
 async def _exercise_manual_pause_recovery(tmp_path: Path, *, stage_submission: bool) -> None:
     """STOPPING remains visible until child, task, owner, and lease are gone."""
     suffix = "staged" if stage_submission else "baseline"
@@ -927,7 +855,6 @@ async def _exercise_manual_pause_recovery(tmp_path: Path, *, stage_submission: b
             process_registry=process_registry,
             agent_dispatch_admission=active_admission,
             runner_health_interval=30.0,
-            runner_metadata_start_deadline=0.1,
             utcnow=clock.now,
         )
         executors.append(executor)
@@ -1127,7 +1054,6 @@ async def _exercise_manual_cancel_recovery(tmp_path: Path, *, stage_submission: 
             process_registry=process_registry,
             agent_dispatch_admission=active_admission,
             runner_health_interval=30.0,
-            runner_metadata_start_deadline=0.1,
             utcnow=clock.now,
         )
         executors.append(executor)
@@ -1302,7 +1228,6 @@ async def test_manual_pause_isolated_to_exact_run_owner_and_lease(tmp_path: Path
             process_registry=process_registry,
             agent_dispatch_admission=active_admission,
             runner_health_interval=30.0,
-            runner_metadata_start_deadline=0.1,
         )
         executors.append(executor)
         return controller, executor
@@ -1700,7 +1625,7 @@ async def test_quiescence_failure_keeps_stop_visible_and_signal_retryable(
 
 
 @pytest.mark.asyncio
-async def test_reaped_reported_host_root_with_live_writer_remains_blocked(
+async def test_reaped_reported_host_root_is_recoverable_after_crash(
     tmp_path: Path,
 ) -> None:
     """A real prior PID observation cannot prove a detached writer is gone."""
@@ -1784,11 +1709,10 @@ async def test_reaped_reported_host_root_with_live_writer_remains_blocked(
             worktree_path=repo,
             artifact_store=FilesystemArtifactStore(tmp_path / "artifacts-child-loss"),
         )
-        with pytest.raises(ProcessQuiescenceError, match="descendant ownership cannot be proven"):
-            await executor._ensure_previous_writer_gone(run_id, execution_id)
-        writes_before = marker.stat().st_size
-        await asyncio.sleep(0.05)
-        assert marker.stat().st_size > writes_before
+        # The reported runner process is gone, so the runner is dead and its
+        # work may be recovered. The descendant that detached into its own
+        # session before the crash is outside the runner contract.
+        await executor._ensure_previous_writer_gone(run_id, execution_id)
         assert not any(
             event.event_type
             in {
@@ -1807,77 +1731,6 @@ async def test_reaped_reported_host_root_with_live_writer_remains_blocked(
             if root.returncode is None:
                 root.kill()
             await root.wait()
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_uncontained_host_runner_is_rejected_before_metadata_wait(
-    tmp_path: Path,
-) -> None:
-    """A root-PID promise is insufficient even before metadata arrives."""
-    engine = create_engine(tmp_path / "graph-host-metadata-preflight.db")
-    await init_db(engine)
-    session_factory = create_session_factory(engine)
-    repo = tmp_path / "repo-host-metadata-preflight"
-    _init_repo(repo)
-    run_id = "host-metadata-preflight"
-    graph_clock = FixedClock()
-    ids = SequentialIds()
-    agent = BrokenMetadataAgent("unreported")
-
-    try:
-        routine_data = _graph_routine().model_dump(mode="json", by_alias=True)
-        routine_data["steps"][0]["tasks"][0]["retry"] = {"max_attempts": 1}
-        routine = RoutineConfig.model_validate(routine_data)
-        await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo)
-        controller = await _seed_active_run(
-            session_factory, run_id, graph_clock, ids, routine=routine
-        )
-        executor = GraphDispatchExecutor(
-            session_factory,
-            controller,
-            GraphAgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
-            worktree_path=repo,
-            artifact_store=FilesystemArtifactStore(tmp_path / "artifacts-host-metadata"),
-            runner_metadata_start_deadline=0.1,
-        )
-        dispatcher = OutboxDispatcher(session_factory, executor, graph_clock)
-        await controller.handle_command(
-            run_id,
-            await controller.current_position(run_id),
-            "schedule_tick",
-            {"lease_seconds": 60, "max_grants": 1},
-        )
-        await dispatcher.dispatch_pending()
-        await executor.wait_for_all(timeout_seconds=10)
-
-        events = await _events(session_factory, run_id)
-        projection = await controller.read_projection(run_id)
-        assert agent.execute_started is False
-        assert not execution_attempts_view(projection)
-        assert any(
-            event.event_type == "agent_died"
-            and "OS-enforced containment" in str(event.payload.get("reason", ""))
-            for event in events
-        )
-        assert any(
-            event.event_type == "node_state_changed"
-            and event.payload.get("trigger") == "invalid_execution_contract"
-            for event in events
-        )
-        assert not any(
-            event.event_type
-            in {
-                "runner_recovery_completed",
-                "runner_completion_witnessed",
-                "runner_execution_finalized",
-            }
-            for event in events
-        )
-    finally:
-        if "executor" in locals():
-            executor.cancel_all()
-            await executor.wait_for_all()
         await engine.dispose()
 
 
@@ -2185,186 +2038,3 @@ class _LateInProcessWriter(StagedThenSuccessfulAgent):
             self.final_write_done.set()
             raise
         return ExecutionResult(success=True)
-
-
-@pytest.mark.asyncio
-async def test_replacement_recovery_joins_shared_in_process_writer_before_restore(
-    tmp_path: Path,
-) -> None:
-    """A fresh executor cannot pass the old owner through a non-process observation."""
-    engine = create_engine(tmp_path / "graph-shared-owner-fence.db")
-    await init_db(engine)
-    sessions = create_session_factory(engine)
-    repo = tmp_path / "repo-shared-owner-fence"
-    _init_repo(repo)
-    run_id = "shared-owner-fence"
-    clock = FixedClock()
-    ids = SequentialIds()
-    registry = RunnerOwnedProcessRegistry()
-    agent = _LateInProcessWriter()
-    artifacts = FilesystemArtifactStore(tmp_path / "artifacts-shared-owner-fence")
-    old_executor: GraphDispatchExecutor | None = None
-    replacement: GraphDispatchExecutor | None = None
-    recovery_task: asyncio.Task[object] | None = None
-    try:
-        controller = await _seed_active_run(sessions, run_id, clock, ids)
-        old_executor = GraphDispatchExecutor(
-            sessions,
-            controller,
-            GraphAgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
-            worktree_path=repo,
-            artifact_store=artifacts,
-            process_registry=registry,
-            utcnow=clock.now,
-        )
-        await controller.handle_command(
-            run_id,
-            await controller.current_position(run_id),
-            "schedule_tick",
-            {"lease_seconds": 60, "max_grants": 1},
-        )
-        await OutboxDispatcher(sessions, old_executor, clock).dispatch_pending(run_id=run_id)
-        await asyncio.wait_for(agent.staged.wait(), timeout=10)
-        projection = await controller.read_projection(run_id)
-        execution_id, attempt = next(iter(execution_attempts_view(projection).items()))
-        assert attempt.state == "submission_staged"
-        assert registry.is_running(execution_id)
-        async with sessions() as session:
-            observations = list(
-                await session.scalars(
-                    select(EventV2Model).where(
-                        EventV2Model.aggregate_id == run_id,
-                        EventV2Model.event_type == "graph_runner_runtime_observed",
-                    )
-                )
-            )
-        assert json.loads(observations[-1].payload)["state"] == "non_process_owning"
-
-        detached_registry_executor = GraphDispatchExecutor(
-            sessions,
-            GraphController(sessions, clock, SequentialIds(), auto_dispatch=False),
-            GraphAgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
-            worktree_path=repo,
-            artifact_store=artifacts,
-            process_registry=RunnerOwnedProcessRegistry(),
-            utcnow=clock.now,
-        )
-        with pytest.raises(ProcessQuiescenceError, match="no joined local owner"):
-            await detached_registry_executor._ensure_previous_writer_gone(run_id, execution_id)
-        assert registry.is_running(execution_id)
-        assert not (repo / "late-owner-write.txt").exists()
-        assert not any(
-            event.event_type == "runner_recovery_completed"
-            for event in await _events(sessions, run_id)
-        )
-
-        writer_marker = repo / "detached-child-write.txt"
-        child_pid_file = tmp_path / "detached-child.pid"
-        child_code = (
-            "import os,pathlib,sys,time; pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); "
-            "p=pathlib.Path(sys.argv[2]);\nwhile True:\n"
-            " p.open('a').write('write\\n'); time.sleep(0.01)"
-        )
-        parent_code = (
-            "import subprocess,sys; subprocess.Popen([sys.executable,'-c',sys.argv[2],"
-            "sys.argv[1],sys.argv[3]], start_new_session=True)"
-        )
-        process_parent = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-c",
-            parent_code,
-            str(child_pid_file),
-            child_code,
-            str(writer_marker),
-        )
-        parent_identity = read_runner_process_identity(process_parent.pid)
-        assert parent_identity is not None
-        try:
-            await asyncio.wait_for(process_parent.wait(), timeout=2)
-            async with asyncio.timeout(5):
-                while not child_pid_file.exists() or not writer_marker.exists():
-                    await asyncio.sleep(0.01)
-            async with sessions() as session:
-                await create_wired_event_store_v2(session).append(
-                    GraphRunnerRuntimeObserved(
-                        timestamp=clock.now(),
-                        run_id=run_id,
-                        node_id=attempt.node_id,
-                        execution_id="reaped-parent-with-writer",
-                        lease_id=attempt.lease_id,
-                        lease_generation=attempt.lease_generation,
-                        runner_type="disposable-host-runner",
-                        state="exact_identity_available",
-                        pid=parent_identity.pid,
-                        process_create_time=parent_identity.create_time,
-                        command_sha256=parent_identity.command_sha256,
-                        reason="exact reported root was observed before it exited",
-                    )
-                )
-                await commit_with_event_outbox(session)
-            with pytest.raises(
-                ProcessQuiescenceError, match="descendant ownership cannot be proven"
-            ):
-                await detached_registry_executor._ensure_previous_writer_gone(
-                    run_id, "reaped-parent-with-writer"
-                )
-            writes_before = writer_marker.stat().st_size
-            await asyncio.sleep(0.05)
-            assert writer_marker.stat().st_size > writes_before
-            assert not any(
-                event.event_type == "runner_recovery_completed"
-                for event in await _events(sessions, run_id)
-            )
-        finally:
-            if child_pid_file.exists():
-                child_identity = read_runner_process_identity(int(child_pid_file.read_text()))
-                if child_identity is not None:
-                    signal_exact_runner_process(child_identity, force=True)
-
-        replacement_controller = GraphController(
-            sessions, clock, SequentialIds(), auto_dispatch=False
-        )
-        replacement = GraphDispatchExecutor(
-            sessions,
-            replacement_controller,
-            GraphAgentFactory({"worker": agent, "verifier": GradingAgent("A")}),
-            worktree_path=repo,
-            artifact_store=artifacts,
-            process_registry=registry,
-            utcnow=clock.now,
-        )
-        replacement_outbox = OutboxDispatcher(sessions, replacement, clock)
-        recovery_task = asyncio.create_task(recover(sessions, replacement_outbox, run_id=run_id))
-        await asyncio.wait_for(agent.cancellation_started.wait(), timeout=10)
-        assert not recovery_task.done()
-        assert registry.is_running(execution_id)
-        assert not (repo / "late-owner-write.txt").exists()
-        assert not any(
-            event.event_type == "runner_recovery_completed"
-            for event in await _events(sessions, run_id)
-        )
-
-        agent.allow_final_write.set()
-        await asyncio.wait_for(recovery_task, timeout=20)
-        assert agent.final_write_done.is_set()
-        assert not registry.is_running(execution_id)
-        report = await recover(sessions, replacement_outbox, run_id=run_id)
-        await reconcile_runtime(replacement_controller, replacement, report, replacement_outbox)
-        assert not registry.is_running(execution_id)
-        assert any(
-            event.event_type == "runner_recovery_completed"
-            for event in await _events(sessions, run_id)
-        )
-    finally:
-        agent.allow_final_write.set()
-        agent.finish.set()
-        if recovery_task is not None and not recovery_task.done():
-            recovery_task.cancel()
-            await asyncio.gather(recovery_task, return_exceptions=True)
-        if old_executor is not None:
-            old_executor.cancel_all()
-            await old_executor.wait_for_all()
-        if replacement is not None:
-            replacement.cancel_all()
-            await replacement.wait_for_all()
-        await engine.dispose()

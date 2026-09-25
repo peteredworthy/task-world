@@ -1,3 +1,11 @@
+"""Runner liveness, exercised with real subprocesses.
+
+A runner is alive exactly while its ``execute()`` call runs. Work the adapter
+does after its process exits (submitting, a repair turn) is ordinary runner
+work. After a restart, a reported process that outlived the server is stopped;
+nothing else about its process tree is tracked.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -23,7 +31,6 @@ from orchestrator.graph_runtime import (
     assemble_graph_dispatch_context,
     seed_run,
 )
-from orchestrator.graph_runtime.errors import ProcessQuiescenceError, RunnerProcessMissingError
 from orchestrator.graph_runtime.process_ownership import (
     RunnerProcessIdentity,
     RunnerProcessState,
@@ -31,7 +38,7 @@ from orchestrator.graph_runtime.process_ownership import (
     read_runner_process_identity,
     signal_exact_runner_process,
 )
-from orchestrator.runners import CLIAgent
+from orchestrator.runners import CLIAgent, SubmissionAcknowledgement
 
 pytestmark = pytest.mark.slow
 
@@ -65,7 +72,7 @@ def _routine() -> RoutineConfig:
                             "id": "task-1",
                             "title": "Task",
                             "task_context": "Exercise the process ownership boundary.",
-                            "requirements": [{"id": "req-1", "desc": "Stay fenced."}],
+                            "requirements": [{"id": "req-1", "desc": "Finish the work."}],
                         }
                     ],
                 }
@@ -91,6 +98,7 @@ async def _run_post_exit_probe(
     *,
     detached_writer: bool,
     health_interval: float = 0.03,
+    agent_args: list[str] | None = None,
 ) -> tuple[
     AsyncEngine,
     GraphDispatchExecutor,
@@ -153,7 +161,7 @@ async def _run_post_exit_probe(
             str(writer_pid_file),
             str(marker),
         ]
-    else:
+    elif agent_args is None:
         agent_args = ["-c", "pass"]
     agent = CLIAgent(
         command=sys.executable,
@@ -173,7 +181,6 @@ async def _run_post_exit_probe(
         process_registry=RunnerOwnedProcessRegistry(),
         utcnow=clock.now,
         runner_health_interval=health_interval,
-        runner_metadata_start_deadline=2.0,
     )
 
     return (
@@ -187,10 +194,26 @@ async def _run_post_exit_probe(
     )
 
 
-async def test_unsupported_cli_post_exit_submission_is_cancelled_on_root_exit(
+async def _latest_observation(executor: GraphDispatchExecutor, run_id: str) -> dict[str, object]:
+    async with executor._session_factory() as session:
+        observation = await session.scalar(
+            select(EventV2Model)
+            .where(
+                EventV2Model.aggregate_id == run_id,
+                EventV2Model.event_type == "graph_runner_runtime_observed",
+            )
+            .order_by(EventV2Model.position.desc())
+            .limit(1)
+        )
+    assert observation is not None
+    return json.loads(observation.payload)
+
+
+@pytest.mark.graph_qualification
+async def test_cli_post_exit_submission_completes_after_process_exits(
     tmp_path: Path,
 ) -> None:
-    """Characterize the unsupported adapter path; this is not liveness acceptance."""
+    """Submitting after the CLI process exits is normal work, not a dead runner."""
     (
         engine,
         executor,
@@ -213,105 +236,30 @@ async def test_unsupported_cli_post_exit_submission_is_cancelled_on_root_exit(
 
     execution_context = executor._execution_context(context, working_dir=context.worktree_path)
     try:
-        with pytest.raises(RunnerProcessMissingError, match="identity disappeared"):
-            await executor._execute_runner_with_health(
-                context,
-                agent,
-                execution_context,
-                _noop_checklist,
-                delayed_submit,
-                on_output=_noop_output,
-                on_grade=None,
-                cancellation=None,
-            )
-        assert submit_started.is_set()
-        assert submit_cancelled.is_set()
-        async with executor._session_factory() as session:
-            observation = await session.scalar(
-                select(EventV2Model)
-                .where(
-                    EventV2Model.aggregate_id == context.run_id,
-                    EventV2Model.event_type == "graph_runner_runtime_observed",
-                )
-                .order_by(EventV2Model.position.desc())
-                .limit(1)
-            )
-        assert observation is not None
-        payload = json.loads(observation.payload)
-        assert payload["state"] == "missing"
-        identity = RunnerProcessIdentity(
-            pid=payload["pid"],
-            create_time=payload["process_create_time"],
-            command_sha256=payload["command_sha256"],
+        result = await executor._execute_runner_with_health(
+            context,
+            agent,
+            execution_context,
+            _noop_checklist,
+            delayed_submit,
+            on_output=_noop_output,
+            on_grade=None,
+            cancellation=None,
         )
-        assert observe_runner_process(identity) is RunnerProcessState.GONE
-    finally:
-        await engine.dispose()
-
-
-@pytest.mark.graph_qualification
-async def test_detached_descendant_keeps_recovery_fenced_after_cli_root_exit(
-    tmp_path: Path,
-) -> None:
-    (
-        engine,
-        executor,
-        context,
-        agent,
-        submit_started,
-        submit_cancelled,
-        writer_pid_file,
-    ) = await _run_post_exit_probe(tmp_path, detached_writer=True)
-    simulated_submission_duration_seconds = 0.2
-    assert simulated_submission_duration_seconds > executor._runner_health_interval
-
-    async def delayed_submit() -> None:
-        submit_started.set()
-        try:
-            await asyncio.sleep(simulated_submission_duration_seconds)
-        except asyncio.CancelledError:
-            submit_cancelled.set()
-            raise
-
-    execution_context = executor._execution_context(context, working_dir=context.worktree_path)
-    assert writer_pid_file is not None
-    marker = tmp_path / "detached-writer.txt"
-    writer_identity = None
-    try:
-        with pytest.raises(RunnerProcessMissingError, match="identity disappeared"):
-            await executor._execute_runner_with_health(
-                context,
-                agent,
-                execution_context,
-                _noop_checklist,
-                delayed_submit,
-                on_output=_noop_output,
-                on_grade=None,
-                cancellation=None,
-            )
+        assert result.success
         assert submit_started.is_set()
-        assert submit_cancelled.is_set()
-        assert writer_pid_file.exists()
-        writer_identity = read_runner_process_identity(int(writer_pid_file.read_text()))
-        assert writer_identity is not None
-        assert observe_runner_process(writer_identity) is RunnerProcessState.ALIVE
-        with pytest.raises(ProcessQuiescenceError, match="descendant ownership cannot be proven"):
-            await executor._ensure_previous_writer_gone(context.run_id, context.execution_id)
-        size_before = marker.stat().st_size
-        await asyncio.sleep(0.05)
-        assert marker.stat().st_size > size_before
+        assert not submit_cancelled.is_set()
+        assert (await _latest_observation(executor, context.run_id))["state"] == "exited"
     finally:
-        if writer_identity is None and writer_pid_file.exists():
-            writer_identity = read_runner_process_identity(int(writer_pid_file.read_text()))
-        if writer_identity is not None:
-            signal_exact_runner_process(writer_identity, force=True)
         await engine.dispose()
 
 
 @pytest.mark.graph_qualification
-async def test_fast_cli_submit_cannot_prove_detached_writer_is_gone(
+async def test_cli_repair_turn_completes_and_reports_its_process(
     tmp_path: Path,
 ) -> None:
+    """A rejected post-exit submit spawns a repair turn; its PID is recorded too."""
+    turn_seconds = 0.5
     (
         engine,
         executor,
@@ -319,14 +267,75 @@ async def test_fast_cli_submit_cannot_prove_detached_writer_is_gone(
         agent,
         _,
         _,
-        writer_pid_file,
+        _,
     ) = await _run_post_exit_probe(
         tmp_path,
-        detached_writer=True,
-        health_interval=0.5,
+        detached_writer=False,
+        agent_args=["-c", f"import time; time.sleep({turn_seconds})"],
     )
+    assert turn_seconds > executor._runner_health_interval
+    submissions = 0
+
+    async def reject_first_submit() -> SubmissionAcknowledgement | None:
+        nonlocal submissions
+        submissions += 1
+        if submissions == 1:
+            return SubmissionAcknowledgement(
+                disposition="rejected", message="lint failed: fix the unused import"
+            )
+        return None
+
+    execution_context = executor._execution_context(context, working_dir=context.worktree_path)
+    try:
+        result = await asyncio.wait_for(
+            executor._execute_runner_with_health(
+                context,
+                agent,
+                execution_context,
+                _noop_checklist,
+                reject_first_submit,
+                on_output=_noop_output,
+                on_grade=None,
+                cancellation=None,
+            ),
+            timeout=20,
+        )
+        assert result.success
+        assert submissions == 2
+        async with executor._session_factory() as session:
+            rows = (
+                await session.scalars(
+                    select(EventV2Model).where(
+                        EventV2Model.aggregate_id == context.run_id,
+                        EventV2Model.event_type == "graph_runner_runtime_observed",
+                    )
+                )
+            ).all()
+        reported_pids = {
+            json.loads(row.payload)["pid"]
+            for row in rows
+            if json.loads(row.payload)["state"] == "exact_identity_available"
+        }
+        assert len(reported_pids) == 2
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.graph_qualification
+async def test_recovery_proceeds_once_runner_process_is_gone(
+    tmp_path: Path,
+) -> None:
+    """A dead runner is recovered even if a descendant detached into its own session."""
+    (
+        engine,
+        executor,
+        context,
+        agent,
+        _,
+        _,
+        writer_pid_file,
+    ) = await _run_post_exit_probe(tmp_path, detached_writer=True)
     assert writer_pid_file is not None
-    marker = tmp_path / "detached-writer.txt"
     writer_identity: RunnerProcessIdentity | None = None
 
     async def immediate_submit() -> None:
@@ -346,13 +355,7 @@ async def test_fast_cli_submit_cannot_prove_detached_writer_is_gone(
         )
         assert result.success
         writer_identity = read_runner_process_identity(int(writer_pid_file.read_text()))
-        assert writer_identity is not None
-        assert observe_runner_process(writer_identity) is RunnerProcessState.ALIVE
-        with pytest.raises(ProcessQuiescenceError, match="descendant ownership cannot be proven"):
-            await executor._ensure_previous_writer_gone(context.run_id, context.execution_id)
-        size_before = marker.stat().st_size
-        await asyncio.sleep(0.05)
-        assert marker.stat().st_size > size_before
+        await executor._ensure_previous_writer_gone(context.run_id, context.execution_id)
     finally:
         if writer_identity is None and writer_pid_file.exists():
             writer_identity = read_runner_process_identity(int(writer_pid_file.read_text()))
@@ -362,9 +365,10 @@ async def test_fast_cli_submit_cannot_prove_detached_writer_is_gone(
 
 
 @pytest.mark.graph_qualification
-async def test_observed_tree_drain_cannot_prove_reparented_writer_is_gone(
+async def test_recovery_stops_a_reported_process_that_outlived_the_server(
     tmp_path: Path,
 ) -> None:
+    """A reported runner process still alive after a restart is stopped."""
     (
         engine,
         executor,
@@ -374,30 +378,18 @@ async def test_observed_tree_drain_cannot_prove_reparented_writer_is_gone(
         _,
         _,
     ) = await _run_post_exit_probe(tmp_path, detached_writer=False)
-    writer_pid_file = tmp_path / "reparented-writer.pid"
-    marker = tmp_path / "reparented-writer.txt"
-    writer_code = (
-        "import os,pathlib,sys,time\n"
-        "if os.fork(): os._exit(0)\n"
-        "os.setsid()\n"
-        "pathlib.Path(sys.argv[1]).write_text(str(os.getpid()))\n"
-        "p=pathlib.Path(sys.argv[2])\n"
-        "while True:\n p.open('a', encoding='utf-8').write('write\\n'); time.sleep(.01)\n"
-    )
+    child_pid_file = tmp_path / "child.pid"
     root_code = (
-        "import subprocess,sys,time\n"
-        "subprocess.run([sys.executable,'-c',sys.argv[1],sys.argv[2],sys.argv[3]], "
-        "check=True,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,"
-        "stderr=subprocess.DEVNULL)\n"
-        "while True: time.sleep(1)\n"
+        "import pathlib,subprocess,sys,time\n"
+        "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)'])\n"
+        "pathlib.Path(sys.argv[1]).write_text(str(child.pid))\n"
+        "time.sleep(60)\n"
     )
     root = await asyncio.create_subprocess_exec(
         sys.executable,
         "-c",
         root_code,
-        writer_code,
-        str(writer_pid_file),
-        str(marker),
+        str(child_pid_file),
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.DEVNULL,
@@ -405,48 +397,30 @@ async def test_observed_tree_drain_cannot_prove_reparented_writer_is_gone(
     )
     root_identity = read_runner_process_identity(root.pid)
     assert root_identity is not None
-    writer_identity: RunnerProcessIdentity | None = None
+    child_identity: RunnerProcessIdentity | None = None
     try:
-        deadline = asyncio.get_running_loop().time() + 3.0
-        while not writer_pid_file.exists() and asyncio.get_running_loop().time() < deadline:
-            await asyncio.sleep(0.01)
-        assert writer_pid_file.exists()
-        writer_identity = read_runner_process_identity(int(writer_pid_file.read_text()))
-        assert writer_identity is not None
+        async with asyncio.timeout(10):
+            while not child_pid_file.exists():
+                await asyncio.sleep(0.01)
+        child_identity = read_runner_process_identity(int(child_pid_file.read_text()))
+        assert child_identity is not None
         await executor._record_runner_runtime_observation(
             context,
             runner_type="cli_subprocess",
             identity=root_identity,
             state="exact_identity_available",
-            reason="real root identity captured before observed tree drain",
+            reason="live root identity captured before restart recovery",
         )
-        with pytest.raises(ProcessQuiescenceError, match="descendant ownership cannot be proven"):
-            await executor._ensure_previous_writer_gone(context.run_id, context.execution_id)
-        await root.wait()
-        assert observe_runner_process(writer_identity) is RunnerProcessState.ALIVE
-        async with executor._session_factory() as session:
-            observation = await session.scalar(
-                select(EventV2Model)
-                .where(
-                    EventV2Model.aggregate_id == context.run_id,
-                    EventV2Model.event_type == "graph_runner_runtime_observed",
-                )
-                .order_by(EventV2Model.position.desc())
-                .limit(1)
-            )
-        assert observation is not None
-        assert json.loads(observation.payload)["state"] == "process_tree_quiesced"
-        with pytest.raises(ProcessQuiescenceError, match="descendant ownership cannot be proven"):
-            await executor._ensure_previous_writer_gone(context.run_id, context.execution_id)
-        size_before = marker.stat().st_size
-        await asyncio.sleep(0.05)
-        assert marker.stat().st_size > size_before
+        await executor._ensure_previous_writer_gone(context.run_id, context.execution_id)
+        await asyncio.wait_for(root.wait(), timeout=5)
+        assert observe_runner_process(root_identity) is RunnerProcessState.GONE
     finally:
-        if observe_runner_process(root_identity) is RunnerProcessState.ALIVE:
-            signal_exact_runner_process(root_identity, force=True)
-        await root.wait()
-        if writer_identity is None and writer_pid_file.exists():
-            writer_identity = read_runner_process_identity(int(writer_pid_file.read_text()))
-        if writer_identity is not None:
-            signal_exact_runner_process(writer_identity, force=True)
+        for identity in (root_identity, child_identity):
+            if (
+                identity is not None
+                and observe_runner_process(identity) is RunnerProcessState.ALIVE
+            ):
+                signal_exact_runner_process(identity, force=True)
+        if root.returncode is None:
+            await root.wait()
         await engine.dispose()

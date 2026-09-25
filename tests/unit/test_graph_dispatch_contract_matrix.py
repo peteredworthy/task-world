@@ -6,7 +6,6 @@ from orchestrator.config import AgentRunnerType
 from orchestrator.runners import (
     RunnerExecutionCloseCapability,
     RunnerExecutionClosure,
-    RunnerRuntimeObservationCapability,
     create_agent_runner,
     get_graph_capable_agent_runner_types,
     is_graph_capable_configuration,
@@ -28,14 +27,13 @@ def test_every_graph_capable_runner_declares_owned_execution_and_close() -> None
         close = runner.execution_close_capability
         assert isinstance(close, RunnerExecutionCloseCapability), runner_type
         assert close.supported, runner_type
-        observation = runner.info.runtime_observation
-        assert isinstance(observation, RunnerRuntimeObservationCapability), runner_type
-        assert observation.mode in {"host_process", "non_process_owning"}, runner_type
 
 
 def test_unowned_docker_runner_is_not_advertised_for_graph_dispatch() -> None:
     assert AgentRunnerType.OPENHANDS_DOCKER not in get_graph_capable_agent_runner_types()
 
 
-def test_uncontained_cli_runner_is_not_advertised_for_graph_dispatch() -> None:
-    assert AgentRunnerType.CLI_SUBPROCESS not in get_graph_capable_agent_runner_types()
+def test_cli_and_codex_host_process_runners_are_advertised_for_graph_dispatch() -> None:
+    supported = get_graph_capable_agent_runner_types()
+    assert AgentRunnerType.CLI_SUBPROCESS in supported
+    assert AgentRunnerType.CODEX_SERVER in supported

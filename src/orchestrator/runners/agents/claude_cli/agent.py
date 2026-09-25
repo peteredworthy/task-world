@@ -229,6 +229,9 @@ class CLIAgent:
         self._close_request_id: str | None = None
         self._close_delivery: RunnerExecutionCloseDelivery | None = None
         self._process: asyncio.subprocess.Process | None = None
+        # Each spawned CLI process (initial turn and repair turns) reports its
+        # PID so a restarted server can stop one that outlived it.
+        self._on_agent_metadata: AgentMetadataCallback | None = None
         self._parser = parser
         self._runner_monitor = runner_monitor
         self._run_id = run_id
@@ -994,17 +997,9 @@ class CLIAgent:
                 limit=8 * 1024 * 1024,  # 8MB transport buffer (backpressure only)
             )
 
-            # Store PID for agent monitoring
-            # This should be persisted to run.agent_runner_config["pid"] by the caller
-            # so that AgentRunnerMonitor can check process liveness
             agent_pid = self._process.pid
-
-            # Notify caller that subprocess was created so metadata can be persisted
-            if on_agent_metadata and agent_pid:
-                try:
-                    await on_agent_metadata({"pid": agent_pid})
-                except Exception as e:
-                    logger.warning(f"Failed to call on_agent_metadata callback: {e}")
+            self._on_agent_metadata = on_agent_metadata
+            await self._report_process_metadata(self._process)
 
             # Send prompt to stdin
             if self._process.stdin is not None:
@@ -1181,6 +1176,16 @@ class CLIAgent:
                     pass
                 self._terminal_answer_stop_task = None
             self._process = None
+            self._on_agent_metadata = None
+
+    async def _report_process_metadata(self, process: asyncio.subprocess.Process) -> None:
+        """Tell the caller which PID is doing this execution's work now."""
+        if self._on_agent_metadata is None or not process.pid:
+            return
+        try:
+            await self._on_agent_metadata({"pid": process.pid})
+        except Exception as e:
+            logger.warning(f"Failed to call on_agent_metadata callback: {e}")
 
     async def _run_commit_fix_pass(
         self,
@@ -1207,6 +1212,7 @@ class CLIAgent:
             limit=8 * 1024 * 1024,
         )
         self._process = proc
+        await self._report_process_metadata(proc)
 
         if proc.stdin is not None:
             try:

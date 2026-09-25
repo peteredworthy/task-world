@@ -205,6 +205,7 @@ class PassingVerifier(_StagedTestRunner):
         return None
 
 
+@pytest.mark.graph_qualification
 async def test_fr15_gatekeeper_cleanup_is_explicit_graph_work_and_readable(
     fr15_app: tuple[AsyncClient, Any],
     tmp_path: Path,
@@ -286,9 +287,9 @@ async def test_fr15_gatekeeper_cleanup_is_explicit_graph_work_and_readable(
         "gatekeeper_verdict_recorded",
         "cleanup_requested",
         "gatekeeper_cost_recorded",
-        "cleanup_applied",
         "output_record_accepted",
         "file_state_accepted",
+        "cleanup_applied",
     ]
     assert original.compromised is True
     assert original.superseded_pending is False

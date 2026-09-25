@@ -1173,6 +1173,7 @@ async def test_recovery_preserves_future_backoff_until_due(
     assert rows_after_due_recovery[0].next_attempt_at is None
 
 
+@pytest.mark.graph_qualification
 @pytest.mark.asyncio
 async def test_snapshot_cleanup_recovers_when_dispatch_fails_before_side_effect(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
@@ -1241,6 +1242,7 @@ async def test_snapshot_cleanup_recovers_when_dispatch_fails_before_side_effect(
     assert await _outbox_statuses(session_factory) == ["completed"]
 
 
+@pytest.mark.graph_qualification
 @pytest.mark.asyncio
 async def test_snapshot_cleanup_recovers_after_ref_delete_before_record(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],

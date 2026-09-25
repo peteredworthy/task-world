@@ -9,8 +9,26 @@ permissions:
 
 jobs:
   test:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Lint, types, architecture contracts, the default suite, and UI.
+          - name: default
+            checks: true
+            command: uv run pytest && make test-ui
+          # Serial deterministic graph cases (timing assertions need no
+          # concurrent workers).
+          - name: graph-qualification
+            checks: false
+            command: make test-graph-qualification
+          # Every other opt-in slow/e2e test, in parallel.
+          - name: slow
+            checks: false
+            command: make test-slow
     env:
       ORCHESTRATOR_RUN_EXTERNAL_MODEL_TESTS: "0"
     steps:
@@ -29,6 +47,7 @@ jobs:
       - name: Install UI dependencies
         run: npm ci --prefix ui
       - name: Check Python types, style, and architecture contracts
+        if: matrix.checks
         run: |
           uv run ruff check .
           uv run ruff format --check .
@@ -37,5 +56,5 @@ jobs:
           uv run python scripts/check_module_imports.py
           uv run python scripts/check_signal_routing.py
           uv run python scripts/export_enums.py --check
-      - name: Run required Python, graph, and UI tests
-        run: make test
+      - name: Run ${{ matrix.name }} tests
+        run: ${{ matrix.command }}

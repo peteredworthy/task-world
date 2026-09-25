@@ -32,13 +32,6 @@ repos:
         language: system
         pass_filenames: false
         stages: [pre-commit]
-      - id: graph-qualification
-        name: graph-qualification
-        entry: make test-graph-qualification
-        language: system
-        pass_filenames: false
-        always_run: true
-        stages: [pre-commit]
       - id: module-imports
         name: module-imports
         entry: uv run python scripts/check_module_imports.py

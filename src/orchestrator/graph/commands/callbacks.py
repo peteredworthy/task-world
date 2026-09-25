@@ -2834,10 +2834,11 @@ def apply_record_cleanup_applied(
         }
     ).model_dump(mode="json")
     accepted_payload = record.model_dump(mode="json")
+    # The superseding record must exist before the cleanup that names it.
     return [
-        make_event("cleanup_applied", applied_payload),
         make_event("output_record_accepted", accepted_payload),
         make_event("file_state_accepted", accepted_payload),
+        make_event("cleanup_applied", applied_payload),
     ]
 
 

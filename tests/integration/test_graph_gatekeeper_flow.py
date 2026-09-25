@@ -401,6 +401,7 @@ async def test_secret_suspects_are_not_sent_to_gatekeeper(
     assert rejected_paths == {"fake_key.pem"}
 
 
+@pytest.mark.graph_qualification
 @pytest.mark.asyncio
 async def test_gatekeeper_secret_verdict_scrubs_compromised_snapshot(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],

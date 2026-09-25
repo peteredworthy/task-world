@@ -36,7 +36,7 @@ def test_skipped_anchor_fails_qualification_collection_audit() -> None:
     observed = set(REQUIRED_GRAPH_QUALIFICATION_NODE_IDS)
     anchor = (
         "tests/integration/test_graph_execution_process_authority_regressions.py::"
-        "test_unsupported_host_process_starts_neither_writer_nor_successor"
+        "test_codex_style_runner_stage_close_and_normal_exit_finalize_once"
     )
 
     assert audit_qualification_nodes(observed, skipped_node_ids={anchor}) == (

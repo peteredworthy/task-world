@@ -73,7 +73,6 @@ from orchestrator.graph_runtime import (
     GraphEventStore,
     OutboxDispatcher,
     OutboxItem,
-    ProcessQuiescenceError,
     RecoveryCompletionRejectedError,
     RecoveryEventError,
     RecoveryRestoreError,
@@ -1265,7 +1264,7 @@ async def test_restart_after_finalization_before_outbox_ack_does_not_refinalize(
 async def test_restart_with_staged_close_intent_and_no_live_runner_recovers_without_witness(
     recovery_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]], tmp_path: Path
 ) -> None:
-    """A staged answer without durable joined-exit proof stays fenced after restart."""
+    """A staged answer whose runner died with the previous server goes to recovery."""
     _, session_factory = recovery_db
     fixture = await _witnessed_fixture(session_factory, tmp_path, witness=False)
     before = execution_attempts_view(
@@ -1281,22 +1280,18 @@ async def test_restart_with_staged_close_intent_and_no_live_runner_recovers_with
         worktree_path=fixture.repo,
         artifact_store=FilesystemArtifactStore(tmp_path / "restart-artifacts"),
     )
-    with pytest.raises(ProcessQuiescenceError, match="no joined local owner"):
-        await restarted_executor.reconcile_execution_attempts("recovery-finalize-race")
+    # The runner died with the previous server, so the staged execution goes to
+    # recovery instead of waiting for a witness that can never arrive.
+    await restarted_executor.reconcile_execution_attempts("recovery-finalize-race")
 
     events = await _events(session_factory, "recovery-finalize-race")
-    after = execution_attempts_view(
-        await fixture.controller.read_projection("recovery-finalize-race")
-    )[fixture.execution_id]
-    assert after.state == "submission_staged"
-    assert after.close_request_id == before.close_request_id
     assert not any(
         event.event_type in {"runner_completion_witnessed", "runner_execution_finalized"}
         and event.payload.get("execution_id") == fixture.execution_id
         for event in events
     )
-    assert not any(
-        event.event_type in {"runner_recovery_requested", "runner_recovery_completed"}
+    assert any(
+        event.event_type == "runner_recovery_requested"
         and event.payload.get("execution_id") == fixture.execution_id
         for event in events
     )

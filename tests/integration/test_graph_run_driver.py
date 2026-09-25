@@ -18,10 +18,8 @@ from orchestrator.config.models import RoutineConfig
 from orchestrator.db import (
     EventV2Model,
     RunRepository,
-    commit_with_event_outbox,
     create_engine,
     create_session_factory,
-    create_wired_event_store_v2,
     init_db,
 )
 from orchestrator.graph import (
@@ -29,7 +27,6 @@ from orchestrator.graph import (
     ActorKind,
     EventEnvelope,
     LEGACY_CACHE_AUTHORITY_V1,
-    boundary_manifest_hash,
     cache_authority_hash,
     canonicalize_cache_authority,
     leases_view,
@@ -63,7 +60,7 @@ from orchestrator.runners.types import (
     SubmitCallback,
 )
 from orchestrator.state.factory import create_run_from_routine
-from orchestrator.workflow import GraphRunnerRuntimeObserved, WorkflowService
+from orchestrator.workflow import WorkflowService
 from orchestrator.workflow.graph_driver import (
     GRAPH_OPERATOR_REOPEN_PAUSE_REASON,
     GraphRunDriver,
@@ -959,150 +956,6 @@ async def test_queued_lease_cannot_heartbeat_and_expires_before_worktree_owner_r
 
 
 @pytest.mark.asyncio
-async def test_driver_restart_blocks_recovery_when_writer_identity_is_uninspectable(
-    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    """A failed restart fence cannot fall through to lease revocation or dispatch."""
-    _, session_factory = file_db
-    repo = tmp_path / "repo-uninspectable-restart"
-    _init_repo(repo)
-    run_id = "graph-uninspectable-restart"
-    routine = _routine()
-    clock = FixedClock()
-    ids = SequentialIds()
-    await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo)
-    await seed_run(session_factory, routine, run_id=run_id, clock=clock, id_gen=ids)
-    controller = GraphController(session_factory, clock, ids, auto_dispatch=False)
-    for command in ("accept_run", "start"):
-        await controller.handle_command(run_id, await controller.current_position(run_id), command)
-    async with session_factory() as session:
-        await WorkflowService(session).apply_start_run(run_id)
-    await controller.handle_command(
-        run_id,
-        await controller.current_position(run_id),
-        "schedule_tick",
-        {"lease_seconds": 3600, "max_grants": 1, "base_snapshot_id": "S0"},
-    )
-    lease = next(iter(leases_view(await controller.read_projection(run_id)).values()))
-    assert lease.execution_id is not None
-
-    class DeliveredPreviousDispatch:
-        async def dispatch(self, _item: object) -> None:
-            return None
-
-    await OutboxDispatcher(session_factory, DeliveredPreviousDispatch(), clock).dispatch_pending(
-        run_id=run_id
-    )
-    acknowledged = await controller.handle_command(
-        run_id,
-        await controller.current_position(run_id),
-        "acknowledge_start",
-        {
-            "node_id": lease.node_id,
-            "lease_id": lease.lease_id,
-            "lease_generation": lease.generation,
-            "execution_id": lease.execution_id,
-            "prompt_summary": {},
-        },
-    )
-    assert not any(event.event_type == "command_rejected" for event in acknowledged.events), [
-        event.payload for event in acknowledged.events
-    ]
-    baseline_ref = "refs/orchestrator/snapshots/S0"
-    commit_sha = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
-    ).stdout.strip()
-    tree_sha = subprocess.run(
-        ["git", "rev-parse", "HEAD^{tree}"], cwd=repo, capture_output=True, text=True, check=True
-    ).stdout.strip()
-    subprocess.run(["git", "update-ref", baseline_ref, commit_sha], cwd=repo, check=True)
-    baseline_position = await controller.current_position(run_id)
-    baseline_event = _graph_event(
-        run_id,
-        baseline_position + 1,
-        "runner_baseline_recorded",
-        {
-            "node_id": lease.node_id,
-            "execution_id": lease.execution_id,
-            "lease_id": lease.lease_id,
-            "lease_generation": lease.generation,
-            "lease_base_snapshot_id": "S0",
-            "baseline_snapshot_id": "S0",
-            "baseline_snapshot_ref": baseline_ref,
-            "baseline_commit_sha": commit_sha,
-            "baseline_tree_sha": tree_sha,
-            "entries": [],
-            "cache_authority_hash": lease.cache_authority_hash,
-            "boundary_hash": boundary_manifest_hash(
-                tree_sha, [], cache_authority_hash=lease.cache_authority_hash
-            ),
-        },
-    )
-    async with session_factory() as session:
-        await GraphEventStore(session).append_events(run_id, baseline_position, [baseline_event])
-        await session.commit()
-    async with session_factory() as session:
-        await create_wired_event_store_v2(session).append(
-            GraphRunnerRuntimeObserved(
-                run_id=run_id,
-                node_id=lease.node_id,
-                execution_id=lease.execution_id,
-                lease_id=lease.lease_id,
-                lease_generation=lease.generation,
-                runner_type="disposable-host-runner",
-                state="unreported",
-                reason="previous writer may still be active",
-                root_error="exact process identity unavailable",
-            )
-        )
-        await commit_with_event_outbox(session)
-    recovery = await controller.handle_runtime_boundary_command(
-        run_id,
-        await controller.current_position(run_id),
-        "request_runner_recovery",
-        {
-            "execution_id": lease.execution_id,
-            "node_id": lease.node_id,
-            "lease_id": lease.lease_id,
-            "lease_generation": lease.generation,
-            "reason": "runner_died",
-            "error_detail": "previous writer identity unavailable",
-            "max_attempts": 1,
-            "retry_after_recovery": False,
-            "final_tree_sha": tree_sha,
-            "boundary_hash": boundary_manifest_hash(
-                tree_sha, [], cache_authority_hash=lease.cache_authority_hash
-            ),
-            "boundary_entries": [],
-            "cache_authority_hash": lease.cache_authority_hash,
-        },
-        getattr(controller, "_runtime_boundary_capability"),
-    )
-    assert any(event.event_type == "runner_recovery_requested" for event in recovery.events)
-
-    dispatched: list[str] = []
-    driver = _shared_driver(
-        session_factory,
-        repo=repo,
-        agents={"worker": SubmitAgent()},
-        dispatch_order=dispatched,
-        clock=clock,
-        ids=ids,
-    )
-    outcome = await driver.run(run_id)
-
-    assert outcome.completed is False
-    assert dispatched == []
-    events = await _events(session_factory, run_id)
-    assert not any(event.event_type == "agent_died" for event in events), [
-        (event.event_type, event.payload) for event in events[-10:]
-    ]
-    assert sum(event.event_type == "lease_granted" for event in events) == 1
-    assert await _run_status(session_factory, run_id) == RunStatus.STOPPING
-
-
-@pytest.mark.asyncio
 async def test_driver_snapshot_projection_matches_full_recovery_projection(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
@@ -1844,8 +1697,7 @@ async def test_driver_rejects_codex_cli_graph_configuration_before_seeding(
 
     assert outcome.completed is False
     assert outcome.blocked_reason is not None
-    assert "cli_subprocess" in outcome.blocked_reason
-    assert "OS-enforced containment" in outcome.blocked_reason
+    assert "command 'codex'" in outcome.blocked_reason
     assert await _events(session_factory, run_id) == []
     assert dispatch_order == []
     assert await _run_status(session_factory, run_id) == RunStatus.PAUSED

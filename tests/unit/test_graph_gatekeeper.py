@@ -454,6 +454,38 @@ def test_record_cleanup_applied_rejects_duplicate_cleanup() -> None:
     assert second[0].payload["reason"] == "cleanup already applied: cleanup-1"
 
 
+def test_record_cleanup_applied_events_pass_strict_relationship_replay() -> None:
+    """The live append path reduces with relationship checks; emitted order must satisfy them."""
+    producer = _event(
+        "node_created", {"node_id": "worker-1", "kind": "worker", "state": "planned"}, position=0
+    )
+    events = [producer, *_cleanup_requested_events()]
+    emitted = apply_command(
+        _project(events),
+        events,
+        "record_cleanup_applied",
+        {
+            "cleanup_id": "cleanup-1",
+            "superseding_file_state_record": _superseding_record(cleanup_id="cleanup-1"),
+            "deleted_snapshot_ref": True,
+        },
+        command_context(events),
+        FakeClock(),
+        SequentialIdGenerator(),
+    )
+
+    assert [event.event_type for event in emitted] == [
+        "output_record_accepted",
+        "file_state_accepted",
+        "cleanup_applied",
+    ]
+    projection = _project(events)
+    for event in emitted:
+        projection = reduce_event(projection, event, enforce_relationships=True)
+    original = file_state_records_view(projection)["file-state-1"]
+    assert original.superseded_by_record_id == emitted[0].payload["record_id"]
+
+
 def test_record_cleanup_applied_rejects_same_snapshot_supersede() -> None:
     events = _cleanup_requested_events()
     record = _superseding_record(cleanup_id="cleanup-1")

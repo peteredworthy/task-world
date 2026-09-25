@@ -4,6 +4,7 @@
 
 .PHONY: test \
         test-graph-qualification \
+        test-slow \
         test-ui \
         check-ui-deps \
         test-changed \
@@ -51,6 +52,14 @@ test-ui: check-ui-deps
 test-graph-qualification:
 	uv run pytest --run-slow --run-e2e --audit-graph-qualification -n 0 --timeout=180 -q \
 		-m graph_qualification tests/unit tests/integration
+
+# Every other opt-in (slow/e2e) test under tests/unit and tests/integration, run
+# in parallel. Serial timing cases stay in test-graph-qualification; paid model
+# transports and the tests/slow and tests/e2e external-tool suites are excluded.
+test-slow:
+	uv run pytest --run-slow --run-e2e --timeout=300 -q \
+		-m "(slow or e2e) and not graph_qualification and not external_model" \
+		tests/unit tests/integration
 
 
 # ---------------------------------------------------------------------------

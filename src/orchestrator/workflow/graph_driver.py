@@ -590,17 +590,10 @@ class GraphRunDriver:
                 sorted(runner_type.value for runner_type in supported_graph_runner_types)
             )
             runner_type = run.agent_runner_type.value
-            if run.agent_runner_type is AgentRunnerType.CLI_SUBPROCESS:
-                message = (
-                    "Graph execution cannot use 'cli_subprocess' until its adapter "
-                    "provides OS-enforced containment for detached descendant writers. "
-                    f"Select a supported runner: {supported}."
-                )
-            else:
-                message = (
-                    "Graph execution requires a runner with native graph callback tools; "
-                    f"unsupported runner '{runner_type}'. Supported runners: {supported}."
-                )
+            message = (
+                "Graph execution requires a runner with native graph callback tools; "
+                f"unsupported runner '{runner_type}'. Supported runners: {supported}."
+            )
             await self._apply_pause(run_id, "graph_runner_unsupported", message)
             return GraphRunOutcome(
                 run_id=run_id,

@@ -144,7 +144,6 @@ from orchestrator.graph_runtime.errors import (
     CompromisedFileStateError,
     InvalidExecutionContractError,
     ProcessQuiescenceError,
-    RunnerProcessMissingError,
     RecoveryRestoreError,
     StaleProjectionError,
     SubmissionQualityGateError,
@@ -179,12 +178,10 @@ from orchestrator.graph_runtime.process_ownership import (
     RunnerProcessIdentity,
     RunnerOwnedProcessRegistry,
     RunnerProcessOwner,
-    RunnerProcessState,
     join_tasks_through_cancellation,
-    observe_runner_process,
     read_runner_process_identity,
     runner_process_identity_is_alive,
-    quiesce_observed_runner_process,
+    signal_exact_runner_process,
 )
 from orchestrator.graph_runtime.snapshot_publication import SnapshotPublicationEffect
 from orchestrator.graph_runtime.snapshot_cleanup import SnapshotCleanupEffect
@@ -242,7 +239,6 @@ from orchestrator.runners import (
     RunnerExecutionCloseDelivery,
     RunnerExecutionClosure,
     RunnerExecutionCloseRequest,
-    RunnerRuntimeObservationCapability,
     is_advisory_submission,
     submission_rejection_requires_stop,
 )
@@ -2335,7 +2331,6 @@ class GraphDispatchExecutor(SideEffectExecutor):
         crash_barrier: CrashBarrier | None = None,
         agent_dispatch_admission: Callable[[str], Awaitable[bool]] | None = None,
         runner_health_interval: float = 30.0,
-        runner_metadata_start_deadline: float = 30.0,
     ) -> None:
         self._session_factory = session_factory
         self._controller = controller
@@ -2373,11 +2368,6 @@ class GraphDispatchExecutor(SideEffectExecutor):
         if runner_health_interval <= 0:
             raise ValueError("runner_health_interval must be positive")
         self._runner_health_interval = runner_health_interval
-        if runner_metadata_start_deadline <= 0:
-            raise ValueError("runner_metadata_start_deadline must be positive")
-        self._runner_metadata_start_deadline = runner_metadata_start_deadline
-        self._verified_non_process_executions: set[str] = set()
-        self._verified_runner_identities: dict[str, RunnerProcessIdentity] = {}
         self._snapshot_publication = SnapshotPublicationEffect(
             worktree_path=self._worktree_path,
             worktree_execution_lock=self._worktree_execution_lock,
@@ -2516,7 +2506,12 @@ class GraphDispatchExecutor(SideEffectExecutor):
         )
 
     async def _ensure_previous_writer_gone(self, run_id: str, execution_id: str) -> None:
-        """Join the local owner, then inspect durable identity before transfer."""
+        """Make sure no earlier runner for this execution can still write.
+
+        In this runtime a runner is its ``execute()`` task, so wait for the
+        local owner to finish. A runner from a previous server process died
+        with it; if the process it reported is somehow still alive, stop it.
+        """
         from orchestrator.workflow import GraphRunnerRuntimeObserved
 
         local_task = self._running.get(execution_id)
@@ -2531,9 +2526,6 @@ class GraphDispatchExecutor(SideEffectExecutor):
             raise ProcessQuiescenceError(f"execution {execution_id} is active in this runtime")
         if execution_id in self._active_runner_calls:
             raise ProcessQuiescenceError(f"execution {execution_id} runner has not unwound")
-        local_registry_owner = (
-            self._process_registry is not None and self._process_registry.is_running(execution_id)
-        )
         if self._process_registry is not None:
             await self._process_registry.quiesce_execution(execution_id)
 
@@ -2545,96 +2537,28 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         EventV2Model.aggregate_id == run_id,
                         EventV2Model.event_type == "graph_runner_runtime_observed",
                         func.json_extract(EventV2Model.payload, "$.execution_id") == execution_id,
+                        func.json_extract(EventV2Model.payload, "$.pid").is_not(None),
                     )
                     .order_by(EventV2Model.position.desc())
                     .limit(1)
                 )
             ).first()
         if row is None:
-            raise ProcessQuiescenceError(
-                f"execution {execution_id} has no durable runner runtime observation"
-            )
+            return
         observation = GraphRunnerRuntimeObserved.model_validate(json.loads(row.payload))
-        if observation.state == "non_process_owning":
-            if not local_registry_owner:
-                raise ProcessQuiescenceError(
-                    "non-process runner has no joined local owner proving quiescence "
-                    f"for execution {execution_id}"
-                )
-            return
-        if observation.state == "non_process_exited":
-            async with self._session_factory() as session:
-                ownership = (
-                    await session.scalars(
-                        select(EventV2Model)
-                        .where(
-                            EventV2Model.aggregate_id == run_id,
-                            EventV2Model.event_type == "graph_runner_runtime_observed",
-                            EventV2Model.position < row.position,
-                            func.json_extract(EventV2Model.payload, "$.execution_id")
-                            == execution_id,
-                            func.json_extract(EventV2Model.payload, "$.state")
-                            == "non_process_owning",
-                        )
-                        .limit(1)
-                    )
-                ).first()
-            if ownership is None:
-                raise ProcessQuiescenceError(
-                    "runner execute unwound without a prior non-process ownership declaration "
-                    f"for execution {execution_id}"
-                )
-            return
         if (
             observation.pid is None
             or observation.process_create_time is None
             or observation.command_sha256 is None
         ):
-            raise ProcessQuiescenceError(
-                f"execution {execution_id} has no inspectable persisted process identity"
-            )
+            return
         identity = RunnerProcessIdentity(
             pid=observation.pid,
             create_time=observation.process_create_time,
             command_sha256=observation.command_sha256,
         )
-        if observation.state == "exited":
-            # An adapter can finish its post-exit callback before the next
-            # liveness poll. Its root PID is then gone, but a child may have
-            # detached into a new session before the adapter returned. The
-            # execute-unwound observation proves only adapter completion, not
-            # that every writer in its resource set has exited.
-            raise ProcessQuiescenceError(
-                "runner root exited without a contained process resource; "
-                "descendant ownership cannot be proven for execution "
-                f"{execution_id}"
-            )
-        if observation.state == "process_tree_quiesced":
-            if (
-                await asyncio.to_thread(observe_runner_process, identity)
-                is not RunnerProcessState.GONE
-            ):
-                raise ProcessQuiescenceError(
-                    f"observed runner-owned process is still live or uninspectable for {execution_id}"
-                )
-            raise ProcessQuiescenceError(
-                "observed runner process tree drained without a contained process resource; "
-                "descendant ownership cannot be proven for execution "
-                f"{execution_id}"
-            )
-        if await asyncio.to_thread(observe_runner_process, identity) is RunnerProcessState.GONE:
-            raise ProcessQuiescenceError(
-                "runner process disappeared without an execute-unwound observation; "
-                "descendant ownership cannot be proven for execution "
-                f"{execution_id}"
-            )
-        await quiesce_observed_runner_process(identity)
-        await self._persist_runner_tree_quiescence(observation)
-        raise ProcessQuiescenceError(
-            "observed runner process tree drained without a contained process resource; "
-            "descendant ownership cannot be proven for execution "
-            f"{execution_id}"
-        )
+        if runner_process_identity_is_alive(identity):
+            await asyncio.to_thread(signal_exact_runner_process, identity, force=True)
 
     async def dispatch(self, item: OutboxItem) -> None:
         if item.kind == "runner_close":
@@ -2743,34 +2667,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     raise InvalidExecutionContractError(
                         "selected graph runner does not implement staged execution closure"
                     )
-                observation = getattr(runner.info, "runtime_observation", None)
-                if (
-                    isinstance(observation, RunnerRuntimeObservationCapability)
-                    and observation.mode == "host_process"
-                ):
-                    raise InvalidExecutionContractError(
-                        "host-process graph runner has no OS-enforced containment for "
-                        "detached descendant writers; select a non-process-owning graph runner"
-                    )
-                if (
-                    not isinstance(observation, RunnerRuntimeObservationCapability)
-                    or observation.mode != "non_process_owning"
-                ):
-                    raise InvalidExecutionContractError(
-                        "selected graph runner does not declare an owned runtime resource"
-                    )
                 cancellation.runner_cancel = runner.cancel
-
-                async def record_tree_quiesced(identity: RunnerProcessIdentity) -> None:
-                    await self._record_runner_runtime_observation(
-                        context,
-                        runner_type=runner.info.agent_runner_type.value,
-                        identity=identity,
-                        state="process_tree_quiesced",
-                        reason="observed runner-owned resources and wrapper were quiesced",
-                    )
-
-                cancellation.on_process_tree_quiesced = record_tree_quiesced
                 task = asyncio.create_task(
                     self._run_agent_serialized(context, runner, cancellation)
                 )
@@ -2847,13 +2744,8 @@ class GraphDispatchExecutor(SideEffectExecutor):
         )
 
     def can_heartbeat(self, execution_id: str) -> bool:
-        """Renew only while the exact physical owner is actively executing."""
-        if execution_id not in self._active_runner_calls or not self.is_running(execution_id):
-            return False
-        if execution_id in self._verified_non_process_executions:
-            return True
-        identity = self._verified_runner_identities.get(execution_id)
-        return identity is not None and runner_process_identity_is_alive(identity)
+        """Renew only while this runtime's runner call is in progress."""
+        return execution_id in self._active_runner_calls and self.is_running(execution_id)
 
     async def wait_for_all(
         self,
@@ -4124,249 +4016,81 @@ class GraphDispatchExecutor(SideEffectExecutor):
         on_grade: Callable[[str, str, str | None], Awaitable[None]] | None,
         cancellation: ExecutionCancellation | None,
     ) -> ExecutionResult:
-        """Execute under the runner's explicit runtime-observation contract."""
+        """Run the adapter. The runner is alive exactly while ``execute()`` runs.
+
+        The lease is heartbeated while the call is in progress. A PID the
+        adapter reports is recorded only so a restarted orchestrator can stop
+        that process if it outlived the server.
+        """
+        del cancellation
         try:
-            runner_info = runner.info
-            runner_type = runner_info.agent_runner_type.value
-            capability = runner_info.runtime_observation
+            runner_type = runner.info.agent_runner_type.value
         except (AttributeError, TypeError, ValueError):
             runner_type = type(runner).__name__[:128]
-            capability = None
+        reported: RunnerProcessIdentity | None = None
 
-        if capability is None or capability.mode not in {"host_process", "non_process_owning"}:
-            reason = (
-                capability.reason
-                if capability is not None
-                else "runner did not provide a valid runtime-observation capability"
-            )
+        async def on_agent_metadata(metadata: dict[str, Any]) -> None:
+            nonlocal reported
+            raw_pid = metadata.get("pid")
+            if not isinstance(raw_pid, int) or isinstance(raw_pid, bool) or raw_pid <= 0:
+                return
+            identity = read_runner_process_identity(raw_pid)
+            if identity is None:
+                return
+            reported = identity
             await self._record_runner_runtime_observation(
                 context,
                 runner_type=runner_type,
-                identity=None,
-                state="unsupported",
-                reason=reason,
+                identity=identity,
+                state="exact_identity_available",
+                reason="runner reported the process doing its work",
             )
-            raise InvalidExecutionContractError(reason)
-
-        parameters = inspect.signature(runner.execute).parameters
-        if capability.mode == "non_process_owning":
-            await self._record_runner_runtime_observation(
-                context,
-                runner_type=runner_type,
-                identity=None,
-                state="non_process_owning",
-                reason=capability.reason,
-            )
-            self._verified_non_process_executions.add(context.execution_id)
-            try:
-                return await runner.execute(
-                    execution_context,
-                    on_checklist_update,
-                    on_submit,
-                    on_output=on_output,
-                    on_grade=on_grade,
-                )
-            finally:
-                self._verified_non_process_executions.discard(context.execution_id)
-                await self._record_runner_runtime_observation(
-                    context,
-                    runner_type=runner_type,
-                    identity=None,
-                    state="non_process_exited",
-                    reason="non-process runner execute call unwound",
-                )
-
-        if "on_agent_metadata" not in parameters:
-            reason = (
-                "runner declared host-process observation but its execute boundary "
-                "cannot receive process metadata"
-            )
-            await self._record_runner_runtime_observation(
-                context,
-                runner_type=runner_type,
-                identity=None,
-                state="unreported",
-                reason=reason,
-                root_error=reason,
-            )
-            raise RunnerProcessMissingError(reason)
-
-        if cancellation is not None:
-            # From this point a host-process runner must either report its exact
-            # child identity or remain fenced as uninspectable. Cancellation
-            # must never interpret absent metadata as proof that no child lives.
-            cancellation.process_identity_required = True
-
-        identity: RunnerProcessIdentity | None = None
-        metadata_received = asyncio.Event()
-        metadata_error: RunnerProcessMissingError | None = None
 
         await self._record_runner_runtime_observation(
             context,
             runner_type=runner_type,
             identity=None,
-            state="not_yet_reported",
-            reason=(
-                "runner declared host-process observation; awaiting exact PID metadata "
-                f"for at most {self._runner_metadata_start_deadline:g} seconds"
-            ),
+            state="non_process_owning",
+            reason="runner execute call started in this orchestrator process",
         )
-
-        async def on_agent_metadata(metadata: dict[str, Any]) -> None:
-            nonlocal identity, metadata_error
-            raw_pid = metadata.get("pid")
-            if not isinstance(raw_pid, int) or isinstance(raw_pid, bool) or raw_pid <= 0:
-                reason = (
-                    "runner reported invalid PID metadata: pid must be a positive integer; "
-                    f"received {raw_pid!r}"
-                )
-                metadata_error = RunnerProcessMissingError(reason)
-                await self._record_runner_runtime_observation(
-                    context,
-                    runner_type=runner_type,
-                    identity=None,
-                    state="invalid_metadata",
-                    reason=reason,
-                    root_error=reason,
-                )
-                metadata_received.set()
-                return
-            identity = read_runner_process_identity(raw_pid)
-            reason = (
-                "exact PID, process create time, and command hash captured"
-                if identity is not None
-                else f"runner reported PID {raw_pid}, but no live process identity existed"
-            )
-            if identity is None:
-                metadata_error = RunnerProcessMissingError(reason)
-            else:
-                self._verified_runner_identities[context.execution_id] = identity
-                if cancellation is not None:
-                    cancellation.runner_process_identity = identity
-            metadata_received.set()
-            await self._record_runner_runtime_observation(
-                context,
-                runner_type=runner_type,
-                identity=identity,
-                state="exact_identity_available" if identity is not None else "missing",
-                reason=reason,
-                root_error=None if identity is not None else reason,
-            )
-
+        kwargs: dict[str, Any] = {"on_output": on_output, "on_grade": on_grade}
+        if "on_agent_metadata" in inspect.signature(runner.execute).parameters:
+            kwargs["on_agent_metadata"] = on_agent_metadata
         runner_task = asyncio.create_task(
-            runner.execute(
-                execution_context,
-                on_checklist_update,
-                on_submit,
-                on_output=on_output,
-                on_grade=on_grade,
-                on_agent_metadata=on_agent_metadata,
-            )
+            runner.execute(execution_context, on_checklist_update, on_submit, **kwargs)
         )
 
-        async def monitor() -> None:
-            try:
-                await asyncio.wait_for(
-                    metadata_received.wait(), timeout=self._runner_metadata_start_deadline
-                )
-            except asyncio.TimeoutError:
-                reason = (
-                    "runner did not report promised host-process metadata within "
-                    f"{self._runner_metadata_start_deadline:g} seconds"
-                )
-                await self._record_runner_runtime_observation(
-                    context,
-                    runner_type=runner_type,
-                    identity=None,
-                    state="unreported",
-                    reason=reason,
-                    root_error=reason,
-                )
-                raise RunnerProcessMissingError(reason) from None
-            if metadata_error is not None:
-                raise metadata_error
+        async def heartbeat() -> None:
             while not runner_task.done():
-                current = identity
-                if current is None:
-                    raise RunnerProcessMissingError(
-                        f"runner process identity missing for execution {context.execution_id}"
-                    )
                 await asyncio.sleep(self._runner_health_interval)
-                if runner_task.done():
-                    return
-                if not runner_process_identity_is_alive(current):
-                    self._verified_runner_identities.pop(context.execution_id, None)
-                    detail = (
-                        "runner process identity disappeared or changed "
-                        f"(pid={current.pid}, execution={context.execution_id})"
-                    )
-                    await self._record_runner_runtime_observation(
-                        context,
-                        runner_type=runner_type,
-                        identity=current,
-                        state="missing",
-                        reason=detail,
-                        root_error=detail,
-                    )
-                    raise RunnerProcessMissingError(detail)
-                await self._record_start_heartbeat(context)
-                await self._record_runner_runtime_observation(
-                    context,
-                    runner_type=runner_type,
-                    identity=current,
-                    state="exact_identity_available",
-                    reason="exact runner process identity reverified; lease heartbeat renewed",
-                )
+                if not runner_task.done():
+                    await self._record_start_heartbeat(context)
 
-        monitor_task = asyncio.create_task(monitor())
+        heartbeat_task = asyncio.create_task(heartbeat())
         try:
             done, _ = await asyncio.wait(
-                {runner_task, monitor_task}, return_when=asyncio.FIRST_COMPLETED
+                {runner_task, heartbeat_task}, return_when=asyncio.FIRST_COMPLETED
             )
-            if monitor_task in done:
-                monitor_error = monitor_task.exception()
-                if monitor_error is not None:
-                    raise monitor_error
-            result = await runner_task
-            if not metadata_received.is_set():
-                reason = "runner completed before reporting its promised host-process metadata"
-                await self._record_runner_runtime_observation(
-                    context,
-                    runner_type=runner_type,
-                    identity=None,
-                    state="never_started",
-                    reason=reason,
-                    root_error=reason,
-                )
-                raise RunnerProcessMissingError(reason)
-            if metadata_error is not None:
-                raise metadata_error
-            if identity is not None:
-                process_state = await asyncio.to_thread(observe_runner_process, identity)
-                if process_state is not RunnerProcessState.GONE:
-                    raise RunnerProcessMissingError(
-                        "runner execute returned before its exact owned process exited "
-                        f"(pid={identity.pid}, state={process_state.value})"
-                    )
-                await self._record_runner_runtime_observation(
-                    context,
-                    runner_type=runner_type,
-                    identity=identity,
-                    state="exited",
-                    reason="runner execute returned after its exact owned process exited",
-                )
-                if cancellation is not None:
-                    cancellation.process_identity_required = False
-            return result
+            if heartbeat_task in done:
+                heartbeat_error = heartbeat_task.exception()
+                if heartbeat_error is not None:
+                    raise heartbeat_error
+            return await runner_task
         finally:
-            if not monitor_task.done():
-                monitor_task.cancel()
+            if not heartbeat_task.done():
+                heartbeat_task.cancel()
             if not runner_task.done():
                 runner_task.cancel()
             try:
-                await join_tasks_through_cancellation((runner_task, monitor_task))
+                await join_tasks_through_cancellation((runner_task, heartbeat_task))
             finally:
-                self._verified_runner_identities.pop(context.execution_id, None)
+                await self._record_runner_runtime_observation(
+                    context,
+                    runner_type=runner_type,
+                    identity=reported,
+                    state="exited" if reported is not None else "non_process_exited",
+                    reason="runner execute call returned",
+                )
 
     async def _latest_close_delivery(
         self,
@@ -4488,29 +4212,6 @@ class GraphDispatchExecutor(SideEffectExecutor):
             command_sha256=(identity.command_sha256 if identity is not None else None),
             reason=reason[:1_000],
             root_error=root_error[:1_000] if root_error else None,
-        )
-        async with self._session_factory() as session:
-            await create_wired_event_store_v2(session).append(event)
-            await commit_with_event_outbox(session)
-
-    async def _persist_runner_tree_quiescence(self, observation: Any) -> None:
-        """Persist exact observed-resource cleanup before workspace transfer."""
-        from orchestrator.db import commit_with_event_outbox, create_wired_event_store_v2
-        from orchestrator.workflow import GraphRunnerRuntimeObserved
-
-        event = GraphRunnerRuntimeObserved(
-            timestamp=self._utcnow(),
-            run_id=observation.run_id,
-            node_id=observation.node_id,
-            execution_id=observation.execution_id,
-            lease_id=observation.lease_id,
-            lease_generation=observation.lease_generation,
-            runner_type=observation.runner_type,
-            state="process_tree_quiesced",
-            pid=observation.pid,
-            process_create_time=observation.process_create_time,
-            command_sha256=observation.command_sha256,
-            reason="observed runner-owned resources quiesced before workspace transfer",
         )
         async with self._session_factory() as session:
             await create_wired_event_store_v2(session).append(event)

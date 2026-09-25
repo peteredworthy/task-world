@@ -1,7 +1,8 @@
 """Process-local runner ownership for one graph runtime instance.
 
-This module deliberately owns only in-process runner tasks and exact child
-process identities. It is injected into dispatch and the API composition root;
+This module owns the in-process runner tasks of this runtime. A runner is
+alive while its task runs; process identities are kept only so a restarted
+runtime can stop a process that outlived the previous server. It is injected into dispatch and the API composition root;
 durable lifecycle state remains in the graph projection and signal queue, never
 in this registry.
 """
@@ -10,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -36,10 +36,6 @@ class ExecutionCancellation:
     runner_loss: bool = False
     retry_after_recovery: bool = False
     runner_cancel: Callable[[], Awaitable[None]] | None = None
-    runner_process_identity: RunnerProcessIdentity | None = None
-    process_identity_required: bool = False
-    process_tree_quiesced: bool = False
-    on_process_tree_quiesced: Callable[[RunnerProcessIdentity], Awaitable[None]] | None = None
     runner_call_active: bool = False
     recovery_cleanup_task: asyncio.Task[None] | None = None
 
@@ -73,34 +69,6 @@ def runner_process_identity_is_alive(identity: RunnerProcessIdentity) -> bool:
     """Return whether the exact PID/create-time/command identity still exists."""
     observed = read_runner_process_identity(identity.pid)
     return observed == identity
-
-
-def read_runner_process_descendants(pid: int) -> tuple[RunnerProcessIdentity, ...] | None:
-    """Capture exact identities for every currently inspectable descendant.
-
-    ``None`` means the process tree could not be enumerated completely. An
-    empty tuple is a successful observation of no current descendants.
-    """
-    try:
-        root = psutil.Process(pid)
-        descendants = root.children(recursive=True)
-        identities: list[RunnerProcessIdentity] = []
-        for process in descendants:
-            if process.status() in {psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD}:
-                continue
-            command = "\0".join(process.cmdline())
-            identities.append(
-                RunnerProcessIdentity(
-                    pid=process.pid,
-                    create_time=process.create_time(),
-                    command_sha256=hashlib.sha256(command.encode()).hexdigest(),
-                )
-            )
-        return tuple(sorted(identities, key=lambda item: item.pid))
-    except (psutil.NoSuchProcess, psutil.ZombieProcess):
-        return None
-    except (psutil.AccessDenied, OSError):
-        return None
 
 
 class RunnerProcessState(StrEnum):
@@ -150,151 +118,6 @@ def signal_exact_runner_process(identity: RunnerProcessIdentity, *, force: bool)
         return False
 
 
-def suspend_exact_runner_process(identity: RunnerProcessIdentity) -> bool:
-    """Suspend only a process whose reusable-PID identity still matches."""
-    try:
-        process = psutil.Process(identity.pid)
-        state = observe_runner_process(identity)
-        if state is RunnerProcessState.UNKNOWN:
-            raise ProcessQuiescenceError(
-                f"cannot inspect exact runner process identity (pid={identity.pid})"
-            )
-        if state is RunnerProcessState.GONE:
-            return False
-        process.suspend()
-        return True
-    except (psutil.NoSuchProcess, psutil.ZombieProcess, ProcessLookupError):
-        return False
-
-
-def _wait_for_process_state(
-    identity: RunnerProcessIdentity,
-    timeout_seconds: float,
-) -> RunnerProcessState:
-    """Poll exact identity until exit or the finite physical cleanup deadline."""
-    deadline = time.monotonic() + timeout_seconds
-    while True:
-        state = observe_runner_process(identity)
-        if state is RunnerProcessState.GONE:
-            return state
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return state
-        time.sleep(min(0.02, remaining))
-
-
-async def quiesce_observed_runner_process(
-    identity: RunnerProcessIdentity,
-    *,
-    terminate_timeout_seconds: float = 2.0,
-) -> None:
-    """Stop the exact reported process and descendants observed while it lives.
-
-    The caller also joins the runner's owning task. This function does not
-    establish ownership of children that detached before observation.
-    """
-    state = await asyncio.to_thread(observe_runner_process, identity)
-    if state is RunnerProcessState.UNKNOWN:
-        raise ProcessQuiescenceError(
-            f"cannot inspect persisted runner identity (pid={identity.pid})"
-        )
-    if state is RunnerProcessState.GONE:
-        return
-    initial_scan = await asyncio.to_thread(read_runner_process_descendants, identity.pid)
-    if initial_scan is None:
-        raise ProcessQuiescenceError(
-            f"cannot enumerate complete runner descendants (pid={identity.pid})"
-        )
-    # Freeze the exact root before the final tree walk. Then freeze each newly
-    # observed child and repeat until no process in the owned tree can fork.
-    if not await asyncio.to_thread(suspend_exact_runner_process, identity):
-        raise ProcessQuiescenceError(
-            f"runner root disappeared before it could be suspended (pid={identity.pid})"
-        )
-    exact_processes: dict[tuple[int, float, str], RunnerProcessIdentity] = {}
-    for child in initial_scan:
-        child_state = await asyncio.to_thread(observe_runner_process, child)
-        if child_state is not RunnerProcessState.ALIVE:
-            raise ProcessQuiescenceError(
-                "runner descendant disappeared between initial scan and root suspension "
-                f"(pid={child.pid}, state={child_state.value})"
-            )
-        if not await asyncio.to_thread(suspend_exact_runner_process, child):
-            raise ProcessQuiescenceError(
-                f"runner descendant disappeared before suspension (pid={child.pid})"
-            )
-        exact_processes[(child.pid, child.create_time, child.command_sha256)] = child
-    for _ in range(128):
-        root_state = await asyncio.to_thread(observe_runner_process, identity)
-        if root_state is not RunnerProcessState.ALIVE:
-            raise ProcessQuiescenceError(
-                "runner root disappeared while freezing its process tree "
-                f"(pid={identity.pid}, state={root_state.value})"
-            )
-        scan = await asyncio.to_thread(read_runner_process_descendants, identity.pid)
-        if scan is None:
-            raise ProcessQuiescenceError(
-                f"cannot enumerate complete runner descendants (pid={identity.pid})"
-            )
-        discovered = {
-            (item.pid, item.create_time, item.command_sha256): item
-            for item in scan
-            if item.pid != identity.pid
-        }
-        for key, previous in exact_processes.items():
-            if key not in discovered:
-                previous_state = await asyncio.to_thread(observe_runner_process, previous)
-                detail = (
-                    "exited or was reparented"
-                    if previous_state is RunnerProcessState.GONE
-                    else "is no longer in the exact root's descendant tree"
-                )
-                raise ProcessQuiescenceError(
-                    f"runner descendant {detail} before the tree was frozen (pid={previous.pid})"
-                )
-        new_identities = discovered.keys() - exact_processes.keys()
-        for key in new_identities:
-            child = discovered[key]
-            child_state = await asyncio.to_thread(observe_runner_process, child)
-            if child_state is not RunnerProcessState.ALIVE:
-                raise ProcessQuiescenceError(
-                    "new runner descendant disappeared before it could be suspended "
-                    f"(pid={child.pid}, state={child_state.value})"
-                )
-            suspended = await asyncio.to_thread(suspend_exact_runner_process, child)
-            if not suspended:
-                raise ProcessQuiescenceError(
-                    f"runner descendant disappeared before suspension (pid={child.pid})"
-                )
-            exact_processes[key] = child
-        if not new_identities:
-            break
-    else:
-        raise ProcessQuiescenceError(
-            f"runner process tree did not stabilize while suspending (pid={identity.pid})"
-        )
-
-    for child in exact_processes.values():
-        if await asyncio.to_thread(observe_runner_process, child) is RunnerProcessState.ALIVE:
-            await asyncio.to_thread(signal_exact_runner_process, child, force=True)
-    await asyncio.to_thread(signal_exact_runner_process, identity, force=True)
-    states = {
-        key: await asyncio.to_thread(_wait_for_process_state, process, terminate_timeout_seconds)
-        for key, process in exact_processes.items()
-    }
-    root_state = await asyncio.to_thread(
-        _wait_for_process_state, identity, terminate_timeout_seconds
-    )
-    if root_state is not RunnerProcessState.GONE or any(
-        child_state is not RunnerProcessState.GONE for child_state in states.values()
-    ):
-        raise ProcessQuiescenceError(
-            "runner process tree did not reach verified exit "
-            f"(pid={identity.pid}, state={root_state.value})"
-        )
-    return
-
-
 @runtime_checkable
 class RunnerProcessOwner(GraphProcessRegistry, Protocol):
     """Local ownership hooks used for executions spawned by this dispatcher."""
@@ -337,12 +160,10 @@ class RunnerOwnedProcessRegistry:
         self,
         *,
         graceful_stop_timeout_seconds: float = 5.0,
-        terminate_timeout_seconds: float = 2.0,
     ) -> None:
-        if graceful_stop_timeout_seconds <= 0 or terminate_timeout_seconds <= 0:
-            raise ValueError("runner process escalation timeouts must be positive")
+        if graceful_stop_timeout_seconds <= 0:
+            raise ValueError("runner stop timeout must be positive")
         self._graceful_stop_timeout_seconds = graceful_stop_timeout_seconds
-        self._terminate_timeout_seconds = terminate_timeout_seconds
         self._tasks: dict[str, tuple[str, asyncio.Task[None] | None, ExecutionCancellation]] = {}
 
     def reserve(
@@ -379,16 +200,9 @@ class RunnerOwnedProcessRegistry:
     def unregister(self, execution_id: str, task: asyncio.Task[None]) -> None:
         existing = self._tasks.get(execution_id)
         if existing is not None and existing[1] is task and task.done():
-            cancellation = existing[2]
-            if cancellation.process_identity_required:
-                if not cancellation.process_tree_quiesced:
-                    return
-                cancellation.process_identity_required = False
             self._tasks.pop(execution_id, None)
 
     def is_running(self, execution_id: str) -> bool:
-        # A completed wrapper is still a live owner when its reported child has
-        # not been proven gone. This is the worktree/recovery fence.
         return execution_id in self._tasks
 
     def has_run_owners(self, run_id: str) -> bool:
@@ -470,23 +284,7 @@ class RunnerOwnedProcessRegistry:
             )
         cancellation.runner_loss = runner_loss
         cancellation.retry_after_recovery = retry_after_recovery
-        identity = cancellation.runner_process_identity
-        if cancellation.process_identity_required and identity is None:
-            raise ProcessQuiescenceError(
-                f"execution {execution_id} requires a process identity but none was retained"
-            )
         interrupted = False
-        if identity is not None:
-            # The adapter's cancel hook may terminate the reported root before
-            # its descendants can be enumerated. Freeze and drain the owned
-            # process tree while that exact root is still inspectable.
-            _completed, was_interrupted = await _await_through_cancellation(
-                quiesce_observed_runner_process(
-                    identity,
-                    terminate_timeout_seconds=self._terminate_timeout_seconds,
-                )
-            )
-            interrupted |= was_interrupted
         cancel_task: asyncio.Future[None] | None = None
         if cancellation.runner_cancel is not None:
             cancel_task = asyncio.ensure_future(cancellation.runner_cancel())
@@ -504,24 +302,13 @@ class RunnerOwnedProcessRegistry:
             self._graceful_stop_timeout_seconds,
         )
         interrupted |= was_interrupted
-        if identity is not None:
-            _done, pending, was_interrupted = await _wait_tasks_through_cancellation(
-                waiters,
-                self._terminate_timeout_seconds,
-            )
-            interrupted |= was_interrupted
         if pending:
             raise ProcessQuiescenceError(
                 f"runner wrapper or cancellation did not quiesce for execution {execution_id}"
             )
-        # The process is known gone, and both wrapper and runner-cancel callback
-        # have completed. Only now may the worktree owner be released.
+        # Both the wrapper and the runner-cancel callback have completed; only
+        # now may the worktree owner be released.
         await join_tasks_through_cancellation(waiters)
-        if identity is not None:
-            if cancellation.on_process_tree_quiesced is not None:
-                await cancellation.on_process_tree_quiesced(identity)
-            cancellation.process_tree_quiesced = True
-            cancellation.process_identity_required = False
         if self._tasks.get(execution_id) == owner:
             self._tasks.pop(execution_id, None)
         if interrupted:

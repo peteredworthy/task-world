@@ -561,17 +561,15 @@ pages. Its retry budget is derived from semantic graph progress and canonical
 async task alive cannot reset the budget. An owned driver with a staged,
 unwitnessed execution past its durable staging deadline, an expired active
 execution lease, or a canonically observed missing runner process is quiesced
-and re-armed; exhaustion enqueues an ordinary pause signal. Every runner declares
-its runtime-observation capability. Host-process PID and process-group scans
-cannot prove that a detached descendant stopped writing. Host-process runners
-are therefore rejected before graph dispatch, and CLI graph runs pause before
-seeding with `graph_runner_unsupported`; CLI remains selectable for legacy runs.
-OpenHands local joins its in-process conversation worker. OpenHands Docker
-remains unsupported for managed graph execution because it does not report an
-owned runtime boundary. Missing or uninspectable owned resources retain the
-workspace fence. A future host-process graph runner needs OS-enforced
-descendant containment and a terminal adapter-completion witness before
-recovery can transfer ownership safely.
+and re-armed; exhaustion enqueues an ordinary pause signal. Runner liveness is
+deliberately simple: a runner is alive exactly while its `execute()` call runs
+in this server process, and its lease is heartbeated for that time. Adapters
+wait for the processes they start, so work after a process exits (submitting,
+a CLI repair turn) is ordinary runner work. After a restart, runners from the
+previous server process are dead; if a PID the runner reported is still alive,
+it is stopped before recovery. Process trees are not otherwise tracked. Codex
+Server, Claude CLI and OpenHands local are graph runners; OpenHands Docker is
+not, because it has no teardown contract.
 `graph_runtime_supervision` is the disposable observation cache used to
 avoid unbounded event scans.
 
