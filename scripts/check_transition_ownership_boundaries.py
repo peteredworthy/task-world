@@ -103,6 +103,7 @@ SQL_TOKEN = re.compile(
 )
 SELECT_CHAIN_METHODS = frozenset(
     {
+        # These return a query/select with the same selected-value shape.
         "where",
         "filter",
         "filter_by",
@@ -119,6 +120,15 @@ SELECT_CHAIN_METHODS = frozenset(
         "execution_options",
         "from_statement",
         "slice",
+        "select_from",
+        "with_for_update",
+        "populate_existing",
+        "union",
+        "union_all",
+        "intersect",
+        "intersect_all",
+        "except_",
+        "except_all",
     }
 )
 SQL_UPDATE_CHAIN_METHODS = frozenset(
@@ -783,11 +793,23 @@ class _BoundaryVisitor(ast.NodeVisitor):
         if isinstance(node, ast.Call):
             if node.args and self._is_sql_select_function(node.func):
                 return tuple(self._model_name(argument) for argument in node.args)
+            if isinstance(node.func, ast.Attribute) and node.func.attr == "query":
+                return tuple(self._model_name(argument) for argument in node.args)
             if isinstance(node.func, ast.Attribute) and node.func.attr in {
                 "with_only_columns",
                 "with_entities",
             }:
                 return tuple(self._model_name(argument) for argument in node.args)
+            if isinstance(node.func, ast.Attribute) and node.func.attr in {
+                "add_columns",
+                "add_entity",
+            }:
+                previous = self._selected_models(node.func.value)
+                return (
+                    (*previous, *(self._model_name(argument) for argument in node.args))
+                    if previous is not None
+                    else None
+                )
             if isinstance(node.func, ast.Attribute) and node.func.attr in SELECT_CHAIN_METHODS:
                 return self._selected_models(node.func.value)
         return None
@@ -1055,7 +1077,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
                     model = models[0]
                     return _QueryRows((model,), "model") if model is not None else None
                 return _QueryRows(models, "row")
-        if value.func.attr == "with_entities":
+        if value.func.attr in {"with_entities", "add_entity"}:
             models = self._selected_models(value)
             if models is not None and any(model is not None for model in models):
                 return _QueryRows(models, "model" if len(models) == 1 else "row")
@@ -1118,6 +1140,12 @@ class _BoundaryVisitor(ast.NodeVisitor):
                 return None
             return self._query_result_from_value(value.args[0]) or self._collection_rows(
                 value.args[0]
+            )
+        if isinstance(value.func, ast.Attribute) and value.func.attr == "copy":
+            return (
+                self._collection_rows(value.func.value)
+                if not value.args and not value.keywords
+                else None
             )
         if not isinstance(value.func, ast.Attribute):
             return None
