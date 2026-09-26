@@ -1,10 +1,16 @@
 """Permanent source boundary for lifecycle transition ownership."""
 
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import pytest
 import yaml
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
 
+from orchestrator.db import RunModel
 from scripts.check_transition_ownership_boundaries import check_transition_ownership_boundaries
 
 
@@ -543,6 +549,559 @@ def test_sql_select_other_model_row_write_is_not_flagged(tmp_path: Path) -> None
     )
 
     assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+@pytest.mark.parametrize(
+    ("body", "field", "expected"),
+    (
+        (
+            "session.execute(update(RunModel).values({RunModel.status: 'completed'}))",
+            "status",
+            "completed",
+        ),
+        (
+            "session.execute(update(RunModel.__table__).values({RunModel.__table__.c.status: 'completed'}))",
+            "status",
+            "completed",
+        ),
+        (
+            "session.execute(update(RunModel.__table__).values({RunModel.__table__.c['status']: 'completed'}))",
+            "status",
+            "completed",
+        ),
+        (
+            "stmt = update(RunModel).where(RunModel.id == 'r')\n"
+            "    session.execute(stmt.values(status='completed'))",
+            "status",
+            "completed",
+        ),
+        (
+            "query = session.query(RunModel).filter(RunModel.id == 'r')\n"
+            "    query.update({'status': 'completed'})",
+            "status",
+            "completed",
+        ),
+        (
+            "session.execute(update(RunModel), [{'id': 'r', 'status': 'completed'}])",
+            "status",
+            "completed",
+        ),
+        (
+            "session.bulk_update_mappings(RunModel, [{'id': 'r', 'status': 'completed'}])",
+            "status",
+            "completed",
+        ),
+        ("session.execute(update(RunModel).values(current_step_index=2))", "current_step_index", 2),
+        (
+            "session.execute(update(RunModel).values(pause_reason='waiting'))",
+            "pause_reason",
+            "waiting",
+        ),
+        (
+            "changes = {'status': 'completed'}\n"
+            "    session.execute(update(RunModel).values(**changes))",
+            "status",
+            "completed",
+        ),
+    ),
+)
+def test_sqlalchemy_lifecycle_write_forms_are_rejected_and_execute_on_sqlite(
+    tmp_path: Path, body: str, field: str, expected: object
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import update\n"
+        "from orchestrator.db import RunModel\n"
+        "def bypass(session):\n"
+        f"    {body}\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+    engine = create_engine("sqlite:///:memory:")
+    RunModel.__table__.create(engine)
+    moment = datetime(2026, 1, 1, tzinfo=UTC)
+    namespace: dict[str, object] = {}
+    exec(compile(path.read_text(), str(path), "exec"), namespace)
+    bypass = cast(Callable[[Session], None], namespace["bypass"])
+    with Session(engine) as session:
+        session.add(
+            RunModel(
+                id="r", repo_name="demo", status="cancelled", created_at=moment, updated_at=moment
+            )
+        )
+        session.commit()
+        bypass(session)
+        session.commit()
+        session.expire_all()
+        row = session.get(RunModel, "r")
+        assert row is not None
+        assert getattr(row, field) == expected
+
+
+@pytest.mark.parametrize(
+    ("model", "field", "value"),
+    (
+        ("RunModel", "status", "'completed'"),
+        ("RunModel", "pause_reason", "'waiting'"),
+        ("RunModel", "last_error", "'failed'"),
+        ("RunModel", "current_step_index", "2"),
+        ("TaskModel", "status", "'completed'"),
+        ("TaskModel", "current_attempt", "2"),
+        ("TaskModel", "pending_action_type", "'approval'"),
+        ("TaskModel", "pending_clarification_id", "'c'"),
+        ("StepModel", "completed", "True"),
+        ("StepModel", "skipped", "True"),
+        ("StepModel", "skip_reason", "'manual'"),
+        ("StepModel", "human_approval", "{'approved': True}"),
+    ),
+)
+def test_all_scoped_sql_lifecycle_fields_are_rejected(
+    tmp_path: Path, model: str, field: str, value: str
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import update\n"
+        f"def bypass():\n    update({model}).values({{{model}.{field}: {value}}})\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+
+def test_non_lifecycle_sql_update_executes_without_checker_violation(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import update\n"
+        "from orchestrator.db import RunModel\n"
+        "def update_metadata(session):\n"
+        "    changes = {'repo_name': 'renamed'}\n"
+        "    session.execute(update(RunModel).values(**changes))\n"
+    )
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    engine = create_engine("sqlite:///:memory:")
+    RunModel.__table__.create(engine)
+    moment = datetime(2026, 1, 1, tzinfo=UTC)
+    namespace: dict[str, object] = {}
+    exec(compile(path.read_text(), str(path), "exec"), namespace)
+    update_metadata = cast(Callable[[Session], None], namespace["update_metadata"])
+    with Session(engine) as session:
+        session.add(
+            RunModel(
+                id="r", repo_name="demo", status="cancelled", created_at=moment, updated_at=moment
+            )
+        )
+        session.commit()
+        update_metadata(session)
+        session.commit()
+        session.expire_all()
+        row = session.get(RunModel, "r")
+        assert row is not None
+        assert row.repo_name == "renamed"
+        assert row.status == "cancelled"
+
+
+@pytest.mark.parametrize(
+    "body",
+    (
+        "stmt = update(RunModel)\n    stmt = update(OtherModel)\n    stmt.values(status='completed')",
+        "query = session.query(RunModel)\n"
+        "    query = session.query(OtherModel)\n"
+        "    query.update({'status': 'completed'})",
+        "changes = {'status': 'completed'}\n"
+        "    changes = {'repo_name': 'renamed'}\n"
+        "    update(RunModel).values(**changes)",
+        "update(RunModel).where(RunModel.status == expected).values({'status': expected})",
+    ),
+)
+def test_sql_write_provenance_negative_controls(tmp_path: Path, body: str) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import update\ndef unrelated(session, expected):\n    " + body + "\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+def test_unknown_local_mapping_on_lifecycle_model_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import update\n"
+        "def bypass(changes):\n"
+        "    update(RunModel).values(**changes)\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+
+def test_dynamic_column_key_on_lifecycle_model_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import update\n"
+        "def bypass(field):\n"
+        "    update(RunModel).values({getattr(RunModel, field): 'completed'})\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+
+def test_parameter_mapping_shadows_non_lifecycle_module_mapping(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import update\n"
+        "changes = {'repo_name': 'renamed'}\n"
+        "def bypass(changes):\n"
+        "    update(RunModel).values(**changes)\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+
+@pytest.mark.parametrize(
+    ("relative", "function", "model", "field", "value"),
+    (
+        (
+            "src/orchestrator/workflow/commands/status_mutations.py",
+            "handle_start_fan_out_parent",
+            "RunModel",
+            "pause_reason",
+            "'waiting'",
+        ),
+        (
+            "src/orchestrator/workflow/commands/attempt_and_fanout.py",
+            "handle_retry_fan_out_child",
+            "TaskModel",
+            "current_attempt",
+            "2",
+        ),
+    ),
+)
+def test_sql_reservation_owner_does_not_exempt_other_lifecycle_writes(
+    tmp_path: Path, relative: str, function: str, model: str, field: str, value: str
+) -> None:
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import update\n"
+        f"def {function}():\n"
+        f"    update({model}).values({field}={value})\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+
+@pytest.mark.parametrize(
+    ("statement", "call", "table", "field", "expected"),
+    (
+        (
+            "UPDATE runs SET status='completed' WHERE id='r'",
+            "await session.execute(text({sql}))",
+            "runs",
+            "status",
+            "completed",
+        ),
+        (
+            "UPDATE runs SET pause_reason='waiting' WHERE id='r'",
+            "await conn.exec_driver_sql({sql})",
+            "runs",
+            "pause_reason",
+            "waiting",
+        ),
+        (
+            "UPDATE tasks SET status='completed' WHERE id='r'",
+            "await session.execute(text({sql}))",
+            "tasks",
+            "status",
+            "completed",
+        ),
+        (
+            "UPDATE tasks SET current_attempt=2 WHERE id='r'",
+            "await conn.exec_driver_sql({sql})",
+            "tasks",
+            "current_attempt",
+            2,
+        ),
+        (
+            "UPDATE steps SET completed=1 WHERE id='r'",
+            "await session.execute(text({sql}))",
+            "steps",
+            "completed",
+            1,
+        ),
+        (
+            "UPDATE steps SET skip_reason='manual' WHERE id='r'",
+            "await conn.exec_driver_sql({sql})",
+            "steps",
+            "skip_reason",
+            "manual",
+        ),
+    ),
+)
+def test_literal_raw_sql_lifecycle_writes_are_rejected_and_execute_on_sqlite(
+    tmp_path: Path, statement: str, call: str, table: str, field: str, expected: object
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import text\n"
+        "async def bypass(session, conn):\n"
+        f"    {call.format(sql=repr(statement))}\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+    engine = create_engine("sqlite:///:memory:")
+    with engine.begin() as connection:
+        connection.exec_driver_sql(f"CREATE TABLE {table} (id TEXT PRIMARY KEY, {field} TEXT)")
+        connection.exec_driver_sql(f"INSERT INTO {table} (id, {field}) VALUES ('r', NULL)")
+        if "exec_driver_sql" in call:
+            connection.exec_driver_sql(statement)
+        else:
+            connection.execute(text(statement))
+        actual = connection.exec_driver_sql(f"SELECT {field} FROM {table} WHERE id='r'").scalar()
+        assert actual == expected or str(actual) == str(expected)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    (
+        "UPDATE other_table SET status='completed' WHERE id='r'",
+        "UPDATE runs SET repo_name='renamed' WHERE id='r'",
+        "SELECT 'UPDATE runs SET status=completed'",
+        "UPDATE tasks SET current_attempt=current_attempt WHERE id='r'",
+        "-- UPDATE runs SET status='completed'\nSELECT 1",
+    ),
+)
+def test_literal_raw_sql_negative_controls(tmp_path: Path, statement: str) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import text\n"
+        "async def unrelated(session):\n"
+        f"    await session.execute(text({statement!r}))\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+@pytest.mark.parametrize(
+    ("prefix", "body"),
+    (
+        (
+            "from sqlalchemy import text as sql_text",
+            "statement = sql_text(\"UPDATE runs SET status='completed' WHERE id='r'\")\n"
+            "    await session.execute(statement)",
+        ),
+        (
+            "from sqlalchemy import text",
+            "sql = \"UPDATE runs SET status='completed' WHERE id='r'\"\n"
+            "    await session.execute(text(sql))",
+        ),
+        (
+            "import sqlalchemy as sa",
+            "await session.execute(sa.text(\"UPDATE runs SET status='completed' WHERE id='r'\"))",
+        ),
+        (
+            "from sqlalchemy import text",
+            "sql = \"UPDATE runs SET status='completed' WHERE id='r'\"\n"
+            "    await conn.exec_driver_sql(sql)",
+        ),
+        (
+            "from sqlalchemy import text",
+            "await session.execute(text(\"UPDATE runs SET repo_name='WHERE', status='completed' WHERE id='r'\"))",
+        ),
+        (
+            "from sqlalchemy import text",
+            'await session.execute(text("UPDATE runs SET status=source.status FROM status_source AS source WHERE runs.id=source.id"))',
+        ),
+    ),
+)
+def test_literal_raw_sql_provenance_forms_are_rejected(
+    tmp_path: Path, prefix: str, body: str
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(f"{prefix}\nasync def bypass(session, conn):\n    {body}\n")
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+
+@pytest.mark.parametrize(
+    ("table", "field"),
+    tuple(
+        (table, field)
+        for table, fields in (
+            ("runs", ("status", "pause_reason", "last_error", "current_step_index")),
+            (
+                "tasks",
+                ("status", "current_attempt", "pending_action_type", "pending_clarification_id"),
+            ),
+            ("steps", ("completed", "skipped", "skip_reason", "human_approval")),
+        )
+        for field in fields
+    ),
+)
+def test_literal_raw_sql_all_scoped_fields_are_rejected(
+    tmp_path: Path, table: str, field: str
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    statement = f"UPDATE {table} SET {field} = :value WHERE id = :id"
+    path.write_text(
+        "from sqlalchemy import text\n"
+        "async def bypass(session):\n"
+        f"    await session.execute(text({statement!r}), {{'value': 1, 'id': 'r'}})\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+
+def test_bare_string_execute_is_not_treated_as_sqlalchemy_text(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "async def unrelated(session):\n"
+        "    sql = \"UPDATE runs SET status='completed'\"\n"
+        "    await session.execute(sql)\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+def test_unrelated_text_factory_is_not_treated_as_sqlalchemy(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from unrelated import text\n"
+        "async def unrelated(session):\n"
+        "    await session.execute(text(\"UPDATE runs SET status='completed'\"))\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+@pytest.mark.parametrize(
+    ("body", "driver"),
+    (
+        (
+            "target = 'completed'\n"
+            "    sql = f\"UPDATE runs SET status = '{target}' WHERE id = 'r'\"\n"
+            "    await session.execute(text(sql))",
+            False,
+        ),
+        (
+            "column = 'status'\n"
+            "    sql = 'UPDATE runs SET ' + column + ' = :v WHERE id=:id'\n"
+            "    await conn.exec_driver_sql(sql, {'v': 'completed', 'id': 'r'})",
+            True,
+        ),
+    ),
+)
+def test_computed_raw_sql_lifecycle_writes_are_rejected_and_execute_on_sqlite(
+    tmp_path: Path, body: str, driver: bool
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(f"from sqlalchemy import text\nasync def bypass(session, conn):\n    {body}\n")
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+    engine = create_engine("sqlite:///:memory:")
+    with engine.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE runs (id TEXT PRIMARY KEY, status TEXT)")
+        connection.exec_driver_sql("INSERT INTO runs (id, status) VALUES ('r', 'cancelled')")
+        if driver:
+            column = "status"
+            sql = "UPDATE runs SET " + column + " = :v WHERE id=:id"
+            connection.exec_driver_sql(sql, {"v": "completed", "id": "r"})
+        else:
+            target = "completed"
+            sql = f"UPDATE runs SET status = '{target}' WHERE id = 'r'"
+            connection.execute(text(sql))
+        assert (
+            connection.exec_driver_sql("SELECT status FROM runs WHERE id='r'").scalar()
+            == "completed"
+        )
+
+
+@pytest.mark.parametrize(
+    "body",
+    (
+        "sql = build_sql()\n    await session.execute(text(sql))",
+        "sql = build_sql()\n    await conn.exec_driver_sql(sql)",
+    ),
+)
+def test_unresolved_raw_sql_is_rejected_from_new_route(tmp_path: Path, body: str) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import text\nasync def bypass(session, conn):\n    " + body + "\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+
+@pytest.mark.parametrize(
+    "body",
+    (
+        "sql = 'SELECT status FROM runs WHERE id='r''\n    await session.execute(text(sql))",
+        "column = 'repo_name'\n"
+        "    sql = 'UPDATE runs SET ' + column + ' = :v WHERE id=:id'\n"
+        "    await conn.exec_driver_sql(sql, {'v': 'renamed', 'id': 'r'})",
+    ),
+)
+def test_computed_raw_sql_non_lifecycle_controls(tmp_path: Path, body: str) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import text\nasync def unrelated(session, conn):\n    " + body + "\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+def test_augmented_literal_sql_assignment_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "async def bypass(conn):\n"
+        "    sql = 'UPDATE runs SET '\n"
+        "    sql += \"status='completed' WHERE id='r'\"\n"
+        "    await conn.exec_driver_sql(sql)\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
 
 
 def test_query_result_scalar_row_write_is_rejected(tmp_path: Path) -> None:
