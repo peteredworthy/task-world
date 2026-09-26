@@ -190,37 +190,42 @@ def _entity_name(node: ast.expr) -> str | None:
     return None
 
 
-def _is_lifecycle_target(node: ast.expr) -> bool:
+def _is_lifecycle_target(node: ast.expr, known_entities: set[str]) -> bool:
     if not isinstance(node, ast.Attribute) or node.attr not in LIFECYCLE_FIELDS:
         return False
     entity = _entity_name(node.value)
     if entity is None:
         return False
-    return entity in {
-        "candidate",
-        "candidate_step",
-        "candidate_next_step",
-        "copy_task",
-        "copy_step",
-        "rewound_step",
-        "rewound_task",
-        "run",
-        "task",
-        "step",
-        "child",
-        "current_run",
-        "current_task",
-        "current_step",
-        "target_run",
-        "target_task",
-        "target_step",
-        "updated_run",
-        "runtime_task",
-        "workflow_run",
-        "run_row",
-        "task_row",
-        "step_row",
-    } or entity.endswith(("_run", "_task", "_step", "_run_row", "_task_row", "_step_row"))
+    return (
+        entity in known_entities
+        or entity
+        in {
+            "candidate",
+            "candidate_step",
+            "candidate_next_step",
+            "copy_task",
+            "copy_step",
+            "rewound_step",
+            "rewound_task",
+            "run",
+            "task",
+            "step",
+            "child",
+            "current_run",
+            "current_task",
+            "current_step",
+            "target_run",
+            "target_task",
+            "target_step",
+            "updated_run",
+            "runtime_task",
+            "workflow_run",
+            "run_row",
+            "task_row",
+            "step_row",
+        }
+        or entity.endswith(("_run", "_task", "_step", "_run_row", "_task_row", "_step_row"))
+    )
 
 
 def _is_proven_copy_target(node: ast.Attribute, owner_function: str) -> bool:
@@ -448,7 +453,10 @@ class _BoundaryVisitor(ast.NodeVisitor):
     ) -> None:
         self.relative = relative
         self.violations: list[Violation] = []
-        self.event_aliases = set(EVENT_NAMES)
+        self.event_aliases = {name: name for name in EVENT_NAMES}
+        self.module_aliases: dict[str, str] = {}
+        self.model_aliases = {name: name for name in ("RunModel", "TaskModel", "StepModel")}
+        self.entity_bindings: list[dict[str, str]] = [{}]
         self.function_names: list[str] = []
         self.policy_copy_functions = policy_copy_functions
         self.in_memory_adapters = in_memory_adapters
@@ -459,10 +467,85 @@ class _BoundaryVisitor(ast.NodeVisitor):
     def _violate(self, node: ast.AST, code: str, detail: str) -> None:
         self.violations.append(Violation(self.relative, node.lineno, code, detail))
 
+    def _module_name(self, node: ast.expr) -> str | None:
+        if isinstance(node, ast.Name):
+            return self.module_aliases.get(node.id)
+        if isinstance(node, ast.Attribute):
+            parent = self._module_name(node.value)
+            return f"{parent}.{node.attr}" if parent is not None else None
+        return None
+
+    def _event_name(self, node: ast.expr) -> str | None:
+        if isinstance(node, ast.Name):
+            return self.event_aliases.get(node.id)
+        if isinstance(node, ast.Attribute) and node.attr in EVENT_NAMES:
+            if self._module_name(node.value) in {
+                "orchestrator.workflow",
+                "orchestrator.workflow.events",
+            }:
+                return node.attr
+        return None
+
+    def _model_name(self, node: ast.expr) -> str | None:
+        if isinstance(node, ast.Name):
+            return self.model_aliases.get(node.id)
+        return None
+
+    def _annotation_model(self, annotation: ast.expr) -> str | None:
+        return next(
+            (model for item in ast.walk(annotation) if (model := self._model_name(item))),
+            None,
+        )
+
+    def _bound_model(self, name: str) -> str | None:
+        for bindings in reversed(self.entity_bindings):
+            if name in bindings:
+                return bindings[name]
+        return None
+
+    def _model_from_value(self, value: ast.expr) -> str | None:
+        if isinstance(value, ast.Await):
+            return self._model_from_value(value.value)
+        if isinstance(value, ast.Name):
+            return self._bound_model(value.id)
+        if not isinstance(value, ast.Call):
+            return None
+        if isinstance(value.func, ast.Attribute) and value.func.attr == "get" and value.args:
+            return self._model_name(value.args[0])
+        if isinstance(value.func, ast.Name) and value.func.id == "cast" and value.args:
+            return self._model_name(value.args[0])
+        return None
+
+    def _record_binding(self, target: ast.expr, model: str | None) -> None:
+        if not isinstance(target, ast.Name):
+            return
+        bindings = self.entity_bindings[-1]
+        if model is None:
+            bindings.pop(target.id, None)
+        else:
+            bindings[target.id] = model
+
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            if alias.name in {"orchestrator.workflow", "orchestrator.workflow.events"}:
+                binding = alias.asname or alias.name.split(".")[0]
+                self.module_aliases[binding] = alias.name if alias.asname else "orchestrator"
+        self.generic_visit(node)
+
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         for alias in node.names:
             if alias.name in EVENT_NAMES:
-                self.event_aliases.add(alias.asname or alias.name)
+                self.event_aliases[alias.asname or alias.name] = alias.name
+            if node.module == "orchestrator.workflow" and alias.name == "events":
+                self.module_aliases[alias.asname or alias.name] = "orchestrator.workflow.events"
+            if node.module == "orchestrator" and alias.name == "workflow":
+                self.module_aliases[alias.asname or alias.name] = "orchestrator.workflow"
+            if node.module in {"orchestrator.db", "orchestrator.db.models"} and alias.name in {
+                "RunModel",
+                "TaskModel",
+                "StepModel",
+            }:
+                self.model_aliases[alias.asname or alias.name] = alias.name
             if alias.name in GENERIC_SETTER_NAMES and self.relative != (
                 "src/orchestrator/workflow/commands/status_mutations.py"
             ):
@@ -493,31 +576,38 @@ class _BoundaryVisitor(ast.NodeVisitor):
                     )
         self.generic_visit(node)
 
+    def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        self.function_names.append(node.name)
+        self.entity_bindings.append({})
+        for argument in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
+            if argument.annotation is not None:
+                model = self._annotation_model(argument.annotation)
+                self._record_binding(ast.Name(id=argument.arg, ctx=ast.Store()), model)
+        self.generic_visit(node)
+        self.entity_bindings.pop()
+        self.function_names.pop()
+
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         if node.name in GENERIC_SETTER_NAMES:
             self._violate(node, "public-generic-status-setter", node.name)
-        self.function_names.append(node.name)
-        self.generic_visit(node)
-        self.function_names.pop()
+        self._visit_function(node)
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
         if node.name in GENERIC_SETTER_NAMES:
             self._violate(node, "public-generic-status-setter", node.name)
-        self.function_names.append(node.name)
-        self.generic_visit(node)
-        self.function_names.pop()
+        self._visit_function(node)
 
     def visit_Call(self, node: ast.Call) -> None:
         owner_function = self.function_names[-1] if self.function_names else ""
         if (
             isinstance(node.func, ast.Attribute)
             and node.func.attr in EVENT_FACTORY_METHODS
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id in self.event_aliases
+            and (event_name := self._event_name(node.func.value)) is not None
         ):
             accepted_history_decode = (
                 self.relative == "src/orchestrator/workflow/signals/consumer.py"
                 and owner_function == "_rebuild_projector"
+                and isinstance(node.func.value, ast.Name)
                 and node.func.value.id == "RunStatusChanged"
                 and node.func.attr == "model_validate"
                 and len(node.args) == 1
@@ -526,7 +616,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
                 and not node.keywords
             )
             if not accepted_history_decode:
-                self._violate(node, "unauthorized-transition-producer", node.func.value.id)
+                self._violate(node, "unauthorized-transition-producer", event_name)
         call_name = (
             node.func.id
             if isinstance(node.func, ast.Name)
@@ -571,11 +661,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
             and "SQL status update" not in direct_write_allowance
         ):
             self._violate(node, "unauthorized-lifecycle-write", "SQL status update")
-        constructor = None
-        if isinstance(node.func, ast.Name) and node.func.id in self.event_aliases:
-            constructor = node.func.id
-        elif isinstance(node.func, ast.Attribute) and node.func.attr in EVENT_NAMES:
-            constructor = node.func.attr
+        constructor = self._event_name(node.func)
         allowed = EVENT_OWNERS.get(self.relative, {}).get(owner_function, frozenset())
         if (
             constructor is not None
@@ -595,7 +681,10 @@ class _BoundaryVisitor(ast.NodeVisitor):
             allowed_fields = frozenset()
         for node in _targets(target):
             if (
-                _is_lifecycle_target(node)
+                _is_lifecycle_target(
+                    node,
+                    {name for bindings in self.entity_bindings for name in bindings},
+                )
                 and isinstance(node, ast.Attribute)
                 and node.attr not in allowed_fields
                 and not (
@@ -616,10 +705,17 @@ class _BoundaryVisitor(ast.NodeVisitor):
             ):
                 self._violate(node, "public-generic-status-setter", "__all__")
         self.generic_visit(node)
+        model = self._model_from_value(node.value)
+        for target in node.targets:
+            self._record_binding(target, model)
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
         self._check_target(node.target)
         self.generic_visit(node)
+        model = self._annotation_model(node.annotation)
+        if model is None and node.value is not None:
+            model = self._model_from_value(node.value)
+        self._record_binding(node.target, model)
 
     def visit_AugAssign(self, node: ast.AugAssign) -> None:
         self._check_target(node.target)

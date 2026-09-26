@@ -153,6 +153,81 @@ def test_decode_of_accepted_history_remains_permitted(tmp_path: Path) -> None:
     assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
 
 
+@pytest.mark.parametrize("method", ("model_validate", "model_construct"))
+@pytest.mark.parametrize(
+    ("import_source", "event_reference"),
+    (
+        ("from orchestrator.workflow import events", "events"),
+        ("import orchestrator.workflow.events as transition_events", "transition_events"),
+        ("from orchestrator import workflow as lifecycle", "lifecycle.events"),
+    ),
+)
+def test_qualified_event_factory_in_new_route_is_rejected(
+    tmp_path: Path, method: str, import_source: str, event_reference: str
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    argument = (
+        "{'new_status': 'completed'}" if method == "model_validate" else "new_status='completed'"
+    )
+    path.write_text(
+        f"{import_source}\n"
+        f"def bypass():\n    return {event_reference}.RunStatusChanged.{method}({argument})\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-transition-producer" in {violation.code for violation in violations}
+
+
+def test_loaded_orm_row_lifecycle_write_in_new_route_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "async def bypass(session, run_id):\n"
+        "    row = await session.get(RunModel, run_id)\n"
+        "    row.status = 'completed'\n"
+        "    await session.commit()\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert ("unauthorized-lifecycle-write", 3) in {
+        (violation.code, violation.line) for violation in violations
+    }
+
+
+def test_typed_orm_alias_lifecycle_write_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from orchestrator.db import RunModel as StoredRun\n"
+        "def bypass(row: StoredRun):\n"
+        "    alias = row\n"
+        "    alias.status = 'completed'\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert ("unauthorized-lifecycle-write", 4) in {
+        (violation.code, violation.line) for violation in violations
+    }
+
+
+def test_unrelated_event_module_and_untyped_row_are_not_flagged(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from unrelated_package import events\n"
+        "async def unrelated(session):\n"
+        "    row = await session.get(OtherModel, 'id')\n"
+        "    row.status = 'completed'\n"
+        "    return events.RunStatusChanged.model_construct()\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
 def test_run_application_must_use_guarded_event_factory(tmp_path: Path) -> None:
     path = tmp_path / "src/orchestrator/workflow/commands/status_mutations.py"
     path.parent.mkdir(parents=True)
