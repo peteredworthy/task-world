@@ -76,6 +76,7 @@ LIFECYCLE_FIELDS = frozenset(
         "human_approval",
     }
 )
+ANY_SCOPED_ENTITY = "<any scoped ORM entity>"
 SQL_LIFECYCLE_FIELDS: dict[str, frozenset[str]] = {
     "RunModel": frozenset({"status", "pause_reason", "last_error", "current_step_index"}),
     "TaskModel": frozenset(
@@ -129,6 +130,8 @@ SELECT_CHAIN_METHODS = frozenset(
         "intersect_all",
         "except_",
         "except_all",
+        "prefix_with",
+        "enable_assertions",
     }
 )
 SQL_UPDATE_CHAIN_METHODS = frozenset(
@@ -1135,6 +1138,17 @@ class _BoundaryVisitor(ast.NodeVisitor):
             return None
         if not isinstance(value, ast.Call):
             return None
+        if (
+            isinstance(value.func, ast.Attribute)
+            and value.func.attr == "values"
+            and isinstance(value.func.value, ast.Attribute)
+            and value.func.value.attr == "identity_map"
+            and not value.args
+            and not value.keywords
+        ):
+            # IdentityMap can hold several mapped classes, so protect every
+            # scoped lifecycle field on values returned from it.
+            return _QueryRows((ANY_SCOPED_ENTITY,), "model")
         if isinstance(value.func, ast.Name) and value.func.id in {"list", "tuple"}:
             if len(value.args) != 1 or value.keywords:
                 return None
@@ -1234,6 +1248,22 @@ class _BoundaryVisitor(ast.NodeVisitor):
             relation = ORM_RELATIONSHIPS.get(source or "", {}).get(value.attr)
             return relation[0] if relation is not None and not relation[1] else None
         if isinstance(value, ast.Subscript):
+            mapping = (
+                self._bound_mapping(value.value.id)
+                if isinstance(value.value, ast.Name)
+                else value.value
+            )
+            if isinstance(mapping, ast.DictComp) and not isinstance(value.slice, ast.Slice):
+                if len(mapping.generators) == 1:
+                    generator = mapping.generators[0]
+                    if (
+                        isinstance(generator.target, ast.Name)
+                        and isinstance(mapping.value, ast.Name)
+                        and mapping.value.id == generator.target.id
+                    ):
+                        query = self._iterable_rows(generator.iter)
+                        if query is not None and query.shape == "model":
+                            return query.first_model
             collection = self._collection_rows(value.value)
             if (
                 collection is not None
@@ -1373,7 +1403,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.iterated_key_bindings[-1][target.id] = (
             self._setattr_keys(value) if value is not None else None
         )
-        if isinstance(value, ast.Dict) or (
+        if isinstance(value, (ast.Dict, ast.DictComp)) or (
             isinstance(value, ast.Call)
             and isinstance(value.func, ast.Name)
             and value.func.id == "dict"
@@ -1619,7 +1649,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
                 target = ast.Attribute(value=node.args[0], attr=field, ctx=ast.Store())
                 protected = (
                     field in SQL_LIFECYCLE_FIELDS[model]
-                    if model is not None
+                    if model in SQL_LIFECYCLE_FIELDS
                     else _is_lifecycle_target(target, known_entities)
                 )
                 if protected and field not in allowed_fields:
@@ -1655,7 +1685,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
             if (
                 (
                     node.attr in SQL_LIFECYCLE_FIELDS[model]
-                    if model is not None and isinstance(node, ast.Attribute)
+                    if model in SQL_LIFECYCLE_FIELDS and isinstance(node, ast.Attribute)
                     else _is_lifecycle_target(
                         node,
                         self._known_entity_names(),
@@ -1753,6 +1783,20 @@ class _BoundaryVisitor(ast.NodeVisitor):
             self.model_instance_bindings[-1][name] = None
 
     def _iterable_rows(self, value: ast.expr) -> _QueryRows | None:
+        if (
+            isinstance(value, ast.Call)
+            and isinstance(value.func, ast.Name)
+            and value.func.id == "zip"
+            and value.args
+            and not value.keywords
+        ):
+            models = tuple(
+                query.first_model
+                if (query := self._iterable_rows(item)) is not None and query.shape == "model"
+                else None
+                for item in value.args
+            )
+            return _QueryRows(models, "row") if any(models) else None
         query = self._query_result_from_value(value) or self._collection_rows(value)
         if query is not None:
             return query
