@@ -79,6 +79,22 @@ SQL_LIFECYCLE_FIELDS: dict[str, frozenset[str]] = {
     "TaskModel": frozenset({"status"}),
     "StepModel": frozenset({"completed"}),
 }
+SELECT_CHAIN_METHODS = frozenset(
+    {
+        "where",
+        "filter",
+        "filter_by",
+        "order_by",
+        "limit",
+        "offset",
+        "options",
+        "join",
+        "outerjoin",
+        "distinct",
+        "group_by",
+        "having",
+    }
+)
 
 # Exact event owners; the accepted-history decoders and projectors construct no
 # new transitions. Additional owners require a documented responsibility here.
@@ -476,9 +492,38 @@ class _BoundaryVisitor(ast.NodeVisitor):
         )
 
     def _selected_model(self, node: ast.expr) -> str | None:
-        if isinstance(node, ast.Call) and node.args and self._is_sql_select_function(node.func):
-            return self._model_name(node.args[0])
+        if isinstance(node, ast.Call):
+            if node.args and self._is_sql_select_function(node.func):
+                return self._model_name(node.args[0])
+            if isinstance(node.func, ast.Attribute) and node.func.attr in SELECT_CHAIN_METHODS:
+                return self._selected_model(node.func.value)
         return None
+
+    def _literal_values(self, node: ast.expr) -> dict[str, ast.expr]:
+        if isinstance(node, ast.Dict):
+            return {
+                key.value: value
+                for key, value in zip(node.keys, node.values, strict=True)
+                if isinstance(key, ast.Constant) and isinstance(key.value, str)
+            }
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "dict"
+        ):
+            return {keyword.arg: keyword.value for keyword in node.keywords if keyword.arg}
+        return {}
+
+    def _sql_values(self, node: ast.Call) -> dict[str, ast.expr]:
+        values = {
+            keyword.arg: keyword.value for keyword in node.keywords if keyword.arg is not None
+        }
+        for argument in node.args:
+            values.update(self._literal_values(argument))
+        for keyword in node.keywords:
+            if keyword.arg is None:
+                values.update(self._literal_values(keyword.value))
+        return values
 
     def _sql_update_model(self, node: ast.Call) -> str | None:
         if node.args and self._is_sql_update_function(node.func):
@@ -493,7 +538,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
                 isinstance(descendant, ast.Call)
                 and (model := self._sql_update_model(descendant)) is not None
             ):
-                if any(keyword.arg in SQL_LIFECYCLE_FIELDS[model] for keyword in node.keywords):
+                if SQL_LIFECYCLE_FIELDS[model].intersection(self._sql_values(node)):
                     return model
         return None
 
@@ -501,9 +546,9 @@ class _BoundaryVisitor(ast.NodeVisitor):
         if not isinstance(node.func, ast.Attribute):
             return False
         lifecycle_values = {
-            keyword.arg: keyword.value
-            for keyword in node.keywords
-            if keyword.arg in SQL_LIFECYCLE_FIELDS[model]
+            field: value
+            for field, value in self._sql_values(node).items()
+            if field in SQL_LIFECYCLE_FIELDS[model]
         }
         conditions = [
             condition
@@ -621,7 +666,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
                 "sqlalchemy.sql",
             }:
                 binding = alias.asname or alias.name.split(".")[0]
-                self.module_aliases[binding] = alias.name if alias.asname else "orchestrator"
+                self.module_aliases[binding] = alias.name if alias.asname else binding
         self.generic_visit(node)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
