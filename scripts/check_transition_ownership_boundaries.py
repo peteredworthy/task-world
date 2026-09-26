@@ -118,6 +118,7 @@ SELECT_CHAIN_METHODS = frozenset(
         "yield_per",
         "execution_options",
         "from_statement",
+        "slice",
     }
 )
 SQL_UPDATE_CHAIN_METHODS = frozenset(
@@ -782,6 +783,11 @@ class _BoundaryVisitor(ast.NodeVisitor):
         if isinstance(node, ast.Call):
             if node.args and self._is_sql_select_function(node.func):
                 return tuple(self._model_name(argument) for argument in node.args)
+            if isinstance(node.func, ast.Attribute) and node.func.attr in {
+                "with_only_columns",
+                "with_entities",
+            }:
+                return tuple(self._model_name(argument) for argument in node.args)
             if isinstance(node.func, ast.Attribute) and node.func.attr in SELECT_CHAIN_METHODS:
                 return self._selected_models(node.func.value)
         return None
@@ -956,6 +962,8 @@ class _BoundaryVisitor(ast.NodeVisitor):
             return None
         if node.func.attr == "query" and node.args:
             return self._model_name(node.args[0])
+        if node.func.attr == "with_entities" and len(node.args) == 1:
+            return self._model_name(node.args[0])
         if node.func.attr in SELECT_CHAIN_METHODS:
             return self._sql_query_model(node.func.value)
         return None
@@ -1035,6 +1043,8 @@ class _BoundaryVisitor(ast.NodeVisitor):
             return self._query_result_from_value(value.value)
         if isinstance(value, ast.Name):
             return self._bound_query_result(value.id)
+        if isinstance(value, ast.Attribute) and value.attr == "t":
+            return self._query_result_from_value(value.value)
         if not isinstance(value, ast.Call) or not isinstance(value.func, ast.Attribute):
             return None
         if value.func.attr in {"execute", "scalars"}:
@@ -1045,7 +1055,11 @@ class _BoundaryVisitor(ast.NodeVisitor):
                     model = models[0]
                     return _QueryRows((model,), "model") if model is not None else None
                 return _QueryRows(models, "row")
-        if value.func.attr in {"unique", "yield_per"}:
+        if value.func.attr == "with_entities":
+            models = self._selected_models(value)
+            if models is not None and any(model is not None for model in models):
+                return _QueryRows(models, "model" if len(models) == 1 else "row")
+        if value.func.attr in {"unique", "yield_per", "tuples"}:
             return self._query_result_from_value(value.func.value)
         if value.func.attr in {"scalars", "mappings", "columns"}:
             query = self._query_result_from_value(value.func.value)
@@ -1068,6 +1082,8 @@ class _BoundaryVisitor(ast.NodeVisitor):
 
     def _collection_rows(self, value: ast.expr) -> _QueryRows | None:
         """Return the scoped model and whether a SQLAlchemy collection yields models."""
+        if isinstance(value, ast.Subscript) and isinstance(value.slice, ast.Slice):
+            return self._collection_rows(value.value)
         if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
             if value.func.id in {"reversed", "iter", "sorted"} and len(value.args) == 1:
                 return self._iterable_rows(value.args[0])

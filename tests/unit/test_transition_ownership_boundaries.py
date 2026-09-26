@@ -1744,6 +1744,90 @@ def test_keyword_write_target_and_iterator_negative_controls(tmp_path: Path, bod
 @pytest.mark.parametrize(
     "body",
     (
+        "entry=session.execute(select(RunModel)).tuples().one()[0]; entry.status='completed'",
+        "entry=session.execute(select(RunModel)).t.one()[0]; entry.status='completed'",
+        "entry=session.query(RunModel).with_entities(RunModel).one(); entry.status='completed'",
+        "entry=session.scalar(select(RunModel.id).with_only_columns(RunModel)); "
+        "entry.status='completed'",
+        "entry=session.scalar(select(RunModel).slice(0,1)); entry.status='completed'",
+        "entries=session.scalars(select(RunModel)).all()\n    "
+        "for entry in entries[:1]:\n        entry.status='completed'",
+        "result=session.execute(select(RunModel)); entry=result.t.one()[0]; "
+        "entry.status='completed'",
+        "statement=select(RunModel.id).with_only_columns(RunModel); "
+        "entry=session.scalar(statement); entry.status='completed'",
+        "entries=session.scalars(select(RunModel)).all(); window=entries[:1]\n    "
+        "for entry in window:\n        entry.status='completed'",
+        "entry=session.query(RunModel).with_entities(RunModel.id,RunModel).one()[1]; "
+        "entry.status='completed'",
+    ),
+)
+def test_result_and_select_adapters_are_rejected_and_execute_on_sqlite(
+    tmp_path: Path, body: str
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import select\n"
+        "from orchestrator.db import RunModel\n"
+        "def bypass(session):\n"
+        f"    {body}\n"
+    )
+    engine = create_engine("sqlite:///:memory:")
+    RunModel.__table__.create(engine)
+    moment = datetime(2026, 1, 1, tzinfo=UTC)
+    namespace: dict[str, object] = {}
+    exec(compile(path.read_text(), str(path), "exec"), namespace)
+    bypass = cast(Callable[[Session], None], namespace["bypass"])
+    with Session(engine) as session:
+        session.add(
+            RunModel(
+                id="r", repo_name="demo", status="cancelled", created_at=moment, updated_at=moment
+            )
+        )
+        session.commit()
+        bypass(session)
+        session.commit()
+        session.expire_all()
+        row = session.get(RunModel, "r")
+        assert row is not None
+        assert row.status == "completed"
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+
+@pytest.mark.parametrize(
+    "body",
+    (
+        "entry=session.execute(select(RunModel.id)).tuples().one()[0]; entry.status='completed'",
+        "entry=session.execute(select(RunModel.id)).t.one()[0]; entry.status='completed'",
+        "entry=session.query(RunModel).with_entities(RunModel.id).one(); entry.status='completed'",
+        "entry=session.scalar(select(RunModel).with_only_columns(RunModel.id)); "
+        "entry.status='completed'",
+        "entry=session.scalar(select(OtherModel).slice(0,1)); entry.status='completed'",
+        "entries=session.scalars(select(OtherModel)).all()\n    "
+        "for entry in entries[:1]:\n        entry.status='completed'",
+        "entries=session.scalars(select(RunModel)).all()\n    "
+        "for entry in entries[:1]:\n        entry.repo_name='renamed'",
+    ),
+)
+def test_result_and_select_adapter_non_lifecycle_and_unscoped_controls(
+    tmp_path: Path, body: str
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import select\n"
+        "from orchestrator.db import RunModel\n"
+        "def unrelated(session):\n"
+        f"    {body}\n"
+    )
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+@pytest.mark.parametrize(
+    "body",
+    (
         "row=session.get(RunModel,'r'); setattr(row,'repo_name','renamed')",
         "row=session.get(RunModel,'r'); changes={'repo_name':'renamed'}\n"
         "    for key,value in changes.items():\n        setattr(row,key,value)",
