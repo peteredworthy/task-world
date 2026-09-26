@@ -4,16 +4,23 @@ from datetime import datetime, timezone
 
 import pytest
 
-from orchestrator.config import RunStatus
+from orchestrator.config import RunStatus, RoutineSource
+from orchestrator.state import Run
 from orchestrator.workflow.legacy_policy import (
+    LegacyActivityDeliveryAction,
     LegacyRunAction,
     LegacyRunContext,
     LegacyRunFacts,
+    LegacyRecoveryObservation,
     LegacyStepFacts,
     ManualGateFacts,
     available_legacy_run_actions,
     decide_legacy_run,
+    decide_legacy_recovery_consequence,
     decide_legacy_run_request,
+    decide_legacy_run_request_availability,
+    decide_legacy_activity_delivery,
+    decide_legacy_executor_entry,
     decide_manual_gate_skip,
 )
 
@@ -84,12 +91,43 @@ def test_available_actions_share_run_policy() -> None:
         steps=(LegacyStepFacts(id="gate", completed=False, manual_gate=True),),
     )
     assert "skip_manual_gate" in available_legacy_run_actions(
+        LegacyRunFacts(
+            status=RunStatus.PAUSED,
+            pause_reason="manual_gate",
+            executable_runner=True,
+        ),
+        manual,
+    )
+    assert "skip_manual_gate" not in available_legacy_run_actions(
         LegacyRunFacts(status=RunStatus.PAUSED, pause_reason="manual_gate"), manual
     )
     assert "skip_manual_gate" not in available_legacy_run_actions(
         LegacyRunFacts(status=RunStatus.COMPLETED),
         manual.model_copy(update={"status": RunStatus.COMPLETED}),
     )
+
+
+def test_resume_request_flow_can_require_operator_runner_selection() -> None:
+    facts = LegacyRunFacts(status=RunStatus.PAUSED, executable_runner=False)
+
+    acceptance = decide_legacy_run_request(facts, LegacyRunAction.RESUME)
+    availability = decide_legacy_run_request_availability(facts, LegacyRunAction.RESUME)
+
+    assert not acceptance.accepted
+    assert availability.available
+    assert availability.required_inputs == ("agent_runner",)
+    assert "resume" in available_legacy_run_actions(facts)
+
+
+@pytest.mark.parametrize("action", list(LegacyActivityDeliveryAction))
+def test_paused_activity_delivery_is_owner_decided_stale_no_op(
+    action: LegacyActivityDeliveryAction,
+) -> None:
+    decision = decide_legacy_activity_delivery(RunStatus.PAUSED, action)
+
+    assert decision.accepted
+    assert not decision.deliver
+    assert decision.reason == f"stale {action.value} delivery while paused"
 
 
 def test_manual_gate_skip_selects_first_unfinished_step_without_mutation() -> None:
@@ -146,3 +184,72 @@ def test_failed_run_reopens_only_with_accepted_failed_task_override() -> None:
         LegacyRunContext(now=NOW, force_accepted_failed_task=True),
     )
     assert accepted.new_status == RunStatus.ACTIVE
+
+
+@pytest.mark.parametrize(
+    ("status", "pause_reason", "expected"),
+    [
+        (RunStatus.PAUSED, "executor_not_started", LegacyRunAction.RESUME),
+        (RunStatus.PAUSED, "manual_pause", None),
+        (RunStatus.ACTIVE, "executor_not_started", None),
+    ],
+)
+def test_executor_entry_owner_selects_only_safety_resume(
+    status: RunStatus,
+    pause_reason: str,
+    expected: LegacyRunAction | None,
+) -> None:
+    run = Run(
+        id="run-entry",
+        execution_mode="legacy",
+        repo_name="project",
+        status=status,
+        pause_reason=pause_reason,
+        routine_source=RoutineSource.LOCAL,
+        steps=[],
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    decision = decide_legacy_executor_entry(run)
+    assert (decision.action if decision is not None else None) == expected
+
+
+@pytest.mark.parametrize(
+    ("status", "observation", "expected", "expected_reason"),
+    [
+        (
+            RunStatus.PAUSED,
+            LegacyRecoveryObservation.RETRY_ACCEPTED,
+            LegacyRunAction.RESUME,
+            "recovery_retry_accepted",
+        ),
+        (
+            RunStatus.PAUSED,
+            LegacyRecoveryObservation.SKIP_ACCEPTED,
+            LegacyRunAction.RESUME,
+            "recovery_skip_accepted",
+        ),
+        (RunStatus.ACTIVE, LegacyRecoveryObservation.SKIP_ACCEPTED, None, None),
+        (
+            RunStatus.PAUSED,
+            LegacyRecoveryObservation.ABANDON_ACCEPTED,
+            LegacyRunAction.FAIL,
+            "recovery_abandoned",
+        ),
+        (
+            RunStatus.ACTIVE,
+            LegacyRecoveryObservation.ABANDON_ACCEPTED,
+            LegacyRunAction.FAIL,
+            "recovery_abandoned",
+        ),
+    ],
+)
+def test_recovery_consequence_table_is_action_specific(
+    status: RunStatus,
+    observation: LegacyRecoveryObservation,
+    expected: LegacyRunAction | None,
+    expected_reason: str | None,
+) -> None:
+    decision = decide_legacy_recovery_consequence(status, observation)
+    assert (decision.action if decision is not None else None) == expected
+    assert (decision.reason if decision is not None else None) == expected_reason

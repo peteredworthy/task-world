@@ -1,5 +1,6 @@
 """Integration tests for WorkflowService."""
 
+import asyncio
 import json
 import os
 import subprocess
@@ -52,7 +53,9 @@ from orchestrator.state.factory import create_run_from_routine
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow.service import WorkflowService
 from orchestrator.workflow import (
+    InvalidTransitionError,
     RunStatusChanged,
+    TransitionResult,
     UpdateLatestAttemptCommand,
     deserialize_event,
     handle_update_latest_attempt,
@@ -222,6 +225,50 @@ async def test_full_lifecycle(service: WorkflowService) -> None:
     result = await service.complete_verification("run-1", "task-1")
     assert result.success is True
     assert result.new_status == TaskStatus.COMPLETED
+
+
+async def test_complete_verification_reloads_grade_after_writer_reservation(
+    tmp_path: Path,
+) -> None:
+    """A stale A cannot authorize completion after another session commits F."""
+    engine = create_engine(str(tmp_path / "grade-race.db"))
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    stale_loaded = asyncio.Event()
+    replacement_committed = asyncio.Event()
+    async with factory() as first_session, factory() as second_session:
+        first = WorkflowService(first_session)
+        second = WorkflowService(second_session)
+        await first.create_run(_make_simple_run())
+        await first.apply_start_run("run-1")
+        await first.start_task("run-1", "task-1")
+        await first.update_checklist_item("run-1", "task-1", "R1", ChecklistStatus.DONE)
+        await first.submit_for_verification("run-1", "task-1")
+        await first.set_grade("run-1", "task-1", "R1", "A")
+
+        async def complete_from_stale_identity_map() -> object:
+            stale = await first.get_run("run-1")
+            assert stale.steps[0].tasks[0].checklist[0].grade == "A"
+            stale_loaded.set()
+            await replacement_committed.wait()
+            return await first.complete_verification("run-1", "task-1")
+
+        async def replace_grade_without_changing_task_status() -> None:
+            await stale_loaded.wait()
+            await second.set_grade("run-1", "task-1", "R1", "F")
+            replacement_committed.set()
+
+        completing = asyncio.create_task(complete_from_stale_identity_map())
+        replacing = asyncio.create_task(replace_grade_without_changing_task_status())
+        result, _ = await asyncio.gather(completing, replacing)
+
+        assert isinstance(result, TransitionResult)
+        assert result.new_status == TaskStatus.BUILDING
+        current = await second.get_run("run-1")
+        assert current.status == RunStatus.ACTIVE
+        assert current.steps[0].tasks[0].status == TaskStatus.BUILDING
+        assert current.steps[0].tasks[0].checklist[0].grade == "F"
+    await engine.dispose()
 
 
 async def test_state_survives_restart(session: AsyncSession) -> None:
@@ -815,7 +862,10 @@ async def test_complete_recovery_abandon_projects_failed_attempt_without_save_ru
 
     assert result.success is True
     assert result.new_status == TaskStatus.FAILED
+    live_run = await service.get_run("run-1")
     live_task = await service.get_task("run-1", "task-1")
+    assert live_run.status == RunStatus.FAILED
+    assert live_run.steps[0].completed is True
     assert live_task.status == TaskStatus.FAILED
     assert live_task.current_attempt == 1
     assert live_task.attempts[-1].outcome == "failed"
@@ -836,6 +886,14 @@ async def test_complete_recovery_abandon_projects_failed_attempt_without_save_ru
     assert abandon_payload["attempt_snapshots"][-1]["outcome"] == "failed"
     assert abandon_payload["attempt_snapshots"][-1]["verifier_comment"] == recovery_notes
     assert abandon_payload["attempt_snapshots"][-1]["completed_at"] == "2025-01-15T12:45:00Z"
+    event_types = [event.event_type for event in stored_events]
+    assert event_types.count("step_completed") == 1
+    run_status_payloads = [
+        json.loads(event.payload)
+        for event in stored_events
+        if event.event_type == "run_status_changed"
+    ]
+    assert run_status_payloads[-1]["new_status"] == "failed"
 
     await session.execute(text("DELETE FROM attempts"))
     await session.execute(text("DELETE FROM tasks"))
@@ -853,11 +911,25 @@ async def test_complete_recovery_abandon_projects_failed_attempt_without_save_ru
     await session.commit()
 
     replayed_task = await service.get_task("run-1", "task-1")
+    replayed_run = await service.get_run("run-1")
+    assert replayed_run.status == RunStatus.FAILED
+    assert replayed_run.steps[0].completed is True
     assert replayed_task.status == TaskStatus.FAILED
     assert replayed_task.current_attempt == 1
     assert replayed_task.attempts[-1].outcome == "failed"
     assert replayed_task.attempts[-1].verifier_comment == recovery_notes
     assert replayed_task.attempts[-1].completed_at == completed_at
+
+
+async def test_recovery_retry_rejects_non_recovering_task_through_policy(
+    service: WorkflowService,
+) -> None:
+    run = _make_simple_run()
+    await service.create_run(run)
+    await service.apply_start_run(run.id)
+
+    with pytest.raises(InvalidTransitionError, match="recovery"):
+        await service.complete_recovery_retry(run.id, "task-1", "operator notes")
 
 
 async def test_core_lifecycle_replays_from_events_v2(

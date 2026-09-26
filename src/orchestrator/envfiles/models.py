@@ -24,6 +24,7 @@ class SnapshotPoint(BaseModel):
     point_type: SnapshotPointType
     run_id: str
     task_id: str | None = None
+    terminal_effect_id: str | None = None
     timestamp: datetime
     files: list[str] = Field(default_factory=list)
 

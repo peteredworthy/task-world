@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
+import enum
 
 from pydantic import BaseModel, ConfigDict
 
@@ -50,6 +51,66 @@ class LegacyTaskRunAction(StrEnum):
     DECIDE_APPROVAL = "decide_approval"
     FORCE_ACCEPT = "force_accept"
     TRIGGER_RECOVERY = "trigger_recovery"
+    COMPLETE_RECOVERY_RETRY = "complete_recovery_retry"
+    COMPLETE_RECOVERY_SKIP = "complete_recovery_skip"
+    COMPLETE_RECOVERY_ABANDON = "complete_recovery_abandon"
+
+
+class LegacyActivityDeliveryAction(StrEnum):
+    COMPLETED = "activity_completed"
+    VERIFIED = "activity_verified"
+
+
+class LegacyActivityDeliveryDecision(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    accepted: bool
+    deliver: bool
+    reason: str | None = None
+
+
+class LegacyResumeDeliveryDecision(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    apply_transition: bool
+    rearm_workflow: bool
+    reason: str | None = None
+
+
+def decide_legacy_resume_delivery(facts: LegacyRunFacts) -> LegacyResumeDeliveryDecision:
+    """Separate lifecycle redelivery from the coordinator's physical rearming effect."""
+    if facts.status == RunStatus.ACTIVE:
+        if not facts.executable_runner:
+            return LegacyResumeDeliveryDecision(
+                apply_transition=False,
+                rearm_workflow=False,
+                reason="active run has no executable runner",
+            )
+        return LegacyResumeDeliveryDecision(
+            apply_transition=False,
+            rearm_workflow=True,
+            reason="resume transition was already accepted",
+        )
+    return LegacyResumeDeliveryDecision(apply_transition=True, rearm_workflow=True)
+
+
+def decide_legacy_activity_delivery(
+    status: RunStatus, action: LegacyActivityDeliveryAction
+) -> LegacyActivityDeliveryDecision:
+    """Own signal-origin delivery semantics separately from direct task actions."""
+    if status == RunStatus.PAUSED:
+        return LegacyActivityDeliveryDecision(
+            accepted=True,
+            deliver=False,
+            reason=f"stale {action.value} delivery while paused",
+        )
+    if status in {RunStatus.ACTIVE, RunStatus.STOPPING}:
+        return LegacyActivityDeliveryDecision(accepted=True, deliver=True)
+    return LegacyActivityDeliveryDecision(
+        accepted=False,
+        deliver=False,
+        reason=f"{action.value} is unavailable while run is {status.value}",
+    )
 
 
 class LegacyTaskRunDecision(BaseModel):
@@ -93,6 +154,21 @@ def decide_legacy_task_run_admission(
             RunStatus.PAUSED,
             RunStatus.FAILED,
         },
+        LegacyTaskRunAction.COMPLETE_RECOVERY_RETRY: {
+            RunStatus.ACTIVE,
+            RunStatus.PAUSED,
+            RunStatus.FAILED,
+        },
+        LegacyTaskRunAction.COMPLETE_RECOVERY_SKIP: {
+            RunStatus.ACTIVE,
+            RunStatus.PAUSED,
+            RunStatus.FAILED,
+        },
+        LegacyTaskRunAction.COMPLETE_RECOVERY_ABANDON: {
+            RunStatus.ACTIVE,
+            RunStatus.PAUSED,
+            RunStatus.FAILED,
+        },
     }
     if status not in allowed[action]:
         return LegacyTaskRunDecision(
@@ -122,6 +198,7 @@ class LegacyRunContext(BaseModel):
     user_request: bool = False
     force_accepted_failed_task: bool = False
     recovery_target_valid: bool = False
+    refresh_existing: bool = False
 
 
 class LegacyRunDecision(BaseModel):
@@ -133,6 +210,134 @@ class LegacyRunDecision(BaseModel):
     last_error: str | None = None
     reason: str | None = None
     no_op: bool = False
+
+
+class LegacyRunRequestAvailability(BaseModel):
+    """Whether an operator can initiate a request flow and what input it needs."""
+
+    model_config = ConfigDict(frozen=True)
+
+    available: bool
+    required_inputs: tuple[Literal["agent_runner"], ...] = ()
+    reason: str | None = None
+
+
+class LegacyNoTaskReason(str, enum.Enum):
+    ALL_COMPLETE = "all_complete"
+    BLOCKED_BY_GATE = "blocked_by_gate"
+    PENDING_USER_ACTION = "pending_user_action"
+    FAN_OUT_IN_PROGRESS = "fan_out_in_progress"
+    NO_ACTIONABLE_TASKS = "no_actionable_tasks"
+
+
+class LegacyRuntimeObservation(str, enum.Enum):
+    """Other executor facts whose lifecycle consequences belong to policy."""
+
+    SERVER_SHUTDOWN = "server_shutdown"
+    UNEXPECTED_ERROR = "unexpected_error"
+    EXECUTOR_EXITED = "executor_exited"
+    EXECUTOR_ENTRY = "executor_entry"
+
+
+class LegacyRecoveryObservation(str, enum.Enum):
+    TRIGGERED = "triggered"
+    RETRY_ACCEPTED = "retry_accepted"
+    SKIP_ACCEPTED = "skip_accepted"
+    ABANDON_ACCEPTED = "abandon_accepted"
+
+
+class LegacyRuntimeDecision(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    action: LegacyRunAction
+    reason: str | None = None
+
+    @property
+    def kind(self) -> Literal["pause", "complete", "fail"]:
+        if self.action == LegacyRunAction.PAUSE:
+            return "pause"
+        if self.action == LegacyRunAction.COMPLETE:
+            return "complete"
+        return "fail"
+
+    @property
+    def pause_reason(self) -> str | None:
+        return self.reason if self.action == LegacyRunAction.PAUSE else None
+
+
+def decide_legacy_runtime_observation(
+    run: Run, observation: LegacyNoTaskReason | LegacyRuntimeObservation
+) -> LegacyRuntimeDecision:
+    """Map executor observations to semantic actions without runtime policy tables."""
+    pause_reasons = {
+        LegacyNoTaskReason.BLOCKED_BY_GATE: "awaiting_approval",
+        LegacyNoTaskReason.PENDING_USER_ACTION: "awaiting_user_input",
+        LegacyNoTaskReason.FAN_OUT_IN_PROGRESS: "fan_out_orphaned",
+        LegacyNoTaskReason.NO_ACTIONABLE_TASKS: "no_actionable_tasks",
+        LegacyRuntimeObservation.SERVER_SHUTDOWN: "server_shutdown",
+        LegacyRuntimeObservation.UNEXPECTED_ERROR: "unexpected_error",
+        LegacyRuntimeObservation.EXECUTOR_EXITED: "executor_exited",
+    }
+    if observation != LegacyNoTaskReason.ALL_COMPLETE:
+        return LegacyRuntimeDecision(
+            action=LegacyRunAction.PAUSE,
+            reason=pause_reasons[observation],
+        )
+    from orchestrator.workflow.engine.transitions import decide_run_completion
+
+    completion = decide_run_completion(run)
+    if completion.action is not None:
+        return LegacyRuntimeDecision(action=completion.action)
+    return LegacyRuntimeDecision(
+        action=LegacyRunAction.PAUSE,
+        reason="all_steps_complete_but_active",
+    )
+
+
+def decide_legacy_executor_entry(run: Run) -> LegacyRuntimeDecision | None:
+    """Resume only the safety pause created for an executor awaiting startup."""
+    if run.status == RunStatus.PAUSED and run.pause_reason == "executor_not_started":
+        return LegacyRuntimeDecision(action=LegacyRunAction.RESUME)
+    return None
+
+
+def decide_legacy_recovery_consequence(
+    status: RunStatus, observation: LegacyRecoveryObservation
+) -> LegacyRuntimeDecision | None:
+    """Choose the run consequence of one accepted task recovery fact."""
+    if observation == LegacyRecoveryObservation.TRIGGERED:
+        return (
+            LegacyRuntimeDecision(
+                action=LegacyRunAction.PAUSE,
+                reason="recovery_triggered",
+            )
+            if status == RunStatus.ACTIVE
+            else None
+        )
+    if observation == LegacyRecoveryObservation.RETRY_ACCEPTED:
+        return (
+            LegacyRuntimeDecision(
+                action=LegacyRunAction.RESUME,
+                reason="recovery_retry_accepted",
+            )
+            if status == RunStatus.PAUSED
+            else None
+        )
+    if observation == LegacyRecoveryObservation.SKIP_ACCEPTED:
+        return (
+            LegacyRuntimeDecision(
+                action=LegacyRunAction.RESUME,
+                reason="recovery_skip_accepted",
+            )
+            if status == RunStatus.PAUSED
+            else None
+        )
+    if observation == LegacyRecoveryObservation.ABANDON_ACCEPTED:
+        return LegacyRuntimeDecision(
+            action=LegacyRunAction.FAIL,
+            reason="recovery_abandoned",
+        )
+    return None
 
 
 def legacy_run_event_from_decision(
@@ -401,13 +606,13 @@ def decide_legacy_run(
         )
     if action == LegacyRunAction.START and status == RunStatus.DRAFT:
         if not facts.executable_runner:
-            return LegacyRunDecision(accepted=False, reason="no executable runner selected")
+            return LegacyRunDecision(accepted=False, reason="no selected runner is executable")
         return LegacyRunDecision(accepted=True, new_status=RunStatus.ACTIVE)
     if action == LegacyRunAction.STOP and status == RunStatus.ACTIVE:
         return LegacyRunDecision(accepted=True, new_status=RunStatus.STOPPING)
     if action == LegacyRunAction.RESUME and status == RunStatus.PAUSED:
         if not facts.executable_runner:
-            return LegacyRunDecision(accepted=False, reason="no executable runner selected")
+            return LegacyRunDecision(accepted=False, reason="no selected runner is executable")
         return LegacyRunDecision(accepted=True, new_status=RunStatus.ACTIVE)
     if action == LegacyRunAction.COMPLETE and status == RunStatus.ACTIVE:
         if not facts.all_steps_complete:
@@ -417,7 +622,7 @@ def decide_legacy_run(
         if not context.force_accepted_failed_task:
             return LegacyRunDecision(accepted=False, reason="no accepted failed-task override")
         if not facts.executable_runner:
-            return LegacyRunDecision(accepted=False, reason="no executable runner selected")
+            return LegacyRunDecision(accepted=False, reason="no selected runner is executable")
         return LegacyRunDecision(accepted=True, new_status=RunStatus.ACTIVE)
     if action == LegacyRunAction.RECOVER_TO_TASK and status in {RunStatus.FAILED, RunStatus.PAUSED}:
         if not context.recovery_target_valid:
@@ -429,7 +634,17 @@ def decide_legacy_run(
         )
     if action in {LegacyRunAction.PAUSE, LegacyRunAction.RUNNER_LOST}:
         if action == LegacyRunAction.PAUSE and status == RunStatus.PAUSED:
-            return LegacyRunDecision(accepted=True, no_op=True, reason="already paused")
+            if not context.refresh_existing:
+                return LegacyRunDecision(accepted=True, no_op=True, reason="already paused")
+            reason = context.reason or facts.pause_reason
+            if reason == facts.pause_reason and context.error_detail == facts.last_error:
+                return LegacyRunDecision(accepted=True, no_op=True, reason="pause facts unchanged")
+            return LegacyRunDecision(
+                accepted=True,
+                new_status=RunStatus.PAUSED,
+                pause_reason=reason,
+                last_error=context.error_detail,
+            )
         if action == LegacyRunAction.RUNNER_LOST and status != RunStatus.ACTIVE:
             return LegacyRunDecision(accepted=True, no_op=True, reason="runner loss is stale")
         if status in {RunStatus.ACTIVE, RunStatus.STOPPING}:
@@ -504,6 +719,28 @@ def decide_legacy_run_request(facts: LegacyRunFacts, action: LegacyRunAction) ->
     )
 
 
+def decide_legacy_run_request_availability(
+    facts: LegacyRunFacts, action: LegacyRunAction
+) -> LegacyRunRequestAvailability:
+    """Decide whether a user can begin a flow before supplying all request input."""
+    decision = decide_legacy_run_request(facts, action)
+    if decision.accepted and not decision.no_op:
+        return LegacyRunRequestAvailability(available=True)
+    if action == LegacyRunAction.RESUME and facts.status in {
+        RunStatus.PAUSED,
+        RunStatus.FAILED,
+    }:
+        with_selected_runner = decide_legacy_run_request(
+            facts.model_copy(update={"executable_runner": True}), action
+        )
+        if with_selected_runner.accepted and not with_selected_runner.no_op:
+            return LegacyRunRequestAvailability(
+                available=True,
+                required_inputs=("agent_runner",),
+            )
+    return LegacyRunRequestAvailability(available=False, reason=decision.reason)
+
+
 def available_legacy_run_actions(
     facts: LegacyRunFacts,
     manual_gate: ManualGateFacts | None = None,
@@ -518,7 +755,7 @@ def available_legacy_run_actions(
     actions = tuple(
         action.value
         for action in candidates
-        if (decision := decide_legacy_run_request(facts, action)).accepted and not decision.no_op
+        if decide_legacy_run_request_availability(facts, action).available
     )
     if (
         manual_gate is None
@@ -531,6 +768,7 @@ def available_legacy_run_actions(
         index += 1
     if (
         index < len(manual_gate.steps)
+        and facts.executable_runner
         and decide_manual_gate_skip(manual_gate, manual_gate.steps[index].id).accepted
     ):
         return (*actions, "skip_manual_gate")

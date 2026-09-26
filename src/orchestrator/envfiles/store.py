@@ -69,6 +69,7 @@ class EnvFileStore:
         worktree_path: Path,
         env_specs: list[EnvFileSpec],
         task_id: str | None = None,
+        terminal_effect_id: str | None = None,
     ) -> SnapshotPoint:
         """Copy declared env files from worktree into snapshot store."""
         snap_dir = self.snapshot_dir(run_id, snapshot_id)
@@ -91,6 +92,7 @@ class EnvFileStore:
             point_type=point_type,
             run_id=run_id,
             task_id=task_id,
+            terminal_effect_id=terminal_effect_id,
             timestamp=datetime.now(timezone.utc),
             files=captured,
         )
@@ -180,9 +182,11 @@ class EnvFileStore:
         run_id: str,
         repo_name: str,
         env_specs: list[EnvFileSpec],
+        *,
+        snapshot_id: str = "run_end",
     ) -> list[str]:
-        """Copy promote_on_success files from run_end snapshot to canonical store."""
-        snap_dir = self.snapshot_dir(run_id, "run_end")
+        """Copy promote-on-success files from one accepted terminal snapshot."""
+        snap_dir = self.snapshot_dir(run_id, snapshot_id)
         canon_dir = self.canonical_dir(repo_name)
         canon_dir.mkdir(parents=True, exist_ok=True)
         set_restricted_permissions(canon_dir)

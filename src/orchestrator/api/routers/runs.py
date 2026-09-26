@@ -1222,8 +1222,6 @@ async def resume_run(
     Returns 409 if the run is in STOPPING state.
     """
     current_run = await service.get_run(run_id)
-    if current_run.execution_mode != "graph" and current_run.status == RunStatus.STOPPING:
-        raise HTTPException(status_code=409, detail="Cannot resume a run in STOPPING state")
 
     agent_runner_type = request.agent_runner_type if request else None
     agent_runner_config = request.agent_runner_config if request else None
@@ -1544,70 +1542,38 @@ async def approve_step(
     the run can proceed to the next step. For managed agents, re-spawns the
     agent loop so execution continues.
     """
-    # Get the run
+    # Preserve resource lookup semantics; the command owns all approval legality.
     run = await repository.get(run_id)
-    if run.execution_mode == "graph":
-        raise HTTPException(status_code=409, detail="Step approval is a legacy run operation")
-
-    # Find the step
-    step = None
-    for s in run.steps:
-        if s.id == step_id:
-            step = s
-            break
-
-    if step is None:
+    if not any(candidate.id == step_id for candidate in run.steps):
         raise StepNotFoundError(step_id)
-
-    # Only the current actionable step can be approved.
-    actionable_index = run.current_step_index
-    while actionable_index < len(run.steps) and run.steps[actionable_index].completed:
-        actionable_index += 1
-    if actionable_index >= len(run.steps) or run.steps[actionable_index].id != step_id:
-        raise HTTPException(
-            status_code=409,
-            detail="Can only approve the current step gate",
-        )
-
-    # Validate that this step actually has a HUMAN_APPROVAL gate.
-    has_human_gate = False
-    if run.routine_embedded is not None:
-        routine_config = RoutineConfig.model_validate(run.routine_embedded)
-        for step_config in routine_config.steps:
-            if step_config.id == step.config_id:
-                has_human_gate = (
-                    step_config.gate is not None
-                    and step_config.gate.type == GateType.HUMAN_APPROVAL
-                )
-                break
-    if not has_human_gate:
-        raise HTTPException(
-            status_code=409,
-            detail="Step does not have a pending human approval gate",
-        )
-
     approved_at = datetime.now(timezone.utc)
-    await handle_record_step_human_approval(
-        RecordStepHumanApprovalCommand(
-            run_id=run_id,
-            step_id=step_id,
-            approved_by=approval.approved_by,
-            approved_at=approved_at,
-            comment=approval.comment,
-        ),
-        event_store,
-        session,
-    )
+    try:
+        approval_result = await handle_record_step_human_approval(
+            RecordStepHumanApprovalCommand(
+                run_id=run_id,
+                step_id=step_id,
+                approved_by=approval.approved_by,
+                approved_at=approved_at,
+                comment=approval.comment,
+            ),
+            event_store,
+            session,
+        )
+    except InvalidTransitionError as error:
+        raise HTTPException(status_code=409, detail=error.to_status) from error
     await commit_with_event_outbox(session)
 
-    # Resume run if it was paused waiting for this approval, then re-spawn agent
-    if run.status == RunStatus.PAUSED and run.pause_reason in (
-        "waiting_for_approval",
-        "awaiting_approval",
-    ):
+    # Apply the continuation chosen by the approval owner.
+    if approval_result.resume_run:
         run = await service.resume_run(run_id)
         await commit_with_event_outbox(session)
         logger.info(f"API: Auto-resumed run {run_id} after step approval")
+    else:
+        run = await repository.get(run_id)
+
+    step = next((candidate for candidate in run.steps if candidate.id == step_id), None)
+    if step is None:
+        raise StepNotFoundError(step_id)
 
     if (
         run.status == RunStatus.ACTIVE

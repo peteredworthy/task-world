@@ -612,7 +612,6 @@ async def _prepare(
     async with sessions() as session:
         service = WorkflowService(session)
         await service.create_run(run)
-        await service.apply_start_run(run_id)
     await seed_run(
         sessions,
         routine,

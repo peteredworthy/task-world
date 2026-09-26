@@ -38,6 +38,9 @@ class RunStatusChanged(WorkflowEvent):
     new_status: RunStatus | str = RunStatus.DRAFT
     pause_reason: str | None = None
     last_error: str | None = None  # Human-readable error detail when paused due to error
+    # Stable identity of this accepted terminal operation. Historical events
+    # omit it; the event store assigns it from the durable stream version.
+    terminal_effect_id: str | None = None
 
 
 class GraphRuntimeReconciled(WorkflowEvent):

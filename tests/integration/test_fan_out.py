@@ -35,7 +35,7 @@ from orchestrator.config import (
     TaskStatus,
 )
 from orchestrator.state.factory import create_run_from_routine
-from orchestrator.state.models import Run
+from orchestrator.state.models import Run, TaskState
 from orchestrator.workflow.service import WorkflowService
 from orchestrator.workflow import derive_output_path, resolve_template
 
@@ -830,6 +830,8 @@ class TestChildTaskStateManagement:
     ) -> None:
         routine = _load_routine("fan-out-test")
         run = _make_fan_out_run(routine, str(tmp_path))
+        run.steps[0].completed = True
+        run.current_step_index = 1
         run.steps[1].tasks[0].has_verification = False
         output_dir = tmp_path / "output"
         output_dir.mkdir()
@@ -873,11 +875,60 @@ class TestChildTaskStateManagement:
         assert "step_completed" in emitted_types
 
     @pytest.mark.asyncio
+    async def test_terminal_fan_out_parent_does_not_complete_unfinished_sibling_step(
+        self, session: AsyncSession, tmp_path: Path
+    ) -> None:
+        routine = _load_routine("fan-out-test")
+        run = _make_fan_out_run(routine, str(tmp_path))
+        run.steps[0].completed = True
+        run.current_step_index = 1
+        parent = run.steps[1].tasks[0]
+        parent.has_verification = False
+        run.steps[1].tasks.append(
+            TaskState(
+                id="unfinished-sibling",
+                config_id="unfinished-sibling",
+                title="Unfinished sibling",
+                status=TaskStatus.PENDING,
+            )
+        )
+        output_dir = tmp_path / "output"
+        output_dir.mkdir()
+        (output_dir / "step-01.md").write_text("file 1")
+
+        service = WorkflowService(session)
+        repo = RunRepository(session)
+        await save_run(repo.session, run)
+        await session.commit()
+        children = await service.expand_fan_out_task(run.id, parent.id)
+        await service.start_fan_out_child_task(run.id, children[0].id)
+        await service.update_child_task_state(
+            run.id,
+            children[0].id,
+            updates={"outcome": "passed"},
+            terminal=True,
+        )
+
+        await service.complete_fan_out_parent(
+            run.id,
+            parent.id,
+            all_passed=True,
+            to_verifying=False,
+        )
+
+        reloaded = await repo.get(run.id)
+        assert reloaded.steps[1].completed is False
+        events = await SqliteEventStore(session).get_stream(run.id)
+        assert "step_completed" not in [event.event_type for event in events]
+
+    @pytest.mark.asyncio
     async def test_complete_fan_out_parent_failure_pauses_with_reason(
         self, session: AsyncSession, tmp_path: Path
     ) -> None:
         routine = _load_routine("fan-out-test")
         run = _make_fan_out_run(routine, str(tmp_path))
+        run.steps[0].completed = True
+        run.current_step_index = 1
         output_dir = tmp_path / "output"
         output_dir.mkdir()
         (output_dir / "step-01.md").write_text("file 1")

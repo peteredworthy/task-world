@@ -40,6 +40,18 @@ from orchestrator.workflow import LegacyTaskRunAction, decide_legacy_task_run_ad
             LegacyTaskRunAction.TRIGGER_RECOVERY,
             {RunStatus.ACTIVE, RunStatus.PAUSED, RunStatus.FAILED},
         ),
+        (
+            LegacyTaskRunAction.COMPLETE_RECOVERY_RETRY,
+            {RunStatus.ACTIVE, RunStatus.PAUSED, RunStatus.FAILED},
+        ),
+        (
+            LegacyTaskRunAction.COMPLETE_RECOVERY_SKIP,
+            {RunStatus.ACTIVE, RunStatus.PAUSED, RunStatus.FAILED},
+        ),
+        (
+            LegacyTaskRunAction.COMPLETE_RECOVERY_ABANDON,
+            {RunStatus.ACTIVE, RunStatus.PAUSED, RunStatus.FAILED},
+        ),
     ],
 )
 def test_legacy_task_action_run_admission(

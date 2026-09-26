@@ -25,12 +25,12 @@ from orchestrator.runners.errors import (
 from orchestrator.runners.types import BroadcastCallback, ExecutionContext
 from orchestrator.config.enums import (
     AgentRunnerType,
-    GateType,
     RunStatus,
     TaskStatus,
 )
 from orchestrator.workflow import (
     NoTaskReason,
+    decide_actionable_task,
     resolve_no_task_action,
 )
 from orchestrator.runners.execution.attempt_store import AttemptStore
@@ -779,28 +779,11 @@ class AgentRunnerExecutor:
         await workflow.run()
 
     def _is_step_gate_satisfied(self, run: Run, step: StepState) -> bool:
-        """Check if a step's human_approval gate is satisfied.
-
-        Returns True if the step has no human_approval gate, or if the gate
-        has been approved. Returns False if the gate requires approval and
-        no approval has been recorded yet.
-        """
-        from orchestrator.config.models import RoutineConfig
-
-        if run.routine_embedded is None:
-            return True
-
-        routine_config = RoutineConfig.model_validate(run.routine_embedded)
-        for step_config in routine_config.steps:
-            if step_config.id == step.config_id:
-                if (
-                    step_config.gate is not None
-                    and step_config.gate.type == GateType.HUMAN_APPROVAL
-                    and step.human_approval is None
-                ):
-                    return False
-                break
-        return True
+        """Compatibility query delegated to the shared task/step policy."""
+        if step not in run.steps:
+            return False
+        decision = decide_actionable_task(run)
+        return decision.reason != "blocked_by_gate"
 
     def _find_next_task(self, run: Run) -> tuple[TaskState | None, NoTaskReason | None]:
         """Find the next task to execute.
@@ -818,39 +801,15 @@ class AgentRunnerExecutor:
             A tuple of (task, reason). If a task is found, returns (task, None).
             If no task is found, returns (None, reason) explaining why.
         """
-        step_index = run.current_step_index
-
-        # Be resilient to stale indices by skipping already-completed steps.
-        while step_index < len(run.steps) and run.steps[step_index].completed:
-            step_index += 1
-
-        if step_index >= len(run.steps):
-            return (None, NoTaskReason.ALL_COMPLETE)
-
-        step = run.steps[step_index]
-
-        # If the step is waiting on human input, do not move to future steps.
-        if any(task.status == TaskStatus.PENDING_USER_ACTION for task in step.tasks):
-            return (None, NoTaskReason.PENDING_USER_ACTION)
-
-        for task in step.tasks:
-            # Skip child tasks — they are managed by the fan-out executor
-            if task.parent_task_id is not None:
-                continue
-            # FAN_OUT_RUNNING tasks need to be returned so the executor can
-            # re-enter _execute_fan_out (which handles existing children).
-            # This is critical for resuming fan-out after a pause.
-            if task.status in (
-                TaskStatus.PENDING,
-                TaskStatus.BUILDING,
-                TaskStatus.VERIFYING,
-                TaskStatus.RECOVERING,
-                TaskStatus.FAN_OUT_RUNNING,
-            ):
-                if not self._is_step_gate_satisfied(run, step):
-                    return (None, NoTaskReason.BLOCKED_BY_GATE)
-                return (task, None)
-        return (None, NoTaskReason.NO_ACTIONABLE_TASKS)
+        decision = decide_actionable_task(run)
+        if decision.accepted:
+            assert decision.task_id is not None
+            task = next(
+                task for step in run.steps for task in step.tasks if task.id == decision.task_id
+            )
+            return (task, None)
+        assert decision.reason is not None and decision.reason != "task_not_actionable"
+        return (None, NoTaskReason(decision.reason))
 
     async def _execute_task(
         self,

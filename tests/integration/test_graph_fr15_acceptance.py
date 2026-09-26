@@ -18,7 +18,13 @@ from orchestrator.config import AgentRunnerType
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import GraphOutboxModel, init_db
 from orchestrator.git import snapshot
-from orchestrator.graph import file_state_records_view, Actor, ActorKind, EventEnvelope
+from orchestrator.graph import (
+    Actor,
+    ActorKind,
+    EventEnvelope,
+    file_state_records_view,
+    record_payloads_view,
+)
 from orchestrator.graph_runtime import (
     GraphController,
     GraphDispatchContext,
@@ -340,10 +346,8 @@ async def test_fr15_rejected_file_state_revokes_write_lease_and_retries_cleanly(
     run = await _get_json(client, f"/api/runs/{run_id}")
     graph = await _get_json(client, f"/api/runs/{run_id}/graph")
     events = await _get_json(client, f"/api/runs/{run_id}/graph/events?payload_mode=full")
-    node = await _get_json(
-        client,
-        f"/api/runs/{run_id}/graph/nodes/worker-step-1-task-1?payload_mode=full",
-    )
+    raw_events = await _read_events(session_factory, run_id)
+    projection = rebuild_projection(raw_events)
     scheduler = await _get_json(client, f"/api/runs/{run_id}/graph/scheduler")
     file_state = await _get_json(client, f"/api/runs/{run_id}/graph/file-state")
     blockers = await _get_json(client, f"/api/runs/{run_id}/graph/final-blockers")
@@ -381,7 +385,11 @@ async def test_fr15_rejected_file_state_revokes_write_lease_and_retries_cleanly(
         if event["event_type"] == "lease_revoked"
         and event["payload"]["lease_id"] == callback_lease_id
     ]
-    worker_file_states = node["file_state_records"]
+    worker_file_states = [
+        record
+        for record in file_state_records_view(projection).values()
+        if record.producer_node_id == "worker-step-1-task-1"
+    ]
     all_captured_paths = [
         path["path"]
         for report_node in file_state["nodes"]
@@ -412,10 +420,12 @@ async def test_fr15_rejected_file_state_revokes_write_lease_and_retries_cleanly(
         )
         for event in events
     )
-    assert [record["producer_node_id"] for record in worker_file_states] == ["worker-step-1-task-1"]
-    snapshot_paths = _tree_paths(repo, str(worker_file_states[0]["git"]["commit_sha"]))
+    assert [record.producer_node_id for record in worker_file_states] == ["worker-step-1-task-1"]
+    snapshot_paths = _tree_paths(repo, worker_file_states[0].git.commit_sha)
     artifact_records = [
-        record for record in node["output_records"] if record["record_type"] == "artifact_reference"
+        record
+        for record in record_payloads_view(projection).values()
+        if record.get("record_type") == "artifact_reference"
     ]
     assert "fake_key.pem" not in all_captured_paths
     assert "fake_key.pem" not in snapshot_paths

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from sqlalchemy import update
-from sqlalchemy.engine import CursorResult
 
 from orchestrator.config import RunStatus
 from orchestrator.db import RunModel
+from orchestrator.state import Run
 from orchestrator.workflow.engine.errors import InvalidTransitionError
 from orchestrator.workflow.legacy_policy import (
     LegacyTaskRunAction,
@@ -18,27 +19,41 @@ from orchestrator.workflow.legacy_policy import (
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from orchestrator.state import Run
+
+@dataclass(frozen=True)
+class LegacyTaskRunReservation:
+    """Authoritative run facts returned by the write reservation."""
+
+    status: RunStatus
+    current_step_index: int
 
 
 async def reserve_legacy_task_run(
-    session: AsyncSession, run: Run, action: LegacyTaskRunAction
-) -> None:
-    """Decide from a loaded run and reserve its matching status/position."""
-    if run.execution_mode != "legacy":
-        raise InvalidTransitionError("graph lifecycle", action.value)
-    decision = decide_legacy_task_run_admission(run.status, action)
-    if not decision.accepted:
-        raise InvalidTransitionError(run.status.value, decision.reason or action.value)
+    session: AsyncSession, run: Run | str, action: LegacyTaskRunAction
+) -> LegacyTaskRunReservation:
+    """Acquire the SQLite writer reservation before decision inputs are loaded.
+
+    Passing an id is the guarded application contract: the no-op UPDATE obtains
+    the writer reservation and returns current admission facts atomically.  The
+    caller must expire/reload its ORM state after this call.  ``Run`` remains a
+    temporary compatibility input for command handlers that also protect their
+    task evidence with a conditional write.
+    """
+    run_id = run.id if isinstance(run, Run) else run
     reserved = await session.execute(
         update(RunModel)
-        .where(
-            RunModel.id == run.id,
-            RunModel.execution_mode == "legacy",
-            RunModel.status == RunStatus(run.status).value,
-            RunModel.current_step_index == run.current_step_index,
-        )
+        .where(RunModel.id == run_id, RunModel.execution_mode == "legacy")
         .values(updated_at=RunModel.updated_at)
+        .returning(RunModel.status, RunModel.current_step_index)
     )
-    if cast(CursorResult[Any], reserved).rowcount != 1:
-        raise InvalidTransitionError("stale run", action.value)
+    row = reserved.one_or_none()
+    if row is None:
+        raise InvalidTransitionError("graph or missing run", action.value)
+    status = RunStatus(str(row.status))
+    decision = decide_legacy_task_run_admission(status, action)
+    if not decision.accepted:
+        raise InvalidTransitionError(status.value, decision.reason or action.value)
+    return LegacyTaskRunReservation(
+        status=status,
+        current_step_index=int(row.current_step_index),
+    )

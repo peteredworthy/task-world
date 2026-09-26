@@ -141,13 +141,8 @@ class AgentRunnerMonitor:
                 )
                 return False
 
-            # Only handle if the run is still ACTIVE
-            # (might have been manually paused/stopped in the meantime)
-            if run.status != RunStatus.ACTIVE:
-                logger.info(f"Run {run_id}: agent died but run is {run.status}, no action taken")
-                return False
-
-            # Log the agent death event
+            # Report the observation. The lifecycle owner decides whether it
+            # is current or a stale no-op after a competing transition.
             event = AgentDiedEvent(
                 timestamp=datetime.now(timezone.utc),
                 run_id=run_id,

@@ -22,9 +22,9 @@ function pausedRun(executionMode: 'graph' | 'legacy'): RunResponse {
   } as RunResponse;
 }
 
-function renderDialog(run: RunResponse) {
+function renderDialog(run: RunResponse, agents: ReturnType<typeof useApi.useAgentRunners>['data'] = []) {
   const mutateAsync = vi.fn().mockResolvedValue(run);
-  vi.spyOn(useApi, 'useAgentRunners').mockReturnValue({ data: [], isLoading: false } as ReturnType<typeof useApi.useAgentRunners>);
+  vi.spyOn(useApi, 'useAgentRunners').mockReturnValue({ data: agents, isLoading: false } as ReturnType<typeof useApi.useAgentRunners>);
   vi.spyOn(useApi, 'useResumeRun').mockReturnValue({
     mutateAsync,
     isPending: false,
@@ -51,5 +51,35 @@ describe('ResumeDialog worktree strategy', () => {
     await userEvent.click(screen.getByRole('button', { name: /Revert changes/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Resume with Current Agent' }));
     expect(mutateAsync).toHaveBeenCalledWith({ runId: run.id, resumeStrategy: 'reset_worktree' });
+  });
+
+  it('requires an operator-selected replacement for a retired runner', async () => {
+    const run = {
+      ...pausedRun('legacy'),
+      agent_runner_type: 'retired',
+      agent_runner_type_display: 'Retired runner',
+    } as RunResponse;
+    const mutateAsync = renderDialog(run, [{
+      agent_runner_type: 'cli_subprocess',
+      name: 'Codex CLI',
+      title: 'Codex CLI',
+      description: 'CLI runner',
+      available: true,
+      detail: 'Available locally',
+      install_hint: '',
+      config_schema: [],
+      quota: null,
+    }]);
+
+    expect(screen.queryByRole('button', { name: 'Resume with Current Agent' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Codex CLI/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Resume with New Agent' }));
+
+    expect(mutateAsync).toHaveBeenCalledWith({
+      runId: run.id,
+      agentType: 'cli_subprocess',
+      agentConfig: { command: 'Codex CLI' },
+      resumeStrategy: 'continue',
+    });
   });
 });

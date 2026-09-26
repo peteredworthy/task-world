@@ -115,8 +115,24 @@ class SqliteEventStore:
                 versions[agg_id] = row or 0
 
             new_models: list[EventV2Model] = []
-            for event in _events:
+            for event_index, event in enumerate(_events):
                 versions[event.run_id] += 1
+                new_status = getattr(event, "new_status", None)
+                new_status_value = getattr(new_status, "value", new_status)
+                if (
+                    event.event_type == "run_status_changed"
+                    and getattr(event, "terminal_effect_id", None) is None
+                    and new_status_value in {"completed", "failed", "cancelled"}
+                ):
+                    event = event.model_copy(
+                        update={
+                            "terminal_effect_id": (
+                                f"legacy-terminal:{event.run_id}:{versions[event.run_id]}:"
+                                f"{new_status_value}"
+                            )
+                        }
+                    )
+                    _events[event_index] = event
                 new_models.append(
                     EventV2Model(
                         aggregate_id=event.run_id,

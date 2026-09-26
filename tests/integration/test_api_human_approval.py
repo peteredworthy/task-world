@@ -1,5 +1,6 @@
 """Integration tests for human approval API endpoint."""
 
+import asyncio
 from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
 from pathlib import Path
@@ -7,12 +8,13 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.runners.executor import AgentRunnerExecutor
 from orchestrator.api.app import create_app
 from orchestrator.config import AgentRunnerType, GateType, RoutineSource, TaskStatus
-from orchestrator.db import SqliteEventStore, init_db
+from orchestrator.db import SqliteEventStore, StepModel, init_db
 from orchestrator.workflow import (
     InMemorySignalTransport,
     InvalidTransitionError,
@@ -150,6 +152,70 @@ async def test_step_approval_command_rechecks_current_gate_before_event(
 
 
 @pytest.mark.asyncio
+async def test_step_approval_rejects_unchanged_status_stale_step_evidence(
+    app: FastAPI, client: AsyncClient, routine_with_human_gate: RoutineConfig
+) -> None:
+    """A completed-step competitor wins even though the run status is unchanged."""
+    created = await client.post(
+        "/api/runs",
+        json={
+            "execution_mode": "legacy",
+            "repo_name": "approval-evidence-race",
+            "branch": "main",
+            "routine_embedded": routine_with_human_gate.model_dump(mode="json"),
+        },
+    )
+    run = created.json()
+    step_id = run["steps"][0]["id"]
+    stale_loaded = asyncio.Event()
+    competitor_committed = asyncio.Event()
+
+    async with (
+        app.state.session_factory() as stale_session,
+        app.state.session_factory() as competitor,
+    ):
+        stale_store = SqliteEventStore(stale_session)
+
+        async def approve_from_stale_identity_map() -> None:
+            stale_step = await stale_session.scalar(
+                select(StepModel).where(StepModel.id == step_id)
+            )
+            assert stale_step is not None and not stale_step.completed
+            stale_loaded.set()
+            await competitor_committed.wait()
+            with pytest.raises(InvalidTransitionError, match="stale step"):
+                await handle_record_step_human_approval(
+                    RecordStepHumanApprovalCommand(
+                        run_id=run["id"],
+                        step_id=step_id,
+                        approved_by="stale-reviewer@example.com",
+                        approved_at=datetime.now(timezone.utc),
+                        comment="stale approval",
+                    ),
+                    stale_store,
+                    stale_session,
+                )
+
+        async def complete_step_without_changing_run_status() -> None:
+            await stale_loaded.wait()
+            await competitor.execute(
+                update(StepModel).where(StepModel.id == step_id).values(completed=True)
+            )
+            await competitor.commit()
+            competitor_committed.set()
+
+        await asyncio.gather(
+            approve_from_stale_identity_map(),
+            complete_step_without_changing_run_status(),
+        )
+        assert not [
+            event
+            for event in await stale_store.get_stream(run["id"])
+            if event.event_type == "step_human_approval_recorded"
+        ]
+
+
+@pytest.mark.asyncio
 async def test_approve_step_endpoint(
     app: FastAPI,
     client: AsyncClient,
@@ -220,7 +286,7 @@ async def test_approve_step_without_comment(
     client: AsyncClient,
     routine_with_human_gate: RoutineConfig,
 ) -> None:
-    """Test approval without comment works (gate evaluation happens elsewhere)."""
+    """A gate that requires a comment rejects incomplete approval evidence."""
     create_response = await client.post(
         "/api/runs",
         json={
@@ -243,12 +309,39 @@ async def test_approve_step_without_comment(
         },
     )
 
-    # Endpoint succeeds (it just records approval)
-    # Gate evaluation happens elsewhere
-    assert response.status_code == 200
-    data = response.json()
-    assert data["human_approval"]["approved_by"] == "user@example.com"
-    assert data["human_approval"]["comment"] is None
+    assert response.status_code == 409
+    assert response.json()["detail"] == "approval comment is required"
+
+
+@pytest.mark.asyncio
+async def test_direct_rest_task_start_cannot_bypass_human_gate(
+    client: AsyncClient,
+    drain: DrainFn,
+    routine_with_human_gate: RoutineConfig,
+) -> None:
+    create_response = await client.post(
+        "/api/runs",
+        json={
+            "execution_mode": "legacy",
+            "repo_name": "test-project",
+            "branch": "main",
+            "routine_embedded": routine_with_human_gate.model_dump(mode="json"),
+            "agent_runner_type": "cli_subprocess",
+        },
+    )
+    assert create_response.status_code == 201
+    run = create_response.json()
+    task_id = run["steps"][0]["tasks"][0]["id"]
+    start = await client.post(f"/api/runs/{run['id']}/start")
+    assert start.status_code == 202
+    await drain(run["id"])
+
+    response = await client.post(f"/api/runs/{run['id']}/tasks/{task_id}/start")
+
+    assert response.status_code == 409
+    assert response.json()["to_status"] == "Human approval required"
+    persisted = (await client.get(f"/api/runs/{run['id']}")).json()
+    assert persisted["steps"][0]["tasks"][0]["status"] == "pending"
 
 
 @pytest.mark.asyncio

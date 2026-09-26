@@ -8,9 +8,12 @@ from orchestrator.config import ChecklistStatus, Priority, RunStatus, TaskStatus
 from orchestrator.state.models import Attempt, ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow import (
     GateBlockedError,
+    TaskAction,
+    TaskDecisionContext,
     check_run_completion,
     check_step_progression,
     is_step_complete,
+    decide_task_transition,
     transition_after_verification,
     transition_to_building,
     transition_to_verifying,
@@ -89,6 +92,22 @@ def test_building_from_verifying_for_revision() -> None:
     assert result.success is True
     assert task.current_attempt == 2
     assert len(task.attempts) == 2
+
+
+@pytest.mark.parametrize(
+    "action",
+    [TaskAction.RECOVERY_RETRY, TaskAction.RECOVERY_SKIP, TaskAction.RECOVERY_ABANDON],
+)
+def test_recovery_completion_actions_reject_non_recovering_task(action: TaskAction) -> None:
+    task = _task(status=TaskStatus.BUILDING)
+    decision = decide_task_transition(
+        task,
+        action,
+        TaskDecisionContext(now=NOW, new_attempt_id="retry-attempt", notes="notes"),
+    )
+    assert not decision.accepted
+    assert "recovery" in (decision.reason or "")
+    assert decision.task == task
 
 
 # --- transition_to_verifying ---

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 
@@ -12,6 +13,7 @@ from sqlalchemy.engine import CursorResult
 from orchestrator.config import GateType, RoutineConfig, RunStatus
 from orchestrator.db import RunModel, StepModel
 from orchestrator.workflow.engine.errors import InvalidTransitionError
+from orchestrator.workflow.engine.transitions import current_actionable_step_index
 from orchestrator.workflow.events import StepHumanApprovalRecorded
 
 if TYPE_CHECKING:
@@ -28,11 +30,13 @@ class StepApprovalFacts(BaseModel):
 
     execution_mode: str
     run_status: RunStatus
+    pause_reason: str | None = None
     current_step_index: int
     step_id: str
     step_index: int
     step_completed: bool
     has_human_gate: bool
+    require_comment: bool = False
 
 
 class StepApprovalDecision(BaseModel):
@@ -40,10 +44,15 @@ class StepApprovalDecision(BaseModel):
 
     accepted: bool
     reason: str | None = None
+    resume_run: bool = False
 
 
 def decide_step_human_approval(
-    facts: StepApprovalFacts, *, approved_by: str, approved_at: datetime
+    facts: StepApprovalFacts,
+    *,
+    approved_by: str,
+    approved_at: datetime,
+    comment: str | None = None,
 ) -> StepApprovalDecision:
     """Accept only the current human gate of a nonterminal legacy run."""
     if not approved_by.strip() or approved_at.tzinfo is None:
@@ -58,7 +67,15 @@ def decide_step_human_approval(
         return StepApprovalDecision(accepted=False, reason="step is not the current gate")
     if not facts.has_human_gate:
         return StepApprovalDecision(accepted=False, reason="step has no human approval gate")
-    return StepApprovalDecision(accepted=True)
+    if facts.require_comment and not (comment and comment.strip()):
+        return StepApprovalDecision(accepted=False, reason="approval comment is required")
+    return StepApprovalDecision(
+        accepted=True,
+        resume_run=(
+            facts.run_status == RunStatus.PAUSED
+            and facts.pause_reason in {"waiting_for_approval", "awaiting_approval"}
+        ),
+    )
 
 
 class RecordStepHumanApprovalCommand(BaseModel):
@@ -71,11 +88,17 @@ class RecordStepHumanApprovalCommand(BaseModel):
     comment: str | None = None
 
 
+@dataclass(frozen=True)
+class RecordStepHumanApprovalResult:
+    events: tuple[WorkflowEvent, ...]
+    resume_run: bool
+
+
 async def handle_record_step_human_approval(
     cmd: RecordStepHumanApprovalCommand,
     event_store: SqliteEventStore,
     session: AsyncSession,
-) -> list[WorkflowEvent]:
+) -> RecordStepHumanApprovalResult:
     """Reload, decide, and reserve the current run/step before appending."""
     run = await session.scalar(select(RunModel).where(RunModel.id == cmd.run_id))
     if run is None:
@@ -88,10 +111,11 @@ async def handle_record_step_human_approval(
     requested = next((step for step in steps if step.id == cmd.step_id), None)
     if requested is None:
         raise InvalidTransitionError("missing step", "approve step")
-    actionable_index = run.current_step_index
-    while actionable_index < len(steps) and steps[actionable_index].completed:
-        actionable_index += 1
+    actionable_index = current_actionable_step_index(
+        run.current_step_index, tuple(bool(step.completed) for step in steps)
+    )
     has_human_gate = False
+    require_comment = False
     if run.routine_embedded is not None:
         routine = RoutineConfig.model_validate(run.routine_embedded)
         step_config = next((step for step in routine.steps if step.id == requested.config_id), None)
@@ -100,18 +124,23 @@ async def handle_record_step_human_approval(
             and step_config.gate is not None
             and step_config.gate.type == GateType.HUMAN_APPROVAL
         )
+        if has_human_gate and step_config is not None and step_config.gate is not None:
+            require_comment = step_config.gate.require_comment
     decision = decide_step_human_approval(
         StepApprovalFacts(
             execution_mode=run.execution_mode,
             run_status=RunStatus(run.status),
+            pause_reason=run.pause_reason,
             current_step_index=actionable_index,
             step_id=requested.id,
             step_index=requested.order_index,
             step_completed=bool(requested.completed),
             has_human_gate=has_human_gate,
+            require_comment=require_comment,
         ),
         approved_by=cmd.approved_by,
         approved_at=cmd.approved_at,
+        comment=cmd.comment,
     )
     if not decision.accepted:
         raise InvalidTransitionError(run.status, decision.reason or "approve step")
@@ -146,4 +175,7 @@ async def handle_record_step_human_approval(
         comment=cmd.comment,
     )
     await event_store.append([event])
-    return [event]
+    return RecordStepHumanApprovalResult(
+        events=(event,),
+        resume_run=decision.resume_run,
+    )

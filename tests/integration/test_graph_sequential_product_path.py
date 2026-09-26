@@ -2196,6 +2196,7 @@ async def test_api_environment_blockage_restores_rejected_candidate_and_continue
         run_id = await harness.create_and_start()
         await harness.drain_start(run_id)
         await asyncio.wait_for(harness.wait_driver(run_id), timeout=60)
+        await harness.consumer._process_run(run_id)
 
         run_response = await harness.client.get(f"/api/runs/{run_id}")
         assert run_response.status_code == 200
@@ -2473,6 +2474,7 @@ async def test_alive_silent_successor_planner_is_recovered_before_worker_dispatc
         task = harness.consumer._graph_driver_tasks.get(run_id)
         if task is not None:
             await asyncio.wait_for(task, timeout=30)
+        await harness.consumer._process_run(run_id)
 
         final_events = await harness.events(run_id)
         projection = await harness.controllers[-1].read_projection(run_id)
@@ -2538,6 +2540,7 @@ async def test_server_restart_recovers_before_redispatch_without_duplicate_recor
         assert harness.process_registry.run_owner_count(run_id) == 1
 
         await harness.consumer.stop()
+        await harness.consumer._process_run(run_id)
         response = await harness.client.get(f"/api/runs/{run_id}")
         assert response.json()["status"] == "paused"
         assert response.json()["pause_reason"] == "server_shutdown"
@@ -2655,6 +2658,7 @@ async def test_oversized_discovery_exhausts_bounded_retries_and_blocks_publicly(
         run_id = await harness.create_and_start()
         await harness.drain_start(run_id)
         outcome = await harness.wait_driver(run_id)
+        await harness.consumer._process_run(run_id)
         response = await harness.client.get(f"/api/runs/{run_id}")
         assert response.json()["status"] == "paused"
         assert response.json()["pause_reason"] == "graph_blocked"

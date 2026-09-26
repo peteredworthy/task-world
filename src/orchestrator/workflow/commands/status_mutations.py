@@ -41,6 +41,7 @@ class ApplyLegacyRunAction(BaseModel):
     reason: str | None = None
     error_detail: str | None = None
     physical_stop_complete: bool = False
+    refresh_existing: bool = False
     timestamp: datetime
 
 
@@ -109,6 +110,7 @@ async def handle_legacy_run_action(
             reason=cmd.reason,
             error_detail=cmd.error_detail,
             physical_stop_complete=cmd.physical_stop_complete,
+            refresh_existing=cmd.refresh_existing,
         ),
     )
     if not decision.accepted:

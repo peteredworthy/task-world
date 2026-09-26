@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import select
 
 from orchestrator.config import (
+    AgentRunnerType,
     ChecklistStatus,
     RequirementConfig,
     RoutineConfig,
@@ -119,6 +120,8 @@ async def _service_with_building_run(
         repo_name="worktree-commit-repo",
         source_branch="main",
     )
+    run.execution_mode = "legacy"
+    run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
     run.status = RunStatus.ACTIVE
     run.worktree_path = str(repo_path)
     task = run.steps[0].tasks[0]
@@ -127,6 +130,9 @@ async def _service_with_building_run(
     task.current_attempt = 1
     task.attempts.append(Attempt(attempt_num=1))
     run = await service.create_run(run)
+    await session.commit()
+    run = await service.apply_start_run(run.id)
+    await session.commit()
     return engine, session, service, run.id, task.id
 
 

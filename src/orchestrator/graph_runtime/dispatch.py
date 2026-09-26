@@ -3766,6 +3766,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                         _commit=False,
                         _start_commit=start_commit,
                         _start_commit_prepared=True,
+                        _graph_admitted=True,
                     )
                 question_id = (
                     "graph-question-"
@@ -3786,6 +3787,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     ],
                     pause_run=True,
                     _commit=False,
+                    _graph_admitted=True,
                 )
             return pending
 

@@ -659,9 +659,9 @@ async def test_fr13_partial_region_blockers_and_invalid_patch_in_blocked_state(
     blockers_before = await _get_json(client, f"/api/runs/{run_id}/graph/final-blockers")
     scheduler = await _get_json(client, f"/api/runs/{run_id}/graph/scheduler")
 
-    assert run["status"] == RunStatus.PAUSED.value
+    assert run["status"] == RunStatus.STOPPING.value
     assert run["is_graph_backed"] is True
-    assert graph["run_state"] == "paused"
+    assert graph["run_state"] == "active"
 
     # FR-13 criterion b: T-01 is accepted, T-02 is pending
     region_states = {r["task_region_id"]: r["state"] for r in regions["regions"]}
@@ -747,9 +747,9 @@ async def test_fr13_partial_region_blockers_and_invalid_patch_in_blocked_state(
         f"expected T-02 blockers to persist, got {blocker_ids_after}"
     )
 
-    # Run must remain paused (invalid patch did not unblock anything)
+    # The accepted stop remains pending (invalid patch did not unblock anything).
     run_after = await _get_json(client, f"/api/runs/{run_id}")
-    assert run_after["status"] == RunStatus.PAUSED.value
+    assert run_after["status"] == RunStatus.STOPPING.value
 
     # /graph/patches shows any durable rejected attempt
     patches = await _get_json(client, f"/api/runs/{run_id}/graph/patches")

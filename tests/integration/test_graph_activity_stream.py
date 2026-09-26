@@ -23,6 +23,7 @@ from orchestrator.graph_runtime import (
     GraphDispatchContext,
     GraphDispatchExecutor,
     GraphEventStore,
+    read_graph_lifecycle_view,
 )
 from orchestrator.runners import AgentRunner, OutputBatcher
 from orchestrator.runners.types import (
@@ -392,6 +393,7 @@ async def test_graph_run_emits_agent_output_activity_events(
     )
 
     await driver.run(run_id)
+
     await batcher.flush_immediate()
 
     events = await _activity_events(session_factory, run_id)
@@ -434,16 +436,26 @@ async def test_graph_clarification_creates_pending_action_and_resumed_prompt_dec
     # signal consumer instead of racing it with a direct graph_blocked pause.
     async with session_factory() as session:
         before_consumer = await WorkflowService(session).get_run(run_id)
-    assert before_consumer.status == RunStatus.ACTIVE
+    # Graph lifecycle is authoritative; the compatibility workflow row does
+    # not mirror graph-active state.
+    assert before_consumer.status == RunStatus.DRAFT
     assert before_consumer.pause_reason is None
 
-    consumer = SignalConsumer(session_factory, _create_service, poll_interval=0.01)
+    async def idle_graph_runner(_run_id: str) -> None:
+        return
+
+    consumer = SignalConsumer(
+        session_factory,
+        _create_service,
+        poll_interval=0.01,
+        graph_runner=idle_graph_runner,
+    )
     await consumer.start()
     try:
         for _ in range(100):
             async with session_factory() as session:
-                paused = await WorkflowService(session).get_run(run_id)
-            if paused.status == RunStatus.PAUSED:
+                paused = await read_graph_lifecycle_view(session, run_id)
+            if paused.status == RunStatus.PAUSED.value:
                 break
             await asyncio.sleep(0.01)
         else:
@@ -453,10 +465,10 @@ async def test_graph_clarification_creates_pending_action_and_resumed_prompt_dec
 
     async with session_factory() as session:
         service = WorkflowService(session)
-        run = await service.get_run(run_id)
+        view = await read_graph_lifecycle_view(session, run_id)
         actions = await service.get_pending_actions(run_id)
-        assert run.status == RunStatus.PAUSED
-        assert run.pause_reason == "awaiting_user_input"
+        assert view.status == RunStatus.PAUSED.value
+        assert view.pause_reason == "awaiting_user_input"
         assert len(actions) == 1
         runtime_task_id = actions[0]["task_id"]
         assert runtime_task_id != "task-1"
@@ -476,14 +488,16 @@ async def test_graph_clarification_creates_pending_action_and_resumed_prompt_dec
             ],
             "test-user",
         )
-        await service.apply_resume_run(run_id, resume_strategy="continue")
+        assert await service.enqueue_clarification_resume(run_id)
+
+    await consumer._process_run(run_id)
 
     await driver.run(run_id)
 
     async with session_factory() as session:
-        completed = await WorkflowService(session).get_run(run_id)
+        completed = await read_graph_lifecycle_view(session, run_id)
         graph_events = await GraphEventStore(session).read_run(run_id)
-    assert completed.status == RunStatus.COMPLETED
+    assert completed.status == RunStatus.COMPLETED.value
     assert len(worker.prompts) == 2
     assert "Which audience should see the task detail?" in worker.prompts[1]
     assert "Only workspace members" in worker.prompts[1]

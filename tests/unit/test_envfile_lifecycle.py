@@ -5,7 +5,7 @@ from pathlib import Path
 
 from orchestrator.config.models import EnvFileSpec
 from orchestrator.envfiles.lifecycle import EnvFileLifecycle
-from orchestrator.envfiles.models import SnapshotPointType
+from orchestrator.envfiles.models import SnapshotManifest, SnapshotPointType
 from orchestrator.envfiles.store import EnvFileStore
 
 
@@ -412,3 +412,84 @@ async def test_full_lifecycle_integration(
     # Verify promotion
     canon_dir = store.canonical_dir(project_id)
     assert (canon_dir / ".env").read_text() == "API_KEY=t02_modified\n"
+
+
+@pytest.mark.asyncio
+async def test_terminal_effect_identity_distinguishes_recovery_episodes(
+    store: EnvFileStore, lifecycle: EnvFileLifecycle, worktree: Path
+) -> None:
+    """A later terminal operation captures and promotes its own repaired files."""
+    env_file = worktree / ".env"
+    env_file.write_text("VALUE=failed-attempt\n")
+    store.save_manifest(
+        SnapshotManifest(
+            run_id="run-episodes",
+            env_file_specs=[EnvFileSpec(relative_path=".env", promote_on_success=True)],
+        )
+    )
+
+    await lifecycle.on_run_end(
+        "run-episodes",
+        "repo",
+        worktree,
+        success=False,
+        terminal_effect_id="failure-operation",
+    )
+    env_file.write_text("VALUE=repaired\n")
+    await lifecycle.on_run_end(
+        "run-episodes",
+        "repo",
+        worktree,
+        success=True,
+        terminal_effect_id="completion-operation",
+    )
+
+    terminal_points = [
+        point
+        for point in store.load_manifest("run-episodes").snapshots
+        if point.point_type == SnapshotPointType.RUN_END
+    ]
+    assert [point.terminal_effect_id for point in terminal_points] == [
+        "failure-operation",
+        "completion-operation",
+    ]
+    assert (store.canonical_dir("repo") / ".env").read_text() == "VALUE=repaired\n"
+
+
+@pytest.mark.asyncio
+async def test_terminal_effect_redelivery_reuses_operation_snapshot(
+    store: EnvFileStore, lifecycle: EnvFileLifecycle, worktree: Path
+) -> None:
+    """Redelivery cannot recapture changed files for one accepted operation."""
+    env_file = worktree / ".env"
+    env_file.write_text("VALUE=accepted\n")
+    store.save_manifest(
+        SnapshotManifest(
+            run_id="run-redelivery",
+            env_file_specs=[EnvFileSpec(relative_path=".env", promote_on_success=True)],
+        )
+    )
+
+    await lifecycle.on_run_end(
+        "run-redelivery",
+        "repo",
+        worktree,
+        success=False,
+        terminal_effect_id="same-operation",
+    )
+    env_file.write_text("VALUE=changed-after-acceptance\n")
+    await lifecycle.on_run_end(
+        "run-redelivery",
+        "repo",
+        worktree,
+        success=True,
+        terminal_effect_id="same-operation",
+    )
+
+    terminal_points = [
+        point
+        for point in store.load_manifest("run-redelivery").snapshots
+        if point.point_type == SnapshotPointType.RUN_END
+    ]
+    assert len(terminal_points) == 1
+    assert (store.canonical_dir("repo") / ".env").read_text() == "VALUE=accepted\n"

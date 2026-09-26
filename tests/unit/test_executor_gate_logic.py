@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+import pytest
+
 from orchestrator.config import AgentRunnerType, GateType, RoutineSource, TaskStatus
 from orchestrator.config.models import (
     GateConfig,
@@ -22,6 +24,8 @@ from orchestrator.config.models import (
 from orchestrator.runners.executor import AgentRunnerExecutor, NoTaskReason
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.state.models import HumanApproval
+from orchestrator.state.session import SessionStateManager
+from orchestrator.workflow import InvalidTransitionError, WorkflowEngine
 
 
 def _make_executor() -> AgentRunnerExecutor:
@@ -84,6 +88,39 @@ class TestExecutorGateLogic:
 
         # Verify the gate helper directly
         assert executor._is_step_gate_satisfied(run, run.steps[0]) is False
+
+    def test_direct_task_start_cannot_bypass_human_approval_gate(self) -> None:
+        run = _make_run_with_human_gate("direct-start-gate")
+        state = SessionStateManager()
+        state.add_run(run)
+        engine = WorkflowEngine(state)
+
+        with pytest.raises(InvalidTransitionError, match="Human approval required"):
+            engine.start_task(run.id, run.steps[0].tasks[0].id)
+
+        assert state.get_task(run.id, run.steps[0].tasks[0].id).status == TaskStatus.PENDING
+
+    def test_required_comment_blocks_executor_and_direct_start(self) -> None:
+        run = _make_run_with_human_gate("required-comment")
+        routine = RoutineConfig.model_validate(run.routine_embedded)
+        assert routine.steps[0].gate is not None
+        routine.steps[0].gate.require_comment = True
+        run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
+        run.steps[0].human_approval = HumanApproval(
+            approved_by="reviewer@example.com",
+            approved_at=datetime.now(timezone.utc),
+            comment=None,
+        )
+        executor = _make_executor()
+
+        task, reason = executor._find_next_task(run)
+        assert task is None
+        assert reason == NoTaskReason.BLOCKED_BY_GATE
+
+        state = SessionStateManager()
+        state.add_run(run)
+        with pytest.raises(InvalidTransitionError, match="Comment required for approval"):
+            WorkflowEngine(state).start_task(run.id, run.steps[0].tasks[0].id)
 
     def test_executor_proceeds_after_gate_approved(self) -> None:
         """After human_approval gate is satisfied, _find_next_task returns the task."""

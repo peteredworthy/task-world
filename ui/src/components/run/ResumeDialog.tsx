@@ -92,6 +92,8 @@ export function ResumeDialog({ open, run, onClose }: ResumeDialogProps) {
   const selectedAgent = state.selectedAgentIndex !== '' ? allAgents[Number(state.selectedAgentIndex)] : null;
   const titleId = 'resume-dialog-title';
   const hasWorktree = canResetWorktreeOnResume(run);
+  const requiresReplacementAgent = !run.agent_runner_type || run.agent_runner_type === 'retired';
+  const selectingAgent = state.showAgentPicker || requiresReplacementAgent;
 
   async function handleResumeWithCurrentAgent() {
     if (!run) return;
@@ -241,7 +243,7 @@ export function ResumeDialog({ open, run, onClose }: ResumeDialogProps) {
             </div>
 
             {/* Action Selection */}
-            {!state.showAgentPicker ? (
+            {!selectingAgent ? (
               <div className="space-y-3">
                 <button
                   onClick={handleResumeWithCurrentAgent}
@@ -421,15 +423,17 @@ export function ResumeDialog({ open, run, onClose }: ResumeDialogProps) {
         )}
 
         {/* Footer */}
-        {state.showAgentPicker && (
+        {selectingAgent && (
           <div className="px-6 py-4 border-t border-border flex justify-end gap-3">
-            <button
-              type="button"
-              onClick={() => setState(prev => ({ ...prev, showAgentPicker: false }))}
-              className="px-4 py-2 text-sm font-medium text-text-secondary bg-transparent border border-border-hover rounded-md hover:bg-bg-hover hover:text-text-primary transition-colors"
-            >
-              Back
-            </button>
+            {!requiresReplacementAgent && (
+              <button
+                type="button"
+                onClick={() => setState(prev => ({ ...prev, showAgentPicker: false }))}
+                className="px-4 py-2 text-sm font-medium text-text-secondary bg-transparent border border-border-hover rounded-md hover:bg-bg-hover hover:text-text-primary transition-colors"
+              >
+                Back
+              </button>
+            )}
             <button
               onClick={handleResumeWithNewAgent}
               disabled={!selectedAgent || submitting}

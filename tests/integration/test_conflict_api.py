@@ -40,7 +40,9 @@ async def _create_and_start_run(
     resp = await client.post(
         "/api/runs",
         json={
+            "execution_mode": "legacy",
             "routine_id": "simple-routine",
+            "agent_runner_type": "cli_subprocess",
             "repo_name": project_path.name,
             "branch": "main",
         },
@@ -217,7 +219,9 @@ class TestGetConflicts:
         resp = await client.post(
             "/api/runs",
             json={
+                "execution_mode": "legacy",
                 "routine_id": "simple-routine",
+                "agent_runner_type": "cli_subprocess",
                 "repo_name": repo.name,
                 "branch": "main",
             },
@@ -464,7 +468,9 @@ class TestRevertBackMerge:
         resp = await client.post(
             "/api/runs",
             json={
+                "execution_mode": "legacy",
                 "routine_id": "simple-routine",
+                "agent_runner_type": "cli_subprocess",
                 "repo_name": repo.name,
                 "branch": "main",
             },

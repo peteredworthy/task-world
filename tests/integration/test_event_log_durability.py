@@ -127,6 +127,7 @@ def _make_service_run(run_id: str = "durable-service-run") -> Run:
         id=run_id,
         repo_name="durable-repo",
         source_branch="main",
+        execution_mode="legacy",
         status=RunStatus.DRAFT,
         routine_id="durable-routine",
         routine_source=RoutineSource.LOCAL,
@@ -572,6 +573,19 @@ def _normalize_json_value(value: Any) -> Any:
     return value
 
 
+def _normalize_projection_value(column: str, value: Any) -> Any:
+    if column.endswith("_at") and isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            pass
+        else:
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return _normalize_json_value(parsed)
+    return _normalize_json_value(value)
+
+
 def _projection_snapshot_json(snapshot: dict[str, list[dict[str, Any]]]) -> str:
     return json.dumps(snapshot, indent=2, sort_keys=True)
 
@@ -639,7 +653,7 @@ async def canonical_projection_snapshot(
             text(f"SELECT {column_sql} FROM {table_name} ORDER BY {order_sql}")
         )
         snapshot[table_name] = [
-            {key: _normalize_json_value(row[key]) for key in columns}
+            {key: _normalize_projection_value(key, row[key]) for key in columns}
             for row in result.mappings().all()
         ]
     return snapshot

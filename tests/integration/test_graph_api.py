@@ -428,7 +428,7 @@ async def test_graph_operator_reopen_api_enqueues_authorized_identity_with_stale
         run = await session.get(RunModel, run_id)
         assert run is not None
         run.status = RunStatus.DRAFT.value
-        run.agent_runner_type = AgentRunnerType.CODEX_SERVER.value
+        run.runner_type = AgentRunnerType.CODEX_SERVER.value
         await session.commit()
 
     detail = await client.get(f"/api/runs/{run_id}")

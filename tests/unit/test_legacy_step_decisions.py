@@ -2,11 +2,14 @@
 
 from datetime import datetime, timezone
 
+import pytest
+
 from orchestrator.config import RunStatus, TaskStatus
 from orchestrator.state.models import Run, StepState, TaskState
 from orchestrator.workflow import (
     LegacyRunAction,
     StepDecisionContext,
+    StepFailureDisposition,
     decide_run_completion,
     decide_step_rewind,
     decide_step_progression,
@@ -69,6 +72,46 @@ def test_run_completion_intent_requires_finished_steps() -> None:
     run.steps[0].completed = True
     assert decide_run_completion(run).action == LegacyRunAction.COMPLETE
     assert run.status == RunStatus.ACTIVE
+
+
+@pytest.mark.parametrize(
+    ("disposition", "expected_action"),
+    [
+        (StepFailureDisposition.FAIL_RUN, LegacyRunAction.FAIL),
+        (StepFailureDisposition.PAUSE_FOR_INTERVENTION, LegacyRunAction.PAUSE),
+    ],
+)
+def test_failed_step_progression_uses_explicit_failure_disposition(
+    disposition: StepFailureDisposition, expected_action: LegacyRunAction
+) -> None:
+    run = Run(
+        id="failed-run",
+        repo_name="proj",
+        source_branch="main",
+        status=RunStatus.ACTIVE,
+        steps=[
+            StepState(
+                id="step-1",
+                config_id="S1",
+                tasks=[TaskState(id="task-1", config_id="T1", status=TaskStatus.FAILED)],
+            )
+        ],
+    )
+
+    decision = decide_step_progression(
+        run,
+        None,
+        StepDecisionContext(
+            now=NOW,
+            identity_seed="failed-step",
+            failure_reason="fan_out_child_failed",
+            failure_disposition=disposition,
+        ),
+    )
+
+    assert decision.run_action == expected_action
+    assert decision.run_reason == "fan_out_child_failed"
+    assert decision.run.status == RunStatus.ACTIVE
 
 
 def test_run_completion_rejects_empty_or_inconsistent_completed_steps() -> None:

@@ -18,7 +18,7 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from orchestrator.api import run_graph_startup_recovery_once
-from orchestrator.config.enums import RunStatus
+from orchestrator.config.enums import AgentRunnerType, RunStatus
 from orchestrator.db import GraphOutboxModel, RunModel
 from orchestrator.graph import (
     FailureRecord,
@@ -91,8 +91,10 @@ async def test_startup_rearms_canonical_active_graph_among_stale_and_legacy_rows
         legacy = create_run_from_routine(routine, repo_name=legacy_repo.name, source_branch="main")
         legacy.id = "startup-legacy"
         legacy.execution_mode = "legacy"
+        legacy.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         legacy.worktree_path = str(legacy_repo)
         await WorkflowService(session).create_run(legacy)
+        await session.commit()
     async with session_factory() as session:
         await WorkflowService(session).apply_start_run("startup-legacy")
         historical = await session.get(RunModel, "startup-failed")

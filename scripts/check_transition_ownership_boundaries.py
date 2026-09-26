@@ -175,14 +175,7 @@ EVENT_OWNERS: dict[str, dict[str, frozenset[str]]] = {
         "handle_record_clarification_response": frozenset({"ClarificationResponded"}),
         "handle_record_approval_decision": frozenset({"ApprovalDecision"}),
     },
-    "src/orchestrator/workflow/engine/engine.py": {
-        "complete_verification": frozenset({"StepCompleted"}),
-        "force_accept": frozenset({"StepCompleted"}),
-    },
     "src/orchestrator/workflow/service.py": {
-        "complete_fan_out_parent": frozenset({"StepCompleted"}),
-        "execute_script_task": frozenset({"StepCompleted"}),
-        "complete_recovery_skip": frozenset({"StepCompleted"}),
         "force_accept_task": frozenset({"ApprovalDecision"}),
     },
     "src/orchestrator/workflow/signals/runtime.py": {
@@ -1945,6 +1938,49 @@ def check_transition_ownership_boundaries(
         if not relative.startswith(PRODUCTION_ROOT):
             continue
         tree = ast.parse(path.read_text(), filename=str(path))
+        for function in (
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        ):
+            if (
+                relative == "src/orchestrator/api/routers/runs.py"
+                and function.name != "_run_to_response"
+                and any(
+                    isinstance(node, ast.Attribute)
+                    and isinstance(node.value, ast.Name)
+                    and node.value.id == "GateType"
+                    and node.attr == "HUMAN_APPROVAL"
+                    for node in ast.walk(function)
+                )
+            ):
+                violations.append(
+                    Violation(
+                        relative,
+                        function.lineno,
+                        "caller-owned-gate-eligibility",
+                        function.name,
+                    )
+                )
+            if (
+                relative == "src/orchestrator/runners/runtime/monitor.py"
+                and function.name == "on_agent_died"
+                and any(
+                    isinstance(node, ast.Attribute)
+                    and isinstance(node.value, ast.Name)
+                    and node.value.id == "RunStatus"
+                    and node.attr in {"ACTIVE", "PAUSED", "STOPPING"}
+                    for node in ast.walk(function)
+                )
+            ):
+                violations.append(
+                    Violation(
+                        relative,
+                        function.lineno,
+                        "caller-owned-run-legality",
+                        function.name,
+                    )
+                )
         policy_copy_functions, copy_violations = _policy_copy_proofs(tree, relative)
         in_memory_adapters, accepted_factories, proof_violations = _proven_adapters_and_factories(
             tree, relative

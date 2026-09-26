@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import select
 
 from orchestrator.config import (
+    AgentRunnerType,
     ChecklistStatus,
     RequirementConfig,
     RoutineConfig,
@@ -138,10 +139,17 @@ async def test_prepare_worktree_reset_records_events_and_resets_before_resume(
             repo_name="worktree-reset-repo",
             source_branch="main",
         )
+        run.execution_mode = "legacy"
+        run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         run.status = RunStatus.PAUSED
         run.pause_reason = "executor_not_started"
         run.worktree_path = str(repo_path)
         run = await service.create_run(run)
+        await session.commit()
+        run = await service.apply_start_run(run.id)
+        await session.commit()
+        run = await service.apply_pause_run(run.id, reason="executor_not_started")
+        await session.commit()
 
         (repo_path / "tracked.txt").write_text("dirty\n")
         (repo_path / "untracked.txt").write_text("temporary\n")
@@ -166,7 +174,9 @@ async def test_prepare_worktree_reset_records_events_and_resets_before_resume(
         events = await _event_types(session, run.id)
         assert "run_worktree_reset_requested" in events
         assert "run_worktree_reset_completed" in events
-        assert events.index("run_worktree_reset_completed") < events.index("run_status_changed")
+        assert events.index("run_worktree_reset_completed") < max(
+            index for index, event_type in enumerate(events) if event_type == "run_status_changed"
+        )
 
     await engine.dispose()
 
@@ -195,10 +205,17 @@ async def test_prepare_worktree_reset_records_failure(
             repo_name="worktree-reset-failure-repo",
             source_branch="main",
         )
+        run.execution_mode = "legacy"
+        run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         run.status = RunStatus.PAUSED
         run.pause_reason = "executor_not_started"
         run.worktree_path = str(tmp_path / "missing")
         run = await service.create_run(run)
+        await session.commit()
+        run = await service.apply_start_run(run.id)
+        await session.commit()
+        run = await service.apply_pause_run(run.id, reason="executor_not_started")
+        await session.commit()
 
         executor = AgentRunnerExecutor(
             session_factory=session_factory,
@@ -228,7 +245,7 @@ async def test_prepare_worktree_reset_records_failure(
             if event_type == "run_status_changed"
             and json.loads(payload).get("new_status") == "active"
         ]
-        assert active_status_events == []
+        assert len(active_status_events) == 1  # fixture start only; failed reset did not resume
 
     await engine.dispose()
 
@@ -263,6 +280,8 @@ async def test_resume_revert_records_reset_before_task_reverted(
             repo_name="worktree-resume-revert-repo",
             source_branch="main",
         )
+        run.execution_mode = "legacy"
+        run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         run.status = RunStatus.PAUSED
         run.worktree_path = str(repo_path)
         task = run.steps[0].tasks[0]
@@ -276,6 +295,11 @@ async def test_resume_revert_records_reset_before_task_reverted(
             )
         )
         run = await service.create_run(run)
+        await session.commit()
+        run = await service.apply_start_run(run.id)
+        await session.commit()
+        run = await service.apply_pause_run(run.id, reason="test_pause")
+        await session.commit()
         task_id = run.steps[0].tasks[0].id
 
         resumed = await service.apply_resume_run(run.id, resume_strategy="revert")
@@ -291,7 +315,9 @@ async def test_resume_revert_records_reset_before_task_reverted(
             "run_worktree_reset_completed"
         )
         assert events.index("run_worktree_reset_completed") < events.index("task_reverted")
-        assert events.index("task_reverted") < events.index("run_status_changed")
+        assert events.index("task_reverted") < max(
+            index for index, event_type in enumerate(events) if event_type == "run_status_changed"
+        )
 
     await engine.dispose()
 
@@ -322,6 +348,8 @@ async def test_apply_submission_records_commit_events_before_task_transition(
             repo_name="worktree-commit-repo",
             source_branch="main",
         )
+        run.execution_mode = "legacy"
+        run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         run.status = RunStatus.ACTIVE
         run.worktree_path = str(repo_path)
         task = run.steps[0].tasks[0]
@@ -330,6 +358,9 @@ async def test_apply_submission_records_commit_events_before_task_transition(
         task.checklist[0].status = ChecklistStatus.DONE
         task.attempts.append(Attempt(attempt_num=1, started_at=datetime.now(timezone.utc)))
         run = await service.create_run(run)
+        await session.commit()
+        run = await service.apply_start_run(run.id)
+        await session.commit()
         task_id = run.steps[0].tasks[0].id
 
         (repo_path / "tracked.txt").write_text("builder work\n")
@@ -387,6 +418,8 @@ async def test_apply_submission_records_noop_commit_event_when_clean(
             repo_name="worktree-commit-noop-repo",
             source_branch="main",
         )
+        run.execution_mode = "legacy"
+        run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         run.status = RunStatus.ACTIVE
         run.worktree_path = str(repo_path)
         task = run.steps[0].tasks[0]
@@ -395,6 +428,9 @@ async def test_apply_submission_records_noop_commit_event_when_clean(
         task.checklist[0].status = ChecklistStatus.DONE
         task.attempts.append(Attempt(attempt_num=1, started_at=datetime.now(timezone.utc)))
         run = await service.create_run(run)
+        await session.commit()
+        run = await service.apply_start_run(run.id)
+        await session.commit()
         task_id = run.steps[0].tasks[0].id
 
         await service.apply_submission(run.id, task_id)
@@ -437,7 +473,10 @@ async def test_apply_submission_commit_failure_leaves_task_building(
             repo_name="worktree-commit-failure-repo",
             source_branch="main",
         )
+        run.execution_mode = "legacy"
+        run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         run = await service.create_run(run)
+        await session.commit()
         run = await service.set_worktree_path(run.id, str(tmp_path / "missing-worktree"))
         await service.apply_start_run(run.id)
         await service.start_task(run.id, run.steps[0].tasks[0].id)
@@ -500,6 +539,8 @@ async def test_recover_run_reset_branch_records_events_before_recovery_state(
             repo_name="worktree-recover-repo",
             source_branch="main",
         )
+        run.execution_mode = "legacy"
+        run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         run.status = RunStatus.FAILED
         run.worktree_path = str(repo_path)
         task = run.steps[0].tasks[0]
@@ -513,6 +554,11 @@ async def test_recover_run_reset_branch_records_events_before_recovery_state(
             )
         )
         run = await service.create_run(run)
+        await session.commit()
+        run = await service.apply_start_run(run.id)
+        await session.commit()
+        run = await service.apply_fail_run(run.id, reason="test_failure")
+        await session.commit()
 
         result = await service.recover_run(run.id, target_task_id=task.id, reset_branch=True)
 
@@ -523,7 +569,9 @@ async def test_recover_run_reset_branch_records_events_before_recovery_state(
         assert events.index("run_worktree_reset_requested") < events.index(
             "run_worktree_reset_completed"
         )
-        assert events.index("run_worktree_reset_completed") < events.index("run_status_changed")
+        assert events.index("run_worktree_reset_completed") < max(
+            index for index, event_type in enumerate(events) if event_type == "run_status_changed"
+        )
 
     await engine.dispose()
 
@@ -554,6 +602,8 @@ async def test_recover_run_reset_branch_failure_leaves_recovery_state_unchanged(
             repo_name="worktree-recover-failure-repo",
             source_branch="main",
         )
+        run.execution_mode = "legacy"
+        run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
         run.status = RunStatus.FAILED
         run.worktree_path = str(tmp_path / "missing-worktree")
         task = run.steps[0].tasks[0]
@@ -567,6 +617,11 @@ async def test_recover_run_reset_branch_failure_leaves_recovery_state_unchanged(
             )
         )
         run = await service.create_run(run)
+        await session.commit()
+        run = await service.apply_start_run(run.id)
+        await session.commit()
+        run = await service.apply_fail_run(run.id, reason="test_failure")
+        await session.commit()
         task_id = run.steps[0].tasks[0].id
 
         with pytest.raises(WorktreeResetError):
@@ -583,6 +638,6 @@ async def test_recover_run_reset_branch_failure_leaves_recovery_state_unchanged(
         assert "run_worktree_reset_requested" in events
         assert "run_worktree_reset_failed" in events
         assert "task_reverted" not in events
-        assert "run_status_changed" not in events
+        assert events.count("run_status_changed") == 2  # fixture start/fail only
 
     await engine.dispose()

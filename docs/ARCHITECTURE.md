@@ -836,7 +836,11 @@ workflow row is historical compatibility data and cannot authorize graph work.
 See the [field inventory, producer map, coordination invariants, and transition
 table](reviews/centralize-transition-decisions-ownership.md) for the exact
 contracts. `scripts/check_transition_ownership_boundaries.py` enforces
-production producer and writer boundaries in the pre-commit gate.
+production producer and writer boundaries in the pre-commit gate, including
+route-owned gate eligibility, monitor-owned lifecycle legality, and
+caller-inferred step completion. Resume action readback can advertise a flow
+that still requires explicit runner selection; request acceptance and signal
+application validate that selected runner and configuration again.
 
 ### Events
 

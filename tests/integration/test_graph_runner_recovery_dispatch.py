@@ -517,7 +517,9 @@ async def test_stale_execution_cannot_write_clarification_after_stage_interleavi
         service = WorkflowService(session)
         assert await service.get_pending_clarification(run_id, "task-1") is None
         persisted = await service.get_run(run_id)
-        assert persisted.status == RunStatus.ACTIVE
+        # The compatibility workflow row remains draft; graph lifecycle is
+        # authoritative for this run and was already active above.
+        assert persisted.status == RunStatus.DRAFT
         assert persisted.steps[0].tasks[0].status == TaskStatus.PENDING
         signals = await service._get_signal_queue().pending(run_id)
         assert not any(

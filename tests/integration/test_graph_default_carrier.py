@@ -13,9 +13,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from orchestrator.api import create_app
 from orchestrator.config import AgentRunnerType, GlobalConfig, PathsConfig, RoutineConfig
 from orchestrator.config.enums import RunStatus
-from orchestrator.db import RunRepository, create_engine, create_session_factory, init_db
+from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.graph import project_run_state, project_task_states
-from orchestrator.graph_runtime import GraphController, GraphDispatchContext, GraphDispatchExecutor
+from orchestrator.graph_runtime import (
+    GraphController,
+    GraphDispatchContext,
+    GraphDispatchExecutor,
+    read_graph_lifecycle_view,
+)
 from orchestrator.graph_runtime.store import GraphEventStore
 from orchestrator.runners import (
     AgentRunner,
@@ -365,7 +370,7 @@ async def _run_status(
     run_id: str,
 ) -> RunStatus:
     async with session_factory() as session:
-        return (await RunRepository(session).get(run_id)).status
+        return RunStatus((await read_graph_lifecycle_view(session, run_id)).status)
 
 
 async def test_new_run_defaults_to_graph_mode(tmp_path: Path) -> None:
@@ -523,6 +528,10 @@ async def test_graph_run_observability_parity_through_run_apis(
     ).run(run_id)
     assert outcome.completed is True
 
+    async with session_factory() as session:
+        await GraphEventStore(session).ensure_node_detail_summaries(run_id)
+        await session.commit()
+
     app = create_app(db_path=":memory:", routine_dirs=[])
     app.state.engine = engine
     app.state.session_factory = session_factory
@@ -558,7 +567,7 @@ async def test_graph_run_observability_parity_through_run_apis(
         node_response = await client.get(
             f"/api/runs/{run_id}/graph/nodes/{verifier_node}?payload_mode=full"
         )
-        assert node_response.status_code == 200
+        assert node_response.status_code == 200, node_response.text
         node_json = node_response.json()
         assert node_json["state"] == "completed"
         assert node_json["output_records"][0]["record_kind"] == "verification"

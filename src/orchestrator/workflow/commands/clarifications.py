@@ -22,17 +22,19 @@ from orchestrator.workflow.commands.task_run_admission import reserve_legacy_tas
 from orchestrator.workflow.legacy_policy import LegacyTaskRunAction
 
 
-async def _load_legacy_task(
+async def _load_task(
     session: "AsyncSession",
     run_id: str,
     task_id: str,
     action: LegacyTaskRunAction,
+    execution_mode: str,
 ) -> tuple[Any, Any]:
     from orchestrator.db import RunRepository
     from orchestrator.workflow.engine.errors import InvalidTransitionError
 
     run = await RunRepository(session).get(run_id)
-    await reserve_legacy_task_run(session, run, action)
+    if execution_mode == "legacy":
+        await reserve_legacy_task_run(session, run, action)
     for step in run.steps:
         for task in step.tasks:
             if task.id == task_id:
@@ -53,6 +55,7 @@ class RecordClarificationRequestCommand(BaseModel):
     request_id: str
     questions: list[dict[str, Any]] = Field(default_factory=list[dict[str, Any]])
     requested_at: datetime
+    execution_mode: str = "legacy"
 
 
 async def handle_record_clarification_request(
@@ -60,8 +63,12 @@ async def handle_record_clarification_request(
     event_store: "SqliteEventStore",
     session: "AsyncSession",
 ) -> "list[WorkflowEvent]":
-    _, task = await _load_legacy_task(
-        session, cmd.run_id, cmd.task_id, LegacyTaskRunAction.REQUEST_CLARIFICATION
+    _, task = await _load_task(
+        session,
+        cmd.run_id,
+        cmd.task_id,
+        LegacyTaskRunAction.REQUEST_CLARIFICATION,
+        cmd.execution_mode,
     )
     decision = decide_task_transition(
         task,
@@ -78,7 +85,8 @@ async def handle_record_clarification_request(
         "AND EXISTS (SELECT 1 FROM steps AS step "
         "JOIN runs AS run ON run.id = step.run_id "
         "WHERE step.id = tasks.step_id AND step.run_id = :run_id "
-        "AND run.execution_mode = 'legacy' AND run.status = 'active')"
+        "AND run.execution_mode = :execution_mode "
+        "AND (:execution_mode = 'graph' OR run.status = 'active'))"
     )
     claim_result = None
     for attempt in range(2):
@@ -89,6 +97,7 @@ async def handle_record_clarification_request(
                     "task_id": cmd.task_id,
                     "run_id": cmd.run_id,
                     "current_attempt": task.current_attempt,
+                    "execution_mode": cmd.execution_mode,
                 },
             )
             break
@@ -124,6 +133,7 @@ class RecordClarificationResponseCommand(BaseModel):
     responded_by: str
     responded_at: datetime
     run_config_delta: dict[str, Any] = Field(default_factory=dict)
+    execution_mode: str = "legacy"
 
 
 async def handle_record_clarification_response(
@@ -131,8 +141,12 @@ async def handle_record_clarification_response(
     event_store: "SqliteEventStore",
     session: "AsyncSession",
 ) -> "list[WorkflowEvent]":
-    _, task = await _load_legacy_task(
-        session, cmd.run_id, cmd.task_id, LegacyTaskRunAction.RESPOND_CLARIFICATION
+    _, task = await _load_task(
+        session,
+        cmd.run_id,
+        cmd.task_id,
+        LegacyTaskRunAction.RESPOND_CLARIFICATION,
+        cmd.execution_mode,
     )
     if task.pending_clarification_id != cmd.request_id:
         raise ClarificationConflictError("clarification request is no longer current")
@@ -148,7 +162,8 @@ async def handle_record_clarification_response(
         "SELECT 1 FROM tasks AS task JOIN steps AS step ON step.id = task.step_id "
         "JOIN runs AS run ON run.id = step.run_id "
         "WHERE task.id = :task_id AND step.run_id = :run_id "
-        "AND run.execution_mode = 'legacy' AND run.status IN ('active', 'paused') "
+        "AND run.execution_mode = :execution_mode "
+        "AND (:execution_mode = 'graph' OR run.status IN ('active', 'paused')) "
         "AND task.status = 'pending_user_action' "
         "AND task.current_attempt = :current_attempt "
         "AND task.pending_action_type = 'clarification' "
@@ -163,6 +178,7 @@ async def handle_record_clarification_response(
         "run_id": cmd.run_id,
         "task_id": cmd.task_id,
         "current_attempt": task.current_attempt,
+        "execution_mode": cmd.execution_mode,
     }
     claim_result = None
     for attempt in range(2):
@@ -217,8 +233,8 @@ async def handle_record_approval_decision(
     from orchestrator.db import TaskModel
     from orchestrator.workflow.engine.errors import InvalidTransitionError
 
-    step, task = await _load_legacy_task(
-        session, cmd.run_id, cmd.task_id, LegacyTaskRunAction.DECIDE_APPROVAL
+    step, task = await _load_task(
+        session, cmd.run_id, cmd.task_id, LegacyTaskRunAction.DECIDE_APPROVAL, "legacy"
     )
     if step.id != cmd.step_id:
         raise InvalidTransitionError("wrong step", "approval decision")

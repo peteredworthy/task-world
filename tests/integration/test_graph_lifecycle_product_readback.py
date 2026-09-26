@@ -138,6 +138,12 @@ async def _assert_graph_resume_selection(
 
     app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        if initial_type == AgentRunnerType.RETIRED:
+            before = await client.get(f"/api/runs/{run_id}")
+            missing = await client.post(f"/api/runs/{run_id}/resume")
+            assert "resume" in before.json()["available_actions"]
+            assert missing.status_code == 409
+            assert missing.json()["error"] == "retired_agent_runner"
         response = await client.post(
             f"/api/runs/{run_id}/resume",
             json={

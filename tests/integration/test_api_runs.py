@@ -597,8 +597,10 @@ async def test_resume_retired_run_without_replacement_returns_clear_conflict(
         await save_run(repository.session, run)
         await session.commit()
 
+    readback = await client.get(f"/api/runs/{run_id}")
     response = await client.post(f"/api/runs/{run_id}/resume")
 
+    assert "resume" in readback.json()["available_actions"]
     assert response.status_code == 409
     assert response.json()["error"] == "retired_agent_runner"
 
@@ -619,17 +621,28 @@ async def test_resume_retired_run_with_active_replacement_clears_sdk_config(
         await save_run(repository.session, run)
         await session.commit()
 
+    requested_config = {"command": "codex", "model": "replacement-model"}
+    before = await client.get(f"/api/runs/{run_id}")
+    missing = await client.post(f"/api/runs/{run_id}/resume")
     response = await client.post(
-        f"/api/runs/{run_id}/resume", json={"agent_runner_type": "codex_server"}
+        f"/api/runs/{run_id}/resume",
+        json={
+            "agent_runner_type": "cli_subprocess",
+            "agent_runner_config": requested_config,
+        },
     )
 
+    assert before.status_code == 200
+    assert "resume" in before.json()["available_actions"]
+    assert missing.status_code == 409
+    assert missing.json()["error"] == "retired_agent_runner"
     assert response.status_code == 202
     await drain(run_id)
     data = (await client.get(f"/api/runs/{run_id}")).json()
     assert data["status"] == "active"
-    assert data["agent_runner_type"] == "codex_server"
+    assert data["agent_runner_type"] == "cli_subprocess"
     assert data["execution_mode"] == "legacy"
-    assert data["agent_runner_config"] == {}
+    assert data["agent_runner_config"] == requested_config
 
 
 async def test_conflict_agent_override_rejects_non_selectable_runner_type(

@@ -70,7 +70,9 @@ async def _create_and_start_run(
     resp = await client.post(
         "/api/runs",
         json={
+            "execution_mode": "legacy",
             "routine_id": routine_id,
+            "agent_runner_type": "cli_subprocess",
             "repo_name": project_path.name,
             "branch": "main",
         },
@@ -137,7 +139,9 @@ class TestStartTestRun:
         resp = await client.post(
             "/api/runs",
             json={
+                "execution_mode": "legacy",
                 "routine_id": "auto-verify-routine",
+                "agent_runner_type": "cli_subprocess",
                 "repo_name": repo.name,
                 "branch": "main",
             },
@@ -254,7 +258,9 @@ class TestGetTestRun:
         resp = await client.post(
             "/api/runs",
             json={
+                "execution_mode": "legacy",
                 "routine_id": "auto-verify-placeholder-routine",
+                "agent_runner_type": "cli_subprocess",
                 "repo_name": repo.name,
                 "branch": "main",
                 "config": {"marker": "resolved-marker-value"},

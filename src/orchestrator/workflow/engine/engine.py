@@ -22,7 +22,6 @@ from orchestrator.workflow.events import (
     ChecklistItemUpdated,
     GradeDetail,
     GradesEvaluated,
-    StepCompleted,
     WorkflowEvent,
 )
 from orchestrator.workflow.engine.transitions import (
@@ -31,6 +30,7 @@ from orchestrator.workflow.engine.transitions import (
     TaskTransitionDecision,
     StepDecisionContext,
     TransitionResult,
+    decide_actionable_task,
     decide_run_completion,
     decide_step_rewind,
     decide_step_progression,
@@ -307,28 +307,10 @@ class WorkflowEngine:
 
         run = self._state.get_run(run_id)
 
-        # Find which step contains this task
-        task_step_index = None
-        for step_idx, step in enumerate(run.steps):
-            for task in step.tasks:
-                if task.id == task_id:
-                    task_step_index = step_idx
-                    break
-            if task_step_index is not None:
-                break
-
-        # Advance current_step_index past already-completed steps so the
-        # engine stays in sync with executor._find_next_task() which does the
-        # same skip.  This is needed after fan-out failures mark a step
-        # completed + pause the run without advancing the index.
-        effective_step_index = run.current_step_index
-        while effective_step_index < len(run.steps) and run.steps[effective_step_index].completed:
-            effective_step_index += 1
-        # Reject if task belongs to a future step
-        if task_step_index is not None and task_step_index > effective_step_index:
+        admission = decide_actionable_task(run, task_id)
+        if not admission.accepted:
             raise InvalidTransitionError(
-                f"task {task_id} in step {task_step_index}",
-                f"start (current step is {effective_step_index})",
+                f"task {task_id}", admission.detail or admission.reason or "start rejected"
             )
 
         task = self._state.get_task(run_id, task_id)
@@ -465,8 +447,6 @@ class WorkflowEngine:
             self._emit_task_status_decision(run_id, before_task, decision)
 
             # --- Step and Run completion cascade ---
-            prev_step_index = run.current_step_index
-
             # Load routine config if available for condition evaluation
             routine_config = None
             if run.routine_embedded is not None:
@@ -500,20 +480,6 @@ class WorkflowEngine:
                 )
 
             if step_changed:
-                # Emit StepCompleted for each newly completed step
-                for i in range(prev_step_index, run.current_step_index + 1):
-                    step = run.steps[i]
-                    if step.completed:
-                        self._emitter.emit(
-                            StepCompleted(
-                                timestamp=self._clock.now(),
-                                run_id=run_id,
-                                event_type="step_completed",
-                                step_index=i,
-                                step_id=step.id,
-                            )
-                        )
-
                 if self._auto_complete_runs:
                     # Check if the entire run is done
                     completion = decide_run_completion(run)
@@ -560,7 +526,6 @@ class WorkflowEngine:
 
         self._emit_task_status_decision(run_id, before_task, decision)
 
-        prev_step_index = run.current_step_index
         routine_config = None
         if run.routine_embedded is not None:
             try:
@@ -587,7 +552,6 @@ class WorkflowEngine:
                 run_config=run.config,
             ),
         )
-        step_changed = progression.changed
         run = progression.run
         self._state.update_run(run)
         for event in progression.events:
@@ -600,20 +564,6 @@ class WorkflowEngine:
                 error_detail=progression.run_error,
                 physical_stop_complete=True,
             )
-
-        if step_changed:
-            for i in range(prev_step_index, run.current_step_index + 1):
-                step = run.steps[i]
-                if step.completed:
-                    self._emitter.emit(
-                        StepCompleted(
-                            timestamp=self._clock.now(),
-                            run_id=run_id,
-                            event_type="step_completed",
-                            step_index=i,
-                            step_id=step.id,
-                        )
-                    )
 
         if self._auto_complete_runs:
             completion = decide_run_completion(run)

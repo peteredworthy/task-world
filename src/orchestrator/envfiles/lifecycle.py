@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -242,8 +243,14 @@ class EnvFileLifecycle:
         worktree_path: Path,
         success: bool,
         require_manifest: bool = False,
+        terminal_effect_id: str | None = None,
     ) -> None:
-        """Capture run_end snapshot. If success, promote configured files to canonical."""
+        """Capture and promote the snapshot for one terminal operation.
+
+        ``terminal_effect_id`` remains stable across redelivery of one accepted
+        operation and changes for a later terminal episode. ``None`` retains
+        compatibility with histories that used the fixed ``run_end`` snapshot.
+        """
         try:
             manifest = self.store.load_manifest(run_id)
         except SnapshotNotFoundError:
@@ -253,13 +260,25 @@ class EnvFileLifecycle:
         if not manifest.env_file_specs:
             return
 
-        if not any(point.point_type == SnapshotPointType.RUN_END for point in manifest.snapshots):
+        snapshot_id = _terminal_snapshot_id(terminal_effect_id)
+        existing = next(
+            (
+                point
+                for point in manifest.snapshots
+                if point.point_type == SnapshotPointType.RUN_END
+                and point.snapshot_id == snapshot_id
+                and point.terminal_effect_id == terminal_effect_id
+            ),
+            None,
+        )
+        if existing is None:
             point = self.store.capture_snapshot(
                 run_id,
-                "run_end",
+                snapshot_id,
                 SnapshotPointType.RUN_END,
                 worktree_path,
                 manifest.env_file_specs,
+                terminal_effect_id=terminal_effect_id,
             )
             manifest.snapshots.append(point)
             self.store.save_manifest(manifest)
@@ -268,10 +287,11 @@ class EnvFileLifecycle:
                 run_id,
                 "env_file_snapshot",
                 {
-                    "snapshot_id": "run_end",
+                    "snapshot_id": snapshot_id,
                     "point_type": SnapshotPointType.RUN_END.value,
                     "files": point.files,
                     "task_id": None,
+                    "terminal_effect_id": terminal_effect_id,
                 },
             )
 
@@ -280,4 +300,13 @@ class EnvFileLifecycle:
                 run_id,
                 repo_name,
                 manifest.env_file_specs,
+                snapshot_id=snapshot_id,
             )
+
+
+def _terminal_snapshot_id(terminal_effect_id: str | None) -> str:
+    """Map an operation identity to a bounded name without trusting it as a path."""
+    if terminal_effect_id is None:
+        return "run_end"
+    digest = hashlib.sha256(terminal_effect_id.encode()).hexdigest()[:24]
+    return f"run_end-{digest}"

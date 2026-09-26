@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from orchestrator.config import RunStatus
 from orchestrator.workflow.signals.runtime import RunWorkflow
 from orchestrator.workflow.signals.signals import WorkflowSignal
 
@@ -1418,13 +1419,27 @@ class SignalConsumer:
                         "graph resume accepted but no graph driver could be armed"
                     )
             return
-        if self._status_value(getattr(current_run, "status", None)) == "active":
-            ensure_executable_agent_runner(current_run.agent_runner_type)
-            logger.info(
-                "SignalConsumer: ignoring stale RESUME for already active run %s",
-                run_id,
+        from orchestrator.workflow.legacy_policy import (
+            LegacyRunFacts,
+            decide_legacy_resume_delivery,
+        )
+
+        delivery = decide_legacy_resume_delivery(
+            LegacyRunFacts(
+                status=RunStatus(self._status_value(current_run.status)),
+                executable_runner=(
+                    current_run.agent_runner_type is not None
+                    and current_run.agent_runner_type != _AT.RETIRED
+                ),
             )
-            if run_id not in self._active_workflows:
+        )
+        if not delivery.apply_transition:
+            logger.info(
+                "SignalConsumer: RESUME transition not reapplied for %s: %s",
+                run_id,
+                delivery.reason,
+            )
+            if delivery.rearm_workflow and run_id not in self._active_workflows:
                 workflow = RunWorkflow(
                     run_id=run_id,
                     agent_runner_type=current_run.agent_runner_type,
@@ -1622,10 +1637,21 @@ class SignalConsumer:
         else:
             task_id: str | None = (payload or {}).get("task_id")
             if task_id:
-                if await self._run_is_paused(run_id, service):
+                from orchestrator.workflow.legacy_policy import (
+                    LegacyActivityDeliveryAction,
+                    decide_legacy_activity_delivery,
+                )
+
+                run = await service.get_run(run_id)
+                delivery = decide_legacy_activity_delivery(
+                    RunStatus(self._status_value(run.status)),
+                    LegacyActivityDeliveryAction.COMPLETED,
+                )
+                if not delivery.deliver:
                     logger.info(
-                        "SignalConsumer: ignoring stale ACTIVITY_COMPLETED for paused run %s",
+                        "SignalConsumer: not delivering ACTIVITY_COMPLETED for %s: %s",
                         run_id,
+                        delivery.reason,
                     )
                     return
                 await service.apply_submission(run_id, task_id)
@@ -1646,20 +1672,26 @@ class SignalConsumer:
         else:
             task_id: str | None = (payload or {}).get("task_id")
             if task_id:
-                if await self._run_is_paused(run_id, service):
+                from orchestrator.workflow.legacy_policy import (
+                    LegacyActivityDeliveryAction,
+                    decide_legacy_activity_delivery,
+                )
+
+                run = await service.get_run(run_id)
+                delivery = decide_legacy_activity_delivery(
+                    RunStatus(self._status_value(run.status)),
+                    LegacyActivityDeliveryAction.VERIFIED,
+                )
+                if not delivery.deliver:
                     logger.info(
-                        "SignalConsumer: ignoring stale ACTIVITY_VERIFIED for paused run %s",
+                        "SignalConsumer: not delivering ACTIVITY_VERIFIED for %s: %s",
                         run_id,
+                        delivery.reason,
                     )
                     return
                 await service.apply_verification(run_id, task_id)
             else:
                 logger.warning("SignalConsumer: ACTIVITY_VERIFIED for %s missing task_id", run_id)
-
-    async def _run_is_paused(self, run_id: str, service: WorkflowService) -> bool:
-        """Return whether run-delivered activity is stale because the run is paused."""
-        run = await service.get_run(run_id)
-        return self._status_value(getattr(run, "status", None)) == "paused"
 
     @staticmethod
     def _status_value(status: Any) -> Any:

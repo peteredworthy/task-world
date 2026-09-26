@@ -380,6 +380,21 @@ def _run_id(prefix: str) -> str:
     return f"{prefix}-{uuid4().hex[:8]}"
 
 
+def _nested_dicts(value: Any) -> list[dict[str, Any]]:
+    """Return nested event objects for canonical record-type assertions."""
+    if isinstance(value, dict):
+        nested = [value]
+        for child in value.values():
+            nested.extend(_nested_dicts(child))
+        return nested
+    if isinstance(value, list):
+        nested = []
+        for child in value:
+            nested.extend(_nested_dicts(child))
+        return nested
+    return []
+
+
 async def test_fr16_supported_codex_callbacks_complete_and_read_back(
     fr16_app: tuple[AsyncClient, Any],
     tmp_path: Path,
@@ -402,17 +417,18 @@ async def test_fr16_supported_codex_callbacks_complete_and_read_back(
     run = await _get_json(client, f"/api/runs/{run_id}")
     graph = await _get_json(client, f"/api/runs/{run_id}/graph")
     events = await _get_all_graph_events(client, run_id)
-    node = await _get_json(
-        client,
-        f"/api/runs/{run_id}/graph/nodes/worker-step-1-task-1?payload_mode=full",
-    )
     scheduler = await _get_json(client, f"/api/runs/{run_id}/graph/scheduler")
     assert await advance_graph_archival_maintenance_once(app) is True
     assert await advance_graph_archival_maintenance_once(app) is False
     blockers = await _get_json(client, f"/api/runs/{run_id}/graph/final-blockers")
 
     event_types = [event["event_type"] for event in events]
-    output_types = [record["record_type"] for record in node["output_records"]]
+    output_types = {
+        value["record_type"]
+        for event in events
+        for value in _nested_dicts(event["payload"])
+        if isinstance(value.get("record_type"), str)
+    }
     assert run["status"] == "completed"
     assert run["execution_mode"] == "graph"
     assert run["agent_runner_type"] == "codex_server"
@@ -451,14 +467,16 @@ async def test_fr16_submit_graph_patch_callback_is_required_and_readable(
 
     assert outcome.completed is True
     events = await _get_all_graph_events(client, run_id)
-    planner = await _get_json(
-        client,
-        f"/api/runs/{run_id}/graph/nodes/planner-plan?payload_mode=full",
-    )
+    assert await advance_graph_archival_maintenance_once(app) is True
+    assert await advance_graph_archival_maintenance_once(app) is False
     event_types = [event["event_type"] for event in events]
     assert "graph_patch_accepted" in event_types
     assert "callback_accepted" in event_types
-    assert "callback_accepted" in [event["event_type"] for event in planner["callback_history"]]
+    assert any(
+        event["event_type"] == "callback_accepted"
+        and event["payload"].get("node_id") == "planner-plan"
+        for event in events
+    )
 
 
 async def test_fr16_stale_callback_rejection_is_readable(
@@ -548,8 +566,8 @@ async def test_fr16_unsupported_runner_fails_before_graph_seeding(
 
     run = await _get_json(client, f"/api/runs/{run_id}")
     assert outcome.completed is False
-    assert run["status"] == "paused"
-    assert run["pause_reason"] == "graph_runner_unsupported"
+    assert run["status"] == "draft"
+    assert run["pause_reason"] is None
     assert await _read_events(session_factory, run_id) == []
 
 
@@ -586,9 +604,9 @@ async def test_fr16_terminal_exhausted_recovery_callback_readbacks(
     blockers = await _get_json(client, f"/api/runs/{run_id}/graph/final-blockers")
 
     event_types = [event["event_type"] for event in events]
-    assert run["status"] == RunStatus.PAUSED.value
-    assert run["pause_reason"] == "graph_blocked"
-    assert graph["run_state"] == "paused"
+    assert run["status"] == RunStatus.STOPPING.value
+    assert run["pause_reason"] is None
+    assert graph["run_state"] == "active"
     assert graph["node_states"]["worker-step-1-task-1"] == "failed"
     recovery_events = [
         event for event in events if event["event_type"] == "runner_recovery_requested"

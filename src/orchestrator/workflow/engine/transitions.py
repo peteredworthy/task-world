@@ -9,7 +9,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from orchestrator.config.enums import ChecklistStatus, Priority, RunStatus, TaskStatus
+from orchestrator.config.enums import ChecklistStatus, GateType, Priority, RunStatus, TaskStatus
 from orchestrator.config.models import RoutineConfig, StepConfig
 from orchestrator.state._utils import generate_id
 from orchestrator.state.models import (
@@ -30,12 +30,13 @@ from orchestrator.workflow.engine.errors import GateBlockedError
 from orchestrator.workflow.events import (
     RunStepBackward,
     RunStatusChanged,
+    StepCompleted,
     StepSkipped,
     TaskStatusChanged,
     TaskReverted,
     WorkflowEvent,
 )
-from orchestrator.workflow.engine.gates import GateResult, evaluate_checklist_gate
+from orchestrator.workflow.engine.gates import GateResult, evaluate_checklist_gate, evaluate_gate
 from orchestrator.workflow.engine.grades import GradeResult, evaluate_grades
 from orchestrator.workflow.legacy_policy import (
     LegacyRunAction,
@@ -85,6 +86,7 @@ class TaskAction(StrEnum):
     FORCE_ACCEPT = "force_accept"
     RECOVERY_SKIP = "recovery_skip"
     RECOVERY_ABANDON = "recovery_abandon"
+    RECOVERY_RETRY = "recovery_retry"
     FAN_OUT_COMPLETE = "fan_out_complete"
     FAN_OUT_VERIFY = "fan_out_verify"
     SCRIPT_SUCCEEDED = "script_succeeded"
@@ -92,6 +94,13 @@ class TaskAction(StrEnum):
     REVERT_PHASE_START = "revert_phase_start"
     FAN_OUT_CHILD_SUCCEEDED = "fan_out_child_succeeded"
     FAN_OUT_CHILD_FAILED = "fan_out_child_failed"
+
+
+class StepFailureDisposition(StrEnum):
+    """Semantic run consequence when accepted progression finishes a failed step."""
+
+    FAIL_RUN = "fail_run"
+    PAUSE_FOR_INTERVENTION = "pause_for_intervention"
 
 
 class TaskDecisionContext(BaseModel):
@@ -140,6 +149,8 @@ class StepDecisionContext(BaseModel):
     identity_seed: str
     run_config: dict[str, Any] | None = None
     artifact_conditions: dict[str, bool] | None = None
+    failure_reason: str | None = None
+    failure_disposition: StepFailureDisposition = StepFailureDisposition.FAIL_RUN
 
 
 class StepProgressionDecision(BaseModel):
@@ -160,6 +171,96 @@ class RunCompletionDecision(BaseModel):
 
     action: LegacyRunAction | None = None
     reason: str | None = None
+
+
+class ActionableTaskDecision(BaseModel):
+    """One task/step-owner answer used by scheduling and direct admission."""
+
+    model_config = ConfigDict(frozen=True)
+
+    accepted: bool
+    task_id: str | None = None
+    reason: (
+        Literal[
+            "all_complete",
+            "blocked_by_gate",
+            "pending_user_action",
+            "no_actionable_tasks",
+            "task_not_actionable",
+        ]
+        | None
+    ) = None
+    detail: str | None = None
+
+
+def current_actionable_step_index(
+    current_step_index: int, completed_steps: tuple[bool, ...]
+) -> int:
+    """Advance a persisted cursor over accepted completed-step facts."""
+    actionable = current_step_index
+    while actionable < len(completed_steps) and completed_steps[actionable]:
+        actionable += 1
+    return actionable
+
+
+def _routine_step_config(run: Run, step: StepState) -> StepConfig | None:
+    if run.routine_embedded is None:
+        return None
+    routine = RoutineConfig.model_validate(run.routine_embedded)
+    return next((item for item in routine.steps if item.id == step.config_id), None)
+
+
+def decide_actionable_task(
+    run: Run, requested_task_id: str | None = None
+) -> ActionableTaskDecision:
+    """Select or admit work using the same current-step, gate, and parent rules."""
+    step_index = current_actionable_step_index(
+        run.current_step_index, tuple(step.completed for step in run.steps)
+    )
+    if step_index >= len(run.steps):
+        return ActionableTaskDecision(accepted=False, reason="all_complete")
+
+    step = run.steps[step_index]
+    if any(task.status == TaskStatus.PENDING_USER_ACTION for task in step.tasks):
+        return ActionableTaskDecision(accepted=False, reason="pending_user_action")
+
+    step_config = _routine_step_config(run, step)
+    if (
+        step_config is not None
+        and step_config.gate is not None
+        and step_config.gate.type == GateType.HUMAN_APPROVAL
+    ):
+        gate = evaluate_gate(step_config.gate, [], {}, step.human_approval, [])
+        if not gate.passed:
+            return ActionableTaskDecision(
+                accepted=False,
+                reason="blocked_by_gate",
+                detail=gate.blocking_items[0] if gate.blocking_items else gate.message,
+            )
+
+    actionable_statuses = {
+        TaskStatus.PENDING,
+        TaskStatus.BUILDING,
+        TaskStatus.VERIFYING,
+        TaskStatus.RECOVERING,
+        TaskStatus.FAN_OUT_RUNNING,
+    }
+    actionable = [
+        task
+        for task in step.tasks
+        if task.parent_task_id is None and task.status in actionable_statuses
+    ]
+    if requested_task_id is None:
+        if not actionable:
+            return ActionableTaskDecision(accepted=False, reason="no_actionable_tasks")
+        return ActionableTaskDecision(accepted=True, task_id=actionable[0].id)
+    if any(task.id == requested_task_id for task in actionable):
+        return ActionableTaskDecision(accepted=True, task_id=requested_task_id)
+    return ActionableTaskDecision(
+        accepted=False,
+        reason="task_not_actionable",
+        detail="task is not actionable in the current step",
+    )
 
 
 class StepRewindDecision(BaseModel):
@@ -411,8 +512,22 @@ def decide_step_progression(
         artifact_conditions=context.artifact_conditions or {},
     )
     status_events = tuple(event for event in emitter.events if isinstance(event, RunStatusChanged))
-    run_action = LegacyRunAction.PAUSE if status_events else None
-    run_reason = status_events[-1].pause_reason if status_events else None
+    failed_step = any(step.completed and step_has_failure(step) for step in candidate.steps)
+    failed_step_action = (
+        LegacyRunAction.PAUSE
+        if context.failure_disposition == StepFailureDisposition.PAUSE_FOR_INTERVENTION
+        else LegacyRunAction.FAIL
+    )
+    run_action = (
+        LegacyRunAction.PAUSE if status_events else failed_step_action if failed_step else None
+    )
+    run_reason = (
+        status_events[-1].pause_reason
+        if status_events
+        else context.failure_reason or "task_failed"
+        if failed_step
+        else None
+    )
     run_error = status_events[-1].last_error if status_events else None
     if status_events:
         candidate.status = run.status
@@ -624,6 +739,7 @@ def decide_task_transition(
         action
         in {
             TaskAction.START_BUILDING,
+            TaskAction.RECOVERY_RETRY,
             TaskAction.COMPLETE_VERIFICATION,
             TaskAction.REJECT,
             TaskAction.REVERT_PHASE_START,
@@ -640,6 +756,17 @@ def decide_task_transition(
     try:
         if action == TaskAction.START_BUILDING:
             result = _transition_to_building_copy(candidate, context.now, context.new_attempt_id)
+        elif action == TaskAction.RECOVERY_RETRY:
+            if candidate.status != TaskStatus.RECOVERING:
+                result = TransitionResult(
+                    success=False,
+                    new_status=candidate.status,
+                    error=f"Cannot retry recovery from {candidate.status.value}",
+                )
+            else:
+                result = _transition_to_building_copy(
+                    candidate, context.now, context.new_attempt_id
+                )
         elif action == TaskAction.SUBMIT_FOR_VERIFICATION:
             result = _transition_to_verifying_copy(candidate)
         elif action == TaskAction.COMPLETE_VERIFICATION:
@@ -1431,6 +1558,9 @@ def _progress_step_copy(
 
     Returns True if any step was newly marked completed.
     """
+    downstream_emitter = emitter
+    buffered_emitter = _CollectingEmitter() if emitter is not None else None
+    emitter = buffered_emitter
     changed = False
     while candidate.current_step_index < len(candidate.steps):
         candidate_step = candidate.steps[candidate.current_step_index]
@@ -1609,6 +1739,16 @@ def _progress_step_copy(
         if not candidate_step.completed and is_step_complete(candidate_step):
             candidate_step.completed = True
             changed = True
+            if clock is not None and emitter is not None:
+                emitter.emit(
+                    StepCompleted(
+                        timestamp=clock.now(),
+                        run_id=candidate.id,
+                        event_type="step_completed",
+                        step_index=candidate.current_step_index,
+                        step_id=candidate_step.id,
+                    )
+                )
         if not candidate_step.completed:
             # Step not complete, can't advance
             break
@@ -1777,6 +1917,12 @@ def _progress_step_copy(
                                 emitter,
                             )
                             break
+    if downstream_emitter is not None and buffered_emitter is not None:
+        completed_step_ids = {step.id for step in candidate.steps if step.completed}
+        for event in buffered_emitter.events:
+            if isinstance(event, StepCompleted) and event.step_id not in completed_step_ids:
+                continue
+            downstream_emitter.emit(event)
     return changed
 
 

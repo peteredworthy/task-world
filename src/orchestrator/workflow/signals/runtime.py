@@ -17,10 +17,9 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import enum
 import logging
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Callable, Literal
+from typing import TYPE_CHECKING, Any, Callable
 
 from orchestrator.config.enums import RunStatus, TaskStatus
 from orchestrator.db import commit_with_event_outbox
@@ -38,63 +37,28 @@ from orchestrator.workflow.signals.signals import (
     WorkflowSignal,
 )
 from orchestrator.workflow.agent.summary_cache import SummaryCache
+from orchestrator.workflow.legacy_policy import (
+    LegacyRunAction,
+    LegacyNoTaskReason,
+    LegacyRuntimeDecision,
+    LegacyRuntimeObservation,
+    decide_legacy_executor_entry,
+    decide_legacy_runtime_observation,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from orchestrator.config.enums import AgentRunnerType
     from orchestrator.runners import AttemptStore, EventBroadcaster
-    from orchestrator.state.models import Run
     from orchestrator.workflow.service import WorkflowService
 
 logger = logging.getLogger(__name__)
 
 
-class NoTaskReason(enum.Enum):
-    """Why _find_next_task returned no actionable task."""
-
-    ALL_COMPLETE = "all_complete"  # All steps are done
-    BLOCKED_BY_GATE = "blocked_by_gate"  # human_approval gate unsatisfied
-    PENDING_USER_ACTION = "pending_user_action"  # Waiting on user input
-    FAN_OUT_IN_PROGRESS = "fan_out_in_progress"  # Fan-out children running (crash recovery)
-    NO_ACTIONABLE_TASKS = "no_actionable_tasks"  # Step has tasks but none actionable
-
-
-@dataclasses.dataclass(frozen=True)
-class LoopAction:
-    """What the executor loop should do when _find_next_task returns no task."""
-
-    kind: Literal["pause", "complete", "fail"]
-    pause_reason: str | None = None  # for kind="pause"
-
-
-def resolve_no_task_action(run: Run, reason: NoTaskReason) -> LoopAction:
-    """Decide what the executor loop should do for a given NoTaskReason.
-
-    Pure function — no DB, no service, no side effects.  The only
-    completion choice is delegated to the pure legacy progression owner.
-    """
-    if reason == NoTaskReason.BLOCKED_BY_GATE:
-        return LoopAction(kind="pause", pause_reason="awaiting_approval")
-    if reason == NoTaskReason.PENDING_USER_ACTION:
-        return LoopAction(kind="pause", pause_reason="awaiting_user_input")
-    if reason == NoTaskReason.FAN_OUT_IN_PROGRESS:
-        return LoopAction(kind="pause", pause_reason="fan_out_orphaned")
-    if reason == NoTaskReason.NO_ACTIONABLE_TASKS:
-        return LoopAction(kind="pause", pause_reason="no_actionable_tasks")
-    if reason == NoTaskReason.ALL_COMPLETE:
-        from orchestrator.workflow.engine import decide_run_completion
-        from orchestrator.workflow.legacy_policy import LegacyRunAction
-
-        completion = decide_run_completion(run)
-        if completion.action == LegacyRunAction.COMPLETE:
-            return LoopAction(kind="complete")
-        if completion.action == LegacyRunAction.FAIL:
-            return LoopAction(kind="fail")
-        # Still ACTIVE despite all steps done — shouldn't happen
-        return LoopAction(kind="pause", pause_reason="all_steps_complete_but_active")
-    # Defensive: unknown reason — pause rather than leave ACTIVE
-    return LoopAction(kind="pause", pause_reason=f"unknown_reason_{reason.value}")
+NoTaskReason = LegacyNoTaskReason
+LoopAction = LegacyRuntimeDecision
+resolve_no_task_action = decide_legacy_runtime_observation
 
 
 @dataclasses.dataclass
@@ -196,7 +160,11 @@ class RunWorkflow:
             try:
                 async with self._callbacks.session_factory() as session:
                     service = await self._callbacks.create_service(session)
-                    await service.apply_pause_run(run_id, reason="server_shutdown")
+                    run = await service.get_run(run_id)
+                    decision = decide_legacy_runtime_observation(
+                        run, LegacyRuntimeObservation.SERVER_SHUTDOWN
+                    )
+                    await service.apply_pause_run(run_id, reason=decision.reason or "unknown")
                     await commit_with_event_outbox(session)
             except Exception:
                 # DB/engine might be shutting down too.
@@ -207,7 +175,11 @@ class RunWorkflow:
             try:
                 async with self._callbacks.session_factory() as session:
                     service = await self._callbacks.create_service(session)
-                    await service.apply_pause_run(run_id, reason="unexpected_error")
+                    run = await service.get_run(run_id)
+                    decision = decide_legacy_runtime_observation(
+                        run, LegacyRuntimeObservation.UNEXPECTED_ERROR
+                    )
+                    await service.apply_pause_run(run_id, reason=decision.reason or "unknown")
                     await commit_with_event_outbox(session)
             except Exception:
                 logger.exception(f"Run {run_id}: failed to pause run after outer error")
@@ -234,7 +206,10 @@ class RunWorkflow:
                             "— pausing (safety net)"
                         )
                         service = await self._callbacks.create_service(session)
-                        await service.apply_pause_run(run_id, reason="executor_exited")
+                        decision = decide_legacy_runtime_observation(
+                            run, LegacyRuntimeObservation.EXECUTOR_EXITED
+                        )
+                        await service.apply_pause_run(run_id, reason=decision.reason or "unknown")
                         await commit_with_event_outbox(session)
             except Exception:
                 logger.exception(f"Run {run_id}: safety-net pause failed — run may be left ACTIVE")
@@ -422,7 +397,8 @@ class RunWorkflow:
                 # just before entering this loop.  We do this atomically on the
                 # first (and only) iteration where the marker is present so
                 # that the run is back to ACTIVE before any task work begins.
-                if run.status == RunStatus.PAUSED and run.pause_reason == "executor_not_started":
+                entry_decision = decide_legacy_executor_entry(run)
+                if entry_decision is not None:
                     logger.info(f"Run {run_id}: clearing executor_not_started safety pause")
                     await service.apply_resume_run(run_id)
                     await commit_with_event_outbox(session)
@@ -446,7 +422,7 @@ class RunWorkflow:
                 task_state, no_task_reason = self._callbacks.find_next_task(run)
 
                 if no_task_reason is not None:
-                    action = resolve_no_task_action(run, no_task_reason)
+                    action = decide_legacy_runtime_observation(run, no_task_reason)
 
                     if no_task_reason == NoTaskReason.BLOCKED_BY_GATE:
                         blocked_step = None
@@ -487,12 +463,10 @@ class RunWorkflow:
                         logger.info(f"Run {run_id}: no task — {no_task_reason.value}")
 
                     # Act on the decision
-                    if action.kind == "pause":
-                        await service.apply_pause_run(
-                            run_id, reason=action.pause_reason or "unknown"
-                        )
+                    if action.action == LegacyRunAction.PAUSE:
+                        await service.apply_pause_run(run_id, reason=action.reason or "unknown")
                         await commit_with_event_outbox(session)
-                    elif action.kind in ("complete", "fail"):
+                    elif action.action in {LegacyRunAction.COMPLETE, LegacyRunAction.FAIL}:
                         guarded_run = await service.save_run_with_completion_transition(run)
                         logger.info(
                             f"Run {run_id}: safety-net completion → {guarded_run.status.value}"

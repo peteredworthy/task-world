@@ -133,6 +133,25 @@ ROOT = Path(__file__).resolve().parents[2]
             "def bypass():\n    StepCompleted(run_id='r', step_id='s')\n",
             "unauthorized-transition-producer",
         ),
+        (
+            "src/orchestrator/api/routers/runs.py",
+            "def approve_step(step_config):\n"
+            "    return step_config.gate.type == GateType.HUMAN_APPROVAL\n",
+            "caller-owned-gate-eligibility",
+        ),
+        (
+            "src/orchestrator/runners/runtime/monitor.py",
+            "async def on_agent_died(run):\n"
+            "    if run.status != RunStatus.ACTIVE:\n"
+            "        return False\n",
+            "caller-owned-run-legality",
+        ),
+        (
+            "src/orchestrator/workflow/service.py",
+            "def execute_script_task(run):\n"
+            "    StepCompleted(run_id=run.id, step_id=run.steps[0].id)\n",
+            "unauthorized-transition-producer",
+        ),
     ],
 )
 def test_representative_bypass_is_rejected(
@@ -155,6 +174,35 @@ def test_decode_of_accepted_history_remains_permitted(tmp_path: Path) -> None:
         "    data = json.loads(row.payload)\n"
         "    event = RunStatusChanged.model_validate(data)\n"
     )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+@pytest.mark.parametrize(
+    ("relative", "source"),
+    [
+        (
+            "src/orchestrator/api/routers/runs.py",
+            "def _run_to_response(step_config):\n"
+            "    return step_config.gate.type == GateType.HUMAN_APPROVAL\n",
+        ),
+        (
+            "src/orchestrator/runners/runtime/monitor.py",
+            "async def recover_active_runs_on_startup(repo):\n"
+            "    return await repo.list_liveness_records_by_status(RunStatus.ACTIVE)\n",
+        ),
+        (
+            "src/orchestrator/api/routers/runs.py",
+            "def resource_display(run):\n    return run.status\n",
+        ),
+    ],
+)
+def test_no_event_decision_guard_allows_display_and_resource_queries(
+    tmp_path: Path, relative: str, source: str
+) -> None:
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True)
+    path.write_text(source)
 
     assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
 
