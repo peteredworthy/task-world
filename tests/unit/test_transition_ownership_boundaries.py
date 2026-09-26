@@ -180,6 +180,28 @@ def test_qualified_event_factory_in_new_route_is_rejected(
     assert "unauthorized-transition-producer" in {violation.code for violation in violations}
 
 
+@pytest.mark.parametrize(
+    ("import_source", "event_reference"),
+    (
+        ("from orchestrator.workflow import RunStatusChanged as Changed", "Changed"),
+        ("from orchestrator.workflow import events as lifecycle", "lifecycle.RunStatusChanged"),
+        ("import orchestrator.workflow.events as lifecycle", "lifecycle.RunStatusChanged"),
+    ),
+)
+def test_event_constructor_import_forms_are_rejected(
+    tmp_path: Path, import_source: str, event_reference: str
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        f"{import_source}\ndef bypass():\n    return {event_reference}(new_status='completed')\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-transition-producer" in {violation.code for violation in violations}
+
+
 def test_loaded_orm_row_lifecycle_write_in_new_route_is_rejected(tmp_path: Path) -> None:
     path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
     path.parent.mkdir(parents=True)
@@ -195,6 +217,313 @@ def test_loaded_orm_row_lifecycle_write_in_new_route_is_rejected(tmp_path: Path)
     assert ("unauthorized-lifecycle-write", 3) in {
         (violation.code, violation.line) for violation in violations
     }
+
+
+def test_module_qualified_orm_row_write_in_new_route_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "import orchestrator.db as db\n"
+        "async def bypass(session, run_id):\n"
+        "    row = await session.get(db.RunModel, run_id)\n"
+        "    row.status = 'completed'\n"
+        "    await session.commit()\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert ("unauthorized-lifecycle-write", 4) in {
+        (violation.code, violation.line) for violation in violations
+    }
+
+
+def test_aliased_sql_update_in_new_route_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import update as change\n"
+        "async def bypass(session, run_id):\n"
+        "    await session.execute("
+        "change(RunModel).where(RunModel.id == run_id).values(status='completed'))\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+
+@pytest.mark.parametrize(
+    ("model", "field", "assigned"),
+    (
+        ("RunModel", "status", "'completed'"),
+        ("TaskModel", "status", "'completed'"),
+        ("StepModel", "completed", "True"),
+    ),
+)
+@pytest.mark.parametrize(
+    ("import_template", "model_template"),
+    (
+        ("from orchestrator.db import {model} as Stored", "Stored"),
+        ("import orchestrator.db as db", "db.{model}"),
+        ("from orchestrator import db as storage", "storage.{model}"),
+    ),
+)
+def test_orm_model_import_forms_protect_lifecycle_fields(
+    tmp_path: Path,
+    model: str,
+    field: str,
+    assigned: str,
+    import_template: str,
+    model_template: str,
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        f"{import_template.format(model=model)}\n"
+        "async def bypass(session, identifier):\n"
+        f"    row = await session.get({model_template.format(model=model)}, identifier)\n"
+        f"    row.{field} = {assigned}\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert ("unauthorized-lifecycle-write", 4) in {
+        (violation.code, violation.line) for violation in violations
+    }
+
+
+@pytest.mark.parametrize(
+    ("model", "field", "assigned"),
+    (
+        ("RunModel", "status", "'completed'"),
+        ("TaskModel", "status", "'completed'"),
+        ("StepModel", "completed", "True"),
+    ),
+)
+@pytest.mark.parametrize(
+    ("import_source", "update_reference"),
+    (
+        ("from sqlalchemy import update as change", "change"),
+        ("import sqlalchemy as sa", "sa.update"),
+        ("from sqlalchemy.sql import update as change", "change"),
+    ),
+)
+def test_sql_update_import_forms_protect_lifecycle_fields(
+    tmp_path: Path,
+    model: str,
+    field: str,
+    assigned: str,
+    import_source: str,
+    update_reference: str,
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        f"{import_source}\n"
+        "async def bypass(session, identifier):\n"
+        f"    await session.execute({update_reference}({model})"
+        f".where({model}.id == identifier).values({field}={assigned}))\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+
+def test_unrelated_model_and_sql_update_aliases_are_not_flagged(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "import unrelated.db as db\n"
+        "from unrelated import update as change\n"
+        "async def unrelated(session, identifier):\n"
+        "    row = await session.get(db.RunModel, identifier)\n"
+        "    row.status = 'completed'\n"
+        "    await session.execute(change(RunModel).values(status='completed'))\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+def test_sql_update_statement_alias_is_rejected_at_construction(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import update\n"
+        "async def bypass(session):\n"
+        "    stmt = update(RunModel).values(status='completed')\n"
+        "    await session.execute(stmt)\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert ("unauthorized-lifecycle-write", 3) in {
+        (violation.code, violation.line) for violation in violations
+    }
+
+
+def test_query_result_scalar_row_write_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import select\n"
+        "async def bypass(session):\n"
+        "    result = await session.execute(select(RunModel))\n"
+        "    row = result.scalar_one()\n"
+        "    row.status = 'completed'\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert ("unauthorized-lifecycle-write", 5) in {
+        (violation.code, violation.line) for violation in violations
+    }
+
+
+def test_event_class_alias_factory_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from orchestrator.workflow import RunStatusChanged\n"
+        "def bypass():\n"
+        "    Event = RunStatusChanged\n"
+        "    return Event.model_construct(new_status='completed')\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert ("unauthorized-transition-producer", 4) in {
+        (violation.code, violation.line) for violation in violations
+    }
+
+
+@pytest.mark.parametrize(
+    ("model", "field", "assigned"),
+    (
+        ("RunModel", "status", "'completed'"),
+        ("TaskModel", "status", "'completed'"),
+        ("StepModel", "completed", "True"),
+    ),
+)
+@pytest.mark.parametrize(
+    ("import_source", "select_reference", "row_expression"),
+    (
+        ("from sqlalchemy import select as choose", "choose", "result.scalar_one()"),
+        ("import sqlalchemy as sa", "sa.select", "result.scalar_one_or_none()"),
+        ("from sqlalchemy.sql import select as choose", "choose", "result.scalars().first()"),
+    ),
+)
+def test_query_result_import_and_scalar_forms_are_rejected(
+    tmp_path: Path,
+    model: str,
+    field: str,
+    assigned: str,
+    import_source: str,
+    select_reference: str,
+    row_expression: str,
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        f"{import_source}\n"
+        "async def bypass(session):\n"
+        f"    result = await session.execute({select_reference}({model}))\n"
+        f"    row = {row_expression}\n"
+        f"    row.{field} = {assigned}\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert ("unauthorized-lifecycle-write", 5) in {
+        (violation.code, violation.line) for violation in violations
+    }
+
+
+@pytest.mark.parametrize("method", ("model_validate", "model_construct"))
+@pytest.mark.parametrize(
+    ("import_source", "class_reference"),
+    (
+        ("from orchestrator.workflow import RunStatusChanged", "RunStatusChanged"),
+        ("from orchestrator.workflow import events", "events.RunStatusChanged"),
+    ),
+)
+def test_event_class_alias_chain_is_rejected(
+    tmp_path: Path, method: str, import_source: str, class_reference: str
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    argument = (
+        "{'new_status': 'completed'}" if method == "model_validate" else "new_status='completed'"
+    )
+    path.write_text(
+        f"{import_source}\n"
+        "def bypass():\n"
+        f"    Event = {class_reference}\n"
+        "    AliasedEvent = Event\n"
+        f"    return AliasedEvent.{method}({argument})\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert ("unauthorized-transition-producer", 5) in {
+        (violation.code, violation.line) for violation in violations
+    }
+
+
+def test_unrelated_query_result_and_reassigned_event_alias_are_not_flagged(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from unrelated import select as choose\n"
+        "from orchestrator.workflow import RunStatusChanged\n"
+        "async def unrelated(session):\n"
+        "    result = await session.execute(choose(RunModel))\n"
+        "    row = result.scalar_one()\n"
+        "    row.status = 'completed'\n"
+        "    Event = RunStatusChanged\n"
+        "    Event = OtherEvent\n"
+        "    return Event.model_construct()\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+def test_query_result_reassignment_clears_model_provenance(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import select\n"
+        "async def unrelated(session):\n"
+        "    result = await session.execute(select(RunModel))\n"
+        "    result = OtherResult()\n"
+        "    row = result.scalar_one()\n"
+        "    row.status = 'completed'\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+@pytest.mark.parametrize(
+    ("model", "field", "expected"),
+    (
+        ("RunModel", "status", "expected"),
+        ("TaskModel", "status", "expected"),
+        ("StepModel", "completed", "expected"),
+    ),
+)
+def test_aliased_sql_same_value_reservation_is_not_flagged(
+    tmp_path: Path, model: str, field: str, expected: str
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import update as change\n"
+        "def reserve(expected):\n"
+        f"    change({model}).where({model}.{field} == {expected})"
+        f".values({field}={expected})\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
 
 
 def test_typed_orm_alias_lifecycle_write_is_rejected(tmp_path: Path) -> None:

@@ -74,6 +74,11 @@ LIFECYCLE_FIELDS = frozenset(
         "human_approval",
     }
 )
+SQL_LIFECYCLE_FIELDS: dict[str, frozenset[str]] = {
+    "RunModel": frozenset({"status"}),
+    "TaskModel": frozenset({"status"}),
+    "StepModel": frozenset({"completed"}),
+}
 
 # Exact event owners; the accepted-history decoders and projectors construct no
 # new transitions. Additional owners require a documented responsibility here.
@@ -368,58 +373,6 @@ def _targets(node: ast.expr) -> tuple[ast.expr, ...]:
     return (node,)
 
 
-def _status_sql_update(node: ast.Call) -> bool:
-    if not isinstance(node.func, ast.Attribute) or node.func.attr != "values":
-        return False
-    if not any(keyword.arg == "status" for keyword in node.keywords):
-        return False
-    return any(
-        isinstance(descendant, ast.Call)
-        and isinstance(descendant.func, ast.Name)
-        and descendant.func.id in {"update", "sql_update"}
-        and descendant.args
-        and isinstance(descendant.args[0], ast.Name)
-        and descendant.args[0].id in {"RunModel", "TaskModel"}
-        for descendant in ast.walk(node.func.value)
-    )
-
-
-def _same_status_reservation(node: ast.Call) -> bool:
-    assigned = next((keyword.value for keyword in node.keywords if keyword.arg == "status"), None)
-    if assigned is None or not isinstance(node.func, ast.Attribute):
-        return False
-    update_model = next(
-        (
-            call.args[0].id
-            for call in ast.walk(node.func.value)
-            if isinstance(call, ast.Call)
-            and isinstance(call.func, ast.Name)
-            and call.func.id in {"update", "sql_update"}
-            and call.args
-            and isinstance(call.args[0], ast.Name)
-        ),
-        None,
-    )
-    if update_model not in {"RunModel", "TaskModel"}:
-        return False
-    return any(
-        isinstance(condition, ast.Compare)
-        and len(condition.ops) == 1
-        and isinstance(condition.ops[0], ast.Eq)
-        and len(condition.comparators) == 1
-        and isinstance(condition.left, ast.Attribute)
-        and condition.left.attr == "status"
-        and isinstance(condition.left.value, ast.Name)
-        and condition.left.value.id == update_model
-        and ast.dump(condition.comparators[0]) == ast.dump(assigned)
-        for call in ast.walk(node.func.value)
-        if isinstance(call, ast.Call)
-        and isinstance(call.func, ast.Attribute)
-        and call.func.attr == "where"
-        for condition in call.args
-    )
-
-
 def _graph_lifecycle_construction(node: ast.Call) -> bool:
     function = node.func
     function_name = (
@@ -456,7 +409,11 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.event_aliases = {name: name for name in EVENT_NAMES}
         self.module_aliases: dict[str, str] = {}
         self.model_aliases = {name: name for name in ("RunModel", "TaskModel", "StepModel")}
+        self.sql_update_aliases = {"update", "sql_update"}
+        self.sql_select_aliases = {"select"}
         self.entity_bindings: list[dict[str, str]] = [{}]
+        self.query_result_bindings: list[dict[str, tuple[str, bool]]] = [{}]
+        self.event_class_bindings: list[dict[str, str | None]] = [{}]
         self.function_names: list[str] = []
         self.policy_copy_functions = policy_copy_functions
         self.in_memory_adapters = in_memory_adapters
@@ -477,6 +434,9 @@ class _BoundaryVisitor(ast.NodeVisitor):
 
     def _event_name(self, node: ast.expr) -> str | None:
         if isinstance(node, ast.Name):
+            for bindings in reversed(self.event_class_bindings):
+                if node.id in bindings:
+                    return bindings[node.id]
             return self.event_aliases.get(node.id)
         if isinstance(node, ast.Attribute) and node.attr in EVENT_NAMES:
             if self._module_name(node.value) in {
@@ -489,7 +449,84 @@ class _BoundaryVisitor(ast.NodeVisitor):
     def _model_name(self, node: ast.expr) -> str | None:
         if isinstance(node, ast.Name):
             return self.model_aliases.get(node.id)
+        if isinstance(node, ast.Attribute) and node.attr in SQL_LIFECYCLE_FIELDS:
+            if self._module_name(node.value) in {
+                "orchestrator.db",
+                "orchestrator.db.models",
+            }:
+                return node.attr
         return None
+
+    def _is_sql_update_function(self, node: ast.expr) -> bool:
+        if isinstance(node, ast.Name):
+            return node.id in self.sql_update_aliases
+        return (
+            isinstance(node, ast.Attribute)
+            and node.attr == "update"
+            and self._module_name(node.value) in {"sqlalchemy", "sqlalchemy.sql"}
+        )
+
+    def _is_sql_select_function(self, node: ast.expr) -> bool:
+        if isinstance(node, ast.Name):
+            return node.id in self.sql_select_aliases
+        return (
+            isinstance(node, ast.Attribute)
+            and node.attr == "select"
+            and self._module_name(node.value) in {"sqlalchemy", "sqlalchemy.sql"}
+        )
+
+    def _selected_model(self, node: ast.expr) -> str | None:
+        if isinstance(node, ast.Call) and node.args and self._is_sql_select_function(node.func):
+            return self._model_name(node.args[0])
+        return None
+
+    def _sql_update_model(self, node: ast.Call) -> str | None:
+        if node.args and self._is_sql_update_function(node.func):
+            return self._model_name(node.args[0])
+        return None
+
+    def _lifecycle_sql_update(self, node: ast.Call) -> str | None:
+        if not isinstance(node.func, ast.Attribute) or node.func.attr != "values":
+            return None
+        for descendant in ast.walk(node.func.value):
+            if (
+                isinstance(descendant, ast.Call)
+                and (model := self._sql_update_model(descendant)) is not None
+            ):
+                if any(keyword.arg in SQL_LIFECYCLE_FIELDS[model] for keyword in node.keywords):
+                    return model
+        return None
+
+    def _same_lifecycle_reservation(self, node: ast.Call, model: str) -> bool:
+        if not isinstance(node.func, ast.Attribute):
+            return False
+        lifecycle_values = {
+            keyword.arg: keyword.value
+            for keyword in node.keywords
+            if keyword.arg in SQL_LIFECYCLE_FIELDS[model]
+        }
+        conditions = [
+            condition
+            for call in ast.walk(node.func.value)
+            if isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Attribute)
+            and call.func.attr == "where"
+            for condition in call.args
+        ]
+        return bool(lifecycle_values) and all(
+            any(
+                isinstance(condition, ast.Compare)
+                and len(condition.ops) == 1
+                and isinstance(condition.ops[0], ast.Eq)
+                and len(condition.comparators) == 1
+                and isinstance(condition.left, ast.Attribute)
+                and condition.left.attr == field
+                and self._model_name(condition.left.value) == model
+                and ast.dump(condition.comparators[0]) == ast.dump(assigned)
+                for condition in conditions
+            )
+            for field, assigned in lifecycle_values.items()
+        )
 
     def _annotation_model(self, annotation: ast.expr) -> str | None:
         return next(
@@ -503,6 +540,29 @@ class _BoundaryVisitor(ast.NodeVisitor):
                 return bindings[name]
         return None
 
+    def _bound_query_result(self, name: str) -> tuple[str, bool] | None:
+        for bindings in reversed(self.query_result_bindings):
+            if name in bindings:
+                return bindings[name]
+        return None
+
+    def _query_result_from_value(self, value: ast.expr) -> tuple[str, bool] | None:
+        if isinstance(value, ast.Await):
+            return self._query_result_from_value(value.value)
+        if isinstance(value, ast.Name):
+            return self._bound_query_result(value.id)
+        if not isinstance(value, ast.Call) or not isinstance(value.func, ast.Attribute):
+            return None
+        if value.func.attr in {"execute", "scalars"} and value.args:
+            model = self._selected_model(value.args[0])
+            if model is not None:
+                return model, value.func.attr == "scalars"
+        if value.func.attr == "scalars" and isinstance(value.func.value, ast.Name):
+            query = self._bound_query_result(value.func.value.id)
+            if query is not None:
+                return query[0], True
+        return None
+
     def _model_from_value(self, value: ast.expr) -> str | None:
         if isinstance(value, ast.Await):
             return self._model_from_value(value.value)
@@ -514,6 +574,16 @@ class _BoundaryVisitor(ast.NodeVisitor):
             return self._model_name(value.args[0])
         if isinstance(value.func, ast.Name) and value.func.id == "cast" and value.args:
             return self._model_name(value.args[0])
+        if isinstance(value.func, ast.Attribute):
+            if value.func.attr == "scalar" and value.args:
+                return self._selected_model(value.args[0])
+            query = self._query_result_from_value(value.func.value)
+            if query is not None:
+                model, scalar_result = query
+                if value.func.attr in {"scalar_one", "scalar_one_or_none"}:
+                    return model
+                if scalar_result and value.func.attr in {"first", "one", "one_or_none"}:
+                    return model
         return None
 
     def _record_binding(self, target: ast.expr, model: str | None) -> None:
@@ -525,9 +595,31 @@ class _BoundaryVisitor(ast.NodeVisitor):
         else:
             bindings[target.id] = model
 
+    def _record_query_result_binding(
+        self, target: ast.expr, query: tuple[str, bool] | None
+    ) -> None:
+        if not isinstance(target, ast.Name):
+            return
+        bindings = self.query_result_bindings[-1]
+        if query is None:
+            bindings.pop(target.id, None)
+        else:
+            bindings[target.id] = query
+
+    def _record_event_class_binding(self, target: ast.expr, event: str | None) -> None:
+        if isinstance(target, ast.Name):
+            self.event_class_bindings[-1][target.id] = event
+
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
-            if alias.name in {"orchestrator.workflow", "orchestrator.workflow.events"}:
+            if alias.name in {
+                "orchestrator.workflow",
+                "orchestrator.workflow.events",
+                "orchestrator.db",
+                "orchestrator.db.models",
+                "sqlalchemy",
+                "sqlalchemy.sql",
+            }:
                 binding = alias.asname or alias.name.split(".")[0]
                 self.module_aliases[binding] = alias.name if alias.asname else "orchestrator"
         self.generic_visit(node)
@@ -540,6 +632,15 @@ class _BoundaryVisitor(ast.NodeVisitor):
                 self.module_aliases[alias.asname or alias.name] = "orchestrator.workflow.events"
             if node.module == "orchestrator" and alias.name == "workflow":
                 self.module_aliases[alias.asname or alias.name] = "orchestrator.workflow"
+            if node.module == "orchestrator" and alias.name == "db":
+                self.module_aliases[alias.asname or alias.name] = "orchestrator.db"
+            if node.module == "sqlalchemy" and alias.name == "sql":
+                self.module_aliases[alias.asname or alias.name] = "sqlalchemy.sql"
+            if node.module in {"sqlalchemy", "sqlalchemy.sql"}:
+                if alias.name == "update":
+                    self.sql_update_aliases.add(alias.asname or alias.name)
+                if alias.name == "select":
+                    self.sql_select_aliases.add(alias.asname or alias.name)
             if node.module in {"orchestrator.db", "orchestrator.db.models"} and alias.name in {
                 "RunModel",
                 "TaskModel",
@@ -579,12 +680,17 @@ class _BoundaryVisitor(ast.NodeVisitor):
     def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         self.function_names.append(node.name)
         self.entity_bindings.append({})
+        self.query_result_bindings.append({})
+        self.event_class_bindings.append({})
         for argument in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
+            self._record_event_class_binding(ast.Name(id=argument.arg, ctx=ast.Store()), None)
             if argument.annotation is not None:
                 model = self._annotation_model(argument.annotation)
                 self._record_binding(ast.Name(id=argument.arg, ctx=ast.Store()), model)
         self.generic_visit(node)
         self.entity_bindings.pop()
+        self.query_result_bindings.pop()
+        self.event_class_bindings.pop()
         self.function_names.pop()
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
@@ -654,10 +760,11 @@ class _BoundaryVisitor(ast.NodeVisitor):
         )
         if owner_function == "handle_skip_manual_gate" and not self.manual_skip_copy_proven:
             direct_write_allowance = frozenset()
+        sql_model = self._lifecycle_sql_update(node)
         if (
             self.relative not in INITIAL_STATE_FILES
-            and _status_sql_update(node)
-            and not _same_status_reservation(node)
+            and sql_model is not None
+            and not self._same_lifecycle_reservation(node, sql_model)
             and "SQL status update" not in direct_write_allowance
         ):
             self._violate(node, "unauthorized-lifecycle-write", "SQL status update")
@@ -706,8 +813,12 @@ class _BoundaryVisitor(ast.NodeVisitor):
                 self._violate(node, "public-generic-status-setter", "__all__")
         self.generic_visit(node)
         model = self._model_from_value(node.value)
+        query = self._query_result_from_value(node.value)
+        event = self._event_name(node.value)
         for target in node.targets:
             self._record_binding(target, model)
+            self._record_query_result_binding(target, query)
+            self._record_event_class_binding(target, event)
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
         self._check_target(node.target)
@@ -716,6 +827,13 @@ class _BoundaryVisitor(ast.NodeVisitor):
         if model is None and node.value is not None:
             model = self._model_from_value(node.value)
         self._record_binding(node.target, model)
+        self._record_query_result_binding(
+            node.target,
+            self._query_result_from_value(node.value) if node.value is not None else None,
+        )
+        self._record_event_class_binding(
+            node.target, self._event_name(node.value) if node.value is not None else None
+        )
 
     def visit_AugAssign(self, node: ast.AugAssign) -> None:
         self._check_target(node.target)
