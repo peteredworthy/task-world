@@ -1515,6 +1515,83 @@ def test_relationship_non_lifecycle_and_unscoped_controls(tmp_path: Path, body: 
 @pytest.mark.parametrize(
     "body",
     (
+        "row=session.execute(select(RunModel.id,RunModel)).scalars(1).one(); "
+        "row.status='completed'",
+        "row=session.scalars(select(RunModel).from_statement("
+        "text('SELECT * FROM runs'))).one(); row.status='completed'",
+        "row=session.execute(select(RunModel.id,RunModel)).columns(RunModel).scalar_one(); "
+        "row.status='completed'",
+        "rows=session.scalars(select(RunModel)).all(); row=rows.pop(); row.status='completed'",
+        "row=session.execute(select(RunModel.id,RunModel)).scalars(index=1).one(); "
+        "row.status='completed'",
+        "row=session.execute(select(RunModel.id,RunModel)).columns(1).scalar_one(); "
+        "row.status='completed'",
+        "rows=session.scalars(select(RunModel)).all(); row=rows.pop(0); row.status='completed'",
+    ),
+)
+def test_result_adapter_lifecycle_writes_are_rejected_and_execute_on_sqlite(
+    tmp_path: Path, body: str
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import select, text\n"
+        "from orchestrator.db import RunModel\n"
+        "def bypass(session):\n"
+        f"    {body}\n"
+    )
+    engine = create_engine("sqlite:///:memory:")
+    RunModel.__table__.create(engine)
+    moment = datetime(2026, 1, 1, tzinfo=UTC)
+    namespace: dict[str, object] = {}
+    exec(compile(path.read_text(), str(path), "exec"), namespace)
+    bypass = cast(Callable[[Session], None], namespace["bypass"])
+    with Session(engine) as session:
+        session.add(
+            RunModel(
+                id="r", repo_name="demo", status="cancelled", created_at=moment, updated_at=moment
+            )
+        )
+        session.commit()
+        bypass(session)
+        session.commit()
+        session.expire_all()
+        row = session.get(RunModel, "r")
+        assert row is not None
+        assert row.status == "completed"
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+
+@pytest.mark.parametrize(
+    "body",
+    (
+        "row=session.execute(select(RunModel.id,RunModel)).scalars(0).one(); "
+        "row.status='completed'",
+        "row=session.execute(select(RunModel.id,RunModel)).columns(0).scalar_one(); "
+        "row.status='completed'",
+        "row=session.execute(select(RunModel.id,RunModel)).columns(RunModel.id).scalar_one(); "
+        "row.status='completed'",
+        "row=session.scalars(select(OtherModel).from_statement(text('SELECT * FROM other'))).one(); "
+        "row.status='completed'",
+        "rows=session.scalars(select(RunModel)).all(); row=rows.pop(); row.repo_name='renamed'",
+    ),
+)
+def test_result_adapter_unscoped_and_non_lifecycle_controls(tmp_path: Path, body: str) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import select, text\n"
+        "from orchestrator.db import RunModel\n"
+        "def unrelated(session):\n"
+        f"    {body}\n"
+    )
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+@pytest.mark.parametrize(
+    "body",
+    (
         "row=session.get(RunModel,'r'); setattr(row,'repo_name','renamed')",
         "row=session.get(RunModel,'r'); changes={'repo_name':'renamed'}\n"
         "    for key,value in changes.items():\n        setattr(row,key,value)",

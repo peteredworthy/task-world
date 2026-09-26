@@ -117,6 +117,7 @@ SELECT_CHAIN_METHODS = frozenset(
         "having",
         "yield_per",
         "execution_options",
+        "from_statement",
     }
 )
 SQL_UPDATE_CHAIN_METHODS = frozenset(
@@ -1016,6 +1017,14 @@ class _BoundaryVisitor(ast.NodeVisitor):
                 return bindings[name]
         return None
 
+    def _result_model_at(
+        self, models: tuple[str | None, ...], index: ast.expr | None
+    ) -> str | None:
+        position = 0 if index is None else index.value if isinstance(index, ast.Constant) else None
+        if not isinstance(position, int) or not -len(models) <= position < len(models):
+            return None
+        return models[position]
+
     def _query_result_from_value(self, value: ast.expr) -> _QueryRows | None:
         if isinstance(value, ast.Await):
             return self._query_result_from_value(value.value)
@@ -1028,16 +1037,27 @@ class _BoundaryVisitor(ast.NodeVisitor):
             models = self._selected_models(statement) if statement is not None else None
             if models is not None and any(model is not None for model in models):
                 if value.func.attr == "scalars":
-                    return _QueryRows((models[0],), "model") if models[0] is not None else None
+                    model = models[0]
+                    return _QueryRows((model,), "model") if model is not None else None
                 return _QueryRows(models, "row")
         if value.func.attr in {"unique", "yield_per"}:
             return self._query_result_from_value(value.func.value)
-        if value.func.attr in {"scalars", "mappings"}:
+        if value.func.attr in {"scalars", "mappings", "columns"}:
             query = self._query_result_from_value(value.func.value)
             if query is not None:
                 if value.func.attr == "scalars":
-                    model = query.first_model
+                    model = self._result_model_at(
+                        query.models, self._call_argument(value, 0, "index")
+                    )
                     return _QueryRows((model,), "model") if model is not None else None
+                if value.func.attr == "columns":
+                    selected = tuple(
+                        self._result_model_at(query.models, selector)
+                        if isinstance(selector, ast.Constant)
+                        else self._model_name(selector)
+                        for selector in value.args
+                    )
+                    return _QueryRows(selected, "row") if any(selected) else None
                 return _QueryRows(query.models, "mapping")
         return None
 
@@ -1189,6 +1209,10 @@ class _BoundaryVisitor(ast.NodeVisitor):
         if isinstance(value.func, ast.Name) and value.func.id == "cast" and value.args:
             return self._model_name(value.args[0])
         if isinstance(value.func, ast.Attribute):
+            if value.func.attr == "pop":
+                collection = self._collection_rows(value.func.value)
+                if collection is not None and collection.shape == "model":
+                    return collection.first_model
             if value.func.attr == "scalar":
                 statement = self._call_argument(value, 0, "statement")
                 model = self._selected_model(statement) if statement is not None else None
