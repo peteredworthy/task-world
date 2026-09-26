@@ -13,6 +13,7 @@ from orchestrator.workflow.legacy_policy import (
     ManualGateFacts,
     available_legacy_run_actions,
     decide_legacy_run,
+    decide_legacy_run_request,
     decide_manual_gate_skip,
 )
 
@@ -67,6 +68,15 @@ def test_available_actions_share_run_policy() -> None:
         "cancel",
     )
     assert available_legacy_run_actions(LegacyRunFacts(status=RunStatus.COMPLETED)) == ()
+    stopping = LegacyRunFacts(status=RunStatus.STOPPING)
+    assert available_legacy_run_actions(stopping) == ()
+    for action in (LegacyRunAction.PAUSE, LegacyRunAction.CANCEL):
+        assert not decide_legacy_run_request(stopping, action).accepted
+        assert decide_legacy_run(
+            stopping,
+            action,
+            LegacyRunContext(now=NOW, physical_stop_complete=True),
+        ).accepted
     manual = ManualGateFacts(
         status=RunStatus.PAUSED,
         pause_reason="manual_gate",

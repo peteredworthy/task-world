@@ -208,6 +208,7 @@ from orchestrator.workflow.commands import (
 )
 from orchestrator.workflow.legacy_policy import (
     LegacyRunAction,
+    decide_legacy_run_request,
     LegacyRunFacts,
     LegacyTaskRunAction,
     LegacyTaskRunDecision,
@@ -323,6 +324,7 @@ from orchestrator.workflow.merge_readiness import (
 
 __all__ = [
     "LegacyRunAction",
+    "decide_legacy_run_request",
     "LegacyRunFacts",
     "LegacyTaskRunAction",
     "LegacyTaskRunDecision",

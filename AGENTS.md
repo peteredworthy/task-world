@@ -41,6 +41,8 @@ See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for:
 
 **Do not run git operations on the main working tree.** Git commands should only operate on the current worktree's branch. Never run `git stash`, `git checkout`, or `git reset` from the main project root.
 
+**Use scoped automation for repetitive refactors.** When the same change spans many locations, use a narrowly scoped script, codemod, or search-and-replace instead of editing each occurrence individually. Inspect the matched sites first, preview the resulting diff, and run focused tests plus the required checks. Keep intentional exceptions and differences between call sites.
+
 ## Commands
 
 ```bash

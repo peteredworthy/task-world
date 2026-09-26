@@ -88,8 +88,10 @@ from orchestrator.config import resolve_execution_mode
 from orchestrator.config.global_config import GlobalConfig
 from orchestrator.config.models import RoutineConfig
 from orchestrator.workflow import (
+    LegacyRunAction,
     LegacyRunFacts,
     available_legacy_run_actions,
+    decide_legacy_run_request,
     manual_gate_facts_from_run,
 )
 from orchestrator.db import EventV2Model, RunRepository, create_wired_event_store_v2
@@ -1156,8 +1158,9 @@ async def cancel_run(
         view = await read_graph_lifecycle_view(session, run_id)
         return _run_to_response(run, is_graph_backed=graph_position > 0, graph_lifecycle=view)
 
-    if run.status == RunStatus.STOPPING:
-        raise HTTPException(status_code=409, detail="Cannot cancel a run in STOPPING state")
+    decision = decide_legacy_run_request(LegacyRunFacts(status=run.status), LegacyRunAction.CANCEL)
+    if not decision.accepted:
+        raise HTTPException(status_code=409, detail=decision.reason)
 
     # Cancel any running agent first
     await executor.cancel_run(run_id)
@@ -1187,8 +1190,9 @@ async def pause_run(
         return _run_to_response(
             run, is_graph_backed=view.run_state is not None, graph_lifecycle=view
         )
-    if run.status == RunStatus.STOPPING:
-        raise HTTPException(status_code=409, detail="Cannot pause a run in STOPPING state")
+    decision = decide_legacy_run_request(LegacyRunFacts(status=run.status), LegacyRunAction.PAUSE)
+    if not decision.accepted:
+        raise HTTPException(status_code=409, detail=decision.reason)
     # Cancel any running agent first
     await executor.cancel_run(run_id)
     await _cancel_active_child_executors(run_id, service, executor)

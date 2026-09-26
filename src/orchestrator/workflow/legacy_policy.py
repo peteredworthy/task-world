@@ -119,6 +119,7 @@ class LegacyRunContext(BaseModel):
     reason: str | None = None
     error_detail: str | None = None
     physical_stop_complete: bool = False
+    user_request: bool = False
     force_accepted_failed_task: bool = False
     recovery_target_valid: bool = False
 
@@ -385,6 +386,19 @@ def decide_legacy_run(
     """Return one immutable decision without reading or mutating external state."""
     status = facts.status
     terminal = {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED}
+    if (
+        context.user_request
+        and status == RunStatus.STOPPING
+        and action
+        in {
+            LegacyRunAction.PAUSE,
+            LegacyRunAction.CANCEL,
+        }
+    ):
+        return LegacyRunDecision(
+            accepted=False,
+            reason=f"cannot request {action.value} while run is stopping",
+        )
     if action == LegacyRunAction.START and status == RunStatus.DRAFT:
         if not facts.executable_runner:
             return LegacyRunDecision(accepted=False, reason="no executable runner selected")
@@ -481,12 +495,20 @@ def decide_legacy_run(
     )
 
 
+def decide_legacy_run_request(facts: LegacyRunFacts, action: LegacyRunAction) -> LegacyRunDecision:
+    """Admit a public request; physical stop is enforced again when applying it."""
+    return decide_legacy_run(
+        facts,
+        action,
+        LegacyRunContext(now=datetime.min, physical_stop_complete=True, user_request=True),
+    )
+
+
 def available_legacy_run_actions(
     facts: LegacyRunFacts,
     manual_gate: ManualGateFacts | None = None,
 ) -> tuple[str, ...]:
     """Expose user actions from the same policy predicates used at application."""
-    now = datetime.min
     candidates = (
         LegacyRunAction.START,
         LegacyRunAction.PAUSE,
@@ -496,16 +518,7 @@ def available_legacy_run_actions(
     actions = tuple(
         action.value
         for action in candidates
-        if decide_legacy_run(
-            facts,
-            action,
-            LegacyRunContext(now=now, physical_stop_complete=True),
-        ).accepted
-        and not decide_legacy_run(
-            facts,
-            action,
-            LegacyRunContext(now=now, physical_stop_complete=True),
-        ).no_op
+        if (decision := decide_legacy_run_request(facts, action)).accepted and not decision.no_op
     )
     if (
         manual_gate is None
