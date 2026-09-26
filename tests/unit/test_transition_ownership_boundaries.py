@@ -1104,6 +1104,130 @@ def test_augmented_literal_sql_assignment_is_rejected(tmp_path: Path) -> None:
     assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
 
 
+@pytest.mark.parametrize(
+    "body",
+    (
+        'session.execute(text("UPDATE runs SET status=:status WHERE id=:id").bindparams(status="completed", id="r"))',
+        'session.execute(RunModel.__table__.update().where(RunModel.id=="r").values(status="completed"))',
+        'session.execute(update(RunModel).where(RunModel.id=="r").ordered_values((RunModel.status,"completed")))',
+        'changes={"status":"completed"}; session.execute(update(RunModel).where(RunModel.id=="r").values(dict(changes)))',
+        "session.execute(text(\"WITH target AS (SELECT 'r' AS id) UPDATE runs SET status='completed' WHERE id IN (SELECT id FROM target)\"))",
+        'row=session.query(RunModel).filter_by(id="r").one(); row.status="completed"',
+        'row=session.query(RunModel).filter_by(id="r").first(); row.status="completed"',
+        'for row in session.scalars(select(RunModel).where(RunModel.id=="r")):\n        row.status="completed"',
+        'stmt=select(RunModel).where(RunModel.id=="r"); row=session.scalar(stmt); row.status="completed"',
+        "session.execute(statement=text(\"UPDATE runs SET status='completed' WHERE id='r'\"))",
+        'session.execute(update(RunModel), params=[{"id":"r","status":"completed"}])',
+        'session.bulk_update_mappings(mapper=RunModel,mappings=[{"id":"r","status":"completed"}])',
+        'table=RunModel.__table__; session.execute(update(table).where(table.c.id=="r").values(status="completed"))',
+        "session.execute(text(\"UPDATE runs SET (status, pause_reason)=('completed', NULL) WHERE id='r'\"))",
+    ),
+)
+def test_common_sqlalchemy_write_sinks_are_rejected_and_execute_on_sqlite(
+    tmp_path: Path, body: str
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import update, text, select\n"
+        "from orchestrator.db import RunModel\n"
+        "def bypass(session):\n"
+        f"    {body}\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+    engine = create_engine("sqlite:///:memory:")
+    RunModel.__table__.create(engine)
+    moment = datetime(2026, 1, 1, tzinfo=UTC)
+    namespace: dict[str, object] = {}
+    exec(compile(path.read_text(), str(path), "exec"), namespace)
+    bypass = cast(Callable[[Session], None], namespace["bypass"])
+    with Session(engine) as session:
+        session.add(
+            RunModel(
+                id="r", repo_name="demo", status="cancelled", created_at=moment, updated_at=moment
+            )
+        )
+        session.commit()
+        bypass(session)
+        session.commit()
+        session.expire_all()
+        row = session.get(RunModel, "r")
+        assert row is not None
+        assert row.status == "completed"
+
+
+@pytest.mark.parametrize(
+    "body",
+    (
+        "session.execute(select(RunModel))",
+        'session.execute(RunModel.__table__.update().values(repo_name="renamed"))',
+        'session.execute(update(RunModel).ordered_values((RunModel.repo_name,"renamed")))',
+        'changes={"repo_name":"renamed"}; session.execute(update(RunModel).values(dict(changes)))',
+        "session.execute(text(\"WITH target AS (SELECT 'r' AS id) UPDATE runs SET repo_name='renamed' WHERE id IN (SELECT id FROM target)\"))",
+        'row=session.query(RunModel).first(); row.repo_name="renamed"',
+        'for row in session.scalars(select(RunModel)):\n        row.repo_name="renamed"',
+        'stmt=select(RunModel); row=session.scalar(stmt); row.repo_name="renamed"',
+        'session.execute(update(RunModel), params=[{"id":"r","repo_name":"renamed"}])',
+        'session.bulk_update_mappings(mapper=RunModel,mappings=[{"id":"r","repo_name":"renamed"}])',
+        'table=RunModel.__table__; session.execute(update(table).values(repo_name="renamed"))',
+        "session.execute(text(\"UPDATE runs SET (repo_name, updated_at)=('renamed', '2026-01-01') WHERE id='r'\"))",
+    ),
+)
+def test_common_sqlalchemy_read_and_non_lifecycle_sinks_are_allowed(
+    tmp_path: Path, body: str
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import update, text, select\n"
+        "from orchestrator.db import RunModel\n"
+        "def unrelated(session):\n"
+        f"    {body}\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+@pytest.mark.parametrize(
+    ("model", "field", "assigned"),
+    (
+        ("RunModel", "status", "'completed'"),
+        ("TaskModel", "status", "'completed'"),
+        ("StepModel", "completed", "True"),
+    ),
+)
+@pytest.mark.parametrize(
+    "body",
+    (
+        "session.execute({model}.__table__.update().values({field}={assigned}))",
+        "session.execute(update({model}).ordered_values(({model}.{field},{assigned})))",
+        "session.execute(update({model}), params=[{{'id':'r','{field}':{assigned}}}])",
+        "session.bulk_update_mappings(mapper={model},mappings=[{{'id':'r','{field}':{assigned}}}])",
+        "row=session.query({model}).first(); row.{field}={assigned}",
+        "for row in session.scalars(select({model})):\n        row.{field}={assigned}",
+    ),
+)
+def test_common_write_sink_matrix_covers_each_scoped_model(
+    tmp_path: Path, model: str, field: str, assigned: str, body: str
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import update, select\n"
+        "from orchestrator.db import RunModel, TaskModel, StepModel\n"
+        "def bypass(session):\n"
+        f"    {body.format(model=model, field=field, assigned=assigned)}\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+
 def test_query_result_scalar_row_write_is_rejected(tmp_path: Path) -> None:
     path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
     path.parent.mkdir(parents=True)

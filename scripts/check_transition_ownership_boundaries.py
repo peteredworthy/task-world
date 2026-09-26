@@ -109,7 +109,16 @@ SELECT_CHAIN_METHODS = frozenset(
     }
 )
 SQL_UPDATE_CHAIN_METHODS = frozenset(
-    {"where", "filter", "filter_by", "values", "returning", "execution_options", "prefix_with"}
+    {
+        "where",
+        "filter",
+        "filter_by",
+        "values",
+        "ordered_values",
+        "returning",
+        "execution_options",
+        "prefix_with",
+    }
 )
 
 # Exact event owners; the accepted-history decoders and projectors construct no
@@ -233,9 +242,22 @@ def _literal_sql_lifecycle_write(sql: str) -> str | None:
             tokens.append(token[1:-1].lower())
         else:
             tokens.append(token.lower())
-    if len(tokens) < 4 or tokens[0] != "update":
+    if len(tokens) < 4:
         return None
-    table_index = 1
+    update_index = 0
+    if tokens[0] == "with":
+        depth = 0
+        for index, token in enumerate(tokens):
+            if token == "(":
+                depth += 1
+            elif token == ")":
+                depth -= 1
+            elif depth == 0 and token == "update":
+                update_index = index
+                break
+    if tokens[update_index] != "update":
+        return None
+    table_index = update_index + 1
     if tokens[table_index] == "or" and len(tokens) > table_index + 2:
         table_index += 2
     table = tokens[table_index]
@@ -270,6 +292,12 @@ def _literal_sql_lifecycle_write(sql: str) -> str | None:
         equal_index = assignment.index("=")
         left = assignment[:equal_index]
         right = assignment[equal_index + 1 :]
+        if left[:1] == ["("] and left[-1:] == [")"]:
+            tuple_fields = {token for token in left[1:-1] if token != ","}
+            protected = tuple_fields.intersection(fields)
+            if protected:
+                return f"raw SQL {table}.{sorted(protected)[0]}"
+            continue
         if not left or len(left) not in {1, 3} or (len(left) == 3 and left[1] != "."):
             continue
         field = left[-1]
@@ -514,6 +542,8 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.literal_sql_bindings: list[dict[str, str | None]] = [{}]
         self.sql_text_bindings: list[dict[str, str | None]] = [{}]
         self.sql_text_expression_bindings: list[dict[str, bool]] = [{}]
+        self.table_bindings: list[dict[str, str | None]] = [{}]
+        self.select_statement_bindings: list[dict[str, str | None]] = [{}]
         self.function_names: list[str] = []
         self.policy_copy_functions = policy_copy_functions
         self.in_memory_adapters = in_memory_adapters
@@ -548,6 +578,9 @@ class _BoundaryVisitor(ast.NodeVisitor):
 
     def _model_name(self, node: ast.expr) -> str | None:
         if isinstance(node, ast.Name):
+            for bindings in reversed(self.table_bindings):
+                if node.id in bindings:
+                    return bindings[node.id]
             return self.model_aliases.get(node.id)
         if isinstance(node, ast.Attribute) and node.attr == "__table__":
             return self._model_name(node.value)
@@ -623,6 +656,12 @@ class _BoundaryVisitor(ast.NodeVisitor):
             return None
         if isinstance(node, ast.Call) and node.args and self._is_sql_text_function(node.func):
             return self._literal_sql(node.args[0])
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in {"bindparams", "columns", "execution_options"}
+        ):
+            return self._sql_text_literal(node.func.value)
         return None
 
     def _is_sql_text_expression(self, node: ast.expr) -> bool:
@@ -631,22 +670,40 @@ class _BoundaryVisitor(ast.NodeVisitor):
                 if node.id in bindings:
                     return bindings[node.id]
             return False
-        return isinstance(node, ast.Call) and self._is_sql_text_function(node.func)
+        if isinstance(node, ast.Call):
+            if self._is_sql_text_function(node.func):
+                return True
+            if isinstance(node.func, ast.Attribute) and node.func.attr in {
+                "bindparams",
+                "columns",
+                "execution_options",
+            }:
+                return self._is_sql_text_expression(node.func.value)
+        return False
 
     def _literal_raw_sql_write(self, node: ast.Call) -> str | None:
-        if not isinstance(node.func, ast.Attribute) or not node.args:
+        if not isinstance(node.func, ast.Attribute):
             return None
         if node.func.attr == "exec_driver_sql":
-            sql = self._literal_sql(node.args[0])
-        elif node.func.attr == "execute":
-            if not self._is_sql_text_expression(node.args[0]):
+            statement = self._call_argument(node, 0, "statement")
+            if statement is None:
                 return None
-            sql = self._sql_text_literal(node.args[0])
+            sql = self._literal_sql(statement)
+        elif node.func.attr == "execute":
+            statement = self._call_argument(node, 0, "statement")
+            if statement is None or not self._is_sql_text_expression(statement):
+                return None
+            sql = self._sql_text_literal(statement)
         else:
             return None
         return _literal_sql_lifecycle_write(sql) if sql is not None else "unresolved raw SQL"
 
     def _selected_model(self, node: ast.expr) -> str | None:
+        if isinstance(node, ast.Name):
+            for bindings in reversed(self.select_statement_bindings):
+                if node.id in bindings:
+                    return bindings[node.id]
+            return None
         if isinstance(node, ast.Call):
             if node.args and self._is_sql_select_function(node.func):
                 return self._model_name(node.args[0])
@@ -702,7 +759,12 @@ class _BoundaryVisitor(ast.NodeVisitor):
             and isinstance(node.func, ast.Name)
             and node.func.id == "dict"
         ):
-            values = {keyword.arg: keyword.value for keyword in node.keywords if keyword.arg}
+            if len(node.args) > 1:
+                return None
+            values = self._literal_values(node.args[0], model) if node.args else {}
+            if values is None:
+                return None
+            values.update({keyword.arg: keyword.value for keyword in node.keywords if keyword.arg})
             for keyword in node.keywords:
                 if keyword.arg is None:
                     nested = self._literal_values(keyword.value, model)
@@ -713,6 +775,16 @@ class _BoundaryVisitor(ast.NodeVisitor):
         return None
 
     def _sql_values(self, node: ast.Call, model: str) -> dict[str, ast.expr] | None:
+        if isinstance(node.func, ast.Attribute) and node.func.attr == "ordered_values":
+            ordered: dict[str, ast.expr] = {}
+            for pair in node.args:
+                if not isinstance(pair, (ast.Tuple, ast.List)) or len(pair.elts) != 2:
+                    return None
+                field = self._field_key(pair.elts[0], model)
+                if field is None:
+                    return None
+                ordered[field] = pair.elts[1]
+            return ordered
         values = {
             keyword.arg: keyword.value for keyword in node.keywords if keyword.arg is not None
         }
@@ -740,6 +812,9 @@ class _BoundaryVisitor(ast.NodeVisitor):
         if node.args and self._is_sql_update_function(node.func):
             model = self._model_name(node.args[0])
             return _SqlUpdate(model) if model is not None else None
+        if isinstance(node.func, ast.Attribute) and node.func.attr == "update":
+            model = self._model_name(node.func.value)
+            return _SqlUpdate(model) if model is not None else None
         if isinstance(node.func, ast.Attribute) and node.func.attr in SQL_UPDATE_CHAIN_METHODS:
             previous = self._sql_update_info(node.func.value)
             if previous is not None and node.func.attr == "where":
@@ -748,7 +823,10 @@ class _BoundaryVisitor(ast.NodeVisitor):
         return None
 
     def _lifecycle_sql_update(self, node: ast.Call) -> str | None:
-        if not isinstance(node.func, ast.Attribute) or node.func.attr != "values":
+        if not isinstance(node.func, ast.Attribute) or node.func.attr not in {
+            "values",
+            "ordered_values",
+        }:
             return None
         update = self._sql_update_info(node.func.value)
         if update is not None:
@@ -808,18 +886,25 @@ class _BoundaryVisitor(ast.NodeVisitor):
             return values
         return self._literal_values(node, model)
 
+    def _call_argument(self, node: ast.Call, position: int, keyword: str) -> ast.expr | None:
+        if len(node.args) > position:
+            return node.args[position]
+        return next((item.value for item in node.keywords if item.arg == keyword), None)
+
     def _bulk_lifecycle_write(self, node: ast.Call) -> str | None:
         if not isinstance(node.func, ast.Attribute):
             return None
         model: str | None = None
         payload: ast.expr | None = None
-        if node.func.attr == "bulk_update_mappings" and len(node.args) >= 2:
-            model = self._model_name(node.args[0])
-            payload = node.args[1]
-        elif node.func.attr == "execute" and len(node.args) >= 2:
-            update = self._sql_update_info(node.args[0])
+        if node.func.attr == "bulk_update_mappings":
+            mapper = self._call_argument(node, 0, "mapper")
+            model = self._model_name(mapper) if mapper is not None else None
+            payload = self._call_argument(node, 1, "mappings")
+        elif node.func.attr == "execute":
+            statement = self._call_argument(node, 0, "statement")
+            update = self._sql_update_info(statement) if statement is not None else None
             model = update.model if update is not None else None
-            payload = node.args[1]
+            payload = self._call_argument(node, 1, "params")
         elif node.func.attr == "update":
             model = self._sql_query_model(node.func.value)
             payload = node.args[0] if node.args else None
@@ -877,6 +962,10 @@ class _BoundaryVisitor(ast.NodeVisitor):
         if isinstance(value.func, ast.Attribute):
             if value.func.attr == "scalar" and value.args:
                 return self._selected_model(value.args[0])
+            if value.func.attr in {"one", "one_or_none", "first"}:
+                query_model = self._sql_query_model(value.func.value)
+                if query_model is not None:
+                    return query_model
             query = self._query_result_from_value(value.func.value)
             if query is not None:
                 model, scalar_result = query
@@ -929,6 +1018,10 @@ class _BoundaryVisitor(ast.NodeVisitor):
         )
         self.sql_text_expression_bindings[-1][target.id] = (
             self._is_sql_text_expression(value) if value is not None else False
+        )
+        self.table_bindings[-1][target.id] = self._model_name(value) if value is not None else None
+        self.select_statement_bindings[-1][target.id] = (
+            self._selected_model(value) if value is not None else None
         )
         if isinstance(value, ast.Dict) or (
             isinstance(value, ast.Call)
@@ -1021,6 +1114,8 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.literal_sql_bindings.append({})
         self.sql_text_bindings.append({})
         self.sql_text_expression_bindings.append({})
+        self.table_bindings.append({})
+        self.select_statement_bindings.append({})
         for argument in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
             self._record_event_class_binding(ast.Name(id=argument.arg, ctx=ast.Store()), None)
             self.sql_update_bindings[-1][argument.arg] = None
@@ -1029,6 +1124,8 @@ class _BoundaryVisitor(ast.NodeVisitor):
             self.literal_sql_bindings[-1][argument.arg] = None
             self.sql_text_bindings[-1][argument.arg] = None
             self.sql_text_expression_bindings[-1][argument.arg] = False
+            self.table_bindings[-1][argument.arg] = None
+            self.select_statement_bindings[-1][argument.arg] = None
             if argument.annotation is not None:
                 model = self._annotation_model(argument.annotation)
                 self._record_binding(ast.Name(id=argument.arg, ctx=ast.Store()), model)
@@ -1042,6 +1139,8 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.literal_sql_bindings.pop()
         self.sql_text_bindings.pop()
         self.sql_text_expression_bindings.pop()
+        self.table_bindings.pop()
+        self.select_statement_bindings.pop()
         self.function_names.pop()
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
@@ -1210,6 +1309,28 @@ class _BoundaryVisitor(ast.NodeVisitor):
             self.sql_update_bindings[-1][name] = None
             self.sql_query_bindings[-1][name] = None
             self.mapping_bindings[-1][name] = None
+            self.table_bindings[-1][name] = None
+            self.select_statement_bindings[-1][name] = None
+
+    def visit_For(self, node: ast.For) -> None:
+        self.visit(node.iter)
+        query = self._query_result_from_value(node.iter)
+        if query is not None and query[1]:
+            self._record_binding(node.target, query[0])
+        for statement in node.body:
+            self.visit(statement)
+        for statement in node.orelse:
+            self.visit(statement)
+
+    def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
+        self.visit(node.iter)
+        query = self._query_result_from_value(node.iter)
+        if query is not None and query[1]:
+            self._record_binding(node.target, query[0])
+        for statement in node.body:
+            self.visit(statement)
+        for statement in node.orelse:
+            self.visit(statement)
 
 
 def check_transition_ownership_boundaries(
