@@ -13,6 +13,7 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 
 PRODUCTION_ROOT = "src/orchestrator/"
@@ -106,6 +107,8 @@ SELECT_CHAIN_METHODS = frozenset(
         "distinct",
         "group_by",
         "having",
+        "yield_per",
+        "execution_options",
     }
 )
 SQL_UPDATE_CHAIN_METHODS = frozenset(
@@ -229,8 +232,11 @@ class _SqlUpdate:
     conditions: tuple[ast.expr, ...] = ()
 
 
+_QueryRows = tuple[str, Literal["row", "model", "mapping"]]
+
+
 def _literal_sql_lifecycle_write(sql: str) -> str | None:
-    """Recognize assignments in a literal UPDATE of a scoped legacy table."""
+    """Recognize literal SQL write sinks for scoped legacy tables."""
     tokens: list[str] = []
     for match in SQL_TOKEN.finditer(sql):
         token = match.group()
@@ -244,7 +250,7 @@ def _literal_sql_lifecycle_write(sql: str) -> str | None:
             tokens.append(token.lower())
     if len(tokens) < 4:
         return None
-    update_index = 0
+    operation_index = 0
     if tokens[0] == "with":
         depth = 0
         for index, token in enumerate(tokens):
@@ -252,12 +258,21 @@ def _literal_sql_lifecycle_write(sql: str) -> str | None:
                 depth += 1
             elif token == ")":
                 depth -= 1
-            elif depth == 0 and token == "update":
-                update_index = index
+            elif depth == 0 and token in {"update", "insert", "replace"}:
+                operation_index = index
                 break
-    if tokens[update_index] != "update":
+    if tokens[operation_index] in {"insert", "replace"}:
+        try:
+            table_index = tokens.index("into", operation_index + 1) + 1
+        except ValueError:
+            return None
+        table = tokens[table_index]
+        if len(tokens) > table_index + 2 and tokens[table_index + 1] == ".":
+            table = tokens[table_index + 2]
+        return f"raw SQL INSERT {table}" if table in SQL_LIFECYCLE_TABLE_FIELDS else None
+    if tokens[operation_index] != "update":
         return None
-    table_index = update_index + 1
+    table_index = operation_index + 1
     if tokens[table_index] == "or" and len(tokens) > table_index + 2:
         table_index += 2
     table = tokens[table_index]
@@ -531,11 +546,13 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.module_aliases: dict[str, str] = {}
         self.model_aliases = {name: name for name in ("RunModel", "TaskModel", "StepModel")}
         self.sql_update_aliases = {"update", "sql_update"}
+        self.sql_insert_aliases: set[str] = set()
         self.sql_select_aliases = {"select"}
         self.sql_text_aliases: set[str] = set()
+        self.sql_aliased_aliases: set[str] = set()
         self.entity_bindings: list[dict[str, str]] = [{}]
-        self.query_result_bindings: list[dict[str, tuple[str, bool]]] = [{}]
-        self.collection_bindings: list[dict[str, tuple[str, bool] | None]] = [{}]
+        self.query_result_bindings: list[dict[str, _QueryRows | None]] = [{}]
+        self.collection_bindings: list[dict[str, _QueryRows | None]] = [{}]
         self.model_instance_bindings: list[dict[str, tuple[str, frozenset[str] | None] | None]] = [
             {}
         ]
@@ -582,6 +599,15 @@ class _BoundaryVisitor(ast.NodeVisitor):
         return None
 
     def _model_name(self, node: ast.expr) -> str | None:
+        if isinstance(node, ast.Call) and node.args:
+            if isinstance(node.func, ast.Name) and node.func.id in self.sql_aliased_aliases:
+                return self._model_name(node.args[0])
+            if (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr == "aliased"
+                and self._module_name(node.func.value) == "sqlalchemy.orm"
+            ):
+                return self._model_name(node.args[0])
         if isinstance(node, ast.Name):
             for bindings in reversed(self.table_bindings):
                 if node.id in bindings:
@@ -605,6 +631,28 @@ class _BoundaryVisitor(ast.NodeVisitor):
             and node.attr == "update"
             and self._module_name(node.value) in {"sqlalchemy", "sqlalchemy.sql"}
         )
+
+    def _is_sql_insert_function(self, node: ast.expr) -> bool:
+        if isinstance(node, ast.Name):
+            return node.id in self.sql_insert_aliases
+        return (
+            isinstance(node, ast.Attribute)
+            and node.attr == "insert"
+            and self._module_name(node.value)
+            in {
+                "sqlalchemy",
+                "sqlalchemy.sql",
+                "sqlalchemy.dialects.sqlite",
+                "sqlalchemy.dialects.postgresql",
+            }
+        )
+
+    def _lifecycle_sql_insert(self, node: ast.Call) -> str | None:
+        if node.args and self._is_sql_insert_function(node.func):
+            return self._model_name(node.args[0])
+        if isinstance(node.func, ast.Attribute) and node.func.attr == "insert":
+            return self._model_name(node.func.value)
+        return None
 
     def _is_sql_select_function(self, node: ast.expr) -> bool:
         if isinstance(node, ast.Name):
@@ -930,13 +978,13 @@ class _BoundaryVisitor(ast.NodeVisitor):
                 return bindings[name]
         return None
 
-    def _bound_query_result(self, name: str) -> tuple[str, bool] | None:
+    def _bound_query_result(self, name: str) -> _QueryRows | None:
         for bindings in reversed(self.query_result_bindings):
             if name in bindings:
                 return bindings[name]
         return None
 
-    def _query_result_from_value(self, value: ast.expr) -> tuple[str, bool] | None:
+    def _query_result_from_value(self, value: ast.expr) -> _QueryRows | None:
         if isinstance(value, ast.Await):
             return self._query_result_from_value(value.value)
         if isinstance(value, ast.Name):
@@ -947,23 +995,31 @@ class _BoundaryVisitor(ast.NodeVisitor):
             statement = self._call_argument(value, 0, "statement")
             model = self._selected_model(statement) if statement is not None else None
             if model is not None:
-                return model, value.func.attr == "scalars"
+                return model, "model" if value.func.attr == "scalars" else "row"
         if value.func.attr in {"unique", "yield_per"}:
             return self._query_result_from_value(value.func.value)
-        if value.func.attr == "scalars" and isinstance(value.func.value, ast.Name):
-            query = self._bound_query_result(value.func.value.id)
+        if value.func.attr in {"scalars", "mappings"}:
+            query = self._query_result_from_value(value.func.value)
             if query is not None:
-                return query[0], True
+                return query[0], "model" if value.func.attr == "scalars" else "mapping"
         return None
 
-    def _collection_rows(self, value: ast.expr) -> tuple[str, bool] | None:
+    def _collection_rows(self, value: ast.expr) -> _QueryRows | None:
         """Return the scoped model and whether a SQLAlchemy collection yields models."""
         if isinstance(value, ast.Name):
             for bindings in reversed(self.collection_bindings):
                 if value.id in bindings:
                     return bindings[value.id]
             return None
-        if not isinstance(value, ast.Call) or not isinstance(value.func, ast.Attribute):
+        if not isinstance(value, ast.Call):
+            return None
+        if isinstance(value.func, ast.Name) and value.func.id in {"list", "tuple"}:
+            if len(value.args) != 1 or value.keywords:
+                return None
+            return self._query_result_from_value(value.args[0]) or self._collection_rows(
+                value.args[0]
+            )
+        if not isinstance(value.func, ast.Attribute):
             return None
         if value.func.attr not in {"all", "fetchall", "fetchmany"}:
             return None
@@ -971,7 +1027,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
         if query is not None:
             return query
         model = self._sql_query_model(value.func.value) if value.func.attr == "all" else None
-        return (model, True) if model is not None else None
+        return (model, "model") if model is not None else None
 
     def _constructed_model_fields(
         self, value: ast.expr
@@ -1006,32 +1062,60 @@ class _BoundaryVisitor(ast.NodeVisitor):
             return self._bound_model(value.id)
         if isinstance(value, ast.Subscript):
             collection = self._collection_rows(value.value)
-            if collection is not None and collection[1] and not isinstance(value.slice, ast.Slice):
+            if (
+                collection is not None
+                and collection[1] == "model"
+                and not isinstance(value.slice, ast.Slice)
+            ):
                 return collection[0]
             if isinstance(value.slice, ast.Constant) and value.slice.value == 0:
                 return self._row_tuple_model(value.value)
+            query = (
+                self._query_result_from_value(value.value.func.value)
+                if (
+                    isinstance(value.value, ast.Call)
+                    and isinstance(value.value.func, ast.Attribute)
+                    and value.value.func.attr in {"one", "one_or_none", "first"}
+                )
+                else None
+            )
+            if (
+                query is not None
+                and query[1] == "mapping"
+                and isinstance(value.slice, ast.Constant)
+                and value.slice.value == query[0]
+            ):
+                return query[0]
             return None
         if not isinstance(value, ast.Call):
             return None
-        if isinstance(value.func, ast.Attribute) and value.func.attr == "get":
+        if isinstance(value.func, ast.Name) and value.func.id == "next" and value.args:
+            query = self._query_result_from_value(value.args[0])
+            return query[0] if query is not None and query[1] == "model" else None
+        if isinstance(value.func, ast.Attribute) and value.func.attr in {"get", "get_one"}:
             entity = self._call_argument(value, 0, "entity")
-            return self._model_name(entity) if entity is not None else None
+            model = self._model_name(entity) if entity is not None else None
+            return model if model is not None else self._sql_query_model(value.func.value)
         if isinstance(value.func, ast.Name) and value.func.id == "cast" and value.args:
             return self._model_name(value.args[0])
         if isinstance(value.func, ast.Attribute):
             if value.func.attr == "scalar":
                 statement = self._call_argument(value, 0, "statement")
-                return self._selected_model(statement) if statement is not None else None
+                model = self._selected_model(statement) if statement is not None else None
+                if model is not None:
+                    return model
+                query = self._query_result_from_value(value.func.value)
+                return query[0] if query is not None else None
             if value.func.attr in {"one", "one_or_none", "first"}:
                 query_model = self._sql_query_model(value.func.value)
                 if query_model is not None:
                     return query_model
             query = self._query_result_from_value(value.func.value)
             if query is not None:
-                model, scalar_result = query
+                model, shape = query
                 if value.func.attr in {"scalar_one", "scalar_one_or_none"}:
                     return model
-                if scalar_result and value.func.attr in {"first", "one", "one_or_none"}:
+                if shape == "model" and value.func.attr in {"first", "one", "one_or_none"}:
                     return model
         return None
 
@@ -1040,7 +1124,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
             collection = self._collection_rows(value.value)
             if (
                 collection is not None
-                and not collection[1]
+                and collection[1] == "row"
                 and not isinstance(value.slice, ast.Slice)
             ):
                 return collection[0]
@@ -1050,7 +1134,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
         if value.func.attr not in {"one", "one_or_none", "first"}:
             return None
         query = self._query_result_from_value(value.func.value)
-        return query[0] if query is not None and not query[1] else None
+        return query[0] if query is not None and query[1] == "row" else None
 
     def _mapping_iteration_keys(self, node: ast.expr) -> frozenset[str] | None:
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
@@ -1083,20 +1167,13 @@ class _BoundaryVisitor(ast.NodeVisitor):
         else:
             bindings[target.id] = model
 
-    def _record_query_result_binding(
-        self, target: ast.expr, query: tuple[str, bool] | None
-    ) -> None:
+    def _record_query_result_binding(self, target: ast.expr, query: _QueryRows | None) -> None:
         if not isinstance(target, ast.Name):
             return
         bindings = self.query_result_bindings[-1]
-        if query is None:
-            bindings.pop(target.id, None)
-        else:
-            bindings[target.id] = query
+        bindings[target.id] = query
 
-    def _record_collection_binding(
-        self, target: ast.expr, collection: tuple[str, bool] | None
-    ) -> None:
+    def _record_collection_binding(self, target: ast.expr, collection: _QueryRows | None) -> None:
         if not isinstance(target, ast.Name):
             return
         bindings = self.collection_bindings[-1]
@@ -1161,6 +1238,9 @@ class _BoundaryVisitor(ast.NodeVisitor):
                 "orchestrator.db.models",
                 "sqlalchemy",
                 "sqlalchemy.sql",
+                "sqlalchemy.orm",
+                "sqlalchemy.dialects.sqlite",
+                "sqlalchemy.dialects.postgresql",
             }:
                 binding = alias.asname or alias.name.split(".")[0]
                 self.module_aliases[binding] = alias.name if alias.asname else binding
@@ -1178,13 +1258,22 @@ class _BoundaryVisitor(ast.NodeVisitor):
                 self.module_aliases[alias.asname or alias.name] = "orchestrator.db"
             if node.module == "sqlalchemy" and alias.name == "sql":
                 self.module_aliases[alias.asname or alias.name] = "sqlalchemy.sql"
+            if node.module == "sqlalchemy" and alias.name == "orm":
+                self.module_aliases[alias.asname or alias.name] = "sqlalchemy.orm"
             if node.module in {"sqlalchemy", "sqlalchemy.sql"}:
                 if alias.name == "update":
                     self.sql_update_aliases.add(alias.asname or alias.name)
+                if alias.name == "insert":
+                    self.sql_insert_aliases.add(alias.asname or alias.name)
                 if alias.name == "select":
                     self.sql_select_aliases.add(alias.asname or alias.name)
                 if alias.name == "text":
                     self.sql_text_aliases.add(alias.asname or alias.name)
+            if node.module in {"sqlalchemy.dialects.sqlite", "sqlalchemy.dialects.postgresql"}:
+                if alias.name == "insert":
+                    self.sql_insert_aliases.add(alias.asname or alias.name)
+            if node.module == "sqlalchemy.orm" and alias.name == "aliased":
+                self.sql_aliased_aliases.add(alias.asname or alias.name)
             if node.module in {"orchestrator.db", "orchestrator.db.models"} and alias.name in {
                 "RunModel",
                 "TaskModel",
@@ -1239,6 +1328,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.iterated_key_bindings.append({})
         for argument in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
             self._record_event_class_binding(ast.Name(id=argument.arg, ctx=ast.Store()), None)
+            self.query_result_bindings[-1][argument.arg] = None
             self.sql_update_bindings[-1][argument.arg] = None
             self.sql_query_bindings[-1][argument.arg] = None
             self.mapping_bindings[-1][argument.arg] = None
@@ -1336,6 +1426,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
             self._lifecycle_sql_update(node)
             or self._bulk_lifecycle_write(node)
             or self._merge_lifecycle_write(node)
+            or self._lifecycle_sql_insert(node)
         )
         if (
             self.relative not in INITIAL_STATE_FILES
@@ -1489,6 +1580,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
             self.select_statement_bindings[-1][name] = None
             self.iterated_key_bindings[-1][name] = None
             self.collection_bindings[-1][name] = None
+            self.query_result_bindings[-1][name] = None
             self.model_instance_bindings[-1][name] = None
 
     def visit_For(self, node: ast.For) -> None:
@@ -1497,10 +1589,16 @@ class _BoundaryVisitor(ast.NodeVisitor):
         collection = self._collection_rows(node.iter)
         if collection is not None:
             query = collection
+        if query is None and (model := self._sql_query_model(node.iter)) is not None:
+            query = model, "model"
         if query is not None:
-            if query[1]:
+            if query[1] == "model":
                 self._record_binding(node.target, query[0])
-            elif isinstance(node.target, (ast.Tuple, ast.List)) and len(node.target.elts) == 1:
+            elif (
+                query[1] == "row"
+                and isinstance(node.target, (ast.Tuple, ast.List))
+                and len(node.target.elts) == 1
+            ):
                 self._record_binding(node.target.elts[0], query[0])
         keys = self._mapping_iteration_keys(node.iter)
         if (
@@ -1521,10 +1619,16 @@ class _BoundaryVisitor(ast.NodeVisitor):
         collection = self._collection_rows(node.iter)
         if collection is not None:
             query = collection
+        if query is None and (model := self._sql_query_model(node.iter)) is not None:
+            query = model, "model"
         if query is not None:
-            if query[1]:
+            if query[1] == "model":
                 self._record_binding(node.target, query[0])
-            elif isinstance(node.target, (ast.Tuple, ast.List)) and len(node.target.elts) == 1:
+            elif (
+                query[1] == "row"
+                and isinstance(node.target, (ast.Tuple, ast.List))
+                and len(node.target.elts) == 1
+            ):
                 self._record_binding(node.target.elts[0], query[0])
         keys = self._mapping_iteration_keys(node.iter)
         if (

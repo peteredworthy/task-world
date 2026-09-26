@@ -891,6 +891,7 @@ def test_literal_raw_sql_lifecycle_writes_are_rejected_and_execute_on_sqlite(
         "SELECT 'UPDATE runs SET status=completed'",
         "UPDATE tasks SET current_attempt=current_attempt WHERE id='r'",
         "-- UPDATE runs SET status='completed'\nSELECT 1",
+        "INSERT INTO other_table (id, status) VALUES ('r', 'completed')",
     ),
 )
 def test_literal_raw_sql_negative_controls(tmp_path: Path, statement: str) -> None:
@@ -1228,6 +1229,67 @@ def test_common_write_sink_matrix_covers_each_scoped_model(
     assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
 
 
+@pytest.mark.parametrize("model", ("RunModel", "TaskModel", "StepModel"))
+@pytest.mark.parametrize("statement", ("insert({model})", "{model}.__table__.insert()"))
+def test_scoped_sqlalchemy_inserts_require_an_owner(
+    tmp_path: Path, model: str, statement: str
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import insert\n"
+        "from orchestrator.db import RunModel, TaskModel, StepModel\n"
+        "def bypass(session):\n"
+        f"    session.execute({statement.format(model=model)})\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+
+@pytest.mark.parametrize(
+    ("import_line", "expression"),
+    (
+        (
+            "from sqlalchemy.dialects.sqlite import insert as sqlite_insert",
+            "sqlite_insert(RunModel)",
+        ),
+        ("import sqlalchemy.dialects.sqlite as sqlite", "sqlite.insert(RunModel)"),
+        ("import sqlalchemy as sa", "sa.insert(RunModel)"),
+    ),
+)
+def test_sqlalchemy_insert_import_forms_are_scoped(
+    tmp_path: Path, import_line: str, expression: str
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        f"{import_line}\n"
+        "from orchestrator.db import RunModel\n"
+        "def bypass(session):\n"
+        f"    session.execute({expression})\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+
+def test_unrelated_local_insert_function_is_not_sqlalchemy(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from orchestrator.db import RunModel\n"
+        "def insert(model):\n"
+        "    return model\n"
+        "def unrelated():\n"
+        "    insert(RunModel)\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
 @pytest.mark.parametrize(
     "body",
     (
@@ -1261,13 +1323,34 @@ def test_common_write_sink_matrix_covers_each_scoped_model(
         "pending=RunModel(id='r', status='completed'); session.merge(pending)",
         "pending=RunModel(id='r', status='completed'); alias=pending; session.merge(alias)",
         "changes={'status':'completed'}; session.merge(RunModel(id='r', **changes))",
+        "item=session.execute(select(RunModel)).scalars().one(); item.status='completed'",
+        "item=session.execute(select(RunModel)).scalar(); item.status='completed'",
+        "item=session.query(RunModel).get('r'); item.status='completed'",
+        "item=session.get_one(RunModel,'r'); item.status='completed'",
+        "item=next(session.scalars(select(RunModel))); item.status='completed'",
+        "session.execute(insert(RunModel).values(id='r', repo_name='demo', "
+        "status='completed', created_at=datetime(2026,1,1), "
+        "updated_at=datetime(2026,1,1)).on_conflict_do_update("
+        "index_elements=['id'], set_={'status':'completed'}))",
+        "session.execute(text(\"INSERT INTO runs SELECT * FROM runs WHERE id='r' "
+        "ON CONFLICT(id) DO UPDATE SET status='completed'\"))",
+        "items=list(session.scalars(select(RunModel))); items[0].status='completed'",
+        "for item in session.query(RunModel).yield_per(10):\n        item.status='completed'",
+        "item=session.execute(select(RunModel)).mappings().one()['RunModel']; "
+        "item.status='completed'",
+        "alias=aliased(RunModel); item=session.scalar(select(alias)); item.status='completed'",
+        "item=session.scalar(select(RunModel).execution_options(populate_existing=True)); "
+        "item.status='completed'",
     ),
 )
 def test_orm_row_write_forms_are_rejected_and_execute_on_sqlite(tmp_path: Path, body: str) -> None:
     path = tmp_path / "src/orchestrator/api/routers/probe.py"
     path.parent.mkdir(parents=True)
     path.write_text(
-        "from sqlalchemy import select\n"
+        "from datetime import datetime\n"
+        "from sqlalchemy import select, text\n"
+        "from sqlalchemy.dialects.sqlite import insert\n"
+        "from sqlalchemy.orm import aliased\n"
         "from orchestrator.db import RunModel\n"
         "def bypass(session):\n"
         f"    {body}\n"
@@ -1329,6 +1412,19 @@ def test_orm_row_write_forms_are_rejected_and_execute_on_sqlite(tmp_path: Path, 
         "pending=RunModel(id='r', repo_name='renamed'); session.merge(pending)",
         "pending=RunModel(id='r', repo_name='renamed'); alias=pending; session.merge(alias)",
         "changes={'repo_name':'renamed'}; session.merge(RunModel(id='r', **changes))",
+        "item=session.execute(select(RunModel)).scalars().one(); item.repo_name='renamed'",
+        "item=session.execute(select(RunModel)).scalar(); item.repo_name='renamed'",
+        "item=session.query(RunModel).get('r'); item.repo_name='renamed'",
+        "item=session.get_one(RunModel,'r'); item.repo_name='renamed'",
+        "item=next(session.scalars(select(RunModel))); item.repo_name='renamed'",
+        "items=list(session.scalars(select(RunModel))); items[0].repo_name='renamed'",
+        "for item in session.query(RunModel).yield_per(10):\n        item.repo_name='renamed'",
+        "item=session.execute(select(RunModel)).mappings().one()['RunModel']; "
+        "item.repo_name='renamed'",
+        "alias=aliased(RunModel); item=session.scalar(select(alias)); item.repo_name='renamed'",
+        "item=session.scalar(select(RunModel).execution_options(populate_existing=True)); "
+        "item.repo_name='renamed'",
+        "session.execute(insert(OtherModel).values(status='completed'))",
         "session.get(OtherModel,'r').status='completed'",
         "row=session.get(OtherModel,'r'); setattr(row,'status','completed')",
     ),
@@ -1337,7 +1433,10 @@ def test_orm_row_non_lifecycle_and_other_model_controls(tmp_path: Path, body: st
     path = tmp_path / "src/orchestrator/api/routers/probe.py"
     path.parent.mkdir(parents=True)
     path.write_text(
-        "from sqlalchemy import select\n"
+        "from datetime import datetime\n"
+        "from sqlalchemy import select, text\n"
+        "from sqlalchemy.dialects.sqlite import insert\n"
+        "from sqlalchemy.orm import aliased\n"
         "from orchestrator.db import RunModel\n"
         "def unrelated(session):\n"
         f"    {body}\n"
@@ -1391,6 +1490,22 @@ def test_nested_arguments_shadow_collection_and_constructor_provenance(tmp_path:
         "        for value in items:\n"
         "            value.status = 'completed'\n"
         "        session.merge(pending)\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+def test_nested_argument_shadows_query_result_provenance(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import select\n"
+        "from orchestrator.db import RunModel\n"
+        "def outer(session):\n"
+        "    result = session.execute(select(RunModel))\n"
+        "    def inner(result):\n"
+        "        item = result.scalars().one()\n"
+        "        item.status = 'completed'\n"
     )
 
     assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
