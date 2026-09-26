@@ -83,6 +83,7 @@ async def test_revision_attempt_count_and_outcomes(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_embedded": REVISION_ROUTINE,
             "repo_name": "parity-revision-repo",
             "branch": "main",
@@ -189,6 +190,7 @@ async def test_revision_feedback_available_on_second_attempt(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_embedded": REVISION_ROUTINE,
             "repo_name": "parity-feedback-repo",
             "branch": "main",

@@ -1566,7 +1566,12 @@ class SignalConsumer:
                 ) from exc
 
         if getattr(current_run, "execution_mode", "legacy") != "graph":
-            await service.apply_pause_run(run_id, reason=reason, error_detail=error_detail)
+            await service.apply_pause_run(
+                run_id,
+                reason=reason,
+                error_detail=error_detail,
+                refresh_existing=False,
+            )
         logger.info("SignalConsumer: PAUSE applied for %s (reason=%s)", run_id, reason)
 
     async def _handle_cancel(

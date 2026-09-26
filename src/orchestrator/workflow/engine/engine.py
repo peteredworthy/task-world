@@ -2,32 +2,40 @@
 
 from datetime import datetime, timezone
 from typing import Any, Protocol
+from uuid import uuid4
 
-from orchestrator.config.enums import ChecklistStatus, RunStatus, TaskStatus
+from orchestrator.config.enums import AgentRunnerType, ChecklistStatus, RunStatus, TaskStatus
 from orchestrator.config.models import RoutineConfig
-from orchestrator.state.models import Run
+from orchestrator.state.models import Run, TaskState
 from orchestrator.state.session import SessionStateManager
 from orchestrator.workflow.engine.errors import GateBlockedError, InvalidTransitionError
+from orchestrator.workflow.legacy_policy import (
+    LegacyRunAction,
+    LegacyRunContext,
+    LegacyRunFacts,
+    decide_legacy_run,
+    legacy_run_event_from_decision,
+)
 from orchestrator.workflow.locks import LockManager, TaskLockedError
 from orchestrator.workflow.events import (
     ChecklistGateEvaluated,
     ChecklistItemUpdated,
     GradeDetail,
     GradesEvaluated,
-    RunStepBackward,
-    RunStatusChanged,
     StepCompleted,
-    TaskStatusChanged,
     WorkflowEvent,
 )
 from orchestrator.workflow.engine.transitions import (
+    TaskAction,
+    TaskDecisionContext,
+    TaskTransitionDecision,
+    StepDecisionContext,
     TransitionResult,
-    check_run_completion,
-    check_step_progression,
-    transition_after_verification,
-    transition_force_accept,
-    transition_to_building,
-    transition_to_verifying,
+    decide_run_completion,
+    decide_step_rewind,
+    decide_step_progression,
+    decide_task_transition,
+    legacy_task_event_from_decision,
 )
 
 
@@ -113,71 +121,49 @@ class WorkflowEngine:
 
         return sanitized
 
-    def stop_run(self, run_id: str) -> Run:
-        """Begin graceful shutdown of a run - move from ACTIVE to STOPPING."""
-        run = self._state.get_run(run_id)
-        if run.status != RunStatus.ACTIVE:
-            raise InvalidTransitionError(run.status.value, RunStatus.STOPPING.value)
-
-        old_status = run.status
-        run.status = RunStatus.STOPPING
-        self._state.update_run(run)
-
+    def _emit_task_status_decision(
+        self,
+        run_id: str,
+        before: TaskState,
+        decision: TaskTransitionDecision,
+        *,
+        start_commit: str | None = None,
+        end_commit: str | None = None,
+    ) -> None:
+        """Record one accepted task decision from the task transition policy."""
         self._emitter.emit(
-            RunStatusChanged(
-                timestamp=self._clock.now(),
-                run_id=run_id,
-                event_type="run_status_changed",
-                old_status=old_status,
-                new_status=RunStatus.STOPPING,
+            legacy_task_event_from_decision(
+                run_id,
+                before,
+                decision,
+                self._clock.now(),
+                start_commit=start_commit,
+                end_commit=end_commit,
             )
         )
-        return run
+
+    def _apply_task_decision(self, run: Run, task_id: str, updated: "TaskState") -> None:
+        """Install the accepted copied task after pure policy evaluation."""
+        for step in run.steps:
+            for index, task in enumerate(step.tasks):
+                if task.id == task_id:
+                    step.tasks[index] = updated
+                    return
+        raise InvalidTransitionError("missing task", task_id)
+
+    def stop_run(self, run_id: str) -> Run:
+        """Begin graceful shutdown of a run - move from ACTIVE to STOPPING."""
+        return self._apply_legacy_run_action(run_id, LegacyRunAction.STOP)
 
     def cancel_run(self, run_id: str, reason: str | None = None) -> Run:
         """Cancel a run - move from ACTIVE/PAUSED/STOPPING to CANCELLED."""
-        run = self._state.get_run(run_id)
-        cancellable = (RunStatus.ACTIVE, RunStatus.PAUSED, RunStatus.STOPPING)
-        if run.status not in cancellable:
-            raise InvalidTransitionError(run.status.value, RunStatus.CANCELLED.value)
-
-        old_status = run.status
-        run.status = RunStatus.CANCELLED
-        run.completed_at = self._clock.now()
-        self._state.update_run(run)
-
-        self._emitter.emit(
-            RunStatusChanged(
-                timestamp=self._clock.now(),
-                run_id=run_id,
-                event_type="run_status_changed",
-                old_status=old_status,
-                new_status=RunStatus.CANCELLED,
-            )
+        return self._apply_legacy_run_action(
+            run_id, LegacyRunAction.CANCEL, reason=reason, physical_stop_complete=True
         )
-        return run
 
     def start_run(self, run_id: str) -> Run:
         """Start a run - move from DRAFT to ACTIVE."""
-        run = self._state.get_run(run_id)
-        if run.status != RunStatus.DRAFT:
-            raise InvalidTransitionError(run.status.value, RunStatus.ACTIVE.value)
-
-        old_status = run.status
-        run.status = RunStatus.ACTIVE
-        run.started_at = self._clock.now()
-        self._state.update_run(run)
-
-        self._emitter.emit(
-            RunStatusChanged(
-                timestamp=self._clock.now(),
-                run_id=run_id,
-                event_type="run_status_changed",
-                old_status=old_status,
-                new_status=RunStatus.ACTIVE,
-            )
-        )
-        return run
+        return self._apply_legacy_run_action(run_id, LegacyRunAction.START)
 
     def pause_run(
         self,
@@ -186,50 +172,76 @@ class WorkflowEngine:
         error_detail: str | None = None,
     ) -> Run:
         """Pause a run - move from ACTIVE/STOPPING to PAUSED. Idempotent if already PAUSED."""
-        run = self._state.get_run(run_id)
-        if run.status == RunStatus.PAUSED:
-            return run
-        if run.status not in (RunStatus.ACTIVE, RunStatus.STOPPING):
-            raise InvalidTransitionError(run.status.value, RunStatus.PAUSED.value)
-
-        old_status = run.status
-        run.status = RunStatus.PAUSED
-        run.pause_reason = reason
-        run.last_error = error_detail
-        self._state.update_run(run)
-
-        self._emitter.emit(
-            RunStatusChanged(
-                timestamp=self._clock.now(),
-                run_id=run_id,
-                event_type="run_status_changed",
-                old_status=old_status,
-                new_status=RunStatus.PAUSED,
-                pause_reason=reason,
-                last_error=error_detail,
-            )
+        return self._apply_legacy_run_action(
+            run_id,
+            LegacyRunAction.PAUSE,
+            reason=reason,
+            error_detail=error_detail,
+            physical_stop_complete=True,
         )
-        return run
 
     def resume_run(self, run_id: str) -> Run:
         """Resume a run - move from PAUSED to ACTIVE."""
+        return self._apply_legacy_run_action(run_id, LegacyRunAction.RESUME)
+
+    def _apply_legacy_run_action(
+        self,
+        run_id: str,
+        action: LegacyRunAction,
+        *,
+        reason: str | None = None,
+        error_detail: str | None = None,
+        physical_stop_complete: bool = False,
+        force_accepted_failed_task: bool = False,
+    ) -> Run:
+        """Apply the legacy policy to this in-memory engine state and emit its fact."""
         run = self._state.get_run(run_id)
-        if run.status != RunStatus.PAUSED:
-            raise InvalidTransitionError(run.status.value, RunStatus.ACTIVE.value)
-
+        now = self._clock.now()
+        decision = decide_legacy_run(
+            LegacyRunFacts(
+                status=run.status,
+                pause_reason=run.pause_reason,
+                last_error=run.last_error,
+                executable_runner=(
+                    run.agent_runner_type is not None
+                    and run.agent_runner_type != AgentRunnerType.RETIRED
+                ),
+                all_steps_complete=(decide_run_completion(run).action == LegacyRunAction.COMPLETE),
+            ),
+            action,
+            LegacyRunContext(
+                now=now,
+                reason=reason,
+                error_detail=error_detail,
+                physical_stop_complete=physical_stop_complete,
+                force_accepted_failed_task=force_accepted_failed_task,
+            ),
+        )
+        if not decision.accepted:
+            raise InvalidTransitionError(run.status.value, decision.reason or action.value)
+        if decision.no_op:
+            return run
+        assert decision.new_status is not None
         old_status = run.status
-        run.status = RunStatus.ACTIVE
-        run.pause_reason = None  # Clear pause reason on resume
-        run.last_error = None  # Clear error detail on resume
+        changes: dict[str, Any] = {
+            "status": decision.new_status,
+            "pause_reason": decision.pause_reason,
+            "last_error": decision.last_error,
+        }
+        if action == LegacyRunAction.START:
+            changes["started_at"] = now
+        if decision.new_status in {RunStatus.CANCELLED, RunStatus.FAILED, RunStatus.COMPLETED}:
+            changes["completed_at"] = now
+        if action == LegacyRunAction.REOPEN_AFTER_FORCE_ACCEPT:
+            changes["completed_at"] = None
+        run = run.model_copy(update=changes)
         self._state.update_run(run)
-
         self._emitter.emit(
-            RunStatusChanged(
-                timestamp=self._clock.now(),
-                run_id=run_id,
-                event_type="run_status_changed",
-                old_status=old_status,
-                new_status=RunStatus.ACTIVE,
+            legacy_run_event_from_decision(
+                run_id,
+                LegacyRunFacts(status=old_status),
+                decision,
+                now,
             )
         )
         return run
@@ -267,24 +279,13 @@ class WorkflowEngine:
             )
         )
 
-        old_status = run.status
-        run.status = RunStatus.PAUSED
-        run.pause_reason = "requirement_escalated"
-        run.last_error = f"Requirement {req_id} escalated: {reason}"
-        self._state.update_run(run)
-
-        self._emitter.emit(
-            RunStatusChanged(
-                timestamp=self._clock.now(),
-                run_id=run_id,
-                event_type="run_status_changed",
-                old_status=old_status,
-                new_status=RunStatus.PAUSED,
-                pause_reason="requirement_escalated",
-                last_error=f"Requirement {req_id} escalated: {reason}",
-            )
+        return self._apply_legacy_run_action(
+            run_id,
+            LegacyRunAction.PAUSE,
+            reason="requirement_escalated",
+            error_detail=f"Requirement {req_id} escalated: {reason}",
+            physical_stop_complete=True,
         )
-        return run
 
     def start_task(
         self,
@@ -323,22 +324,26 @@ class WorkflowEngine:
         effective_step_index = run.current_step_index
         while effective_step_index < len(run.steps) and run.steps[effective_step_index].completed:
             effective_step_index += 1
-        if effective_step_index != run.current_step_index:
-            run.current_step_index = effective_step_index
-
         # Reject if task belongs to a future step
-        if task_step_index is not None and task_step_index > run.current_step_index:
+        if task_step_index is not None and task_step_index > effective_step_index:
             raise InvalidTransitionError(
                 f"task {task_id} in step {task_step_index}",
-                f"start (current step is {run.current_step_index})",
+                f"start (current step is {effective_step_index})",
             )
 
         task = self._state.get_task(run_id, task_id)
-        old_status = task.status
+        before_task = task
 
-        result = transition_to_building(task, self._clock.now())
+        decision = decide_task_transition(
+            task,
+            TaskAction.START_BUILDING,
+            TaskDecisionContext(now=self._clock.now(), new_attempt_id=str(uuid4())),
+        )
+        result = decision.result
 
         if result.success:
+            self._apply_task_decision(run, task_id, decision.task)
+            task = decision.task
             # Populate agent snapshot on the newly created attempt
             if task.attempts:
                 attempt = task.attempts[-1]
@@ -347,16 +352,8 @@ class WorkflowEngine:
                 attempt.agent_settings = self._sanitize_agent_runner_config(run.agent_runner_config)
 
             self._state.update_run(run)
-            self._emitter.emit(
-                TaskStatusChanged(
-                    timestamp=self._clock.now(),
-                    run_id=run_id,
-                    event_type="task_status_changed",
-                    task_id=task_id,
-                    old_status=old_status,
-                    new_status=result.new_status,
-                    start_commit=start_commit,
-                )
+            self._emit_task_status_decision(
+                run_id, before_task, decision, start_commit=start_commit
             )
         return result
 
@@ -372,11 +369,15 @@ class WorkflowEngine:
             GateBlockedError: If the checklist gate does not pass.
         """
         task = self._state.get_task(run_id, task_id)
-        old_status = task.status
+        before_task = task
 
-        try:
-            result = transition_to_verifying(task)
-        except GateBlockedError as e:
+        decision = decide_task_transition(
+            task,
+            TaskAction.SUBMIT_FOR_VERIFICATION,
+            TaskDecisionContext(now=self._clock.now()),
+        )
+        result = decision.result
+        if decision.blocking_items:
             # Emit gate evaluation event for failed gate
             self._emitter.emit(
                 ChecklistGateEvaluated(
@@ -385,10 +386,10 @@ class WorkflowEngine:
                     event_type="checklist_gate_evaluated",
                     task_id=task_id,
                     passed=False,
-                    blocking_items=e.blocking_items,
+                    blocking_items=list(decision.blocking_items),
                 )
             )
-            raise
+            raise GateBlockedError("checklist", list(decision.blocking_items))
 
         # Emit gate evaluation event for successful gate
         if result.gate_result is not None:
@@ -404,18 +405,9 @@ class WorkflowEngine:
             )
 
         if result.success:
+            self._apply_task_decision(self._state.get_run(run_id), task_id, decision.task)
             self._state.update_run(self._state.get_run(run_id))
-            self._emitter.emit(
-                TaskStatusChanged(
-                    timestamp=self._clock.now(),
-                    run_id=run_id,
-                    event_type="task_status_changed",
-                    task_id=task_id,
-                    old_status=old_status,
-                    new_status=result.new_status,
-                    end_commit=end_commit,
-                )
-            )
+            self._emit_task_status_decision(run_id, before_task, decision, end_commit=end_commit)
         return result
 
     def complete_verification(
@@ -429,10 +421,18 @@ class WorkflowEngine:
         """
         run = self._state.get_run(run_id)
         task = self._state.get_task(run_id, task_id)
-        old_status = task.status
+        before_task = task
         old_attempt_count = len(task.attempts)
 
-        result = transition_after_verification(task, self._clock.now())
+        decision = decide_task_transition(
+            task,
+            TaskAction.COMPLETE_VERIFICATION,
+            TaskDecisionContext(now=self._clock.now(), new_attempt_id=str(uuid4())),
+        )
+        result = decision.result
+        if result.success:
+            self._apply_task_decision(run, task_id, decision.task)
+            task = decision.task
 
         # If a new attempt was created (revision), populate agent snapshot
         if result.success and len(task.attempts) > old_attempt_count:
@@ -462,16 +462,7 @@ class WorkflowEngine:
             )
 
         if result.success:
-            self._emitter.emit(
-                TaskStatusChanged(
-                    timestamp=self._clock.now(),
-                    run_id=run_id,
-                    event_type="task_status_changed",
-                    task_id=task_id,
-                    old_status=old_status,
-                    new_status=result.new_status,
-                )
-            )
+            self._emit_task_status_decision(run_id, before_task, decision)
 
             # --- Step and Run completion cascade ---
             prev_step_index = run.current_step_index
@@ -485,14 +476,28 @@ class WorkflowEngine:
                     # If routine config can't be loaded, continue without condition evaluation
                     pass
 
-            step_changed = check_step_progression(
+            progression = decide_step_progression(
                 run,
                 routine_config=routine_config,
-                clock=self._clock,
-                emitter=self._emitter,
-                worktree_path=None,  # Engine doesn't have worktree path
-                run_config=run.config,
+                context=StepDecisionContext(
+                    now=self._clock.now(),
+                    identity_seed=f"{run_id}:{task_id}:{task.current_attempt}:verification",
+                    run_config=run.config,
+                ),
             )
+            step_changed = progression.changed
+            run = progression.run
+            self._state.update_run(run)
+            for event in progression.events:
+                self._emitter.emit(event)
+            if progression.run_action is not None:
+                run = self._apply_legacy_run_action(
+                    run_id,
+                    progression.run_action,
+                    reason=progression.run_reason,
+                    error_detail=progression.run_error,
+                    physical_stop_complete=True,
+                )
 
             if step_changed:
                 # Emit StepCompleted for each newly completed step
@@ -511,17 +516,13 @@ class WorkflowEngine:
 
                 if self._auto_complete_runs:
                     # Check if the entire run is done
-                    old_run_status = run.status
-                    new_run_status = check_run_completion(run, self._clock.now())
-                    if new_run_status is not None:
-                        self._emitter.emit(
-                            RunStatusChanged(
-                                timestamp=self._clock.now(),
-                                run_id=run_id,
-                                event_type="run_status_changed",
-                                old_status=old_run_status,
-                                new_status=new_run_status,
-                            )
+                    completion = decide_run_completion(run)
+                    if completion.action is not None:
+                        run = self._apply_legacy_run_action(
+                            run_id,
+                            completion.action,
+                            reason=completion.reason,
+                            physical_stop_complete=True,
                         )
 
             self._state.update_run(run)
@@ -544,21 +545,20 @@ class WorkflowEngine:
         run = self._state.get_run(run_id)
         task = self._state.get_task(run_id, task_id)
         old_status = task.status
+        before_task = task
 
-        result = transition_force_accept(task, self._clock.now())
+        decision = decide_task_transition(
+            task,
+            TaskAction.FORCE_ACCEPT,
+            TaskDecisionContext(now=self._clock.now()),
+        )
+        result = decision.result
         if not result.success:
             return result
+        self._apply_task_decision(run, task_id, decision.task)
+        task = decision.task
 
-        self._emitter.emit(
-            TaskStatusChanged(
-                timestamp=self._clock.now(),
-                run_id=run_id,
-                event_type="task_status_changed",
-                task_id=task_id,
-                old_status=old_status,
-                new_status=result.new_status,
-            )
-        )
+        self._emit_task_status_decision(run_id, before_task, decision)
 
         prev_step_index = run.current_step_index
         routine_config = None
@@ -568,25 +568,38 @@ class WorkflowEngine:
             except Exception:
                 pass
 
-        # If the run is already FAILED (because this task's failure triggered fail-fast),
-        # temporarily restore ACTIVE so check_step_progression and check_run_completion
-        # can re-evaluate correctly. check_run_completion will set it back to FAILED if
-        # other failures remain, or leave it ACTIVE so the run can continue.
-        old_run_status = run.status
-        reactivated = False
+        # A failed run may reopen only after accepting an override of a failed task.
         if run.status == RunStatus.FAILED:
-            run.status = RunStatus.ACTIVE
-            run.completed_at = None
-            reactivated = True
+            if old_status != TaskStatus.FAILED:
+                raise InvalidTransitionError(old_status.value, "force accept failed run")
+            run = self._apply_legacy_run_action(
+                run_id,
+                LegacyRunAction.REOPEN_AFTER_FORCE_ACCEPT,
+                force_accepted_failed_task=True,
+            )
 
-        step_changed = check_step_progression(
+        progression = decide_step_progression(
             run,
             routine_config=routine_config,
-            clock=self._clock,
-            emitter=self._emitter,
-            worktree_path=None,
-            run_config=run.config,
+            context=StepDecisionContext(
+                now=self._clock.now(),
+                identity_seed=f"{run_id}:{task_id}:{task.current_attempt}:force_accept",
+                run_config=run.config,
+            ),
         )
+        step_changed = progression.changed
+        run = progression.run
+        self._state.update_run(run)
+        for event in progression.events:
+            self._emitter.emit(event)
+        if progression.run_action is not None:
+            run = self._apply_legacy_run_action(
+                run_id,
+                progression.run_action,
+                reason=progression.run_reason,
+                error_detail=progression.run_error,
+                physical_stop_complete=True,
+            )
 
         if step_changed:
             for i in range(prev_step_index, run.current_step_index + 1):
@@ -602,29 +615,14 @@ class WorkflowEngine:
                         )
                     )
 
-        new_run_status = None
         if self._auto_complete_runs:
-            new_run_status = check_run_completion(run, self._clock.now())
-            if new_run_status is not None:
-                self._emitter.emit(
-                    RunStatusChanged(
-                        timestamp=self._clock.now(),
-                        run_id=run_id,
-                        event_type="run_status_changed",
-                        old_status=old_run_status,
-                        new_status=new_run_status,
-                    )
-                )
-            elif reactivated and run.status == RunStatus.ACTIVE:
-                # Run was re-activated and has more steps to go — emit the status change
-                self._emitter.emit(
-                    RunStatusChanged(
-                        timestamp=self._clock.now(),
-                        run_id=run_id,
-                        event_type="run_status_changed",
-                        old_status=old_run_status,
-                        new_status=RunStatus.ACTIVE,
-                    )
+            completion = decide_run_completion(run)
+            if completion.action is not None:
+                run = self._apply_legacy_run_action(
+                    run_id,
+                    completion.action,
+                    reason=completion.reason,
+                    physical_stop_complete=True,
                 )
         self._state.update_run(run)
         return result
@@ -646,44 +644,12 @@ class WorkflowEngine:
             InvalidTransitionError: If target step is invalid or not before current step
         """
         run = self._state.get_run(run_id)
-
-        # Validate target step index
-        if target_step_index < 0 or target_step_index >= len(run.steps):
+        decision = decide_step_rewind(run, target_step_index, reason, self._clock.now())
+        if not decision.accepted or decision.event is None:
             raise InvalidTransitionError(
                 f"step-{run.current_step_index}",
-                f"step-{target_step_index} (out of bounds)",
+                decision.reason or f"step-{target_step_index}",
             )
-
-        if target_step_index >= run.current_step_index:
-            raise InvalidTransitionError(
-                f"step-{run.current_step_index}",
-                f"step-{target_step_index} (must be before current)",
-            )
-
-        from_step_index = run.current_step_index
-
-        # Reset tasks in skipped steps (from target to previous current) to PENDING
-        for step_idx in range(target_step_index, from_step_index + 1):
-            if step_idx < len(run.steps):
-                step = run.steps[step_idx]
-                step.completed = False
-                for task in step.tasks:
-                    if task.status != TaskStatus.COMPLETED:
-                        task.status = TaskStatus.PENDING
-
-        # Set current step index to target
-        run.current_step_index = target_step_index
-        self._state.update_run(run)
-
-        self._emitter.emit(
-            RunStepBackward(
-                timestamp=self._clock.now(),
-                run_id=run_id,
-                event_type="run_step_backward",
-                from_step_index=from_step_index,
-                to_step_index=target_step_index,
-                reason=reason,
-            )
-        )
-
-        return run
+        self._state.update_run(decision.run)
+        self._emitter.emit(decision.event)
+        return decision.run

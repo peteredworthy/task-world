@@ -29,18 +29,25 @@ function makeStep(overrides: Partial<StepSummary> & { id: string; config_id: str
 }
 
 function makeRun(overrides: Partial<RunResponse> = {}): RunResponse {
+  const status = overrides.status ?? 'draft';
+  const actionsByStatus: Record<string, string[]> = {
+    draft: ['start'],
+    active: ['pause', 'cancel'],
+    paused: ['resume', 'cancel'],
+  };
   return {
     id: 'run-1',
     repo_name: '/home/user/project',
-    status: 'draft',
+    status,
+    available_actions: actionsByStatus[status] ?? [],
     pause_reason: null,
     routine_id: 'my-routine',
     routine_sha: null,
     routine_source: null,
     routine_embedded: null,
-    agent_runner_type: null,
-    agent_runner_type_display: 'No Agent Runner',
-    agent_icon: 'none',
+    agent_runner_type: 'cli_subprocess',
+    agent_runner_type_display: 'CLI subprocess',
+    agent_icon: 'cli',
     agent_runner_config: {},
     worktree_enabled: false,
     worktree_path: null,

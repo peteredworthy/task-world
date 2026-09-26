@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from orchestrator.config import (
+    AgentRunnerType,
     ChecklistStatus,
     Priority,
     RoutineSource,
@@ -41,6 +42,7 @@ def _make_run() -> Run:
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     return Run(
         execution_mode="legacy",
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         id="run-1",
         repo_name="proj-1",
         source_branch="main",

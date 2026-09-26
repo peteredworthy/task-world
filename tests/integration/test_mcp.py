@@ -16,7 +16,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.api import OrchestratorMCPServer, ToolHandler
 from orchestrator.api.app import create_app
-from orchestrator.config import ChecklistStatus, Priority, RoutineSource, RunStatus, TaskStatus
+from orchestrator.config import (
+    AgentRunnerType,
+    ChecklistStatus,
+    Priority,
+    RoutineSource,
+    RunStatus,
+    TaskStatus,
+)
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow import InMemorySignalTransport
@@ -126,6 +133,7 @@ def _make_run() -> Run:
         repo_name="proj-1",
         source_branch="main",
         status=RunStatus.DRAFT,
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         routine_id="test-routine",
         routine_source=RoutineSource.LOCAL,
         steps=[
@@ -370,6 +378,7 @@ async def _setup_building_task(client: AsyncClient, drain: DrainFn) -> tuple[str
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": "proj-1",
             "branch": "main",
@@ -407,6 +416,7 @@ async def test_mcp_handler_updates_database_state(
         json={
             "execution_mode": "legacy",
             "routine_id": "simple-routine",
+            "agent_runner_type": "cli_subprocess",
             "repo_name": "proj-1",
             "branch": "main",
         },

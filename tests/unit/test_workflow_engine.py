@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from orchestrator.config import ChecklistStatus, Priority, RunStatus, TaskStatus
+from orchestrator.config import AgentRunnerType, ChecklistStatus, Priority, RunStatus, TaskStatus
 from orchestrator.state.models import (
     ChecklistItem,
     Run,
@@ -33,6 +33,7 @@ def _make_run(
         repo_name="proj-1",
         source_branch="main",
         status=status,
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         steps=[
             StepState(
                 id="step-1",
@@ -83,7 +84,7 @@ def test_start_run() -> None:
 
 def test_start_run_invalid_status() -> None:
     run = _make_run(status=RunStatus.COMPLETED)
-    engine, _, _, _ = _engine(run)
+    engine, manager, _, _ = _engine(run)
 
     with pytest.raises(InvalidTransitionError):
         engine.start_run("run-1")
@@ -293,7 +294,7 @@ def test_complete_verification_advances_step() -> None:
             ),
         ],
     )
-    engine, _, _, emitter = _engine(run)
+    engine, manager, _, emitter = _engine(run)
 
     # Complete task-1 in step-1
     engine.start_task("run-1", "task-1")
@@ -303,6 +304,8 @@ def test_complete_verification_advances_step() -> None:
         item.grade = "A"
     engine.submit_for_verification("run-1", "task-1")
     engine.complete_verification("run-1", "task-1")
+
+    run = manager.get_run("run-1")
 
     # Step 1 should now be completed, step index should be 1
     assert run.steps[0].completed is True
@@ -353,7 +356,7 @@ def test_run_auto_completes_when_all_steps_done() -> None:
             ),
         ],
     )
-    engine, _, clock, emitter = _engine(run)
+    engine, manager, clock, emitter = _engine(run)
 
     # Complete task-1 in step-1
     engine.start_task("run-1", "task-1")
@@ -364,6 +367,7 @@ def test_run_auto_completes_when_all_steps_done() -> None:
     engine.submit_for_verification("run-1", "task-1")
     clock.advance(timedelta(minutes=5))
     engine.complete_verification("run-1", "task-1")
+    run = manager.get_run("run-1")
 
     assert run.status == RunStatus.ACTIVE  # Not done yet
 
@@ -376,6 +380,7 @@ def test_run_auto_completes_when_all_steps_done() -> None:
     engine.submit_for_verification("run-1", "task-2")
     clock.advance(timedelta(minutes=5))
     engine.complete_verification("run-1", "task-2")
+    run = manager.get_run("run-1")
 
     # Now run should be COMPLETED
     assert run.steps[0].completed is True
@@ -438,7 +443,7 @@ def test_run_auto_fails_when_task_fails() -> None:
             ),
         ],
     )
-    engine, _, _, _ = _engine(run)
+    engine, manager, _, _ = _engine(run)
 
     engine.start_task("run-1", "task-1")
     task1 = run.steps[0].tasks[0]
@@ -447,8 +452,9 @@ def test_run_auto_fails_when_task_fails() -> None:
         item.grade = "F"  # Failing grade, max_attempts=1 -> FAILED
     engine.submit_for_verification("run-1", "task-1")
     engine.complete_verification("run-1", "task-1")
+    run = manager.get_run("run-1")
 
-    assert task1.status == TaskStatus.FAILED
+    assert manager.get_task("run-1", "task-1").status == TaskStatus.FAILED
     assert run.steps[0].completed is True  # Step is done (all tasks terminal)
     assert run.status == RunStatus.FAILED
     assert run.completed_at is not None
@@ -489,13 +495,13 @@ def test_cancel_run_from_paused() -> None:
     assert event.new_status == RunStatus.CANCELLED
 
 
-def test_cancel_run_from_completed_raises() -> None:
-    """cancel_run from COMPLETED raises InvalidTransitionError."""
+def test_cancel_run_from_completed_is_idempotent() -> None:
+    """Duplicate cancellation cannot change an already completed run."""
     run = _make_run(status=RunStatus.COMPLETED)
-    engine, _, _, _ = _engine(run)
+    engine, _, _, emitter = _engine(run)
 
-    with pytest.raises(InvalidTransitionError):
-        engine.cancel_run("run-1")
+    assert engine.cancel_run("run-1").status == RunStatus.COMPLETED
+    assert emitter.events == []
 
 
 def test_cancel_run_from_draft_raises() -> None:
@@ -565,6 +571,7 @@ def test_complete_verification_revision_populates_agent_snapshot() -> None:
     engine.submit_for_verification("run-1", "task-1")
 
     # Set grade to trigger revision
+    task = manager.get_task("run-1", "task-1")
     task.checklist[0].grade = "fail"
     task.checklist[0].grade_reason = "Not good enough"
 

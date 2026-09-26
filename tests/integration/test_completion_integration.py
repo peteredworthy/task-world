@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orchestrator.config import ChecklistStatus, Priority, RunStatus, TaskStatus
+from orchestrator.config import AgentRunnerType, ChecklistStatus, Priority, RunStatus, TaskStatus
 from orchestrator.config.global_config import GlobalConfig, PathsConfig
 from orchestrator.config.models import (
     RequirementConfig,
@@ -22,7 +22,7 @@ from orchestrator.config.models import (
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.git.worktree import WorktreeManager
 from orchestrator.state.factory import create_run_from_routine
-from orchestrator.state.models import Attempt
+from orchestrator.state.models import Attempt, Run
 from orchestrator.workflow.service import WorkflowService
 
 
@@ -79,6 +79,12 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
     await engine.dispose()
 
 
+async def _create_active_run(service: WorkflowService, run: Run) -> None:
+    run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
+    await service.create_run(run)
+    await service.apply_start_run(run.id)
+
+
 @pytest.mark.asyncio
 async def test_worktree_deleted_on_successful_completion(
     db_session: AsyncSession, git_repo: tuple[Path, Path], simple_routine: RoutineConfig
@@ -118,7 +124,7 @@ async def test_worktree_deleted_on_successful_completion(
 
     # Create workflow service with global config
     service = WorkflowService(db_session, global_config=global_config)
-    await service.create_run(run)
+    await _create_active_run(service, run)
 
     # Complete verification (should complete the run and delete worktree)
     result = await service.complete_verification(run.id, task.id)
@@ -173,7 +179,7 @@ async def test_worktree_kept_when_flag_false(
 
     # Create workflow service with global config
     service = WorkflowService(db_session, global_config=global_config)
-    await service.create_run(run)
+    await _create_active_run(service, run)
 
     # Complete verification
     result = await service.complete_verification(run.id, task.id)
@@ -224,7 +230,7 @@ async def test_worktree_deleted_on_cancelled_run(
 
     # Create workflow service with global config
     service = WorkflowService(db_session, global_config=global_config)
-    await service.create_run(run)
+    await _create_active_run(service, run)
 
     # Cancel the run
     cancelled_run = await service.apply_cancel_run(run.id, reason="Test cancellation")
@@ -303,7 +309,7 @@ async def test_worktree_deleted_on_failed_run(
 
     # Create workflow service with global config
     service = WorkflowService(db_session, global_config=global_config)
-    await service.create_run(run)
+    await _create_active_run(service, run)
 
     # Complete verification (should fail the task and run)
     result = await service.complete_verification(run.id, task.id)
@@ -342,7 +348,7 @@ async def test_no_error_when_worktree_manager_not_configured(
 
     # Create workflow service WITHOUT global config (no worktree manager available)
     service = WorkflowService(db_session, global_config=None)
-    await service.create_run(run)
+    await _create_active_run(service, run)
 
     # Complete verification (should complete without error)
     result = await service.complete_verification(run.id, task.id)
@@ -387,7 +393,7 @@ async def test_no_error_when_worktree_path_not_set(
 
     # Create workflow service with global config
     service = WorkflowService(db_session, global_config=global_config)
-    await service.create_run(run)
+    await _create_active_run(service, run)
 
     # Complete verification (should complete without error)
     result = await service.complete_verification(run.id, task.id)

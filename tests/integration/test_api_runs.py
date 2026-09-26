@@ -62,6 +62,7 @@ async def _create_run(client: AsyncClient, repo_name: str) -> dict[str, Any]:
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": repo_name,
             "branch": "main",
@@ -75,6 +76,8 @@ async def _create_run_paused_at_manual_gate(
     client: AsyncClient,
     app: Any,
     repo_name: str,
+    *,
+    manual_condition: bool = True,
 ) -> tuple[str, str]:
     routine_config = {
         "id": "test-manual-gate",
@@ -94,7 +97,7 @@ async def _create_run_paused_at_manual_gate(
             {
                 "id": "step2",
                 "title": "Step 2",
-                "condition": {"when": "manual"},
+                **({"condition": {"when": "manual"}} if manual_condition else {}),
                 "tasks": [
                     {
                         "id": "task2",
@@ -109,6 +112,7 @@ async def _create_run_paused_at_manual_gate(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "repo_name": repo_name,
             "branch": "main",
             "routine_embedded": routine_config,
@@ -130,6 +134,25 @@ async def _create_run_paused_at_manual_gate(
         await session.commit()
 
     return run_id, step2_id
+
+
+async def test_spoofed_manual_pause_cannot_skip_ordinary_step(
+    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
+    repo_name: str,
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id, step_id = await _create_run_paused_at_manual_gate(
+        client, app, repo_name, manual_condition=False
+    )
+
+    readback = await client.get(f"/api/runs/{run_id}")
+    assert readback.status_code == 200
+    assert "skip_manual_gate" not in readback.json()["available_actions"]
+
+    skip = await client.post(f"/api/runs/{run_id}/steps/{step_id}/skip")
+    assert skip.status_code == 409
+    after = await client.get(f"/api/runs/{run_id}")
+    assert after.json()["steps"][1]["skipped"] is False
 
 
 async def test_create_run(client: AsyncClient, repo_name: str) -> None:

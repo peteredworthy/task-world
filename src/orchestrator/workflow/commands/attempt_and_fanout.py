@@ -2,21 +2,31 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, cast
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from orchestrator.config.enums import TaskStatus
+from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
+
+from orchestrator.config.enums import RunStatus, TaskStatus
+from orchestrator.workflow.legacy_policy import (
+    FanOutResetFacts,
+    LegacyTaskRunAction,
+    decide_reset_fan_out_children,
+    decide_retry_fan_out_child,
+    legacy_fan_out_reset_event_from_decision,
+)
+from orchestrator.workflow.commands.task_run_admission import reserve_legacy_task_run
 from orchestrator.workflow.events import (
     AttemptUpdated,
     FanOutChildrenCreated,
-    FanOutChildrenReset,
     FanOutChildRetried,
     ParentOversightFactsUpdated,
     RunMetadataUpdated,
     StepIndexRewound,
     TaskAttemptCreated,
-    TaskReverted,
 )
 
 if TYPE_CHECKING:
@@ -27,13 +37,15 @@ if TYPE_CHECKING:
 
 
 class CreateTaskAttemptCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     run_id: str
     task_id: str
     attempt_id: str
     attempt_num: int
+    started_at: datetime
     runner_type: str | None = None
     agent_model: str | None = None
-    new_task_status: TaskStatus = TaskStatus.BUILDING
 
 
 async def handle_create_task_attempt(
@@ -41,6 +53,40 @@ async def handle_create_task_attempt(
     event_store: "SqliteEventStore",
     session: "AsyncSession",
 ) -> "list[WorkflowEvent]":
+    from orchestrator.db import RunRepository, TaskModel
+    from orchestrator.workflow.engine import (
+        TaskAction,
+        TaskDecisionContext,
+        decide_task_transition,
+    )
+    from orchestrator.workflow.engine.errors import InvalidTransitionError
+
+    run = await RunRepository(session).get(cmd.run_id)
+    await reserve_legacy_task_run(session, run, LegacyTaskRunAction.START_ATTEMPT)
+    task = next(
+        (task for step in run.steps for task in step.tasks if task.id == cmd.task_id),
+        None,
+    )
+    if task is None:
+        raise InvalidTransitionError("missing task", "start task attempt")
+    decision = decide_task_transition(
+        task,
+        TaskAction.START_BUILDING,
+        TaskDecisionContext(now=cmd.started_at, new_attempt_id=cmd.attempt_id),
+    )
+    if not decision.accepted or decision.task.current_attempt != cmd.attempt_num:
+        raise InvalidTransitionError(task.status.value, decision.reason or "start task attempt")
+    reserved = await session.execute(
+        update(TaskModel)
+        .where(
+            TaskModel.id == cmd.task_id,
+            TaskModel.status == task.status.value,
+            TaskModel.current_attempt == task.current_attempt,
+        )
+        .values(current_attempt=task.current_attempt)
+    )
+    if cast(CursorResult[Any], reserved).rowcount != 1:
+        raise InvalidTransitionError("stale task", "start task attempt")
     event = TaskAttemptCreated(
         run_id=cmd.run_id,
         task_id=cmd.task_id,
@@ -48,13 +94,15 @@ async def handle_create_task_attempt(
         attempt_num=cmd.attempt_num,
         runner_type=cmd.runner_type,
         agent_model=cmd.agent_model,
-        new_task_status=cmd.new_task_status,
+        new_task_status=decision.task.status,
     )
     await event_store.append([event])
     return [event]
 
 
 class UpdateLatestAttemptCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     run_id: str
     task_id: str
     attempt_id: str
@@ -81,7 +129,6 @@ class UpdateLatestAttemptCommand(BaseModel):
     agent_settings: dict[str, Any] | None = None
     start_commit: str | None = None
     end_commit: str | None = None
-    new_task_status: TaskStatus | None = None
 
 
 async def handle_update_latest_attempt(
@@ -116,7 +163,6 @@ async def handle_update_latest_attempt(
         agent_settings=cmd.agent_settings,
         start_commit=cmd.start_commit,
         end_commit=cmd.end_commit,
-        new_task_status=cmd.new_task_status,
     )
     await event_store.append([event])
     return [event]
@@ -159,10 +205,13 @@ async def handle_update_parent_oversight_facts(
 
 
 class RecordTaskRevertedCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     run_id: str
     task_id: str
-    reverted_from_status: TaskStatus | str
-    task_snapshot: dict[str, Any] = Field(default_factory=dict)
+    new_attempt_id: str
+    reverted_at: datetime
+    agent_settings: dict[str, Any] = Field(default_factory=dict)
 
 
 async def handle_record_task_reverted(
@@ -170,22 +219,57 @@ async def handle_record_task_reverted(
     event_store: "SqliteEventStore",
     session: "AsyncSession",
 ) -> "list[WorkflowEvent]":
-    event = TaskReverted(
-        run_id=cmd.run_id,
-        task_id=cmd.task_id,
-        reverted_from_status=cmd.reverted_from_status,
-        task_snapshot=cmd.task_snapshot,
+    from orchestrator.db import RunRepository, TaskModel
+    from orchestrator.workflow.engine import (
+        TaskAction,
+        TaskDecisionContext,
+        decide_task_transition,
+        task_reverted_event_from_decision,
     )
+    from orchestrator.workflow.engine.errors import InvalidTransitionError
+
+    run = await RunRepository(session).get(cmd.run_id)
+    await reserve_legacy_task_run(session, run, LegacyTaskRunAction.REVERT_PHASE)
+    task = next(
+        (task for step in run.steps for task in step.tasks if task.id == cmd.task_id),
+        None,
+    )
+    if task is None:
+        raise InvalidTransitionError("missing task", "revert phase")
+    decision = decide_task_transition(
+        task,
+        TaskAction.REVERT_PHASE_START,
+        TaskDecisionContext(now=cmd.reverted_at, new_attempt_id=cmd.new_attempt_id),
+    )
+    if not decision.accepted:
+        raise InvalidTransitionError(task.status.value, decision.reason or "revert phase")
+    next_attempt = decision.task.attempts[-1]
+    next_attempt.agent_runner_type = run.agent_runner_type
+    next_attempt.agent_model = run.agent_runner_config.get("model")
+    next_attempt.agent_settings = cmd.agent_settings
+    reserved = await session.execute(
+        update(TaskModel)
+        .where(
+            TaskModel.id == cmd.task_id,
+            TaskModel.status == task.status.value,
+            TaskModel.current_attempt == task.current_attempt,
+        )
+        .values(current_attempt=task.current_attempt)
+    )
+    if cast(CursorResult[Any], reserved).rowcount != 1:
+        raise InvalidTransitionError("stale task", "revert phase")
+    event = task_reverted_event_from_decision(cmd.run_id, task, decision, cmd.reverted_at)
     await event_store.append([event])
     return [event]
 
 
 class CreateFanOutChildrenCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     run_id: str
     step_id: str
     parent_task_id: str
     children: list[dict[str, Any]] = Field(default_factory=list[dict[str, Any]])
-    parent_new_status: TaskStatus | None = None
 
 
 async def handle_create_fan_out_children(
@@ -193,15 +277,73 @@ async def handle_create_fan_out_children(
     event_store: "SqliteEventStore",
     session: "AsyncSession",
 ) -> "list[WorkflowEvent]":
+    from orchestrator.db import RunModel, StepModel, TaskModel
+    from orchestrator.workflow.engine.errors import InvalidTransitionError
+    from .status_mutations import StartFanOutParentCommand, handle_start_fan_out_parent
+
+    row = (
+        await session.execute(
+            select(TaskModel, StepModel, RunModel)
+            .join(StepModel, TaskModel.step_id == StepModel.id)
+            .join(RunModel, StepModel.run_id == RunModel.id)
+            .where(TaskModel.id == cmd.parent_task_id, RunModel.id == cmd.run_id)
+        )
+    ).one_or_none()
+    if row is None:
+        raise InvalidTransitionError("missing parent", "create fan-out children")
+    parent, step, run = row
+    if (
+        run.execution_mode != "legacy"
+        or run.status != RunStatus.ACTIVE.value
+        or step.id != cmd.step_id
+        or parent.parent_task_id is not None
+    ):
+        raise InvalidTransitionError("invalid fan-out parent", "create fan-out children")
+    reserved_run = await session.execute(
+        update(RunModel)
+        .where(
+            RunModel.id == cmd.run_id,
+            RunModel.execution_mode == "legacy",
+            RunModel.status == RunStatus.ACTIVE.value,
+        )
+        .values(status=RunStatus.ACTIVE.value)
+    )
+    if cast(CursorResult[Any], reserved_run).rowcount != 1:
+        raise InvalidTransitionError("stale run", "create fan-out children")
+    if any(
+        isinstance(event, FanOutChildrenCreated) and event.parent_task_id == cmd.parent_task_id
+        for event in await event_store.get_stream(cmd.run_id)
+    ):
+        raise InvalidTransitionError("children already created", "create fan-out children")
+    existing_children = await session.scalar(
+        select(TaskModel.id).where(TaskModel.parent_task_id == cmd.parent_task_id).limit(1)
+    )
+    child_ids = [child.get("id") for child in cmd.children]
+    if (
+        existing_children is not None
+        or any(not isinstance(child_id, str) or not child_id for child_id in child_ids)
+        or len(child_ids) != len(set(child_ids))
+    ):
+        raise InvalidTransitionError("duplicate or invalid children", "create fan-out children")
+    if (
+        child_ids
+        and await session.scalar(select(TaskModel.id).where(TaskModel.id.in_(child_ids)).limit(1))
+        is not None
+    ):
+        raise InvalidTransitionError("child id already exists", "create fan-out children")
+    parent_events = await handle_start_fan_out_parent(
+        StartFanOutParentCommand(run_id=cmd.run_id, task_id=cmd.parent_task_id),
+        event_store,
+        session,
+    )
     event = FanOutChildrenCreated(
         run_id=cmd.run_id,
         step_id=cmd.step_id,
         parent_task_id=cmd.parent_task_id,
         children=cmd.children,
-        parent_new_status=cmd.parent_new_status,
     )
     await event_store.append([event])
-    return [event]
+    return [*parent_events, event]
 
 
 class ResetFanOutChildrenCommand(BaseModel):
@@ -214,10 +356,60 @@ async def handle_reset_fan_out_children(
     event_store: "SqliteEventStore",
     session: "AsyncSession",
 ) -> "list[WorkflowEvent]":
-    event = FanOutChildrenReset(
-        run_id=cmd.run_id,
-        parent_task_id=cmd.parent_task_id,
+    from orchestrator.db import RunModel, StepModel, TaskModel
+    from orchestrator.workflow.engine.errors import InvalidTransitionError
+
+    row = (
+        await session.execute(
+            select(TaskModel, RunModel)
+            .join(StepModel, TaskModel.step_id == StepModel.id)
+            .join(RunModel, StepModel.run_id == RunModel.id)
+            .where(TaskModel.id == cmd.parent_task_id, RunModel.id == cmd.run_id)
+        )
+    ).one_or_none()
+    if row is None:
+        raise InvalidTransitionError("missing parent", "reset fan-out children")
+    parent, run = row
+    if run.execution_mode != "legacy" or parent.parent_task_id is not None:
+        raise InvalidTransitionError("graph or child task", "reset fan-out children")
+    children = (
+        await session.scalars(
+            select(TaskModel).where(TaskModel.parent_task_id == cmd.parent_task_id)
+        )
+    ).all()
+    decision = decide_reset_fan_out_children(
+        FanOutResetFacts(
+            run_status=RunStatus(run.status),
+            parent_status=TaskStatus(parent.status),
+            child_statuses=tuple(TaskStatus(child.status) for child in children),
+        )
     )
+    if not decision.accepted:
+        raise InvalidTransitionError(parent.status, decision.reason or "reset fan-out children")
+    reserved_run = await session.execute(
+        update(RunModel)
+        .where(
+            RunModel.id == cmd.run_id,
+            RunModel.execution_mode == "legacy",
+            RunModel.status == run.status,
+        )
+        .values(status=run.status)
+    )
+    if cast(CursorResult[Any], reserved_run).rowcount != 1:
+        raise InvalidTransitionError("stale run", "reset fan-out children")
+    for task in (parent, *children):
+        reserved_task = await session.execute(
+            update(TaskModel)
+            .where(
+                TaskModel.id == task.id,
+                TaskModel.status == task.status,
+                TaskModel.current_attempt == task.current_attempt,
+            )
+            .values(current_attempt=task.current_attempt)
+        )
+        if cast(CursorResult[Any], reserved_task).rowcount != 1:
+            raise InvalidTransitionError("stale task", "reset fan-out children")
+    event = legacy_fan_out_reset_event_from_decision(cmd.run_id, cmd.parent_task_id, decision)
     await event_store.append([event])
     return [event]
 
@@ -225,7 +417,6 @@ async def handle_reset_fan_out_children(
 class RetryFanOutChildCommand(BaseModel):
     run_id: str
     child_task_id: str
-    step_order_index: int
 
 
 async def handle_retry_fan_out_child(
@@ -233,15 +424,57 @@ async def handle_retry_fan_out_child(
     event_store: "SqliteEventStore",
     session: "AsyncSession",
 ) -> "list[WorkflowEvent]":
+    from orchestrator.db import RunModel, StepModel, TaskModel
+    from orchestrator.workflow.engine.errors import InvalidTransitionError
+
+    row = (
+        await session.execute(
+            select(TaskModel, StepModel, RunModel)
+            .join(StepModel, TaskModel.step_id == StepModel.id)
+            .join(RunModel, StepModel.run_id == RunModel.id)
+            .where(TaskModel.id == cmd.child_task_id, RunModel.id == cmd.run_id)
+        )
+    ).one_or_none()
+    if row is None:
+        raise InvalidTransitionError("missing child", "retry fan-out child")
+    child, step, run = row
+    if run.execution_mode != "legacy":
+        raise InvalidTransitionError("graph lifecycle", "retry fan-out child")
+    decision = decide_retry_fan_out_child(
+        RunStatus(run.status),
+        TaskStatus(child.status),
+        child.parent_task_id,
+        step.order_index,
+    )
+    if not decision.accepted or decision.target_step_index is None:
+        raise InvalidTransitionError(child.status, decision.reason or "retry fan-out child")
+    reserved = await session.execute(
+        update(RunModel)
+        .where(
+            RunModel.id == cmd.run_id,
+            RunModel.status == run.status,
+            RunModel.current_step_index == run.current_step_index,
+        )
+        .values(status=run.status)
+    )
+    if cast(CursorResult[Any], reserved).rowcount != 1:
+        raise InvalidTransitionError("stale run", "retry fan-out child")
+    reserved_child = await session.execute(
+        update(TaskModel)
+        .where(TaskModel.id == cmd.child_task_id, TaskModel.status == TaskStatus.FAILED.value)
+        .values(status=TaskStatus.FAILED.value)
+    )
+    if cast(CursorResult[Any], reserved_child).rowcount != 1:
+        raise InvalidTransitionError("stale child", "retry fan-out child")
     events: list[WorkflowEvent] = [
         FanOutChildRetried(
             run_id=cmd.run_id,
             child_task_id=cmd.child_task_id,
-            step_order_index=cmd.step_order_index,
+            step_order_index=decision.target_step_index,
         ),
         StepIndexRewound(
             run_id=cmd.run_id,
-            target_step_index=cmd.step_order_index,
+            target_step_index=decision.target_step_index,
         ),
     ]
     await event_store.append(events)

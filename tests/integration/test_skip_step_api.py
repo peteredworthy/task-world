@@ -78,6 +78,7 @@ async def _create_run_with_manual_gate(client: AsyncClient, drain: DrainFn) -> t
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "repo_name": "test-repo",
             "branch": "main",
             "routine_embedded": routine_config,
@@ -150,6 +151,9 @@ class TestSkipStepAPI:
         client, drain = client_and_drain
         run_id, step2_id = await _create_run_with_manual_gate(client, drain)
 
+        before = (await client.get(f"/api/runs/{run_id}")).json()
+        assert "skip_manual_gate" in before["available_actions"]
+
         # Skip the manual gate step
         skip_resp = await client.post(f"/api/runs/{run_id}/steps/{step2_id}/skip")
         assert skip_resp.status_code == 200
@@ -164,6 +168,7 @@ class TestSkipStepAPI:
         assert run_data["steps"][1]["skipped"] is True
         assert run_data["steps"][1]["skip_reason"] == "manual_skip"
         assert run_data["steps"][1]["completed"] is True
+        assert "skip_manual_gate" not in run_data["available_actions"]
 
     async def test_skip_returns_409_when_not_paused_at_manual_gate(
         self, client: AsyncClient
@@ -192,6 +197,7 @@ class TestSkipStepAPI:
             "/api/runs",
             json={
                 "execution_mode": "legacy",
+                "agent_runner_type": "cli_subprocess",
                 "repo_name": "test-repo",
                 "branch": "main",
                 "routine_embedded": routine_config,
@@ -300,6 +306,7 @@ class TestSkipStepAPI:
             "/api/runs",
             json={
                 "execution_mode": "legacy",
+                "agent_runner_type": "cli_subprocess",
                 "repo_name": "test-repo",
                 "branch": "main",
                 "routine_embedded": routine_config,
@@ -414,6 +421,7 @@ class TestSkipStepAPI:
             "/api/runs",
             json={
                 "execution_mode": "legacy",
+                "agent_runner_type": "cli_subprocess",
                 "repo_name": "test-repo",
                 "branch": "main",
                 "routine_embedded": routine_config,

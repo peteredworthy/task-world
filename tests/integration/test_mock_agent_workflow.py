@@ -8,7 +8,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.runners import MockAgent, MockBehavior
 from orchestrator.runners.types import ExecutionContext
-from orchestrator.config import ChecklistStatus, Priority, RoutineSource, RunStatus, TaskStatus
+from orchestrator.config import (
+    AgentRunnerType,
+    ChecklistStatus,
+    Priority,
+    RoutineSource,
+    RunStatus,
+    TaskStatus,
+)
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow.service import WorkflowService
@@ -33,6 +40,7 @@ def _make_run_with_requirements(req_ids: list[str]) -> Run:
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     return Run(
         execution_mode="legacy",
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         id="run-1",
         repo_name="proj-1",
         source_branch="main",

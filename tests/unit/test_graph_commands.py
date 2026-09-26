@@ -8737,6 +8737,18 @@ def test_reconcile_fails_after_no_successor_failed_check_recovery() -> None:
     assert output[0].payload["patch_id"] == "patch-no-safe-mutation"
     assert output[0].payload["recovery_of_record_id"] == "check-result-r1"
 
+    # The same recovery evidence may be observed after a stop wins. Repair
+    # must re-read canonical graph state and leave the newer lifecycle alone.
+    for stale_state in ("paused", "cancelled", "completed"):
+        stale_events = [
+            *events,
+            _event("run_lifecycle_changed", {"to_state": stale_state}, 5),
+        ]
+        assert not any(
+            event.event_type == "run_lifecycle_changed"
+            for event in _apply(stale_events, "reconcile", {})
+        )
+
 
 def test_reconcile_does_not_fail_after_environment_no_successor_recovery() -> None:
     events = [

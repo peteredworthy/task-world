@@ -91,3 +91,14 @@ def test_non_active_run_cannot_stop(status: RunStatus) -> None:
 
     with pytest.raises(InvalidTransitionError):
         engine.stop_run("run-1")
+
+
+def test_duplicate_cancel_after_terminal_completion_is_no_op() -> None:
+    run = _active_run()
+    run.status = RunStatus.COMPLETED
+    engine, emitter = _engine(run)
+
+    result = engine.cancel_run("run-1")
+
+    assert result.status == RunStatus.COMPLETED
+    assert emitter.events == []

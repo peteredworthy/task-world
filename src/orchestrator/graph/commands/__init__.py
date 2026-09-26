@@ -79,9 +79,8 @@ from orchestrator.graph.commands.boundary import (
     handle_witness_runner_completion,
 )
 from orchestrator.graph.commands.lifecycle import (
-    NONTERMINAL_RUN_STATES,
-    RUN_LIFECYCLE_TRANSITIONS,
-    TERMINAL_RUN_STATES,
+    GraphLifecycleDecision,
+    decide_graph_lifecycle,
     handle_accept_run,
     handle_cancel,
     handle_complete,
@@ -294,6 +293,8 @@ def apply_command(
 
 
 __all__ = [
+    "GraphLifecycleDecision",
+    "decide_graph_lifecycle",
     "Clock",
     "CommandInvocation",
     "EventEnvelope",
@@ -301,9 +302,6 @@ __all__ = [
     "IdGenerator",
     "ExecutionAdmissionResult",
     "execution_admission",
-    "RUN_LIFECYCLE_TRANSITIONS",
-    "TERMINAL_RUN_STATES",
-    "NONTERMINAL_RUN_STATES",
     "apply_command",
     "authoritative_batch_verification_report_ids",
     "COMMAND_SPECS",

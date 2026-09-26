@@ -1,7 +1,9 @@
 """Lifecycle and run-state command implementations."""
 
 from datetime import timedelta
-from typing import Any
+from typing import Any, Literal, cast
+
+from pydantic import BaseModel, ConfigDict
 
 from orchestrator.graph.command_types import Clock, EventFactory, IdGenerator
 from orchestrator.graph.command_models import (
@@ -19,7 +21,10 @@ from orchestrator.graph.command_models import (
 from orchestrator.graph.event_emission import command_rejected, typed_lease_event_payload
 from orchestrator.graph.models import CompletionDecisionRecord, EventEnvelope
 from orchestrator.graph.projection_models import GraphProjection
-from orchestrator.graph.projections import final_invariant_blockers_for_events
+from orchestrator.graph.projections import (
+    FinalInvariantBlocker,
+    final_invariant_blockers_for_events,
+)
 from orchestrator.graph.projection_queries import (
     completion_decision_passed,
     execution_attempts_view,
@@ -60,6 +65,77 @@ NONTERMINAL_RUN_STATES = {
     "cancelling",
 }
 
+GraphLifecycleAction = Literal[
+    "accept_run",
+    "start",
+    "pause",
+    "resume",
+    "cancel",
+    "complete",
+    "fail",
+    "recovery_no_successor",
+]
+
+
+class GraphLifecycleDecision(BaseModel):
+    """Pure kernel decision; callers may emit facts only when a target exists."""
+
+    model_config = ConfigDict(frozen=True)
+
+    target_state: str | None = None
+    rejection_reason: str | None = None
+    blockers: tuple[FinalInvariantBlocker, ...] = ()
+
+
+def decide_graph_lifecycle(
+    state: str,
+    action: GraphLifecycleAction,
+    *,
+    actor_role: str | None = None,
+    required_effects_pending: bool = False,
+    execution_attempts_open: bool = False,
+    final_blockers: tuple[FinalInvariantBlocker, ...] = (),
+) -> GraphLifecycleDecision:
+    """Decide one graph lifecycle edge from canonical state and explicit facts.
+
+    Readback uses this policy for operator command legality. Composite public
+    states and in-flight signal admission are layered on top by the read view.
+    """
+    if action == "fail":
+        if state in NONTERMINAL_RUN_STATES:
+            return GraphLifecycleDecision(target_state="failed")
+        return GraphLifecycleDecision(rejection_reason=f"terminal run: {state}")
+    if action == "recovery_no_successor":
+        if state == "active":
+            return GraphLifecycleDecision(target_state="failed")
+        return GraphLifecycleDecision(
+            rejection_reason=f"recovery terminal failure requires active run; found {state}"
+        )
+
+    target = RUN_LIFECYCLE_TRANSITIONS[action].get(state)
+    if target is None:
+        reason = (
+            f"terminal run: {state}"
+            if state in TERMINAL_RUN_STATES
+            else f"illegal transition from {state}"
+        )
+        return GraphLifecycleDecision(rejection_reason=reason)
+    if action == "resume" and state == "failed" and actor_role not in REOPEN_ACTOR_ROLES:
+        return GraphLifecycleDecision(
+            rejection_reason="reopen from failed requires an operator: "
+            f"actor_role must be one of {sorted(REOPEN_ACTOR_ROLES)}"
+        )
+    if action == "complete":
+        if required_effects_pending:
+            return GraphLifecycleDecision(rejection_reason="required graph effects remain pending")
+        if execution_attempts_open:
+            return GraphLifecycleDecision(rejection_reason="runner execution attempts remain open")
+        if final_blockers:
+            return GraphLifecycleDecision(
+                rejection_reason="final invariant blockers remain", blockers=final_blockers
+            )
+    return GraphLifecycleDecision(target_state=target)
+
 
 def _lifecycle_event(
     make_event: EventFactory,
@@ -68,6 +144,7 @@ def _lifecycle_event(
     to_state: str,
     trigger: Any,
     error_detail: str | None = None,
+    evidence: dict[str, str] | None = None,
 ) -> EventEnvelope:
     return make_event(
         "run_lifecycle_changed",
@@ -77,8 +154,39 @@ def _lifecycle_event(
             "to_state": to_state,
             "trigger": trigger,
             **({"error_detail": error_detail} if error_detail is not None else {}),
+            **(evidence or {}),
         },
     )
+
+
+def no_successor_recovery_failure_events(
+    state: str,
+    make_event: EventFactory,
+    *,
+    node_id: str,
+    patch_id: str,
+    recovery_of_record_id: str,
+    recovery_reason: str,
+) -> list[EventEnvelope]:
+    """Emit the accepted terminal recovery fact only for an active graph run."""
+    decision = decide_graph_lifecycle(state, "recovery_no_successor")
+    if decision.target_state is None:
+        return []
+    return [
+        _lifecycle_event(
+            make_event,
+            "schedule_tick",  # Preserve the accepted history envelope.
+            state,
+            decision.target_state,
+            "recovery_planner_no_successor",
+            evidence={
+                "node_id": node_id,
+                "patch_id": patch_id,
+                "recovery_of_record_id": recovery_of_record_id,
+                "recovery_reason": recovery_reason,
+            },
+        )
+    ]
 
 
 def _apply_lifecycle_command(
@@ -97,83 +205,58 @@ def _apply_lifecycle_command(
     id_gen: IdGenerator,
 ) -> list[EventEnvelope]:
     current_state = query_run_state(projection) or "draft"
-    if command_type == "fail":
-        if current_state in NONTERMINAL_RUN_STATES:
-            return [
-                _lifecycle_event(
-                    make_event,
-                    command_type,
-                    current_state,
-                    "failed",
-                    payload.reason
-                    if isinstance(payload, FailCommand)
-                    else "unrecoverable_controller_error",
-                )
-            ]
-        return [command_rejected(make_event, command_type, f"terminal run: {current_state}")]
-
-    next_state = RUN_LIFECYCLE_TRANSITIONS[command_type].get(current_state)
-    if next_state is None:
-        reason = (
-            f"terminal run: {current_state}"
-            if current_state in TERMINAL_RUN_STATES
-            else f"illegal transition from {current_state}"
-        )
-        return [command_rejected(make_event, command_type, reason)]
-    if command_type == "resume" and current_state == "failed":
-        actor_role = context.actor.role if context.actor is not None else None
-        if actor_role not in REOPEN_ACTOR_ROLES:
-            return [
-                command_rejected(
-                    make_event,
-                    command_type,
-                    "reopen from failed requires an operator: "
-                    f"actor_role must be one of {sorted(REOPEN_ACTOR_ROLES)}",
-                )
-            ]
-    if command_type == "complete":
-        if context.required_effects_pending:
-            return [
-                command_rejected(
-                    make_event,
-                    command_type,
-                    "required graph effects remain pending",
-                )
-            ]
-        open_attempt_states = {
-            "baseline_captured",
-            "submission_staged",
-            "completion_witnessed",
-            "recovery_requested",
-        }
-        if any(
+    open_attempt_states = {
+        "baseline_captured",
+        "submission_staged",
+        "completion_witnessed",
+        "recovery_requested",
+    }
+    execution_attempts_open = (
+        any(
             attempt.state in open_attempt_states
             for attempt in execution_attempts_view(projection).values()
-        ):
-            return [
-                command_rejected(
-                    make_event,
-                    command_type,
-                    "runner execution attempts remain open",
-                )
-            ]
-        blockers = final_invariant_blockers_for_events(events, projection)
-        if blockers:
+        )
+        if command_type == "complete" and current_state == "active"
+        else False
+    )
+    blockers = (
+        tuple(final_invariant_blockers_for_events(events, projection))
+        if command_type == "complete"
+        and current_state == "active"
+        and not context.required_effects_pending
+        and not execution_attempts_open
+        else ()
+    )
+    decision = decide_graph_lifecycle(
+        current_state,
+        cast(GraphLifecycleAction, command_type),
+        actor_role=context.actor.role if context.actor is not None else None,
+        required_effects_pending=context.required_effects_pending,
+        execution_attempts_open=execution_attempts_open,
+        final_blockers=blockers,
+    )
+    if decision.rejection_reason is not None:
+        if decision.blockers:
             return [
                 make_event(
                     "command_rejected",
                     {
                         "command_type": command_type,
-                        "reason": "final invariant blockers remain",
-                        "blockers": blockers,
+                        "reason": decision.rejection_reason,
+                        "blockers": list(decision.blockers),
                     },
                 )
             ]
-    trigger = (
-        payload.trigger
-        if not isinstance(payload, FailCommand) and payload.trigger is not None
-        else f"{command_type}_command_accepted"
-    )
+        return [command_rejected(make_event, command_type, decision.rejection_reason)]
+    next_state = decision.target_state
+    if next_state is None:
+        raise ValueError("accepted graph lifecycle decision lacks target state")
+    if isinstance(payload, FailCommand):
+        trigger = payload.reason
+    else:
+        trigger = (
+            payload.trigger if payload.trigger is not None else f"{command_type}_command_accepted"
+        )
     output: list[EventEnvelope] = []
     if command_type == "complete" and not _has_passed_completion_decision(projection):
         if not isinstance(payload, CompleteCommand):
@@ -463,10 +546,9 @@ def handle_record_heartbeat(
 
 __all__ = [
     "DEFAULT_OVERSIGHT_MAX_ATTEMPTS",
-    "NONTERMINAL_RUN_STATES",
-    "REOPEN_ACTOR_ROLES",
-    "RUN_LIFECYCLE_TRANSITIONS",
-    "TERMINAL_RUN_STATES",
+    "GraphLifecycleDecision",
+    "decide_graph_lifecycle",
+    "no_successor_recovery_failure_events",
     "handle_accept_run",
     "handle_cancel",
     "handle_complete",

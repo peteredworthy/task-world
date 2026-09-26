@@ -87,6 +87,11 @@ from orchestrator.config.enums import (
 from orchestrator.config import resolve_execution_mode
 from orchestrator.config.global_config import GlobalConfig
 from orchestrator.config.models import RoutineConfig
+from orchestrator.workflow import (
+    LegacyRunFacts,
+    available_legacy_run_actions,
+    manual_gate_facts_from_run,
+)
 from orchestrator.db import EventV2Model, RunRepository, create_wired_event_store_v2
 from orchestrator.db import SqliteEventStore
 from orchestrator.graph import (
@@ -534,7 +539,25 @@ def _run_to_response(
         repo_name=run.repo_name,
         status=graph_lifecycle.status if graph_lifecycle else run.status.value,
         pause_reason=graph_lifecycle.pause_reason if graph_lifecycle else run.pause_reason,
-        available_actions=list(graph_lifecycle.available_actions) if graph_lifecycle else None,
+        available_actions=(
+            list(graph_lifecycle.available_actions)
+            if graph_lifecycle
+            else list(
+                available_legacy_run_actions(
+                    LegacyRunFacts(
+                        status=run.status,
+                        pause_reason=run.pause_reason,
+                        last_error=run.last_error,
+                        executable_runner=(
+                            run.agent_runner_type is not None
+                            and run.agent_runner_type != AgentRunnerType.RETIRED
+                        ),
+                        all_steps_complete=all(step.completed for step in run.steps),
+                    ),
+                    manual_gate_facts_from_run(run, routine_config),
+                )
+            )
+        ),
         pending_action_count=(
             len(graph_pending_actions) if graph_pending_actions is not None else None
         ),
@@ -1614,130 +1637,29 @@ async def skip_step(
     step_id: str,
     repository: Annotated[RunRepository, Depends(get_run_repository)],
     session: Annotated[AsyncSession, Depends(get_session)],
-    event_emitter: Annotated[PersistentEventEmitter, Depends(get_event_emitter)],
 ) -> RunResponse:
     """Skip a manual gate step.
 
     Marks the step as skipped, advances to the next step (evaluating conditions),
     and resumes the run. Only allowed when the run is paused at a manual gate.
     """
-    # Get the run
-    run = await repository.get(run_id)
-    if run.execution_mode == "graph":
-        raise HTTPException(status_code=409, detail="Step skipping is a legacy run operation")
+    from orchestrator.workflow import SkipManualGateCommand, handle_skip_manual_gate
+    from orchestrator.workflow import InvalidTransitionError
 
-    # Validate that the run is paused at a manual gate
-    if run.status != RunStatus.PAUSED or run.pause_reason != "manual_gate":
-        raise HTTPException(
-            status_code=409,
-            detail="Run must be paused at a manual gate to skip a step",
+    try:
+        await handle_skip_manual_gate(
+            SkipManualGateCommand(
+                run_id=run_id,
+                step_id=step_id,
+                timestamp=datetime.now(timezone.utc),
+            ),
+            create_wired_event_store_v2(session),
+            session,
         )
-
-    # Find the current actionable step (may not be at current_step_index if previous steps were already completed/skipped)
-    actionable_index = run.current_step_index
-    while actionable_index < len(run.steps) and run.steps[actionable_index].completed:
-        actionable_index += 1
-
-    # Validate step exists
-    if actionable_index >= len(run.steps):
-        raise HTTPException(
-            status_code=409,
-            detail="No more steps to process",
-        )
-
-    step = run.steps[actionable_index]
-
-    # Validate this is the step being skipped
-    if step.id != step_id:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Step {step_id} is not the current step ({step.id})",
-        )
-
-    from datetime import datetime, timezone
-    from orchestrator.workflow import check_step_progression
-    from orchestrator.workflow import RunStatusChanged, StepSkipped, BufferingEmitter
-
-    class _RouteClock:
-        def now(self) -> datetime:
-            return datetime.now(timezone.utc)
-
-    # Mutate an in-memory copy to derive the event sequence; read-model writes
-    # are handled by events_v2 projection below.
-    step.skipped = True
-    step.skip_reason = "manual_skip"
-    step.completed = True
-
-    # Create a buffering emitter to collect events
-    buffer = BufferingEmitter()
-
-    # Emit StepSkipped event
-    now = datetime.now(timezone.utc)
-    buffer.emit(
-        StepSkipped(
-            timestamp=now,
-            run_id=run_id,
-            step_index=actionable_index,
-            step_id=step.id,
-            skip_reason="manual_skip",
-            completed=True,
-            current_step_index_after=actionable_index + 1,
-        )
-    )
-
-    buffer.emit(
-        RunStatusChanged(
-            timestamp=now,
-            run_id=run_id,
-            event_type="run_status_changed",
-            old_status=RunStatus.PAUSED,
-            new_status=RunStatus.ACTIVE,
-            pause_reason=None,
-            last_error=None,
-        )
-    )
-
-    # Resume the in-memory run before evaluating subsequent progression.
-    # If the next actionable step is another manual gate, check_step_progression
-    # will pause it again and emit the corresponding status event.
-    run.status = RunStatus.ACTIVE
-    run.pause_reason = None
-    run.last_error = None
-
-    # Advance to next step (this will handle condition evaluation for subsequent steps)
-    run.current_step_index = actionable_index + 1
-
-    # Use check_step_progression to evaluate conditions on the next step
-    # This will handle cascading condition evaluations and potential pauses at other manual gates
-    routine_config = None
-    if run.routine_embedded is not None:
-        try:
-            routine_config = RoutineConfig.model_validate(run.routine_embedded)
-        except ValidationError:
-            pass
-
-    # Get run config from service if available
-    run_config = run.config
-
-    check_step_progression(
-        run,
-        routine_config=routine_config,
-        clock=_RouteClock(),
-        emitter=buffer,
-        worktree_path=None,
-        run_config=run_config,
-    )
-
-    # Persist the buffered events
-    events = buffer.drain()
-    if events:
-        await event_emitter.emit_batch(events)
-        await commit_with_event_outbox(session)
-
-    # Reload the projected read model after event-sourced persistence.
-    run = await repository.get(run_id)
-
-    return _run_to_response(run)
+    except InvalidTransitionError as error:
+        raise HTTPException(status_code=409, detail=error.to_status) from error
+    await commit_with_event_outbox(session)
+    return _run_to_response(await repository.get(run_id))
 
 
 @router.post("/{run_id}/transition-back", response_model=RunResponse)

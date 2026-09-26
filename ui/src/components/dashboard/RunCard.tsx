@@ -22,11 +22,7 @@ interface RunCardProps {
 }
 
 function canAct(run: RunResponse, action: 'start' | 'pause' | 'resume' | 'cancel'): boolean {
-  if (run.available_actions) return run.available_actions.includes(action);
-  return action === 'start' ? run.status === 'draft'
-    : action === 'pause' ? run.status === 'active'
-    : action === 'resume' ? run.status === 'paused'
-    : run.status === 'active' || run.status === 'paused';
+  return run.available_actions?.includes(action) ?? false;
 }
 
 function resumeLabel(run: RunResponse): string {

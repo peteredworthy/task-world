@@ -7,8 +7,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from orchestrator.config import RunStatus, TaskStatus
-from orchestrator.state import Run, TaskState
+from orchestrator.config import TaskStatus
+from orchestrator.state import TaskState
 from orchestrator.workflow.delegation.models import (
     DelegateResultEnvelope,
     DelegatedWork,
@@ -104,78 +104,6 @@ class FanOutDelegationPolicy:
             kind="review",
             reason="fan_out_state_requires_review",
             stable_state="ReviewDelegateResult",
-        )
-
-    def decision_for_start_parent(self, run: Run, task: TaskState) -> DelegationDecision:
-        """Return the start-parent decision without mutating state."""
-        if run.status != RunStatus.ACTIVE:
-            return DelegationDecision(
-                kind="review",
-                work_id=task.id,
-                reason="run_not_active",
-                stable_state="ReviewDelegateResult",
-            )
-        if task.parent_task_id is not None:
-            return DelegationDecision(
-                kind="review",
-                work_id=task.id,
-                reason="task_is_fan_out_child",
-                stable_state="ReviewDelegateResult",
-            )
-        if task.status == TaskStatus.FAN_OUT_RUNNING:
-            return DelegationDecision(
-                kind="wait",
-                work_id=task.id,
-                reason="fan_out_parent_already_running",
-                stable_state="WaitingOnDelegate",
-            )
-        if task.status in (TaskStatus.PENDING, TaskStatus.BUILDING):
-            return DelegationDecision(kind="launch", work_id=task.id)
-        return DelegationDecision(
-            kind="review",
-            work_id=task.id,
-            reason="fan_out_parent_not_startable",
-            stable_state="ReviewDelegateResult",
-        )
-
-    def decision_for_parent_completion(
-        self,
-        old_status_value: str,
-        *,
-        all_passed: bool,
-        to_verifying: bool,
-    ) -> DelegationDecision:
-        """Return the fan-out parent completion decision without mutating state."""
-        if old_status_value in (TaskStatus.COMPLETED.value, TaskStatus.VERIFYING.value):
-            return DelegationDecision(
-                kind="stale_command_ignored",
-                reason="fan_out_parent_already_completed",
-                stable_state="StaleCommandIgnored",
-            )
-        if old_status_value != TaskStatus.FAN_OUT_RUNNING.value:
-            return DelegationDecision(
-                kind="review",
-                reason="fan_out_parent_not_running",
-                stable_state="ReviewDelegateResult",
-            )
-        if not all_passed:
-            return DelegationDecision(
-                kind="reject",
-                reason="fan_out_child_failed",
-                stable_state="NeedsRevision",
-                payload={"new_status": TaskStatus.FAILED.value},
-            )
-        if to_verifying:
-            return DelegationDecision(
-                kind="complete",
-                reason="fan_out_parent_needs_verification",
-                stable_state="AwaitingGate",
-                payload={"new_status": TaskStatus.VERIFYING.value},
-            )
-        return DelegationDecision(
-            kind="complete",
-            reason="fan_out_children_complete",
-            payload={"new_status": TaskStatus.COMPLETED.value},
         )
 
 

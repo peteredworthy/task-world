@@ -47,6 +47,7 @@ async def _create_and_start_run(client: AsyncClient, drain: DrainFn) -> tuple[st
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": "proj-1",
             "branch": "main",

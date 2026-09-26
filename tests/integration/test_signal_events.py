@@ -17,10 +17,17 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.db import create_engine, create_session_factory, init_db
-from orchestrator.db import SqliteEventStore
+from orchestrator.db import SqliteEventStore, commit_with_event_outbox, create_wired_event_store_v2
 from orchestrator.db import EventV2Model, RunModel
 from orchestrator.db import RunLifecycleProjector
-from orchestrator.workflow import SignalConsumer, SignalEnqueued, WorkflowService
+from orchestrator.workflow import (
+    ApplyLegacyRunAction,
+    LegacyRunAction,
+    SignalConsumer,
+    SignalEnqueued,
+    WorkflowService,
+    handle_legacy_run_action,
+)
 from orchestrator.workflow import (
     EventSignalTransport,
     SignalForInactiveRunError,
@@ -213,7 +220,12 @@ class _RecordingService:
         return self._run
 
     async def apply_pause_run(
-        self, run_id: str, *, reason: str, error_detail: str | None = None
+        self,
+        run_id: str,
+        *,
+        reason: str,
+        error_detail: str | None = None,
+        refresh_existing: bool = True,
     ) -> _FakeRun:
         self.calls.append(f"pause:{run_id}")
         return self._run
@@ -333,3 +345,46 @@ async def test_legacy_pause_redelivery_after_committed_transition_before_ack(
             "run_status_changed",
             "signal_processed",
         ]
+
+
+@pytest.mark.asyncio
+async def test_old_pause_redelivery_preserves_newer_diagnostic(
+    session_factory: async_sessionmaker,
+) -> None:
+    """A pre-ack duplicate cannot overwrite a later explicit pause diagnosis."""
+    run_id = "run-pause-diagnostic-race"
+    async with session_factory() as session:
+        await _insert_legacy_run(session, run_id, "active")
+        await SqliteEventStore(session).append(
+            SignalEnqueued(
+                run_id=run_id,
+                event_type="signal_enqueued",
+                signal_type="pause",
+                payload={"reason": "old_manual_pause"},
+            )
+        )
+        await session.commit()
+    async with session_factory() as session:
+        await WorkflowService(session).apply_pause_run(run_id, reason="old_manual_pause")
+    async with session_factory() as session:
+        await handle_legacy_run_action(
+            ApplyLegacyRunAction(
+                run_id=run_id,
+                action=LegacyRunAction.REFRESH_PAUSE,
+                reason="newer_diagnostic",
+                timestamp=datetime.now(timezone.utc),
+            ),
+            create_wired_event_store_v2(session),
+            session,
+        )
+        await commit_with_event_outbox(session)
+
+    async def create_service(session: AsyncSession) -> WorkflowService:
+        return WorkflowService(session)
+
+    await SignalConsumer(session_factory, create_service, poll_interval=100.0)._process_run(run_id)
+
+    async with session_factory() as session:
+        run = await WorkflowService(session).get_run(run_id)
+        assert run.pause_reason == "newer_diagnostic"
+        assert (await _event_types(session, run_id)).count("run_status_changed") == 2

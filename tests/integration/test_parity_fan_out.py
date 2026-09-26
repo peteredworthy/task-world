@@ -20,7 +20,14 @@ from typing import Any
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orchestrator.config import ChecklistStatus, Priority, RoutineSource, RunStatus, TaskStatus
+from orchestrator.config import (
+    AgentRunnerType,
+    ChecklistStatus,
+    Priority,
+    RoutineSource,
+    RunStatus,
+    TaskStatus,
+)
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow.service import WorkflowService
@@ -105,6 +112,7 @@ def _make_run(run_id: str = "run-fanout") -> Run:
     now = _now()
     return Run(
         execution_mode="legacy",
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         id=run_id,
         repo_name="parity-fan-out-repo",
         status=RunStatus.DRAFT,

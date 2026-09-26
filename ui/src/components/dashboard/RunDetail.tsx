@@ -329,7 +329,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
 
             {/* Action buttons */}
             <div className="flex items-center gap-2 shrink-0">
-              {(run.available_actions ? run.available_actions.includes('pause') : run.status === 'active') && (
+              {run.available_actions?.includes('pause') && (
                 <button
                   onClick={() => {
                     setMutationError(null);
@@ -342,7 +342,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
                   {pauseRun.isPending ? 'Pausing...' : 'Pause'}
                 </button>
               )}
-              {(run.available_actions ? run.available_actions.includes('resume') : run.status === 'paused') && !['finalizing', 'finalization_failed'].includes(run.status) && (
+              {run.available_actions?.includes('resume') && !['finalizing', 'finalization_failed'].includes(run.status) && (
                 <button
                   onClick={() => setShowResumeDialog(true)}
                   className="px-3 py-1.5 text-xs font-medium text-text-primary bg-accent-purple rounded-md hover:bg-accent-purple/80 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
@@ -361,7 +361,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
                   {resumeRun.isPending ? 'Retrying...' : 'Retry Finalization'}
                 </button>
               )}
-              {(run.available_actions ? run.available_actions.includes('cancel') : run.status === 'active' || run.status === 'paused') && (
+              {run.available_actions?.includes('cancel') && (
                 <button
                   onClick={() => {
                     setMutationError(null);
@@ -465,7 +465,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
           {page === 'history' && <RunEvidenceDigest runId={run.id} />}
 
           {/* Manual gate control panel */}
-          {run.status === 'paused' && run.pause_reason === 'manual_gate' && (() => {
+          {run.available_actions?.includes('skip_manual_gate') && (() => {
             const actionable = findActionableStep(run);
             if (!actionable) return null;
 
@@ -476,9 +476,13 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
                 </svg>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-accent-purple">Manual gate: Step {actionable.index + 1}</p>
-                  <p className="text-xs text-text-secondary mt-0.5">Choose to execute or skip this step.</p>
+                  <p className="text-xs text-text-secondary mt-0.5">
+                    {run.available_actions?.includes('resume')
+                      ? 'Choose to execute or skip this step.'
+                      : 'You can skip this step.'}
+                  </p>
                   <div className="mt-3 flex gap-2">
-                    <button
+                    {run.available_actions?.includes('resume') && <button
                       onClick={() => {
                         setMutationError(null);
                         resumeRun.mutate(
@@ -491,7 +495,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
                       aria-label="Execute this step"
                     >
                       {resumeRun.isPending ? 'Executing...' : 'Execute Step'}
-                    </button>
+                    </button>}
                     <button
                       onClick={() => {
                         setMutationError(null);

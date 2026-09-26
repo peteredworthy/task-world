@@ -26,6 +26,7 @@ from orchestrator.graph.command_models import (
     SeedCompiledEventsCommand,
 )
 from orchestrator.graph.command_types import Clock, IdGenerator
+from orchestrator.graph.commands.lifecycle import no_successor_recovery_failure_events
 from orchestrator.graph.event_emission import command_rejected, typed_lease_event_payload
 from orchestrator.graph.models import (
     CandidateRecord,
@@ -1265,8 +1266,6 @@ def _passed_verification_terminalization_events(
     *,
     record_ids: set[str] | None = None,
 ) -> list[EventEnvelope]:
-    if query_run_state(projection) != "active":
-        return []
     if active_lease_node_ids or ready_nodes_view(projection):
         return []
 
@@ -1348,8 +1347,6 @@ def _no_successor_recovery_terminal_failure_events(
     *,
     recovery_node_ids: set[str] | None = None,
 ) -> list[EventEnvelope]:
-    if query_run_state(projection) != "active":
-        return []
     if active_lease_node_ids or ready_nodes_view(projection):
         return []
     if any(
@@ -1368,21 +1365,14 @@ def _no_successor_recovery_terminal_failure_events(
         return []
     if terminal.get("environment_failure") == "true":
         return []
-    return [
-        make_event(
-            "run_lifecycle_changed",
-            {
-                "command_type": "schedule_tick",
-                "from_state": "active",
-                "to_state": "failed",
-                "trigger": "recovery_planner_no_successor",
-                "node_id": terminal["node_id"],
-                "patch_id": terminal["patch_id"],
-                "recovery_of_record_id": terminal["recovery_of_record_id"],
-                "recovery_reason": terminal["recovery_reason"],
-            },
-        )
-    ]
+    return no_successor_recovery_failure_events(
+        query_run_state(projection) or "draft",
+        make_event,
+        node_id=terminal["node_id"],
+        patch_id=terminal["patch_id"],
+        recovery_of_record_id=terminal["recovery_of_record_id"],
+        recovery_reason=terminal["recovery_reason"],
+    )
 
 
 def _completed_no_successor_recovery(

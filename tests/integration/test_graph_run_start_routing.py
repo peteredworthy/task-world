@@ -126,6 +126,40 @@ async def test_run_start_routes_graph_mode_to_driver(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_graph_action_readback_agrees_with_kernel_and_composite_admission(
+    tmp_path: Path,
+) -> None:
+    engine = create_engine(tmp_path / "graph-resuming-actions.db")
+    await init_db(engine)
+    session_factory = create_session_factory(engine)
+    try:
+        run_id = "graph-resuming-actions"
+        await _create_run(session_factory, run_id, execution_mode="graph")
+        await _seed_graph_state(session_factory, run_id, "resuming")
+        async with session_factory() as session:
+            view = await read_graph_lifecycle_view(session, run_id)
+            assert view.status == "active"
+            assert view.available_actions == ()
+    finally:
+        await engine.dispose()
+
+
+async def test_graph_run_api_hides_operator_actions_during_internal_resume(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = "graph-api-resuming-actions"
+    await _create_run(app.state.session_factory, run_id, execution_mode="graph")
+    await _seed_graph_state(app.state.session_factory, run_id, "resuming")
+
+    response = await client.get(f"/api/runs/{run_id}")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "active"
+    assert response.json()["available_actions"] == []
+
+
+@pytest.mark.asyncio
 async def test_graph_runner_escape_durably_pauses_and_cleans_up_without_duplicate_transition(
     tmp_path: Path,
 ) -> None:

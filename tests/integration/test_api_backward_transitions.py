@@ -92,6 +92,7 @@ async def test_transition_backward_basic(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_embedded": routine,
             "repo_name": "/tmp/test-project",
             "branch": "main",
@@ -185,6 +186,7 @@ async def test_transition_backward_invalid_target_out_of_bounds(client: AsyncCli
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_embedded": routine,
             "repo_name": "/tmp/test-project",
             "branch": "main",
@@ -238,6 +240,7 @@ async def test_transition_backward_invalid_target_forward(client: AsyncClient) -
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_embedded": routine,
             "repo_name": "/tmp/test-project",
             "branch": "main",
@@ -294,6 +297,7 @@ async def test_transition_backward_event_emitted(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_embedded": routine,
             "repo_name": "/tmp/test-project",
             "branch": "main",

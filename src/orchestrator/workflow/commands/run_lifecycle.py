@@ -106,7 +106,6 @@ class CreateRunCommand(BaseModel):
     routine_id: str
     project_path: str
     repo_name: str
-    status: RunStatus = RunStatus.DRAFT
     pause_reason: str | None = None
     last_error: str | None = None
     execution_mode: str = "graph"
@@ -453,7 +452,6 @@ def build_create_run_command(run: Run, *, project_path: str = "") -> CreateRunCo
         routine_id=run.routine_id or "",
         project_path=project_path,
         repo_name=run.repo_name,
-        status=run.status,
         pause_reason=run.pause_reason,
         last_error=run.last_error,
         execution_mode=run.execution_mode,
@@ -513,7 +511,7 @@ async def handle_create_run(
         routine_id=cmd.routine_id,
         project_path=cmd.project_path,
         repo_name=cmd.repo_name,
-        status=cmd.status,
+        status=RunStatus.DRAFT,
         pause_reason=cmd.pause_reason,
         last_error=cmd.last_error,
         execution_mode=cmd.execution_mode,

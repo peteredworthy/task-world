@@ -66,6 +66,7 @@ async def _create_run(
         "repo_name": repo_name,
         "branch": branch,
         "execution_mode": "legacy",
+        "agent_runner_type": "cli_subprocess",
         **extra,
     }
     resp = await client.post("/api/runs", json=body)
@@ -509,6 +510,7 @@ async def test_embedded_routine_full_lifecycle(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "repo_name": "proj-embedded",
             "branch": "main",
             "routine_embedded": EMBEDDED_ROUTINE,
@@ -678,6 +680,7 @@ async def test_auto_verify_results_in_response(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "repo_name": "test-repo",
             "branch": "main",
             "routine_embedded": EMBEDDED_ROUTINE_WITH_AUTO_VERIFY,
@@ -886,6 +889,7 @@ async def test_embedded_routine_persists_across_requests(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "repo_name": "proj-persist",
             "branch": "main",
             "routine_embedded": EMBEDDED_ROUTINE_PERSIST,

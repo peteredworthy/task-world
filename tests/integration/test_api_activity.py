@@ -64,6 +64,7 @@ async def _setup_active_run(client: AsyncClient, drain: DrainFn) -> tuple[str, s
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": "proj-1",
             "branch": "main",
@@ -154,6 +155,7 @@ async def test_activity_for_new_run_includes_run_created_event(client: AsyncClie
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": "proj-1",
             "branch": "main",
@@ -264,6 +266,7 @@ async def test_activity_and_stream_read_agent_output_from_events_v2_only(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": repo_name,
             "branch": "main",
@@ -329,6 +332,7 @@ async def test_activity_defaults_to_summary_payload_for_agent_output(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": repo_name,
             "branch": "main",
@@ -392,6 +396,7 @@ async def test_activity_includes_compact_graph_patch_decision_summaries(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": "proj-1",
             "branch": "main",
@@ -462,6 +467,7 @@ async def test_activity_includes_graph_rejected_command_verifier_and_blocker_fac
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": "proj-1",
             "branch": "main",
@@ -601,6 +607,7 @@ async def test_graph_activity_summaries_preserve_filtering_and_pagination(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": "proj-1",
             "branch": "main",

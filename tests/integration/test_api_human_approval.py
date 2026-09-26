@@ -15,8 +15,11 @@ from orchestrator.config import AgentRunnerType, GateType, RoutineSource, TaskSt
 from orchestrator.db import SqliteEventStore, init_db
 from orchestrator.workflow import (
     InMemorySignalTransport,
+    InvalidTransitionError,
+    RecordStepHumanApprovalCommand,
     StepHumanApprovalRecorded,
     deserialize_event,
+    handle_record_step_human_approval,
 )
 from orchestrator.config.models import (
     GateConfig,
@@ -108,6 +111,42 @@ def routine_with_human_gate() -> RoutineConfig:
             ),
         ],
     )
+
+
+@pytest.mark.asyncio
+async def test_step_approval_command_rechecks_current_gate_before_event(
+    app: FastAPI, client: AsyncClient, routine_with_human_gate: RoutineConfig
+) -> None:
+    created = await client.post(
+        "/api/runs",
+        json={
+            "execution_mode": "legacy",
+            "repo_name": "approval-guard",
+            "branch": "main",
+            "routine_embedded": routine_with_human_gate.model_dump(mode="json"),
+        },
+    )
+    assert created.status_code == 201
+    run = created.json()
+    future_step_id = run["steps"][1]["id"]
+    async with app.state.session_factory() as session:
+        store = SqliteEventStore(session)
+        with pytest.raises(InvalidTransitionError, match="step is not the current gate"):
+            await handle_record_step_human_approval(
+                RecordStepHumanApprovalCommand(
+                    run_id=run["id"],
+                    step_id=future_step_id,
+                    approved_by="reviewer@example.com",
+                    approved_at=datetime.now(timezone.utc),
+                ),
+                store,
+                session,
+            )
+        assert not [
+            event
+            for event in await store.get_stream(run["id"])
+            if event.event_type == "step_human_approval_recorded"
+        ]
 
 
 @pytest.mark.asyncio

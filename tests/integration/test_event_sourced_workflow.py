@@ -23,16 +23,18 @@ from orchestrator.db import AttemptModel, RunModel, SqliteEventStore, StepModel,
 from orchestrator.db import ProjectionRegistry, RunStateProjector, TaskStateProjector
 from orchestrator.workflow import (
     CreateRunCommand,
-    CreateTaskAttemptCommand,
     CreateTaskCommand,
     InitialStepForRunCreate,
     UpdateLatestAttemptCommand,
-    UpdateRunStatusCommand,
+    ApplyLegacyRunAction,
+    LegacyRunAction,
     handle_create_run,
     handle_create_task,
-    handle_create_task_attempt,
     handle_update_latest_attempt,
-    handle_update_run_status,
+    handle_legacy_run_action,
+    RunStatusChanged,
+    TaskAttemptCreated,
+    AttemptUpdated,
 )
 from orchestrator.workflow import deserialize_event
 
@@ -276,20 +278,20 @@ async def test_empty_db_rebuild(
             session,
         )
 
-        # Emit RunStatusChanged → projector updates run status
-        await handle_update_run_status(
-            UpdateRunStatusCommand(
+        # Historical streams may contain a draft→paused marker. Replay projects
+        # accepted facts without applying today's command policy to old data.
+        await store.append(
+            RunStatusChanged(
                 run_id=run_id,
+                event_type="run_status_changed",
                 old_status=RunStatus.DRAFT,
                 new_status=RunStatus.PAUSED,
                 pause_reason="test_empty_db_rebuild",
-            ),
-            store,
-            session,
+            )
         )
 
-        await handle_create_task_attempt(
-            CreateTaskAttemptCommand(
+        await store.append(
+            TaskAttemptCreated(
                 run_id=run_id,
                 task_id=task_id,
                 attempt_id="rebuild-attempt-001",
@@ -297,9 +299,7 @@ async def test_empty_db_rebuild(
                 runner_type="cli_subprocess",
                 agent_model="gpt-5.3-codex",
                 new_task_status=TaskStatus.BUILDING,
-            ),
-            store,
-            session,
+            )
         )
         await handle_update_latest_attempt(
             UpdateLatestAttemptCommand(
@@ -344,10 +344,20 @@ async def test_empty_db_rebuild(
                 agent_settings={"model": "gpt-5.3-codex", "temperature": 0},
                 start_commit="abc123",
                 end_commit="def456",
-                new_task_status=TaskStatus.COMPLETED,
             ),
             store,
             session,
+        )
+        # Historical streams encoded a task edge in AttemptUpdated. Keep that
+        # accepted old fact in this replay fixture without exposing the old
+        # status setter on the current command API.
+        await store.append(
+            AttemptUpdated(
+                run_id=run_id,
+                task_id=task_id,
+                attempt_id="rebuild-attempt-001",
+                new_task_status=TaskStatus.COMPLETED,
+            )
         )
 
         await session.commit()
@@ -417,7 +427,7 @@ async def test_empty_db_rebuild(
 async def test_parity_run_status_update(
     api_fixture: tuple[AsyncClient, Any],
 ) -> None:
-    """UpdateRunStatusCommand produces RunStatusChanged event; API response agrees with projection."""
+    """A semantic start produces a status event and matching API projection."""
     client, app = api_fixture
     session_factory = app.state.session_factory
 
@@ -439,17 +449,18 @@ async def test_parity_run_status_update(
                 project_path="",
                 repo_name="parity-repo",
                 status=RunStatus.DRAFT,
+                runner_type="cli_subprocess",
             ),
             store,
             session,
         )
 
         # Emit status change via command handler
-        await handle_update_run_status(
-            UpdateRunStatusCommand(
+        await handle_legacy_run_action(
+            ApplyLegacyRunAction(
                 run_id=run_id,
-                old_status=RunStatus.DRAFT,
-                new_status=RunStatus.ACTIVE,
+                action=LegacyRunAction.START,
+                timestamp=datetime.now(),
             ),
             store,
             session,

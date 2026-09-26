@@ -9,7 +9,8 @@ from typing import Any, Literal, cast
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.config.enums import (
@@ -48,10 +49,11 @@ from orchestrator.workflow import (
     RequestRunWorktreeCreationCommand,
     RequestRunWorktreeResetCommand,
     SetChecklistGradeCommand,
+    ApplyLegacyRunAction,
+    LegacyRunAction,
     UpdateChecklistItemCommand,
     UpdateLatestAttemptCommand,
     UpdateParentOversightFactsCommand,
-    UpdateRunStatusCommand,
     UpdateRunWorktreeCommand,
     FailRunWorktreeCreationCommand,
     handle_complete_run_worktree_commit,
@@ -67,10 +69,10 @@ from orchestrator.workflow import (
     handle_request_run_worktree_creation,
     handle_request_run_worktree_reset,
     handle_set_checklist_grade,
+    handle_legacy_run_action,
     handle_update_checklist_item,
     handle_update_latest_attempt,
     handle_update_parent_oversight_facts,
-    handle_update_run_status,
     handle_update_run_worktree,
 )
 from orchestrator.workflow.commands.attempt_and_fanout import (
@@ -84,8 +86,8 @@ from orchestrator.workflow.commands.attempt_and_fanout import (
     handle_retry_fan_out_child,
 )
 from orchestrator.workflow.commands.status_mutations import (
-    UpdateTaskStatusCommand,
-    handle_update_task_status,
+    StartFanOutParentCommand,
+    handle_start_fan_out_parent,
 )
 from orchestrator.workflow.commands.clarifications import (
     RecordApprovalDecisionCommand,
@@ -94,7 +96,7 @@ from orchestrator.workflow.commands.clarifications import (
     handle_record_clarification_response,
 )
 from orchestrator.workflow.worktree_mutations import WorktreeMutationCoordinator
-from orchestrator.state.models import Attempt, ChecklistItem, Run, StepState, TaskState
+from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.state.session import SessionStateManager
 from orchestrator.state.errors import (
     ChecklistItemNotFoundError,
@@ -152,7 +154,6 @@ from orchestrator.workflow import (
     ChildSpawned,
     FanOutCompleted,
     FanOutSpawned,
-    RunStepBackward,
     RunStatusChanged,
     TaskReverted,
     TaskStatusChanged,
@@ -160,14 +161,26 @@ from orchestrator.workflow import (
 )
 from orchestrator.workflow.locks import LockManager
 from orchestrator.workflow.engine.transitions import (
+    RecoverToTaskContext,
+    TaskAction,
+    TaskDecisionContext,
     TransitionResult,
-    check_run_completion,
-    transition_from_approval,
-    transition_from_clarification,
-    transition_to_building,
-    transition_to_pending_clarification,
-    transition_to_recovering,
+    decide_task_transition,
+    decide_recover_to_task,
+    decide_run_completion,
+    legacy_task_event_from_decision,
 )
+from orchestrator.workflow.legacy_policy import (
+    LegacyRunContext,
+    LegacyRunFacts,
+    LegacyTaskRunAction,
+    decide_start_fan_out_parent,
+    has_fan_out_parent_role,
+    decide_legacy_run,
+    decide_legacy_task_run_admission,
+    legacy_run_event_from_decision,
+)
+from orchestrator.workflow.commands.task_run_admission import reserve_legacy_task_run
 from orchestrator.workflow.completion import handle_run_completion
 from orchestrator.workflow.delegation import (
     DelegateCommand,
@@ -321,6 +334,8 @@ def ensure_executable_agent_runner(
     replacement_agent_runner_type: AgentRunnerType | None = None,
 ) -> None:
     """Reject retired execution unless an active replacement is explicit."""
+    if current_agent_runner_type is None and replacement_agent_runner_type is None:
+        raise InvalidTransitionError("no selected runner", "start or resume")
     if replacement_agent_runner_type == AgentRunnerType.RETIRED:
         raise RetiredAgentRunnerError(replacement_agent_runner_type.value)
     if (
@@ -512,6 +527,38 @@ class WorkflowService:
         """Append buffered events, let projectors update read models, then commit."""
         events = self._attach_task_projection_payloads(state, run_id, buffer.drain())
         if events:
+            # Reserve authoritative legacy rows before applying buffered facts.
+            # The first event for each task supplies the expected state; later
+            # events in this batch may legitimately advance the same task again.
+            run_events = [event for event in events if isinstance(event, RunStatusChanged)]
+            expected_run_status = (
+                RunStatus(run_events[0].old_status).value
+                if run_events
+                else state.get_run(run_id).status.value
+            )
+            reserved_run = await self._session.execute(
+                update(RunModel)
+                .where(
+                    RunModel.id == run_id,
+                    RunModel.execution_mode == "legacy",
+                    RunModel.status == expected_run_status,
+                )
+                .values(status=expected_run_status)
+            )
+            if cast(CursorResult[Any], reserved_run).rowcount != 1:
+                raise InvalidTransitionError("stale run", "persist accepted events")
+            expected_tasks: dict[str, TaskStatus] = {}
+            for event in events:
+                if isinstance(event, TaskStatusChanged) and event.task_id:
+                    expected_tasks.setdefault(event.task_id, TaskStatus(event.old_status))
+            for task_id, expected_status in expected_tasks.items():
+                reserved_task = await self._session.execute(
+                    update(TaskModel)
+                    .where(TaskModel.id == task_id, TaskModel.status == expected_status.value)
+                    .values(status=expected_status.value)
+                )
+                if cast(CursorResult[Any], reserved_task).rowcount != 1:
+                    raise InvalidTransitionError("stale task", task_id)
             await self._store_v2.append(events)
             self._event_emitter.notify_persisted_batch(events)
         if commit:
@@ -531,7 +578,17 @@ class WorkflowService:
             buffer,
             old_status=old_status,
         )
-        return await self._persist(state, run.id, buffer)
+        try:
+            result = await self._persist(state, run.id, buffer, commit=False)
+            if result.status in (RunStatus.COMPLETED, RunStatus.FAILED):
+                await self._finish_legacy_run_effects(
+                    result, success=result.status == RunStatus.COMPLETED
+                )
+            await commit_with_event_outbox(self._session)
+            return result
+        except BaseException:
+            await self._session.rollback()
+            raise
 
     def _sanitize_agent_runner_config(self, agent_runner_config: dict[str, Any]) -> dict[str, Any]:
         """Sanitize agent runner config by removing sensitive keys.
@@ -553,6 +610,22 @@ class WorkflowService:
                 continue
             sanitized[key] = value
         return sanitized
+
+    async def _step_artifact_conditions(self, worktree_path: str | None) -> dict[str, bool]:
+        """Read file facts before invoking the pure step policy."""
+        if worktree_path is None:
+            return {}
+        paths = {
+            "has_unresolved_conflicts": Path(worktree_path) / "CONFLICTS.md",
+            "has_open_questions": Path(worktree_path) / "design-questions.md",
+        }
+        conditions: dict[str, bool] = {}
+        for name, path in paths.items():
+            try:
+                conditions[name] = "[ ]" in await asyncio.to_thread(path.read_text)
+            except FileNotFoundError:
+                conditions[name] = False
+        return conditions
 
     def _create_worktree_manager(self, run: Run) -> WorktreeManager | None:
         """Create a WorktreeManager for a specific run's repository.
@@ -589,6 +662,31 @@ class WorkflowService:
         projector = RunLifecycleProjector()
         transport = EventSignalTransport(self._store_v2, projector)
         return SignalQueue(transport)
+
+    async def _accept_legacy_run_action(
+        self,
+        run_id: str,
+        action: LegacyRunAction,
+        *,
+        reason: str | None = None,
+        error_detail: str | None = None,
+        physical_stop_complete: bool = False,
+    ) -> list[WorkflowEvent]:
+        events = await handle_legacy_run_action(
+            ApplyLegacyRunAction(
+                run_id=run_id,
+                action=action,
+                reason=reason,
+                error_detail=error_detail,
+                physical_stop_complete=physical_stop_complete,
+                timestamp=self._clock.now(),
+            ),
+            self._store_v2,
+            self._session,
+        )
+        for event in events:
+            self._event_emitter.notify_persisted(event)
+        return events
 
     # --- Delegating to WorkflowEngine ---
 
@@ -628,7 +726,7 @@ class WorkflowService:
         Called by the signal consumer and internal executor code.
         Handles worktree cleanup if the run has a worktree configured.
         """
-        return await self._apply_terminal_stop(run_id, RunStatus.CANCELLED, reason)
+        return await self._apply_terminal_stop(run_id, LegacyRunAction.CANCEL, reason)
 
     async def apply_fail_run(self, run_id: str, reason: str | None = None) -> Run:
         """Fail a run (ACTIVE/PAUSED -> FAILED) via event append and projection.
@@ -636,11 +734,14 @@ class WorkflowService:
         This legacy transition represents failed workflow work. Graph failure
         is owned by the graph lifecycle stream.
         """
-        return await self._apply_terminal_stop(run_id, RunStatus.FAILED, reason)
+        return await self._apply_terminal_stop(run_id, LegacyRunAction.FAIL, reason)
 
     async def _apply_terminal_stop(
-        self, run_id: str, new_status: RunStatus, reason: str | None
+        self, run_id: str, action: LegacyRunAction, reason: str | None
     ) -> Run:
+        if action not in {LegacyRunAction.CANCEL, LegacyRunAction.FAIL}:
+            raise InvalidTransitionError("terminal action", action.value)
+        new_status = RunStatus.CANCELLED if action == LegacyRunAction.CANCEL else RunStatus.FAILED
         run = await self._repo.get(run_id)
         if _is_graph_run(run):
             raise InvalidTransitionError("graph lifecycle", new_status.value)
@@ -657,46 +758,34 @@ class WorkflowService:
             reason=reason or "cancel",
         )
 
-        events = await handle_update_run_status(
-            UpdateRunStatusCommand(
-                run_id=run_id,
-                old_status=run.status,
-                new_status=new_status,
-                pause_reason=run.pause_reason,
-                last_error=(
-                    reason if new_status == RunStatus.FAILED and reason else run.last_error
-                ),
-                timestamp=self._clock.now(),
-            ),
-            self._store_v2,
-            self._session,
-        )
-        self._event_emitter.notify_persisted(events[0])
-        await commit_with_event_outbox(self._session)
-        result = await self._repo.get(run_id)
-
-        # Call env_lifecycle hook for run_end if run reached the stop status
-        if (
-            self._env_lifecycle is not None
-            and result.status == new_status
-            and result.worktree_path
-            and result.env_file_specs
-        ):
-            worktree_path = Path(result.worktree_path)
-            await self._env_lifecycle.on_run_end(
-                run_id=run_id,
-                repo_name=result.repo_name,
-                worktree_path=worktree_path,
-                success=False,
+        try:
+            await self._accept_legacy_run_action(
+                run_id,
+                action,
+                reason=reason,
+                physical_stop_complete=True,
             )
+            result = await self._repo.get(run_id)
+            await self._finish_legacy_run_effects(result, success=False)
+            await commit_with_event_outbox(self._session)
+            return result
+        except BaseException:
+            await self._session.rollback()
+            raise
 
-        # Handle completion actions for stopped runs
-        if result.status == new_status:
-            worktree_manager = self._create_worktree_manager(result)
-            if worktree_manager is not None:
-                handle_run_completion(result, worktree_manager)
-
-        return result
+    async def _finish_legacy_run_effects(self, run: Run, *, success: bool) -> None:
+        """Complete physical effects while the accepted transition holds its row lock."""
+        if self._env_lifecycle is not None and run.worktree_path and run.env_file_specs:
+            await self._env_lifecycle.on_run_end(
+                run_id=run.id,
+                repo_name=run.repo_name,
+                worktree_path=Path(run.worktree_path),
+                success=success,
+                require_manifest=True,
+            )
+        worktree_manager = self._create_worktree_manager(run)
+        if worktree_manager is not None:
+            await asyncio.to_thread(handle_run_completion, run, worktree_manager)
 
     async def start_run(self, run_id: str) -> Run:
         """Start a run (DRAFT -> ACTIVE) via signal queue.
@@ -742,34 +831,22 @@ class WorkflowService:
             raise InvalidTransitionError(run.status.value, RunStatus.ACTIVE.value)
         ensure_executable_agent_runner(run.agent_runner_type)
 
-        now = self._clock.now()
-        events = await handle_update_run_status(
-            UpdateRunStatusCommand(
-                run_id=run_id,
-                old_status=run.status,
-                new_status=RunStatus.ACTIVE,
-                timestamp=now,
-            ),
-            self._store_v2,
-            self._session,
-        )
-        self._event_emitter.notify_persisted(events[0])
-        await commit_with_event_outbox(self._session)
-        result = await self._repo.get(run_id)
-
-        # Call env_lifecycle hook if configured and worktree is available
-        if self._env_lifecycle is not None and result.worktree_path and result.env_file_specs:
-            worktree_path = Path(result.worktree_path)
-            source_dir = Path(result.env_source_dir) if result.env_source_dir else None
-            await self._env_lifecycle.on_run_start(
-                run_id=run_id,
-                repo_name=result.repo_name,
-                worktree_path=worktree_path,
-                env_specs=result.env_file_specs,
-                source_dir=source_dir,
-            )
-
-        return result
+        try:
+            await self._accept_legacy_run_action(run_id, LegacyRunAction.START)
+            result = await self._repo.get(run_id)
+            if self._env_lifecycle is not None and result.worktree_path and result.env_file_specs:
+                await self._env_lifecycle.on_run_start(
+                    run_id=run_id,
+                    repo_name=result.repo_name,
+                    worktree_path=Path(result.worktree_path),
+                    env_specs=result.env_file_specs,
+                    source_dir=Path(result.env_source_dir) if result.env_source_dir else None,
+                )
+            await commit_with_event_outbox(self._session)
+            return result
+        except BaseException:
+            await self._session.rollback()
+            raise
 
     async def apply_stop_run(self, run_id: str) -> Run:
         """Transition a run from ACTIVE to STOPPING via the event stream.
@@ -782,17 +859,7 @@ class WorkflowService:
             raise InvalidTransitionError("graph lifecycle", RunStatus.STOPPING.value)
         if run.status != RunStatus.ACTIVE:
             raise InvalidTransitionError(run.status.value, RunStatus.STOPPING.value)
-        events = await handle_update_run_status(
-            UpdateRunStatusCommand(
-                run_id=run_id,
-                old_status=run.status,
-                new_status=RunStatus.STOPPING,
-                pause_reason=None,
-            ),
-            self._store_v2,
-            self._session,
-        )
-        self._event_emitter.notify_persisted(events[0])
+        await self._accept_legacy_run_action(run_id, LegacyRunAction.STOP)
         await commit_with_event_outbox(self._session)
         return await self._repo.get(run_id)
 
@@ -806,34 +873,15 @@ class WorkflowService:
         if run.status != RunStatus.ACTIVE:
             raise InvalidTransitionError(run.status.value, RunStatus.COMPLETED.value)
 
-        now = self._clock.now()
-        events = await handle_update_run_status(
-            UpdateRunStatusCommand(
-                run_id=run_id,
-                old_status=run.status,
-                new_status=RunStatus.COMPLETED,
-                timestamp=now,
-            ),
-            self._store_v2,
-            self._session,
-        )
-        self._event_emitter.notify_persisted(events[0])
-        await commit_with_event_outbox(self._session)
-        result = await self._repo.get(run_id)
-
-        if self._env_lifecycle is not None and result.worktree_path and result.env_file_specs:
-            await self._env_lifecycle.on_run_end(
-                run_id=run_id,
-                repo_name=result.repo_name,
-                worktree_path=Path(result.worktree_path),
-                success=True,
-            )
-
-        worktree_manager = self._create_worktree_manager(result)
-        if worktree_manager is not None:
-            handle_run_completion(result, worktree_manager)
-
-        return result
+        try:
+            await self._accept_legacy_run_action(run_id, LegacyRunAction.COMPLETE)
+            result = await self._repo.get(run_id)
+            await self._finish_legacy_run_effects(result, success=True)
+            await commit_with_event_outbox(self._session)
+            return result
+        except BaseException:
+            await self._session.rollback()
+            raise
 
     async def _pause_or_cancel_run_for_parent_control(
         self,
@@ -902,34 +950,16 @@ class WorkflowService:
             raise InvalidTransitionError(child.status.value, RunStatus.PAUSED.value)
 
         now = self._clock.now()
-        current_status = child.status
-        if current_status == RunStatus.ACTIVE:
-            events = await handle_update_run_status(
-                UpdateRunStatusCommand(
-                    run_id=child.id,
-                    old_status=RunStatus.ACTIVE,
-                    new_status=RunStatus.STOPPING,
-                    timestamp=now,
-                ),
-                self._store_v2,
-                self._session,
-            )
-            self._event_emitter.notify_persisted(events[0])
-            current_status = RunStatus.STOPPING
+        if child.status == RunStatus.ACTIVE:
+            await self._accept_legacy_run_action(child.id, LegacyRunAction.STOP)
 
-        events = await handle_update_run_status(
-            UpdateRunStatusCommand(
-                run_id=child.id,
-                old_status=current_status,
-                new_status=RunStatus.PAUSED,
-                pause_reason=reason,
-                last_error=error_detail,
-                timestamp=now,
-            ),
-            self._store_v2,
-            self._session,
+        await self._accept_legacy_run_action(
+            child.id,
+            LegacyRunAction.PAUSE,
+            reason=reason,
+            error_detail=error_detail,
+            physical_stop_complete=True,
         )
-        self._event_emitter.notify_persisted(events[0])
 
         for step in child.steps:
             for task in step.tasks:
@@ -981,19 +1011,9 @@ class WorkflowService:
         """Cancel a single child run via event append and projection."""
         if child.status not in (RunStatus.ACTIVE, RunStatus.PAUSED, RunStatus.STOPPING):
             raise InvalidTransitionError(child.status.value, RunStatus.CANCELLED.value)
-        events = await handle_update_run_status(
-            UpdateRunStatusCommand(
-                run_id=child.id,
-                old_status=child.status,
-                new_status=RunStatus.CANCELLED,
-                pause_reason=child.pause_reason,
-                last_error=child.last_error,
-                timestamp=self._clock.now(),
-            ),
-            self._store_v2,
-            self._session,
+        await self._accept_legacy_run_action(
+            child.id, LegacyRunAction.CANCEL, reason=reason, physical_stop_complete=True
         )
-        self._event_emitter.notify_persisted(events[0])
         await commit_with_event_outbox(self._session)
 
     async def apply_pause_run(
@@ -1001,6 +1021,8 @@ class WorkflowService:
         run_id: str,
         reason: str = "manual_pause",
         error_detail: str | None = None,
+        *,
+        refresh_existing: bool = True,
     ) -> Run:
         """Pause a run (ACTIVE/STOPPING -> PAUSED) via event append and projection.
 
@@ -1010,22 +1032,15 @@ class WorkflowService:
         if _is_graph_run(run):
             raise InvalidTransitionError("graph lifecycle", RunStatus.PAUSED.value)
         if run.status == RunStatus.PAUSED:
-            # Preserve a durable reason for a failed legacy resume even when
-            # the workflow row was already paused.
-            if run.pause_reason != reason or run.last_error != error_detail:
-                events = await handle_update_run_status(
-                    UpdateRunStatusCommand(
-                        run_id=run_id,
-                        old_status=RunStatus.PAUSED,
-                        new_status=RunStatus.PAUSED,
-                        pause_reason=reason,
-                        last_error=error_detail,
-                        timestamp=self._clock.now(),
-                    ),
-                    self._store_v2,
-                    self._session,
+            # A redelivered PAUSE cannot overwrite a newer diagnosis. Callers
+            # that deliberately record new diagnostics opt into REFRESH_PAUSE.
+            if refresh_existing and (run.pause_reason != reason or run.last_error != error_detail):
+                await self._accept_legacy_run_action(
+                    run_id,
+                    LegacyRunAction.REFRESH_PAUSE,
+                    reason=reason,
+                    error_detail=error_detail,
                 )
-                self._event_emitter.notify_persisted(events[0])
                 await commit_with_event_outbox(self._session)
                 return await self._repo.get(run_id)
             return run
@@ -1040,19 +1055,13 @@ class WorkflowService:
         )
 
         now = self._clock.now()
-        events = await handle_update_run_status(
-            UpdateRunStatusCommand(
-                run_id=run_id,
-                old_status=run.status,
-                new_status=RunStatus.PAUSED,
-                pause_reason=reason,
-                last_error=error_detail,
-                timestamp=now,
-            ),
-            self._store_v2,
-            self._session,
+        await self._accept_legacy_run_action(
+            run_id,
+            LegacyRunAction.PAUSE,
+            reason=reason,
+            error_detail=error_detail,
+            physical_stop_complete=True,
         )
-        self._event_emitter.notify_persisted(events[0])
 
         for step in run.steps:
             for task in step.tasks:
@@ -1214,7 +1223,6 @@ class WorkflowService:
             for step in run.steps:
                 for task in step.tasks:
                     if task.status in (TaskStatus.BUILDING, TaskStatus.VERIFYING):
-                        reverted_from = task.status
                         if (
                             task.status == TaskStatus.BUILDING
                             and task.attempts
@@ -1229,13 +1237,16 @@ class WorkflowService:
                                 branch_name=f"orchestrator/run-{run.id}",
                                 reason="resume_revert_phase_start",
                             )
-                        self._revert_task_to_phase_start(task, run, self._clock.now())
+                        reverted_at = self._clock.now()
                         events = await handle_record_task_reverted(
                             RecordTaskRevertedCommand(
                                 run_id=run_id,
                                 task_id=task.id,
-                                reverted_from_status=reverted_from,
-                                task_snapshot=task.model_dump(mode="json"),
+                                new_attempt_id=str(uuid4()),
+                                reverted_at=reverted_at,
+                                agent_settings=self._sanitize_agent_runner_config(
+                                    run.agent_runner_config
+                                ),
                             ),
                             self._store_v2,
                             self._session,
@@ -1274,19 +1285,7 @@ class WorkflowService:
                     await self._store_v2.append([event])
                     self._event_emitter.notify_persisted(event)
 
-            events = await handle_update_run_status(
-                UpdateRunStatusCommand(
-                    run_id=run_id,
-                    old_status=run.status,
-                    new_status=RunStatus.ACTIVE,
-                    pause_reason=None,
-                    last_error=None,
-                    timestamp=self._clock.now(),
-                ),
-                self._store_v2,
-                self._session,
-            )
-            self._event_emitter.notify_persisted(events[0])
+            await self._accept_legacy_run_action(run_id, LegacyRunAction.RESUME)
             await commit_with_event_outbox(self._session)
             return await self._repo.get(run_id)
 
@@ -1348,19 +1347,7 @@ class WorkflowService:
                 await self._store_v2.append([event])
                 self._event_emitter.notify_persisted(event)
 
-        events = await handle_update_run_status(
-            UpdateRunStatusCommand(
-                run_id=run_id,
-                old_status=run.status,
-                new_status=RunStatus.ACTIVE,
-                pause_reason=None,
-                last_error=None,
-                timestamp=self._clock.now(),
-            ),
-            self._store_v2,
-            self._session,
-        )
-        self._event_emitter.notify_persisted(events[0])
+        await self._accept_legacy_run_action(run_id, LegacyRunAction.RESUME)
         await commit_with_event_outbox(self._session)
         return await self._repo.get(run_id)
 
@@ -1629,55 +1616,28 @@ class WorkflowService:
         if additional_attempts < 0:
             raise ValueError("additional_attempts must be >= 0")
 
-        ordered_tasks: list[tuple[int, StepState, TaskState]] = []
-        for step_index, step in enumerate(run.steps):
-            for task in step.tasks:
-                ordered_tasks.append((step_index, step, task))
-
-        target_idx = -1
-        target_step_index = -1
-        target_step: StepState | None = None
-        target_task: TaskState | None = None
-        for idx, (step_index, step, task) in enumerate(ordered_tasks):
-            if task.id == target_task_id:
-                target_idx = idx
-                target_step_index = step_index
-                target_step = step
-                target_task = task
-                break
-
-        if target_task is None or target_step is None:
-            raise TaskNotFoundError(run_id, target_task_id)
-
-        downstream = ordered_tasks[target_idx + 1 :]
-        target_original_status = target_task.status
-        downstream_original_status_by_id = {task.id: task.status for _, _, task in downstream}
-        original_status = run.status
-        rewind_from_step_index = max(
-            [target_step_index, *(step_index for step_index, _, _ in downstream)]
+        now = self._clock.now()
+        recovery_decision = decide_recover_to_task(
+            run,
+            target_task_id,
+            RecoverToTaskContext(
+                now=now,
+                new_attempt_id=str(uuid4()),
+                additional_attempts=additional_attempts,
+                guidance=guidance,
+                preserve_checklist=preserve_checklist,
+            ),
         )
-
-        # Capture restore point: the commit immediately before the target task's
-        # first attempt ran. Use start_commit of the first attempt when available;
-        # fall back to the end_commit of the nearest preceding task that has one.
-        restore_commit: str | None = None
-        if target_task.attempts and target_task.attempts[0].start_commit:
-            restore_commit = target_task.attempts[0].start_commit
-        if not restore_commit:
-            for i in range(target_idx - 1, -1, -1):
-                prev_task = ordered_tasks[i][2]
-                for attempt in reversed(prev_task.attempts):
-                    if attempt.end_commit:
-                        restore_commit = attempt.end_commit
-                        break
-                if restore_commit:
-                    break
+        if not recovery_decision.accepted or recovery_decision.target_step_index is None:
+            if recovery_decision.reason == "target task was not found":
+                raise TaskNotFoundError(run_id, target_task_id)
+            raise InvalidTransitionError(run.status.value, recovery_decision.reason or "recover")
 
         # Restore worktree to the commit before the target task's first attempt,
         # so the branch is in the same state as when the task was first queued.
         # When reset_branch=False the branch is left as-is ("carry on" mode).
         if reset_branch and run.worktree_path:
-            target_ref = restore_commit or run.source_branch
+            target_ref = recovery_decision.restore_commit or run.source_branch
             if target_ref is not None:
                 await self._run_event_sourced_worktree_reset(
                     run_id=run_id,
@@ -1688,93 +1648,37 @@ class WorkflowService:
                     reason="recovery_reset_branch",
                 )
 
-        now = self._clock.now()
+        # Git reset is process external. Re-read before accepting the planned
+        # recovery so a competing task/step transition cannot be overwritten.
+        fresh = await self._repo.get(run_id)
+        if (
+            fresh.status != run.status
+            or fresh.current_step_index != run.current_step_index
+            or [
+                (task.id, task.status, task.current_attempt)
+                for step in fresh.steps
+                for task in step.tasks
+            ]
+            != [
+                (task.id, task.status, task.current_attempt)
+                for step in run.steps
+                for task in step.tasks
+            ]
+        ):
+            raise InvalidTransitionError("stale recovery", "recover to task")
 
-        # Reset target task to BUILDING with a fresh attempt and expanded budget.
-        target_task.max_attempts += additional_attempts
-        target_task.status = TaskStatus.BUILDING
-        target_task.pending_action_type = None
-        target_task.pending_clarification_id = None
-        # Append user guidance to the last attempt's verifier_comment so the
-        # builder prompt picks it up via the reversed-attempt search.
-        if guidance and target_task.attempts:
-            prev = target_task.attempts[-1]
-            human_note = f"\n\n## Human Guidance\n{guidance}"
-            if prev.verifier_comment:
-                prev.verifier_comment += human_note
-            else:
-                prev.verifier_comment = human_note.strip()
-
-        next_attempt_num = len(target_task.attempts) + 1
-        target_task.current_attempt = next_attempt_num
-        target_task.attempts.append(Attempt(attempt_num=next_attempt_num, started_at=now))
-        if target_task.attempts:
-            active_attempt = target_task.attempts[-1]
-            active_attempt.agent_runner_type = run.agent_runner_type
-            active_attempt.agent_model = run.agent_runner_config.get("model")
-            active_attempt.agent_settings = self._sanitize_agent_runner_config(
-                run.agent_runner_config
-            )
-
-        # Reset all downstream tasks.
-        for _, _, task in downstream:
-            task.status = TaskStatus.PENDING
-            task.pending_action_type = None
-            task.pending_clarification_id = None
-            task.current_attempt = 0
-            task.attempts = []
-            for item in task.checklist:
-                item.grade = None
-                item.grade_reason = None
-                if not preserve_checklist:
-                    item.status = ChecklistStatus.OPEN
-                    item.note = None
-
-        # Un-complete target step and all downstream steps.
-        affected_steps = [target_step, *[step for _, step, _ in downstream]]
-        seen_steps: set[str] = set()
-        for step in affected_steps:
-            if step.id in seen_steps:
-                continue
-            seen_steps.add(step.id)
-            step.completed = False
-
-        run.current_step_index = target_step_index
-        run.status = RunStatus.PAUSED
-        run.pause_reason = "recovered"
-        run.last_error = None
-        run.completed_at = None
-        run.updated_at = now
-
+        recovered = recovery_decision.run
+        target_task = self._find_task(recovered, target_task_id)
+        active_attempt = target_task.attempts[-1]
+        active_attempt.agent_runner_type = run.agent_runner_type
+        active_attempt.agent_model = run.agent_runner_config.get("model")
+        active_attempt.agent_settings = self._sanitize_agent_runner_config(run.agent_runner_config)
         events_to_emit: list[WorkflowEvent] = [
-            RunStepBackward(
-                timestamp=now,
-                run_id=run_id,
-                event_type="run_step_backward",
-                from_step_index=rewind_from_step_index,
-                to_step_index=target_step_index,
-                reason="recovered",
-            ),
-            TaskReverted(
-                timestamp=now,
-                run_id=run_id,
-                event_type="task_reverted",
-                task_id=target_task.id,
-                reverted_from_status=target_original_status,
-                task_snapshot=target_task.model_dump(mode="json"),
-            ),
+            event.model_copy(update={"task_snapshot": target_task.model_dump(mode="json")})
+            if isinstance(event, TaskReverted) and event.task_id == target_task_id
+            else event
+            for event in recovery_decision.events
         ]
-        for _, _, task in downstream:
-            events_to_emit.append(
-                TaskReverted(
-                    timestamp=now,
-                    run_id=run_id,
-                    event_type="task_reverted",
-                    task_id=task.id,
-                    reverted_from_status=downstream_original_status_by_id[task.id],
-                    task_snapshot=task.model_dump(mode="json"),
-                )
-            )
 
         old_agent = run.agent_runner_type
         old_agent_runner_config = run.agent_runner_config or {}
@@ -1783,9 +1687,9 @@ class WorkflowService:
             agent_runner_config if agent_runner_config is not None else old_agent_runner_config
         )
         if agent_runner_type is not None:
-            run.agent_runner_type = agent_runner_type
+            recovered.agent_runner_type = agent_runner_type
         if agent_runner_config is not None:
-            run.agent_runner_config = agent_runner_config
+            recovered.agent_runner_config = agent_runner_config
 
         if (
             old_agent != new_agent or old_agent_runner_config != new_agent_runner_config
@@ -1803,87 +1707,58 @@ class WorkflowService:
                 )
             )
 
+        status_facts = LegacyRunFacts(
+            status=run.status,
+            pause_reason=run.pause_reason,
+            last_error=run.last_error,
+            executable_runner=(
+                recovered.agent_runner_type is not None
+                and recovered.agent_runner_type != AgentRunnerType.RETIRED
+            ),
+            all_steps_complete=False,
+        )
+        status_decision = decide_legacy_run(
+            status_facts,
+            LegacyRunAction.RECOVER_TO_TASK,
+            LegacyRunContext(now=now, recovery_target_valid=True),
+        )
+        if not status_decision.accepted:
+            raise InvalidTransitionError(run.status.value, status_decision.reason or "recover")
         events_to_emit.append(
-            RunStatusChanged(
-                timestamp=now,
-                run_id=run_id,
-                event_type="run_status_changed",
-                old_status=original_status,
-                new_status=RunStatus.PAUSED,
-                pause_reason="recovered",
-                last_error=None,
-            )
+            legacy_run_event_from_decision(run_id, status_facts, status_decision, now)
+        )
+        recovered = recovered.model_copy(
+            update={
+                "status": status_decision.new_status,
+                "pause_reason": status_decision.pause_reason,
+                "last_error": status_decision.last_error,
+                "completed_at": None,
+                "updated_at": now,
+            }
         )
 
-        await self._event_emitter.emit_batch(events_to_emit)
+        reserved = await self._session.execute(
+            update(RunModel)
+            .where(
+                RunModel.id == run_id,
+                RunModel.execution_mode == "legacy",
+                RunModel.status == run.status.value,
+                RunModel.current_step_index == run.current_step_index,
+            )
+            .values(status=run.status.value)
+        )
+        if cast(CursorResult[Any], reserved).rowcount != 1:
+            raise InvalidTransitionError("stale recovery", "recover to task")
+        await self._store_v2.append(events_to_emit)
+        self._event_emitter.notify_persisted_batch(events_to_emit)
         await commit_with_event_outbox(self._session)
 
         return RecoveryResult(
-            run_id=run.id,
-            status=run.status.value,
-            pause_reason=run.pause_reason,
-            current_step_index=run.current_step_index,
+            run_id=recovered.id,
+            status=recovered.status.value,
+            pause_reason=recovered.pause_reason,
+            current_step_index=recovered.current_step_index,
         )
-
-    def _revert_task_to_phase_start(
-        self,
-        task: TaskState,
-        run: Run,
-        now: datetime,
-    ) -> None:
-        """Revert a task to the clean state at the start of its current phase.
-
-        Closes the current attempt with outcome="reverted" and creates a fresh attempt.
-        Resets checklist state based on the current phase (BUILDING or VERIFYING).
-        """
-        # Close out current attempt with outcome="reverted"
-        if task.attempts:
-            attempt = task.attempts[-1]
-            attempt.completed_at = now
-            attempt.outcome = "reverted"
-
-        if task.status == TaskStatus.BUILDING:
-            # Reset checklist items to OPEN (clear builder progress)
-            for item in task.checklist:
-                item.status = ChecklistStatus.OPEN
-                item.note = None
-
-            # Create fresh attempt and set status to BUILDING
-            result = transition_to_building(task, now)
-            if not result.success:
-                raise ValueError(f"Failed to revert building task: {result.error}")
-
-            # Populate agent snapshot on new attempt
-            if task.attempts:
-                attempt = task.attempts[-1]
-                attempt.agent_runner_type = run.agent_runner_type
-                attempt.agent_model = run.agent_runner_config.get("model")
-                attempt.agent_settings = self._sanitize_agent_runner_config(run.agent_runner_config)
-                # Revert restores the worktree to the previous start_commit,
-                # so the new attempt starts from the same point.
-                if len(task.attempts) >= 2:
-                    attempt.start_commit = task.attempts[-2].start_commit
-
-        elif task.status == TaskStatus.VERIFYING:
-            # Clear grades and grade_reasons (keep checklist status from builder)
-            for item in task.checklist:
-                item.grade = None
-                item.grade_reason = None
-
-            # Create fresh attempt for verifier
-            new_attempt_num = task.current_attempt + 1
-            task.attempts.append(Attempt(attempt_num=new_attempt_num, started_at=now))
-            task.current_attempt = new_attempt_num
-
-            # Populate agent snapshot
-            if task.attempts:
-                attempt = task.attempts[-1]
-                attempt.agent_runner_type = run.agent_runner_type
-                attempt.agent_model = run.agent_runner_config.get("model")
-                attempt.agent_settings = self._sanitize_agent_runner_config(run.agent_runner_config)
-
-            # No checkout needed — worktree is already at end_commit
-            # (submit_for_verification auto-commits and captures HEAD).
 
     def _checkout_on_branch(self, worktree_path: str, run_id: str, commit_sha: str) -> bool:
         """Move the run's branch to a commit without detaching HEAD."""
@@ -2060,19 +1935,13 @@ class WorkflowService:
                     }
                     for i, child in enumerate(children)
                 ],
-                parent_new_status=TaskStatus.FAN_OUT_RUNNING,
             ),
             self._store_v2,
             self._session,
         )
         if not children:
-            await handle_update_task_status(
-                UpdateTaskStatusCommand(
-                    run_id=run_id,
-                    task_id=task_id,
-                    old_status=parent_task.status,
-                    new_status=TaskStatus.FAN_OUT_RUNNING,
-                ),
+            await handle_start_fan_out_parent(
+                StartFanOutParentCommand(run_id=run_id, task_id=task_id),
                 self._store_v2,
                 self._session,
             )
@@ -2151,20 +2020,6 @@ class WorkflowService:
 
         logger = logging.getLogger(__name__)
 
-        # Determine new status up front.
-        if not all_passed:
-            new_status = TaskStatus.FAILED
-            pause_run = True
-            pause_reason: str | None = "fan_out_child_failed"
-        elif to_verifying:
-            new_status = TaskStatus.VERIFYING
-            pause_run = False
-            pause_reason = None
-        else:
-            new_status = TaskStatus.COMPLETED
-            pause_run = False
-            pause_reason = None
-
         # Load just the parent task model with its step and run.
         # Critically: get_task_model does NOT load sibling task rows, so there
         # is no TaskModel.attempts cascade to clobber when we flush.  This avoids
@@ -2173,23 +2028,6 @@ class WorkflowService:
         task_model = await self._repo.get_task_model(task_id)
 
         old_status_value = str(getattr(task_model, "status"))
-        completion_decision = self._fan_out_policy.decision_for_parent_completion(
-            old_status_value,
-            all_passed=all_passed,
-            to_verifying=to_verifying,
-        )
-        if completion_decision.kind == "stale_command_ignored":
-            logger.info(
-                f"Run {run_id}: fan-out parent {task_id} already "
-                f"{old_status_value}, skipping complete_fan_out_parent"
-            )
-            return
-        if completion_decision.kind == "review":
-            raise InvalidTransitionError(
-                old_status_value,
-                "complete_fan_out_parent (requires FAN_OUT_RUNNING)",
-            )
-
         run_snapshot = await self._repo.get(run_id)
         parent_step_snapshot: StepState | None = None
         step_order_index = 0
@@ -2202,6 +2040,22 @@ class WorkflowService:
             raise TaskNotFoundError(run_id, task_id)
         parent_snapshot = self._find_task(run_snapshot, task_id)
         child_snapshots = self._fan_out_children_for_parent(run_snapshot, task_id)
+        observed_all_passed = all(child.status == TaskStatus.COMPLETED for child in child_snapshots)
+        children_terminal = all(
+            child.status in {TaskStatus.COMPLETED, TaskStatus.FAILED} for child in child_snapshots
+        )
+        now = self._clock.now()
+        task_decision = decide_task_transition(
+            parent_snapshot,
+            TaskAction.FAN_OUT_VERIFY if to_verifying else TaskAction.FAN_OUT_COMPLETE,
+            TaskDecisionContext(
+                now=now,
+                fan_out_all_passed=observed_all_passed,
+                fan_out_children_terminal=children_terminal,
+            ),
+        )
+        if task_decision.no_op:
+            return
         facts, works = build_fan_out_facts(parent_snapshot, child_snapshots)
         aggregation_decision = self._fan_out_policy.reduce(facts.model_dump(), works, {})
         run_oversight_state = self._delegation_recorder.record_decision(
@@ -2219,6 +2073,25 @@ class WorkflowService:
                 old_status_value,
                 "complete_fan_out_parent (fan-out state requires review)",
             )
+        if not children_terminal or observed_all_passed != all_passed:
+            raise InvalidTransitionError("child evidence", "complete fan-out parent")
+        if not task_decision.accepted:
+            raise InvalidTransitionError(
+                parent_snapshot.status.value,
+                task_decision.reason or "complete fan-out parent",
+            )
+        new_status = task_decision.task.status
+        pause_run = new_status == TaskStatus.FAILED
+        metadata = task_decision.delegation_metadata
+        assert metadata is not None
+        oversight_decision = DelegationDecision(
+            kind=metadata.kind,
+            reason=metadata.reason,
+            stable_state=metadata.stable_state,
+            payload={"new_status": metadata.new_status.value}
+            if metadata.new_status is not None
+            else {},
+        )
         for child_snapshot in child_snapshots:
             run_oversight_state = self._record_fan_out_child_terminal_result(
                 run_oversight_state,
@@ -2230,36 +2103,36 @@ class WorkflowService:
                 work_id=task_id,
                 generation=parent_snapshot.current_attempt,
                 terminal_status="completed" if all_passed else "failed",
-                outcome=completion_decision.reason,
+                outcome=oversight_decision.reason,
                 validation_status="valid",
                 integration_ready=all_passed,
                 reasons=() if all_passed else ("fan_out_child_failed",),
             ),
-            completion_decision,
+            oversight_decision,
         )
         await self._update_parent_oversight_facts(run_id, run_oversight_state)
 
         step_id = parent_step_snapshot.id
-        old_run_status_value = run_snapshot.status.value
-
         # Fetch child counts for the FanOutCompleted event via a targeted query.
         completed_count, failed_count = await self._repo.count_fan_out_children(task_id)
 
         # Emit all events (persisted via event store in the same transaction).
-        old_status = TaskStatus(old_status_value)
-        old_run_status = RunStatus(old_run_status_value)
+        reserved = await self._session.execute(
+            update(TaskModel)
+            .where(
+                TaskModel.id == task_id,
+                TaskModel.status == parent_snapshot.status.value,
+                TaskModel.current_attempt == parent_snapshot.current_attempt,
+            )
+            .values(current_attempt=parent_snapshot.current_attempt)
+        )
+        if cast(CursorResult[Any], reserved).rowcount != 1:
+            raise InvalidTransitionError("stale fan-out parent", "complete fan-out parent")
 
         events_to_emit: list[Any] = [
-            TaskStatusChanged(
-                timestamp=self._clock.now(),
-                run_id=run_id,
-                event_type="task_status_changed",
-                task_id=task_id,
-                old_status=old_status,
-                new_status=new_status,
-            ),
+            legacy_task_event_from_decision(run_id, parent_snapshot, task_decision, now),
             FanOutCompleted(
-                timestamp=self._clock.now(),
+                timestamp=now,
                 run_id=run_id,
                 event_type="fan_out_completed",
                 parent_task_id=task_id,
@@ -2272,7 +2145,7 @@ class WorkflowService:
         if new_status in (TaskStatus.COMPLETED, TaskStatus.FAILED):
             events_to_emit.append(
                 StepCompleted(
-                    timestamp=self._clock.now(),
+                    timestamp=now,
                     run_id=run_id,
                     event_type="step_completed",
                     step_index=step_order_index,
@@ -2280,19 +2153,14 @@ class WorkflowService:
                 )
             )
 
-        if pause_run:
-            events_to_emit.append(
-                RunStatusChanged(
-                    timestamp=self._clock.now(),
-                    run_id=run_id,
-                    event_type="run_status_changed",
-                    old_status=old_run_status,
-                    new_status=RunStatus.PAUSED,
-                    pause_reason=pause_reason,
-                )
-            )
-
         await self._event_emitter.emit_batch(events_to_emit)
+        if pause_run:
+            await self._accept_legacy_run_action(
+                run_id,
+                LegacyRunAction.PAUSE,
+                reason="fan_out_child_failed",
+                physical_stop_complete=True,
+            )
         await commit_with_event_outbox(self._session)
 
         logger.info(
@@ -2339,13 +2207,10 @@ class WorkflowService:
         """
         run_before_retry = await self._repo.get(run_id)
         child_before_retry = self._find_task(run_before_retry, child_task_id)
-        child_model = await self._repo.get_task_model(child_task_id)
-        step_order_index = child_model.step.order_index
         await handle_retry_fan_out_child(
             RetryFanOutChildCommand(
                 run_id=run_id,
                 child_task_id=child_task_id,
-                step_order_index=step_order_index,
             ),
             self._store_v2,
             self._session,
@@ -2362,20 +2227,6 @@ class WorkflowService:
             queue = self._get_signal_queue()
             await queue.enqueue(run_id, WorkflowSignal.PAUSE, {"reason": "fan_out_child_retry"})
 
-        # Emit events
-        await self._event_emitter.emit_batch(
-            [
-                TaskStatusChanged(
-                    timestamp=self._clock.now(),
-                    run_id=run_id,
-                    event_type="task_status_changed",
-                    task_id=child_task_id,
-                    old_status=TaskStatus.FAILED,
-                    new_status=TaskStatus.PENDING,
-                ),
-            ]
-        )
-
         await commit_with_event_outbox(self._session)
         # Return fresh run state after all changes committed
         return await self._repo.get(run_id)
@@ -2383,57 +2234,60 @@ class WorkflowService:
     async def start_fan_out_parent(self, run_id: str, task_id: str) -> TaskState:
         """Ensure a fan-out parent has an active attempt and FAN_OUT_RUNNING status."""
         run = await self._repo.get(run_id)
+        if _is_graph_run(run):
+            raise InvalidTransitionError("graph lifecycle", "start fan-out parent")
         task = self._find_task(run, task_id)
-        start_decision = self._fan_out_policy.decision_for_start_parent(run, task)
-        if start_decision.kind == "review":
+        if task.parent_task_id is not None:
+            raise InvalidTransitionError(task.status.value, "start_fan_out_parent (parent only)")
+        parent_step = next(
+            step for step in run.steps if any(item.id == task_id for item in step.tasks)
+        )
+        routine_config = (
+            RoutineConfig.model_validate(run.routine_embedded)
+            if run.routine_embedded is not None
+            else None
+        )
+        start_decision = decide_start_fan_out_parent(
+            run.status,
+            task.status,
+            is_fan_out_parent=has_fan_out_parent_role(
+                routine_config,
+                step_config_id=parent_step.config_id,
+                task_config_id=task.config_id,
+                parent_task_id=task.parent_task_id,
+            ),
+        )
+        oversight_decision = DelegationDecision(
+            kind=start_decision.delegation_kind,
+            work_id=task.id,
+            reason=start_decision.delegation_reason,
+            stable_state=start_decision.delegation_stable_state,
+        )
+        if not start_decision.accepted:
             oversight_state = self._delegation_recorder.record_decision(
-                run.oversight_state,
-                start_decision,
+                run.oversight_state, oversight_decision
             )
             await self._update_parent_oversight_facts(run.id, oversight_state)
             await commit_with_event_outbox(self._session)
-            if start_decision.reason == "run_not_active":
-                raise InvalidTransitionError(
-                    run.status.value, "start_fan_out_parent (requires ACTIVE run)"
-                )
-            if start_decision.reason == "task_is_fan_out_child":
-                raise InvalidTransitionError(
-                    task.status.value, "start_fan_out_parent (parent only)"
-                )
+            raise InvalidTransitionError(
+                task.status.value, start_decision.reason or "start fan-out"
+            )
 
-        if task.status == TaskStatus.PENDING:
+        if start_decision.create_attempt:
             await self.start_task(run_id, task_id)
             run = await self._repo.get(run_id)
             task = self._find_task(run, task_id)
 
-        if start_decision.kind == "wait" or task.status == TaskStatus.FAN_OUT_RUNNING:
+        if start_decision.no_op:
             oversight_state = self._delegation_recorder.record_decision(
-                run.oversight_state,
-                start_decision,
+                run.oversight_state, oversight_decision
             )
             await self._update_parent_oversight_facts(run.id, oversight_state)
             await commit_with_event_outbox(self._session)
             return task
 
-        if task.status != TaskStatus.BUILDING:
-            oversight_state = self._delegation_recorder.record_decision(
-                run.oversight_state,
-                start_decision,
-            )
-            await self._update_parent_oversight_facts(run.id, oversight_state)
-            await commit_with_event_outbox(self._session)
-            raise InvalidTransitionError(
-                task.status.value,
-                "start_fan_out_parent (requires PENDING, BUILDING, or FAN_OUT_RUNNING)",
-            )
-
-        status_events = await handle_update_task_status(
-            UpdateTaskStatusCommand(
-                run_id=run_id,
-                task_id=task_id,
-                old_status=TaskStatus.BUILDING,
-                new_status=TaskStatus.FAN_OUT_RUNNING,
-            ),
+        status_events = await handle_start_fan_out_parent(
+            StartFanOutParentCommand(run_id=run_id, task_id=task_id),
             self._store_v2,
             self._session,
         )
@@ -2441,8 +2295,7 @@ class WorkflowService:
         await commit_with_event_outbox(self._session)
         refreshed = await self._repo.get(run_id)
         oversight_state = self._delegation_recorder.record_decision(
-            refreshed.oversight_state,
-            start_decision,
+            refreshed.oversight_state, oversight_decision
         )
         await self._update_parent_oversight_facts(refreshed.id, oversight_state)
         await commit_with_event_outbox(self._session)
@@ -2469,8 +2322,15 @@ class WorkflowService:
                 "start_fan_out_child_task (requires PENDING child)",
             )
 
-        next_attempt_num = task.current_attempt + 1
-        attempt = Attempt(attempt_num=next_attempt_num, started_at=self._clock.now())
+        now = self._clock.now()
+        task_decision = decide_task_transition(
+            task,
+            TaskAction.START_BUILDING,
+            TaskDecisionContext(now=now, new_attempt_id=str(uuid4())),
+        )
+        if not task_decision.accepted:
+            raise InvalidTransitionError(task.status.value, task_decision.reason or "start child")
+        attempt = task_decision.task.attempts[-1]
         attempt.agent_runner_type = run.agent_runner_type
         attempt.agent_model = run.agent_runner_config.get("model")
         attempt.agent_settings = self._sanitize_agent_runner_config(run.agent_runner_config)
@@ -2481,6 +2341,7 @@ class WorkflowService:
                 task_id=task_id,
                 attempt_id=attempt.id,
                 attempt_num=attempt.attempt_num,
+                started_at=attempt.started_at or now,
                 runner_type=attempt.agent_runner_type.value if attempt.agent_runner_type else None,
                 agent_model=attempt.agent_model,
             ),
@@ -2488,16 +2349,7 @@ class WorkflowService:
             self._session,
         )
         await self._event_emitter.emit_batch(
-            [
-                TaskStatusChanged(
-                    timestamp=self._clock.now(),
-                    run_id=run_id,
-                    event_type="task_status_changed",
-                    task_id=task_id,
-                    old_status=task.status,
-                    new_status=TaskStatus.BUILDING,
-                )
-            ]
+            [legacy_task_event_from_decision(run_id, task, task_decision, now)]
         )
         await commit_with_event_outbox(self._session)
 
@@ -2511,6 +2363,7 @@ class WorkflowService:
         child_id: str = "",  # Stable fan-out child UUID (child.child_id)
         fan_out_index: int = 0,
         fan_out_output: str | None = None,
+        terminal: bool = False,
     ) -> None:
         """Update a child task's state fields (outcome, error, status, auto_verify_results).
 
@@ -2522,16 +2375,15 @@ class WorkflowService:
         - ``error`` (str): set on latest attempt
         - ``completed_at`` (datetime): set on latest attempt
         - ``auto_verify_results`` (list): set on latest attempt
-        - ``status`` (TaskStatus): set on the task itself
-
-        When ``parent_task_id`` is provided, emits ChildCompleted or ChildFailed
-        events based on the new status.
+        A terminal request derives its result from the persisted attempt outcome.
         """
         # NOTE: Do NOT load the full run here.  Loading via self._repo.get()
         # pulls all child tasks into the session graph; if two children commit
         # concurrently, the second commit can overwrite the first child's
         # status with stale values.  The attempt update command projects only
         # the target attempt and task status, which avoids this clobber.
+        if "status" in updates:
+            raise InvalidTransitionError("caller selected status", "fan-out child outcome")
         task_result = await self._session.execute(
             select(TaskModel.current_attempt).where(TaskModel.id == task_id)
         )
@@ -2560,7 +2412,6 @@ class WorkflowService:
                 auto_verify_results=updates.get("auto_verify_results")
                 if "auto_verify_results" in updates
                 else None,
-                new_task_status=updates.get("status") if "status" in updates else None,
             ),
             self._store_v2,
             self._session,
@@ -2568,8 +2419,61 @@ class WorkflowService:
 
         # Flush child lifecycle events in the same transaction to avoid extra write
         # contention in concurrent fan-out (all DB writes committed atomically below).
-        if parent_task_id is not None and "status" in updates:
-            new_status = updates["status"]
+        if terminal:
+            run = await self._repo.get(run_id)
+            if run.execution_mode != "legacy":
+                raise InvalidTransitionError("graph lifecycle", "fan-out child outcome")
+            task = self._find_task(run, task_id)
+            if task.parent_task_id is None or (
+                parent_task_id is not None and task.parent_task_id != parent_task_id
+            ):
+                raise InvalidTransitionError("unmatched parent", "fan-out child outcome")
+            stored_outcome = task.attempts[-1].outcome if task.attempts else None
+            if stored_outcome == "passed":
+                outcome: Literal["passed", "failed"] = "passed"
+            elif stored_outcome == "failed":
+                outcome = "failed"
+            else:
+                raise InvalidTransitionError(str(stored_outcome), "fan-out child outcome")
+            action = (
+                TaskAction.FAN_OUT_CHILD_SUCCEEDED
+                if outcome == "passed"
+                else TaskAction.FAN_OUT_CHILD_FAILED
+            )
+            now = self._clock.now()
+            decision = decide_task_transition(
+                task,
+                action,
+                TaskDecisionContext(now=now, child_outcome=outcome),
+            )
+            if not decision.accepted:
+                raise InvalidTransitionError(task.status.value, decision.reason or action.value)
+            reserved = await self._session.execute(
+                update(TaskModel)
+                .where(
+                    TaskModel.id == task_id,
+                    TaskModel.status == task.status.value,
+                    TaskModel.current_attempt == task.current_attempt,
+                )
+                .values(current_attempt=task.current_attempt)
+            )
+            if cast(CursorResult[Any], reserved).rowcount != 1:
+                raise InvalidTransitionError("stale child", action.value)
+            event = legacy_task_event_from_decision(
+                run_id,
+                task,
+                decision,
+                now,
+                attempt_snapshots=[
+                    attempt.model_dump(mode="json") for attempt in decision.task.attempts
+                ],
+            )
+            await self._store_v2.append([event])
+            self._event_emitter.notify_persisted(event)
+            new_status = decision.task.status
+        else:
+            new_status = None
+        if parent_task_id is not None and new_status is not None:
             if new_status == TaskStatus.COMPLETED:
                 event = ChildCompleted(
                     timestamp=self._clock.now(),
@@ -2612,8 +2516,7 @@ class WorkflowService:
     ) -> TransitionResult:
         """Start building a task (PENDING -> BUILDING)."""
         run = await self._repo.get(run_id)
-        if run.status != RunStatus.ACTIVE:
-            raise InvalidTransitionError(run.status.value, "start_task (requires ACTIVE run)")
+        await reserve_legacy_task_run(self._session, run, LegacyTaskRunAction.START_ATTEMPT)
         engine, state, buffer = self._build_engine(run)
 
         # Capture start commit before the engine transition so it's available for the event
@@ -2671,10 +2574,7 @@ class WorkflowService:
         logger = logging.getLogger(__name__)
 
         run = await self._repo.get(run_id)
-        if run.status != RunStatus.ACTIVE:
-            raise InvalidTransitionError(
-                run.status.value, "execute_script_task (requires ACTIVE run)"
-            )
+        await reserve_legacy_task_run(self._session, run, LegacyTaskRunAction.EXECUTE_SCRIPT)
 
         # Find the TaskConfig from the routine to get the script
         if run.routine_embedded is None:
@@ -2757,33 +2657,31 @@ class WorkflowService:
         run = await self._repo.get(run_id)
         engine, state, buffer = self._build_engine(run)
         task_in_state = state.get_task(run_id, task_id)
+        now = self._clock.now()
+        task_decision = decide_task_transition(
+            task_in_state,
+            TaskAction.SCRIPT_SUCCEEDED if exit_code == 0 else TaskAction.SCRIPT_FAILED,
+            TaskDecisionContext(
+                now=now,
+                script_exit_code=exit_code,
+                script_output=output,
+            ),
+        )
+        if not task_decision.accepted:
+            raise InvalidTransitionError(
+                task_in_state.status.value, task_decision.reason or "script result"
+            )
+        script_step = self._find_step_for_task(run, task_id)
+        script_step.tasks = [
+            task_decision.task if item.id == task_id else item for item in script_step.tasks
+        ]
+        state.update_run(run)
+        buffer.emit(legacy_task_event_from_decision(run_id, task_in_state, task_decision, now))
 
         if exit_code == 0:
-            # 4a. Success: store output, mark COMPLETED
-            if task_in_state.attempts:
-                attempt = task_in_state.attempts[-1]
-                attempt.agent_output = output
-                attempt.outcome = "passed"
-                attempt.completed_at = self._clock.now()
-
-            # Transition: BUILDING -> VERIFYING -> COMPLETED
-            # Since script tasks have no verification, we go directly through
-            # submit_for_verification and complete_verification via the engine
-            from orchestrator.workflow.engine.transitions import check_step_progression
-
-            task_in_state.status = TaskStatus.COMPLETED
-            state.update_run(state.get_run(run_id))
-
-            # Emit task status changed event
-            buffer.emit(
-                TaskStatusChanged(
-                    timestamp=self._clock.now(),
-                    run_id=run_id,
-                    event_type="task_status_changed",
-                    task_id=task_id,
-                    old_status=TaskStatus.BUILDING,
-                    new_status=TaskStatus.COMPLETED,
-                )
+            from orchestrator.workflow.engine.transitions import (
+                StepDecisionContext,
+                decide_step_progression,
             )
 
             # Check step/run completion
@@ -2799,16 +2697,31 @@ class WorkflowService:
                     # If routine config can't be loaded, continue without condition evaluation
                     pass
 
-            step_changed = check_step_progression(
+            progression = decide_step_progression(
                 updated_run,
                 routine_config=routine_config,
-                clock=self._clock,
-                emitter=buffer,
-                worktree_path=Path(worktree_path) if worktree_path else None,
-                run_config=updated_run.config,
+                context=StepDecisionContext(
+                    now=now,
+                    identity_seed=f"{run_id}:{task_id}:script_success:{exit_code}",
+                    run_config=updated_run.config,
+                    artifact_conditions=await self._step_artifact_conditions(worktree_path),
+                ),
             )
+            updated_run = progression.run
+            state.update_run(updated_run)
+            for event in progression.events:
+                buffer.emit(event)
+            if progression.run_action is not None:
+                updated_run = self._buffer_legacy_run_decision(
+                    updated_run,
+                    buffer,
+                    progression.run_action,
+                    reason=progression.run_reason,
+                    physical_stop_complete=True,
+                )
+                state.update_run(updated_run)
 
-            if step_changed:
+            if progression.changed:
                 from orchestrator.workflow import StepCompleted
 
                 for i in range(prev_step_index, updated_run.current_step_index + 1):
@@ -2830,33 +2743,20 @@ class WorkflowService:
                 buffer,
                 old_status=updated_run.status,
             )
-            await self._persist(state, run_id, buffer)
+            try:
+                persisted_run = await self._persist(state, run_id, buffer, commit=False)
+                if persisted_run.status in (RunStatus.COMPLETED, RunStatus.FAILED):
+                    await self._finish_legacy_run_effects(
+                        persisted_run, success=persisted_run.status == RunStatus.COMPLETED
+                    )
+                await commit_with_event_outbox(self._session)
+            except BaseException:
+                await self._session.rollback()
+                raise
 
             logger.info(f"Run {run_id}: script task {task_id} completed successfully")
             return TransitionResult(success=True, new_status=TaskStatus.COMPLETED)
         else:
-            # 4b. Failure: store output + exit code, mark FAILED, pause run
-            if task_in_state.attempts:
-                attempt = task_in_state.attempts[-1]
-                attempt.agent_output = output
-                attempt.error = f"Script exited with code {exit_code}"
-                attempt.outcome = "failed"
-                attempt.completed_at = self._clock.now()
-
-            task_in_state.status = TaskStatus.FAILED
-            state.update_run(state.get_run(run_id))
-
-            buffer.emit(
-                TaskStatusChanged(
-                    timestamp=self._clock.now(),
-                    run_id=run_id,
-                    event_type="task_status_changed",
-                    task_id=task_id,
-                    old_status=TaskStatus.BUILDING,
-                    new_status=TaskStatus.FAILED,
-                )
-            )
-
             # Pause the run
             engine.pause_run(run_id, reason="script_failed", error_detail=output)
 
@@ -2897,10 +2797,7 @@ class WorkflowService:
 
             return await self._worktree_mutations.run(run.worktree_path, _owned_submit)
 
-        if run.status not in (RunStatus.ACTIVE, RunStatus.STOPPING):
-            raise InvalidTransitionError(
-                run.status.value, "submit_for_verification (requires ACTIVE or STOPPING run)"
-            )
+        self._require_task_action_admission(run, LegacyTaskRunAction.SUBMIT_FOR_VERIFICATION)
         engine, state, buffer = self._build_engine(run)
 
         # Idempotency: if task is already VERIFYING, return current state without
@@ -2908,6 +2805,9 @@ class WorkflowService:
         task = state.get_task(run_id, task_id)
         if task.status == TaskStatus.VERIFYING:
             return TransitionResult(success=True, new_status=TaskStatus.VERIFYING)
+        await reserve_legacy_task_run(
+            self._session, run, LegacyTaskRunAction.SUBMIT_FOR_VERIFICATION
+        )
 
         # --- Pre-gate auto-verify: run auto-verify before the checklist gate ---
         # If task-level auto-verify items all pass, auto-mark OPEN checklist
@@ -3099,10 +2999,7 @@ class WorkflowService:
                 ):
                     return TransitionResult(success=True, new_status=_task.status)
 
-        if run.status not in (RunStatus.ACTIVE, RunStatus.STOPPING, RunStatus.PAUSED):
-            raise InvalidTransitionError(
-                run.status.value, "complete_verification (requires ACTIVE, STOPPING, or PAUSED run)"
-            )
+        await reserve_legacy_task_run(self._session, run, LegacyTaskRunAction.COMPLETE_VERIFICATION)
 
         # Capture which steps were already completed before the engine runs
         prev_completed_step_ids = {s.config_id for s in run.steps if s.completed}
@@ -3124,10 +3021,13 @@ class WorkflowService:
             for step in newly_completed:
                 all_passed, _ = await self._run_step_auto_verify(updated_run, step)
                 if not all_passed:
-                    # Halt the run: mark it FAILED
-                    updated_run.status = RunStatus.FAILED
-                    updated_run.last_error = f"Step '{step.config_id}' auto-verify failed"
-                    updated_run.completed_at = self._clock.now()
+                    updated_run = self._buffer_legacy_run_decision(
+                        updated_run,
+                        buffer,
+                        LegacyRunAction.FAIL,
+                        reason=f"Step '{step.config_id}' auto-verify failed",
+                        physical_stop_complete=True,
+                    )
                     state.update_run(updated_run)
                     break
 
@@ -3139,44 +3039,28 @@ class WorkflowService:
         )
         updated_run = state.get_run(run_id)
 
-        await self._persist(state, run_id, buffer)
-
-        # Call env_lifecycle hook for task_end if configured and task completed successfully
-        if (
-            self._env_lifecycle is not None
-            and result.success
-            and result.new_status == TaskStatus.COMPLETED
-            and updated_run.worktree_path
-            and updated_run.env_file_specs
-        ):
-            worktree_path = Path(updated_run.worktree_path)
-            await self._env_lifecycle.on_task_end(
-                run_id=run_id,
-                task_id=task_id,
-                worktree_path=worktree_path,
-            )
-
-        # Call env_lifecycle hook for run_end if run reached terminal state
-        if (
-            self._env_lifecycle is not None
-            and updated_run.status in (RunStatus.COMPLETED, RunStatus.FAILED)
-            and updated_run.worktree_path
-            and updated_run.env_file_specs
-        ):
-            worktree_path = Path(updated_run.worktree_path)
-            success = updated_run.status == RunStatus.COMPLETED
-            await self._env_lifecycle.on_run_end(
-                run_id=run_id,
-                repo_name=updated_run.repo_name,
-                worktree_path=worktree_path,
-                success=success,
-            )
-
-        # Handle completion actions if run reached terminal state
-        if updated_run.status in (RunStatus.COMPLETED, RunStatus.FAILED):
-            worktree_manager = self._create_worktree_manager(updated_run)
-            if worktree_manager is not None:
-                handle_run_completion(updated_run, worktree_manager)
+        try:
+            await self._persist(state, run_id, buffer, commit=False)
+            if (
+                self._env_lifecycle is not None
+                and result.success
+                and result.new_status == TaskStatus.COMPLETED
+                and updated_run.worktree_path
+                and updated_run.env_file_specs
+            ):
+                await self._env_lifecycle.on_task_end(
+                    run_id=run_id,
+                    task_id=task_id,
+                    worktree_path=Path(updated_run.worktree_path),
+                )
+            if updated_run.status in (RunStatus.COMPLETED, RunStatus.FAILED):
+                await self._finish_legacy_run_effects(
+                    updated_run, success=updated_run.status == RunStatus.COMPLETED
+                )
+            await commit_with_event_outbox(self._session)
+        except BaseException:
+            await self._session.rollback()
+            raise
 
         return result
 
@@ -3221,10 +3105,7 @@ class WorkflowService:
 
             return await self._worktree_mutations.run(run.worktree_path, _owned_check)
 
-        if run.status not in (RunStatus.ACTIVE, RunStatus.STOPPING):
-            raise InvalidTransitionError(
-                run.status.value, "check_submission (requires ACTIVE or STOPPING run)"
-            )
+        self._require_task_action_admission(run, LegacyTaskRunAction.CHECK_SUBMISSION)
         _, state, buffer = self._build_engine(run)
 
         task = state.get_task(run_id, task_id)
@@ -3364,15 +3245,13 @@ class WorkflowService:
 
             return await self._worktree_mutations.run(run.worktree_path, _owned_apply)
 
-        if run.status not in (RunStatus.ACTIVE, RunStatus.STOPPING):
-            raise InvalidTransitionError(
-                run.status.value, "apply_submission (requires ACTIVE or STOPPING run)"
-            )
+        self._require_task_action_admission(run, LegacyTaskRunAction.APPLY_SUBMISSION)
         engine, state, buffer = self._build_engine(run)
 
         task = state.get_task(run_id, task_id)
         if task.status == TaskStatus.VERIFYING:
             return TransitionResult(success=True, new_status=TaskStatus.VERIFYING)
+        await reserve_legacy_task_run(self._session, run, LegacyTaskRunAction.APPLY_SUBMISSION)
 
         end_commit: str | None = None
         if run.worktree_path and task.attempts:
@@ -3429,11 +3308,7 @@ class WorkflowService:
                 ):
                     return TransitionResult(success=True, new_status=task.status)
 
-        if run.status not in (RunStatus.ACTIVE, RunStatus.STOPPING, RunStatus.PAUSED):
-            raise InvalidTransitionError(
-                run.status.value,
-                "check_verification (requires ACTIVE, STOPPING, or PAUSED run)",
-            )
+        self._require_task_action_admission(run, LegacyTaskRunAction.CHECK_VERIFICATION)
 
         for step in run.steps:
             for task in step.tasks:
@@ -3728,23 +3603,57 @@ class WorkflowService:
         old_status: RunStatus,
     ) -> None:
         """Apply the final run transition after step progression."""
-        if run.status == RunStatus.ACTIVE:
-            check_run_completion(run, self._clock.now())
-
+        completion = decide_run_completion(run)
+        if completion.action is not None:
+            run = self._buffer_legacy_run_decision(
+                run, buffer, completion.action, physical_stop_complete=True
+            )
+        elif run.status != old_status and not any(
+            isinstance(event, RunStatusChanged) for event in buffer.events
+        ):
+            raise InvalidTransitionError(old_status.value, run.status.value)
         state.update_run(run)
 
-        if run.status != old_status:
-            buffer.emit(
-                RunStatusChanged(
-                    timestamp=self._clock.now(),
-                    run_id=run.id,
-                    event_type="run_status_changed",
-                    old_status=old_status,
-                    new_status=run.status,
-                    pause_reason=run.pause_reason,
-                    last_error=run.last_error,
-                )
-            )
+    def _buffer_legacy_run_decision(
+        self,
+        run: Run,
+        buffer: BufferingEmitter,
+        action: LegacyRunAction,
+        *,
+        reason: str | None = None,
+        physical_stop_complete: bool = False,
+    ) -> Run:
+        """Apply a policy decision to the private snapshot before guarded batch append."""
+        facts = LegacyRunFacts(
+            status=run.status,
+            pause_reason=run.pause_reason,
+            last_error=run.last_error,
+            executable_runner=(
+                run.agent_runner_type is not None
+                and run.agent_runner_type != AgentRunnerType.RETIRED
+            ),
+            all_steps_complete=(decide_run_completion(run).action == LegacyRunAction.COMPLETE),
+        )
+        now = self._clock.now()
+        decision = decide_legacy_run(
+            facts,
+            action,
+            LegacyRunContext(now=now, reason=reason, physical_stop_complete=physical_stop_complete),
+        )
+        if not decision.accepted:
+            raise InvalidTransitionError(run.status.value, decision.reason or action.value)
+        if decision.no_op:
+            return run
+        buffer.emit(legacy_run_event_from_decision(run.id, facts, decision, now))
+        assert decision.new_status is not None
+        changes: dict[str, Any] = {
+            "status": decision.new_status,
+            "pause_reason": decision.pause_reason,
+            "last_error": decision.last_error,
+        }
+        if decision.new_status in {RunStatus.FAILED, RunStatus.CANCELLED, RunStatus.COMPLETED}:
+            changes["completed_at"] = now
+        return run.model_copy(update=changes)
 
     def _is_oversight_parent_run(self, run: Run) -> bool:
         """Legacy oversight parent behavior is retired."""
@@ -3978,7 +3887,6 @@ class WorkflowService:
         reason: str | None = None,
     ) -> Run:
         """Record a destructive worktree reset failure and keep the run paused."""
-        run = await self._repo.get(run_id)
         message = f"Worktree reset failed: {error}"
         await handle_fail_run_worktree_reset(
             FailRunWorktreeResetCommand(
@@ -3994,19 +3902,11 @@ class WorkflowService:
             self._store_v2,
             self._session,
         )
-        status_events = await handle_update_run_status(
-            UpdateRunStatusCommand(
-                run_id=run_id,
-                old_status=run.status,
-                new_status=RunStatus.PAUSED,
-                pause_reason="worktree_reset_failed",
-                last_error=message,
-                timestamp=self._clock.now(),
-            ),
-            self._store_v2,
-            self._session,
+        await self._accept_legacy_run_action(
+            run_id,
+            LegacyRunAction.WORKTREE_RESET_FAILED,
+            error_detail=message,
         )
-        self._event_emitter.notify_persisted(status_events[0])
         await commit_with_event_outbox(self._session)
         return await self._repo.get(run_id)
 
@@ -4024,19 +3924,11 @@ class WorkflowService:
             # The workflow status row is compatibility metadata, not graph policy.
             await commit_with_event_outbox(self._session)
             return await self._repo.get(run_id)
-        status_events = await handle_update_run_status(
-            UpdateRunStatusCommand(
-                run_id=run_id,
-                old_status=run.status,
-                new_status=RunStatus.PAUSED,
-                pause_reason="worktree_setup_failed",
-                last_error=message,
-                timestamp=self._clock.now(),
-            ),
-            self._store_v2,
-            self._session,
+        await self._accept_legacy_run_action(
+            run_id,
+            LegacyRunAction.WORKTREE_SETUP_FAILED,
+            error_detail=message,
         )
-        self._event_emitter.notify_persisted(status_events[0])
         await commit_with_event_outbox(self._session)
         return await self._repo.get(run_id)
 
@@ -4268,6 +4160,14 @@ class WorkflowService:
                     return step
         raise TaskNotFoundError(run.id, task_id)
 
+    @staticmethod
+    def _require_task_action_admission(run: Run, action: LegacyTaskRunAction) -> None:
+        if run.execution_mode != "legacy":
+            raise InvalidTransitionError("graph lifecycle", action.value)
+        decision = decide_legacy_task_run_admission(run.status, action)
+        if not decision.accepted:
+            raise InvalidTransitionError(run.status.value, decision.reason or action.value)
+
     # --- Human interaction methods ---
 
     async def request_clarification(
@@ -4290,6 +4190,7 @@ class WorkflowService:
 
         run = await self._repo.get(run_id)
         task = self._find_task(run, task_id)
+        self._require_task_action_admission(run, LegacyTaskRunAction.REQUEST_CLARIFICATION)
 
         # Create clarification request
         request = ClarificationRequest(
@@ -4301,18 +4202,11 @@ class WorkflowService:
             created_at=self._clock.now(),
         )
 
-        # Transition task
-        old_status = task.status
-        result = transition_to_pending_clarification(task, request.id)
-        if not result.success:
-            raise InvalidTransitionError(old_status.value, result.new_status.value)
-
         events = await handle_record_clarification_request(
             RecordClarificationRequestCommand(
                 run_id=run_id,
                 task_id=task_id,
                 request_id=request.id,
-                attempt_num=request.attempt_num,
                 questions=[q.model_dump(mode="json") for q in questions],
                 requested_at=request.created_at,
             ),
@@ -4354,6 +4248,7 @@ class WorkflowService:
 
         run = await self._repo.get(run_id)
         task = self._find_task(run, task_id)
+        self._require_task_action_admission(run, LegacyTaskRunAction.RESPOND_CLARIFICATION)
 
         # Get the request
         request = await self._repo.get_clarification_request(request_id)
@@ -4456,10 +4351,15 @@ class WorkflowService:
         # Transition back to building only from the durable pending state that
         # owns this request. Stale markers on tasks that already advanced must
         # not accept a late answer or mutate task state.
-        old_status = task.status
-        result = transition_from_clarification(task)
-        if not result.success:
-            raise InvalidTransitionError(old_status.value, result.new_status.value)
+        task_decision = decide_task_transition(
+            task,
+            TaskAction.RESUME_CLARIFICATION,
+            TaskDecisionContext(now=now),
+        )
+        if not task_decision.accepted:
+            raise InvalidTransitionError(task.status.value, task_decision.reason or "clarification")
+        task = task_decision.task
+        result = task_decision.result
 
         # Compress Q&A into compact decisions (pure function, always available).
         # Raw Q&A is archived in the artifact file; decisions are the compact form
@@ -4539,7 +4439,6 @@ class WorkflowService:
                 answers=[answer.model_dump(mode="json") for answer in answers],
                 responded_by=responded_by,
                 responded_at=now,
-                new_status=result.new_status,
                 run_config_delta=run_config_delta,
             ),
             self._store_v2,
@@ -4710,15 +4609,9 @@ class WorkflowService:
         Emits ApprovalDecision event.
         """
         run = await self._repo.get(run_id)
-        task = self._find_task(run, task_id)
         step = self._find_step_for_task(run, task_id)
 
         now = self._clock.now()
-        old_status = task.status
-        result = transition_from_approval(task, approved=True, now=now)
-        if not result.success:
-            raise InvalidTransitionError(old_status.value, result.new_status.value)
-
         events = await handle_record_approval_decision(
             RecordApprovalDecisionCommand(
                 run_id=run_id,
@@ -4728,10 +4621,6 @@ class WorkflowService:
                 comment=comment,
                 decided_by=approved_by,
                 decided_at=now,
-                new_status=result.new_status,
-                current_attempt=task.current_attempt,
-                checklist=[item.model_dump(mode="json") for item in task.checklist],
-                attempt_snapshots=[attempt.model_dump(mode="json") for attempt in task.attempts],
             ),
             self._store_v2,
             self._session,
@@ -4740,7 +4629,8 @@ class WorkflowService:
 
         await commit_with_event_outbox(self._session)
 
-        return result
+        assert isinstance(events[0].new_status, TaskStatus)
+        return TransitionResult(success=True, new_status=events[0].new_status)
 
     async def reject_task(
         self,
@@ -4755,15 +4645,9 @@ class WorkflowService:
         Emits ApprovalDecision event.
         """
         run = await self._repo.get(run_id)
-        task = self._find_task(run, task_id)
         step = self._find_step_for_task(run, task_id)
 
         now = self._clock.now()
-        old_status = task.status
-        result = transition_from_approval(task, approved=False, now=now)
-        if not result.success:
-            raise InvalidTransitionError(old_status.value, result.new_status.value)
-
         events = await handle_record_approval_decision(
             RecordApprovalDecisionCommand(
                 run_id=run_id,
@@ -4773,10 +4657,7 @@ class WorkflowService:
                 comment=reason,
                 decided_by=rejected_by,
                 decided_at=now,
-                new_status=result.new_status,
-                current_attempt=task.current_attempt,
-                checklist=[item.model_dump(mode="json") for item in task.checklist],
-                attempt_snapshots=[attempt.model_dump(mode="json") for attempt in task.attempts],
+                new_attempt_id=str(uuid4()),
             ),
             self._store_v2,
             self._session,
@@ -4785,7 +4666,8 @@ class WorkflowService:
 
         await commit_with_event_outbox(self._session)
 
-        return result
+        assert isinstance(events[0].new_status, TaskStatus)
+        return TransitionResult(success=True, new_status=events[0].new_status)
 
     async def force_accept_task(
         self,
@@ -4802,6 +4684,7 @@ class WorkflowService:
         Emits ApprovalDecision event with override flag in comment.
         """
         run = await self._repo.get(run_id)
+        await reserve_legacy_task_run(self._session, run, LegacyTaskRunAction.FORCE_ACCEPT)
         task = self._find_task(run, task_id)
         step = self._find_step_for_task(run, task_id)
         old_status = task.status
@@ -4820,7 +4703,7 @@ class WorkflowService:
             old_status=old_run_status,
         )
         updated_run = state.get_run(run_id)
-        await self._persist(state, run_id, buffer)
+        await self._persist(state, run_id, buffer, commit=False)
 
         override_comment = f"[force-accepted by {accepted_by}]"
         if comment:
@@ -4838,33 +4721,25 @@ class WorkflowService:
             )
         )
 
-        await commit_with_event_outbox(self._session)
-
-        # env_lifecycle hooks (same as complete_verification)
-        if (
-            self._env_lifecycle is not None
-            and updated_run.worktree_path
-            and updated_run.env_file_specs
-        ):
-            worktree_path = Path(updated_run.worktree_path)
-            await self._env_lifecycle.on_task_end(
-                run_id=run_id,
-                task_id=task_id,
-                worktree_path=worktree_path,
-            )
-            if updated_run.status in (RunStatus.COMPLETED, RunStatus.FAILED):
-                success = updated_run.status == RunStatus.COMPLETED
-                await self._env_lifecycle.on_run_end(
+        try:
+            if (
+                self._env_lifecycle is not None
+                and updated_run.worktree_path
+                and updated_run.env_file_specs
+            ):
+                await self._env_lifecycle.on_task_end(
                     run_id=run_id,
-                    repo_name=updated_run.repo_name,
-                    worktree_path=worktree_path,
-                    success=success,
+                    task_id=task_id,
+                    worktree_path=Path(updated_run.worktree_path),
                 )
-
-        if updated_run.status in (RunStatus.COMPLETED, RunStatus.FAILED):
-            worktree_manager = self._create_worktree_manager(updated_run)
-            if worktree_manager is not None:
-                handle_run_completion(updated_run, worktree_manager)
+            if updated_run.status in (RunStatus.COMPLETED, RunStatus.FAILED):
+                await self._finish_legacy_run_effects(
+                    updated_run, success=updated_run.status == RunStatus.COMPLETED
+                )
+            await commit_with_event_outbox(self._session)
+        except BaseException:
+            await self._session.rollback()
+            raise
 
         return result
 
@@ -4973,13 +4848,20 @@ class WorkflowService:
         logger = logging.getLogger(__name__)
 
         run = await self._repo.get(run_id)
+        await reserve_legacy_task_run(self._session, run, LegacyTaskRunAction.TRIGGER_RECOVERY)
         task = self._find_task(run, task_id)
 
         # Transition to RECOVERING
-        old_status = task.status
-        result = transition_to_recovering(task, failure_context)
-        if not result.success:
-            raise InvalidTransitionError(old_status.value, TaskStatus.RECOVERING.value)
+        before_task = task
+        now = self._clock.now()
+        task_decision = decide_task_transition(
+            task,
+            TaskAction.RECOVER,
+            TaskDecisionContext(now=now, failure_reason=failure_context),
+        )
+        if not task_decision.accepted:
+            raise InvalidTransitionError(task.status.value, task_decision.reason or "recover")
+        task = task_decision.task
 
         # Generate recovery prompt and store it in the attempt
         task_config = self._find_task_config_for_task(run, task)
@@ -4993,16 +4875,13 @@ class WorkflowService:
                 f"[RECOVERY PROMPT]\n\n{recovery_prompt.system}\n\n{recovery_prompt.user}"
             )
 
-        old_run_status = run.status
-        should_pause_run = old_run_status == RunStatus.ACTIVE
+        should_pause_run = run.status == RunStatus.ACTIVE
 
-        task_event = TaskStatusChanged(
-            timestamp=self._clock.now(),
-            run_id=run_id,
-            event_type="task_status_changed",
-            task_id=task_id,
-            old_status=old_status,
-            new_status=TaskStatus.RECOVERING,
+        task_event = legacy_task_event_from_decision(
+            run_id,
+            before_task,
+            task_decision,
+            now,
             current_attempt=task.current_attempt,
             attempt_snapshots=[attempt.model_dump(mode="json") for attempt in task.attempts],
         )
@@ -5011,16 +4890,15 @@ class WorkflowService:
             *self._explicit_attempt_updates_from_snapshots(task_event),
         ]
         if should_pause_run:
-            events_to_emit.append(
-                RunStatusChanged(
-                    timestamp=self._clock.now(),
-                    run_id=run_id,
-                    event_type="run_status_changed",
-                    old_status=old_run_status,
-                    new_status=RunStatus.PAUSED,
-                    pause_reason="recovery_triggered",
-                )
+            run_buffer = BufferingEmitter()
+            run = self._buffer_legacy_run_decision(
+                run,
+                run_buffer,
+                LegacyRunAction.PAUSE,
+                reason="recovery_triggered",
+                physical_stop_complete=True,
             )
+            events_to_emit.extend(run_buffer.drain())
 
         await self._event_emitter.emit_batch(events_to_emit)
         await commit_with_event_outbox(self._session)
@@ -5044,6 +4922,7 @@ class WorkflowService:
             TransitionResult with new_status=BUILDING.
         """
         run = await self._repo.get(run_id)
+        await reserve_legacy_task_run(self._session, run, LegacyTaskRunAction.TRIGGER_RECOVERY)
         task = self._find_task(run, task_id)
 
         if task.status != TaskStatus.RECOVERING:
@@ -5054,10 +4933,19 @@ class WorkflowService:
             task.attempts[-1].verifier_comment = notes
 
         # Transition to BUILDING (creates new attempt)
-        old_status = task.status
-        result = transition_to_building(task, self._clock.now())
-        if not result.success:
-            raise InvalidTransitionError(old_status.value, TaskStatus.BUILDING.value)
+        before_task = task
+        now = self._clock.now()
+        task_decision = decide_task_transition(
+            task,
+            TaskAction.START_BUILDING,
+            TaskDecisionContext(now=now, new_attempt_id=str(uuid4())),
+        )
+        if not task_decision.accepted:
+            raise InvalidTransitionError(
+                task.status.value, task_decision.reason or "retry recovery"
+            )
+        task = task_decision.task
+        result = task_decision.result
 
         # Populate agent snapshot on the new attempt
         if task.attempts:
@@ -5071,16 +4959,13 @@ class WorkflowService:
                 if prev_end:
                     attempt.start_commit = prev_end
 
-        old_run_status = run.status
-        should_resume_run = old_run_status == RunStatus.PAUSED
+        should_resume_run = run.status == RunStatus.PAUSED
 
-        task_event = TaskStatusChanged(
-            timestamp=self._clock.now(),
-            run_id=run_id,
-            event_type="task_status_changed",
-            task_id=task_id,
-            old_status=old_status,
-            new_status=TaskStatus.BUILDING,
+        task_event = legacy_task_event_from_decision(
+            run_id,
+            before_task,
+            task_decision,
+            now,
             current_attempt=task.current_attempt,
             attempt_snapshots=[attempt.model_dump(mode="json") for attempt in task.attempts],
         )
@@ -5089,17 +4974,9 @@ class WorkflowService:
             *self._explicit_attempt_updates_from_snapshots(task_event),
         ]
         if should_resume_run:
-            events_to_emit.append(
-                RunStatusChanged(
-                    timestamp=self._clock.now(),
-                    run_id=run_id,
-                    event_type="run_status_changed",
-                    old_status=old_run_status,
-                    new_status=RunStatus.ACTIVE,
-                    pause_reason=None,
-                    last_error=None,
-                )
-            )
+            run_buffer = BufferingEmitter()
+            run = self._buffer_legacy_run_decision(run, run_buffer, LegacyRunAction.RESUME)
+            events_to_emit.extend(run_buffer.drain())
 
         await self._event_emitter.emit_batch(events_to_emit)
         await commit_with_event_outbox(self._session)
@@ -5122,55 +4999,44 @@ class WorkflowService:
             TransitionResult with new_status=COMPLETED.
         """
         run = await self._repo.get(run_id)
+        await reserve_legacy_task_run(self._session, run, LegacyTaskRunAction.TRIGGER_RECOVERY)
         task = self._find_task(run, task_id)
 
         if task.status != TaskStatus.RECOVERING:
             raise InvalidTransitionError(task.status.value, TaskStatus.COMPLETED.value)
 
-        old_status = task.status
         now = self._clock.now()
-        task.status = TaskStatus.COMPLETED
-        if task.attempts:
-            task.attempts[-1].outcome = "skipped"
-            task.attempts[-1].verifier_comment = notes
-            task.attempts[-1].completed_at = now
-
-        task_event = TaskStatusChanged(
-            timestamp=now,
-            run_id=run_id,
-            event_type="task_status_changed",
-            task_id=task_id,
-            old_status=old_status,
-            new_status=TaskStatus.COMPLETED,
+        before_task = task
+        decision = decide_task_transition(
+            task, TaskAction.RECOVERY_SKIP, TaskDecisionContext(now=now, notes=notes)
+        )
+        if not decision.accepted:
+            raise InvalidTransitionError(task.status.value, decision.reason or "recovery skip")
+        step = self._find_step_for_task(run, task_id)
+        step.tasks = [decision.task if item.id == task_id else item for item in step.tasks]
+        task = decision.task
+        task_event = legacy_task_event_from_decision(
+            run_id,
+            before_task,
+            decision,
+            now,
             current_attempt=task.current_attempt,
             attempt_snapshots=[attempt.model_dump(mode="json") for attempt in task.attempts],
         )
-        events_to_emit: list[WorkflowEvent] = [
+        buffer = BufferingEmitter()
+        for event in [
             task_event,
             *self._explicit_attempt_updates_from_snapshots(task_event),
-        ]
+        ]:
+            buffer.emit(event)
 
-        old_run_status = run.status
         if run.status == RunStatus.PAUSED:
-            run.status = RunStatus.ACTIVE
-            run.pause_reason = None
-            run.last_error = None
-            events_to_emit.append(
-                RunStatusChanged(
-                    timestamp=now,
-                    run_id=run_id,
-                    event_type="run_status_changed",
-                    old_status=old_run_status,
-                    new_status=RunStatus.ACTIVE,
-                    pause_reason=None,
-                    last_error=None,
-                )
-            )
+            run = self._buffer_legacy_run_decision(run, buffer, LegacyRunAction.RESUME)
 
         # Check step progression to advance to next task
         from orchestrator.workflow.engine.transitions import (
-            check_step_progression,
-            check_run_completion,
+            StepDecisionContext,
+            decide_step_progression,
         )
         from orchestrator.workflow import StepCompleted
 
@@ -5184,22 +5050,32 @@ class WorkflowService:
                 pass
 
         prev_step_index = run.current_step_index
-        buffer = BufferingEmitter()
-        step_changed = check_step_progression(
+        progression = decide_step_progression(
             run,
             routine_config=routine_config,
-            clock=self._clock,
-            emitter=buffer,
-            worktree_path=None,  # Not available in this context
-            run_config=run.config,
+            context=StepDecisionContext(
+                now=now,
+                identity_seed=f"{run_id}:{task_id}:recovery_skip",
+                run_config=run.config,
+            ),
         )
-        events_to_emit.extend(buffer.drain())
-        if step_changed:
+        run = progression.run
+        for event in progression.events:
+            buffer.emit(event)
+        if progression.run_action is not None:
+            run = self._buffer_legacy_run_decision(
+                run,
+                buffer,
+                progression.run_action,
+                reason=progression.run_reason,
+                physical_stop_complete=True,
+            )
+        if progression.changed:
             last_step_index = min(run.current_step_index, len(run.steps) - 1)
             for i in range(prev_step_index, last_step_index + 1):
                 step = run.steps[i]
                 if step.completed:
-                    events_to_emit.append(
+                    buffer.emit(
                         StepCompleted(
                             timestamp=self._clock.now(),
                             run_id=run_id,
@@ -5209,24 +5085,16 @@ class WorkflowService:
                         )
                     )
 
-        old_status_for_completion = run.status
-        new_run_status = check_run_completion(run, self._clock.now())
-        if new_run_status is not None:
-            events_to_emit.append(
-                RunStatusChanged(
-                    timestamp=self._clock.now(),
-                    run_id=run_id,
-                    event_type="run_status_changed",
-                    old_status=old_status_for_completion,
-                    new_status=new_run_status,
-                    pause_reason=run.pause_reason,
-                    last_error=run.last_error,
-                )
+        completion = decide_run_completion(run)
+        if completion.action is not None:
+            run = self._buffer_legacy_run_decision(
+                run, buffer, completion.action, physical_stop_complete=True
             )
 
-        await self._event_emitter.emit_batch(events_to_emit)
-        await commit_with_event_outbox(self._session)
-        return TransitionResult(success=True, new_status=TaskStatus.COMPLETED)
+        state = SessionStateManager()
+        state.add_run(run)
+        await self._persist(state, run_id, buffer)
+        return decision.result
 
     async def complete_recovery_abandon(
         self, run_id: str, task_id: str, notes: str
@@ -5244,35 +5112,37 @@ class WorkflowService:
             TransitionResult with new_status=FAILED.
         """
         run = await self._repo.get(run_id)
+        await reserve_legacy_task_run(self._session, run, LegacyTaskRunAction.TRIGGER_RECOVERY)
         task = self._find_task(run, task_id)
 
         if task.status != TaskStatus.RECOVERING:
             raise InvalidTransitionError(task.status.value, TaskStatus.FAILED.value)
 
-        old_status = task.status
         now = self._clock.now()
-        task.status = TaskStatus.FAILED
-        if task.attempts:
-            task.attempts[-1].outcome = "failed"
-            task.attempts[-1].verifier_comment = notes
-            task.attempts[-1].completed_at = now
-
-        task_event = TaskStatusChanged(
-            timestamp=now,
-            run_id=run_id,
-            event_type="task_status_changed",
-            task_id=task_id,
-            old_status=old_status,
-            new_status=TaskStatus.FAILED,
-            current_attempt=task.current_attempt,
-            attempt_snapshots=[attempt.model_dump(mode="json") for attempt in task.attempts],
+        decision = decide_task_transition(
+            task, TaskAction.RECOVERY_ABANDON, TaskDecisionContext(now=now, notes=notes)
         )
-        await self._event_emitter.emit_batch(
-            [task_event, *self._explicit_attempt_updates_from_snapshots(task_event)]
+        if not decision.accepted:
+            raise InvalidTransitionError(task.status.value, decision.reason or "recovery abandon")
+        task_event = legacy_task_event_from_decision(
+            run_id,
+            task,
+            decision,
+            now,
+            current_attempt=decision.task.current_attempt,
+            attempt_snapshots=[
+                attempt.model_dump(mode="json") for attempt in decision.task.attempts
+            ],
         )
-
-        await commit_with_event_outbox(self._session)
-        return TransitionResult(success=True, new_status=TaskStatus.FAILED)
+        step = self._find_step_for_task(run, task_id)
+        step.tasks = [decision.task if item.id == task_id else item for item in step.tasks]
+        state = SessionStateManager()
+        state.add_run(run)
+        buffer = BufferingEmitter()
+        for event in [task_event, *self._explicit_attempt_updates_from_snapshots(task_event)]:
+            buffer.emit(event)
+        await self._persist(state, run_id, buffer)
+        return decision.result
 
     def _find_task_config_for_task(self, run: Run, task: TaskState) -> TaskConfig | None:
         """Find the TaskConfig for a task from the run's routine_embedded.

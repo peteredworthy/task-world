@@ -4,7 +4,7 @@ from datetime import timedelta
 
 import pytest
 
-from orchestrator.config import ChecklistStatus, Priority, RunStatus, TaskStatus
+from orchestrator.config import AgentRunnerType, ChecklistStatus, Priority, RunStatus, TaskStatus
 from orchestrator.state.models import (
     ChecklistItem,
     Run,
@@ -221,6 +221,7 @@ def _make_run(
         repo_name="proj-1",
         source_branch="main",
         status=status,
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         steps=[
             StepState(
                 id="step-1",
@@ -379,6 +380,7 @@ class TestEngineWithLocks:
             repo_name="proj-1",
             source_branch="main",
             status=RunStatus.DRAFT,
+            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
             steps=[
                 StepState(
                     id="step-1",

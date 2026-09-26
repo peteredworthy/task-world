@@ -1423,9 +1423,10 @@ class AgentRunnerExecutor:
                     await svc.update_child_task_state(
                         run.id,
                         child_id,
-                        {"status": TaskStatus.FAILED},
+                        {},
                         parent_task_id=child.parent_task_id,
                         fan_out_index=child.fan_out_index or 0,
+                        terminal=True,
                     )
 
             child_results[child_id] = passed
@@ -1695,11 +1696,11 @@ class AgentRunnerExecutor:
                             "auto_verify_results": [r.model_dump() for r in results],
                             "outcome": "passed",
                             "completed_at": datetime.now(timezone.utc),
-                            "status": TaskStatus.COMPLETED,
                         },
                         parent_task_id=child.parent_task_id,
                         fan_out_index=child.fan_out_index or 0,
                         fan_out_output=child.fan_out_output,
+                        terminal=True,
                     )
                 else:
                     await svc.update_child_task_state(
@@ -1723,11 +1724,11 @@ class AgentRunnerExecutor:
                     {
                         "outcome": "passed",
                         "completed_at": datetime.now(timezone.utc),
-                        "status": TaskStatus.COMPLETED,
                     },
                     parent_task_id=child.parent_task_id,
                     fan_out_index=child.fan_out_index or 0,
                     fan_out_output=child.fan_out_output,
+                    terminal=True,
                 )
 
             return True

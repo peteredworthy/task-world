@@ -38,6 +38,7 @@ function createMockRun(overrides: Partial<RunResponse> = {}): RunResponse {
     repo_name: 'test-repo',
     status: 'paused',
     pause_reason: 'manual_gate',
+    available_actions: ['resume', 'skip_manual_gate'],
     last_error: null,
     routine_id: 'routine-1',
     routine_sha: 'abc123',
@@ -202,12 +203,39 @@ describe('Manual Gate Panel', () => {
     expect(screen.getByText('Choose to execute or skip this step.')).toBeInTheDocument();
   });
 
+  it('hides manual gate actions when stale pause markers lack server authorization', () => {
+    vi.mocked(useApiModule.useRun).mockReturnValue({
+      data: createMockRun({ available_actions: [] }),
+      isLoading: false,
+      error: null,
+    } as any);
+
+    renderRunDetail();
+
+    expect(screen.queryByText(/Manual gate: Step/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Skip this step' })).not.toBeInTheDocument();
+  });
+
+  it('offers only skip when that is the sole authorized gate action', () => {
+    vi.mocked(useApiModule.useRun).mockReturnValue({
+      data: createMockRun({ available_actions: ['skip_manual_gate'] }),
+      isLoading: false,
+      error: null,
+    } as any);
+
+    renderRunDetail();
+
+    expect(screen.getByRole('button', { name: 'Skip this step' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Execute this step' })).not.toBeInTheDocument();
+  });
+
   it('shows durable graph crash pause diagnostics in run detail', () => {
     vi.mocked(useApiModule.useRun).mockReturnValue({
       data: createMockRun({
         is_graph_backed: true,
         pause_reason: 'graph_driver_crashed',
         last_error: 'runner transport disconnected',
+        available_actions: ['resume', 'cancel'],
       }),
       isLoading: false,
       error: null,
@@ -396,7 +424,7 @@ describe('Manual Gate Panel', () => {
 
   it('hides manual gate panel when not paused at manual gate', () => {
     vi.spyOn(useApiModule, 'useRun').mockReturnValue({
-      data: createMockRun({ pause_reason: 'manual_pause' }),
+      data: createMockRun({ pause_reason: 'manual_pause', available_actions: ['resume', 'cancel'] }),
       isLoading: false,
       error: null,
     } as any);
@@ -408,7 +436,7 @@ describe('Manual Gate Panel', () => {
 
   it('hides manual gate panel when run is active', () => {
     vi.spyOn(useApiModule, 'useRun').mockReturnValue({
-      data: createMockRun({ status: 'active', pause_reason: null }),
+      data: createMockRun({ status: 'active', pause_reason: null, available_actions: ['pause', 'cancel'] }),
       isLoading: false,
       error: null,
     } as any);

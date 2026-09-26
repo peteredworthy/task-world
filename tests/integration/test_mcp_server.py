@@ -8,7 +8,14 @@ from typing import Any
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orchestrator.config import ChecklistStatus, Priority, RoutineSource, RunStatus, TaskStatus
+from orchestrator.config import (
+    AgentRunnerType,
+    ChecklistStatus,
+    Priority,
+    RoutineSource,
+    RunStatus,
+    TaskStatus,
+)
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.api import OrchestratorMCPServer
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
@@ -75,6 +82,7 @@ async def test_server_call_tool(server: OrchestratorMCPServer, service: Workflow
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     run = Run(
         execution_mode="legacy",
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         id="run-1",
         repo_name="proj-1",
         source_branch="main",
@@ -135,6 +143,7 @@ async def test_full_workflow_through_mcp_server(
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     run = Run(
         execution_mode="legacy",
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         id="run-1",
         repo_name="proj-1",
         source_branch="main",
@@ -236,6 +245,7 @@ async def test_escalate_requirement_through_mcp_server(
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     run = Run(
         execution_mode="legacy",
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         id="run-escalation",
         repo_name="proj-1",
         source_branch="main",
@@ -267,6 +277,7 @@ async def test_escalate_requirement_through_mcp_server(
         updated_at=now,
     )
     await service.create_run(run)
+    await service.apply_start_run(run.id)
 
     raw = await server.mcp.call_tool(
         "orchestrator_escalate_requirement",

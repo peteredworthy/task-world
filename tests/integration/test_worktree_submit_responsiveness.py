@@ -55,6 +55,7 @@ async def test_health_and_run_read_remain_responsive_during_submit_hook(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_id": "auto-verify-routine",
             "repo_name": repo_path.name,
             "branch": "main",

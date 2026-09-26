@@ -8,7 +8,14 @@ from typing import Any
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orchestrator.config import ChecklistStatus, Priority, RoutineSource, RunStatus, TaskStatus
+from orchestrator.config import (
+    AgentRunnerType,
+    ChecklistStatus,
+    Priority,
+    RoutineSource,
+    RunStatus,
+    TaskStatus,
+)
 from orchestrator.config.models import AutoVerifyItemConfig, RoutineConfig, StepConfig
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
@@ -137,6 +144,7 @@ def _make_run_with_step_auto_verify(
         repo_name="test-repo",
         worktree_path=str(tmp_path),
         status=RunStatus.DRAFT,
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         routine_id="sav-routine",
         routine_source=RoutineSource.EMBEDDED,
         config=config or {},

@@ -12,6 +12,7 @@ from orchestrator.envfiles.models import (
     SnapshotPoint,
     SnapshotPointType,
 )
+from orchestrator.envfiles.errors import SnapshotNotFoundError
 from orchestrator.envfiles.store import EnvFileStore
 
 
@@ -82,6 +83,19 @@ class EnvFileLifecycle:
         3. Save manifest with run_start snapshot point
         """
         if not env_specs:
+            return
+
+        # A filesystem effect can finish while the enclosing database transaction
+        # is rolled back. Reuse its snapshot on redelivery instead of replacing
+        # the original run-start value with later worktree contents.
+        try:
+            existing = self.store.load_manifest(run_id)
+        except SnapshotNotFoundError:
+            existing = None
+        if existing is not None and any(
+            point.point_type == SnapshotPointType.RUN_START for point in existing.snapshots
+        ):
+            self.store.inject_into_worktree(run_id, "run_start", worktree_path)
             return
 
         if source_dir:
@@ -227,36 +241,39 @@ class EnvFileLifecycle:
         repo_name: str,
         worktree_path: Path,
         success: bool,
+        require_manifest: bool = False,
     ) -> None:
         """Capture run_end snapshot. If success, promote configured files to canonical."""
         try:
             manifest = self.store.load_manifest(run_id)
-        except Exception:
+        except SnapshotNotFoundError:
+            if require_manifest:
+                raise
             return
         if not manifest.env_file_specs:
             return
 
-        point = self.store.capture_snapshot(
-            run_id,
-            "run_end",
-            SnapshotPointType.RUN_END,
-            worktree_path,
-            manifest.env_file_specs,
-        )
-        manifest.snapshots.append(point)
-        self.store.save_manifest(manifest)
+        if not any(point.point_type == SnapshotPointType.RUN_END for point in manifest.snapshots):
+            point = self.store.capture_snapshot(
+                run_id,
+                "run_end",
+                SnapshotPointType.RUN_END,
+                worktree_path,
+                manifest.env_file_specs,
+            )
+            manifest.snapshots.append(point)
+            self.store.save_manifest(manifest)
 
-        # Emit event for snapshot creation
-        self._emit_event(
-            run_id,
-            "env_file_snapshot",
-            {
-                "snapshot_id": "run_end",
-                "point_type": SnapshotPointType.RUN_END.value,
-                "files": point.files,
-                "task_id": None,
-            },
-        )
+            self._emit_event(
+                run_id,
+                "env_file_snapshot",
+                {
+                    "snapshot_id": "run_end",
+                    "point_type": SnapshotPointType.RUN_END.value,
+                    "files": point.files,
+                    "task_id": None,
+                },
+            )
 
         if success:
             self.store.promote_to_canonical(

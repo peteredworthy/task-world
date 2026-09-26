@@ -11,7 +11,14 @@ from collections.abc import AsyncGenerator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from orchestrator.config import Priority, RoutineConfig, RoutineSource, RunStatus, TaskStatus
+from orchestrator.config import (
+    AgentRunnerType,
+    Priority,
+    RoutineConfig,
+    RoutineSource,
+    RunStatus,
+    TaskStatus,
+)
 from orchestrator.db import (
     RunStateProjector,
     SqliteEventStore,
@@ -19,11 +26,13 @@ from orchestrator.db import (
     TaskStateProjector,
     create_engine,
     create_session_factory,
+    create_wired_event_store_v2,
     init_db,
 )
 from orchestrator.db.access.mutations import save_run
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow import (
+    RunStatusChanged,
     ClarificationAnswer,
     ClarificationConflictError,
     ClarificationQuestion,
@@ -64,6 +73,7 @@ def _make_simple_run() -> Run:
         repo_name="proj-1",
         source_branch="main",
         status=RunStatus.ACTIVE,
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         routine_id="simple-routine",
         routine_source=RoutineSource.LOCAL,
         steps=[
@@ -95,6 +105,12 @@ def _make_simple_run() -> Run:
 
 def _json_value(value: object) -> object:
     return json.loads(value) if isinstance(value, str) else value
+
+
+async def _create_started_run(service: WorkflowService, run: Run) -> Run:
+    """Apply the real start transition for fixtures that need an active run."""
+    await service.create_run(run)
+    return await service.apply_start_run(run.id)
 
 
 async def _replay_run_projection(
@@ -169,7 +185,7 @@ async def test_full_clarification_cycle(
     """Test full clarification cycle: request -> respond -> verify task back to BUILDING."""
     # Create and save a run with task in BUILDING state
     run = _make_simple_run()
-    await service.create_run(run)
+    await _create_started_run(service, run)
 
     # Request clarification
     questions = [
@@ -261,10 +277,22 @@ async def test_full_clarification_cycle(
 
 async def test_pending_clarification_blocks_submit(
     service: WorkflowService,
+    session: AsyncSession,
 ) -> None:
     """A later submit callback cannot bypass an unanswered clarification."""
     run = _make_simple_run()
-    await service.create_run(run)
+    await _create_started_run(service, run)
+    await create_wired_event_store_v2(session, include_outbox=False).append(
+        [
+            RunStatusChanged(
+                run_id=run.id,
+                event_type="run_status_changed",
+                old_status=RunStatus.DRAFT,
+                new_status=RunStatus.ACTIVE,
+            )
+        ]
+    )
+    await session.commit()
 
     request = await service.request_clarification(
         run_id="run-1",
@@ -295,7 +323,7 @@ async def test_pending_clarification_blocks_submit(
 async def test_request_clarification_rejects_empty_question_list(
     service: WorkflowService,
 ) -> None:
-    await service.create_run(_make_simple_run())
+    await _create_started_run(service, _make_simple_run())
 
     with pytest.raises(ClarificationValidationError, match="at least one question"):
         await service.request_clarification("run-1", "task-1", [])
@@ -318,7 +346,7 @@ async def test_response_must_belong_to_run_and_task(
             current_attempt=1,
         )
     )
-    await service.create_run(run)
+    await _create_started_run(service, run)
     request = await service.request_clarification(
         "run-1",
         "task-1",
@@ -339,7 +367,7 @@ async def test_response_must_match_current_pending_request(
     service: WorkflowService,
     session: AsyncSession,
 ) -> None:
-    await service.create_run(_make_simple_run())
+    await _create_started_run(service, _make_simple_run())
     request = await service.request_clarification(
         "run-1",
         "task-1",
@@ -363,7 +391,7 @@ async def test_response_must_match_current_pending_request(
 async def test_response_validates_answer_semantics(
     service: WorkflowService,
 ) -> None:
-    await service.create_run(_make_simple_run())
+    await _create_started_run(service, _make_simple_run())
     request = await service.request_clarification(
         "run-1",
         "task-1",
@@ -385,7 +413,7 @@ async def test_response_validates_answer_semantics(
 async def test_response_rejects_duplicate_answers_and_already_answered_request(
     service: WorkflowService,
 ) -> None:
-    await service.create_run(_make_simple_run())
+    await _create_started_run(service, _make_simple_run())
     request = await service.request_clarification(
         "run-1",
         "task-1",
@@ -414,7 +442,7 @@ async def test_respond_to_legacy_stale_clarification_is_rejected(
 ) -> None:
     """Legacy stale pending markers can be answered without regressing task state."""
     run = _make_simple_run()
-    await service.create_run(run)
+    await _create_started_run(service, run)
 
     request = await service.request_clarification(
         run_id="run-1",
@@ -464,7 +492,7 @@ async def test_clarification_requested_event_emitted(
 ) -> None:
     """Test that ClarificationRequested event is emitted."""
     run = _make_simple_run()
-    await service.create_run(run)
+    await _create_started_run(service, run)
 
     questions = [
         ClarificationQuestion(
@@ -503,7 +531,7 @@ async def test_clarification_responded_event_emitted(
 ) -> None:
     """Test that ClarificationResponded event is emitted."""
     run = _make_simple_run()
-    await service.create_run(run)
+    await _create_started_run(service, run)
 
     # Request clarification
     questions = [
@@ -564,7 +592,7 @@ async def test_get_pending_clarification(
 ) -> None:
     """Test retrieving pending clarification request."""
     run = _make_simple_run()
-    await service.create_run(run)
+    await _create_started_run(service, run)
 
     # No pending clarification initially
     pending = await service.get_pending_clarification("run-1", "task-1")
@@ -600,7 +628,7 @@ async def test_respond_to_clarification_calls_compress_clarifications(
 ) -> None:
     """respond_to_clarification() calls compress_clarifications() on the resolved Q&A."""
     run = _make_simple_run()
-    await service.create_run(run)
+    await _create_started_run(service, run)
 
     questions = [
         ClarificationQuestion(
@@ -660,7 +688,7 @@ async def test_clarification_decisions_accumulate_per_task_without_leaking(
             current_attempt=1,
         )
     )
-    await service.create_run(run)
+    await _create_started_run(service, run)
 
     async def ask_and_answer(question_id: str, question: str, decision: str) -> str:
         request = await service.request_clarification(
@@ -721,7 +749,7 @@ async def test_first_scoped_write_preserves_legacy_decision_owner(
             current_attempt=1,
         )
     )
-    await service.create_run(run)
+    await _create_started_run(service, run)
     first = await service.request_clarification(
         "run-1",
         "task-1",
@@ -802,7 +830,7 @@ async def test_skip_entire_optional_clarification_is_preserved_everywhere(
             }
         ],
     }
-    await service.create_run(run)
+    await _create_started_run(service, run)
     request = await service.request_clarification(
         "run-1",
         "task-1",
@@ -893,7 +921,7 @@ async def test_concurrent_clarification_response_has_one_atomic_winner(
                     }
                 ],
             }
-            await setup_service.create_run(run)
+            await _create_started_run(setup_service, run)
             request = await setup_service.request_clarification(
                 "run-1",
                 "task-1",
@@ -955,7 +983,7 @@ async def test_concurrent_clarification_requests_have_one_atomic_winner(
     factory = create_session_factory(engine)
     try:
         async with factory() as setup_session:
-            await WorkflowService(setup_session).create_run(_make_simple_run())
+            await _create_started_run(WorkflowService(setup_session), _make_simple_run())
 
         async def request(question_id: str) -> object:
             async with factory() as request_session:
@@ -1002,7 +1030,7 @@ async def test_concurrent_clarification_requests_have_one_atomic_winner(
 
 async def test_request_and_pause_signal_commit_together(session: AsyncSession) -> None:
     service = WorkflowService(session)
-    await service.create_run(_make_simple_run())
+    await _create_started_run(service, _make_simple_run())
 
     request = await service.request_clarification(
         "run-1",
@@ -1031,7 +1059,18 @@ async def test_fast_answer_keeps_clarification_lifecycle_ownership(
     session: AsyncSession,
 ) -> None:
     service = WorkflowService(session)
-    await service.create_run(_make_simple_run())
+    await _create_started_run(service, _make_simple_run())
+    await create_wired_event_store_v2(session, include_outbox=False).append(
+        [
+            RunStatusChanged(
+                run_id="run-1",
+                event_type="run_status_changed",
+                old_status=RunStatus.DRAFT,
+                new_status=RunStatus.ACTIVE,
+            )
+        ]
+    )
+    await session.commit()
     request = await service.request_clarification(
         "run-1",
         "task-1",
@@ -1112,7 +1151,7 @@ async def test_artifact_directory_failure_rolls_back_response_for_retry(tmp_path
             service = WorkflowService(setup_session)
             run = _make_simple_run()
             _configure_clarification_artifact(run, worktree)
-            await service.create_run(run)
+            await _create_started_run(service, run)
             request = await service.request_clarification(
                 "run-1",
                 "task-1",
@@ -1157,7 +1196,7 @@ async def test_artifact_permission_failure_rolls_back_response_for_retry(tmp_pat
             service = WorkflowService(setup_session)
             run = _make_simple_run()
             _configure_clarification_artifact(run, worktree)
-            await service.create_run(run)
+            await _create_started_run(service, run)
             request = await service.request_clarification(
                 "run-1",
                 "task-1",
@@ -1217,7 +1256,7 @@ async def test_concurrent_responses_for_different_tasks_merge_scoped_decisions(
                     current_attempt=1,
                 )
             )
-            await service.create_run(run)
+            await _create_started_run(service, run)
             first = await service.request_clarification(
                 "run-1",
                 "task-1",
@@ -1286,7 +1325,7 @@ async def test_respond_to_clarification_passes_decisions_to_generate_builder_pro
 ) -> None:
     """respond_to_clarification() passes CompressedDecisions to generate_builder_prompt()."""
     run = _make_simple_run()
-    await service.create_run(run)
+    await _create_started_run(service, run)
 
     questions = [
         ClarificationQuestion(

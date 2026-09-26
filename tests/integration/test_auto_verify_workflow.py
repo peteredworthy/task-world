@@ -13,7 +13,14 @@ from typing import Any
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orchestrator.config import ChecklistStatus, Priority, RoutineSource, RunStatus, TaskStatus
+from orchestrator.config import (
+    AgentRunnerType,
+    ChecklistStatus,
+    Priority,
+    RoutineSource,
+    RunStatus,
+    TaskStatus,
+)
 from orchestrator.db import SqliteEventStore, create_engine, create_session_factory, init_db
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow import LocalAutoVerifyRunner
@@ -75,6 +82,7 @@ def _make_run_with_auto_verify(
         repo_name="test-repo",
         worktree_path=project_path,  # Set worktree_path for auto-verify to work
         status=RunStatus.DRAFT,
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         routine_id="av-routine",
         routine_source=RoutineSource.EMBEDDED,
         routine_embedded=_embedded_routine_with_auto_verify(auto_verify_items),
@@ -113,6 +121,7 @@ def _make_run_without_auto_verify(project_path: str) -> Run:
         repo_name="test-repo",
         worktree_path=project_path,
         status=RunStatus.DRAFT,
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         routine_id="no-av-routine",
         routine_source=RoutineSource.EMBEDDED,
         routine_embedded={

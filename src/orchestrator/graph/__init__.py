@@ -39,9 +39,11 @@ from orchestrator.graph.command_bindings import (
 from orchestrator.graph.commands import (
     COMMAND_SPECS,
     ExecutionAdmissionResult,
+    GraphLifecycleDecision,
     apply_command,
     authoritative_batch_verification_report_ids,
     execution_admission,
+    decide_graph_lifecycle,
 )
 from orchestrator.graph.command_models import (
     AcknowledgeStartCommand,
@@ -667,6 +669,8 @@ from orchestrator.graph.retry_policy import (
 from orchestrator.graph.store import DuplicateEventError, InMemoryEventStore
 
 __all__ = [
+    "GraphLifecycleDecision",
+    "decide_graph_lifecycle",
     "ExecutionAdmissionResult",
     "execution_admission",
     "Batch",

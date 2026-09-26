@@ -163,6 +163,7 @@ async def test_skip_step_not_executed(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_embedded": SKIP_ROUTINE,
             "repo_name": "parity-skip-repo",
             "branch": "main",
@@ -201,6 +202,7 @@ async def test_skip_step_run_advances_to_next(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_embedded": SKIP_ROUTINE,
             "repo_name": "parity-skip-advance-repo",
             "branch": "main",
@@ -232,6 +234,7 @@ async def test_skip_reason_recorded(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_embedded": SKIP_ROUTINE,
             "repo_name": "parity-skip-reason-repo",
             "branch": "main",
@@ -263,6 +266,7 @@ async def test_skip_step_full_workflow_completes(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_embedded": SKIP_ROUTINE,
             "repo_name": "parity-skip-full-repo",
             "branch": "main",

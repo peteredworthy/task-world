@@ -67,6 +67,7 @@ async def _create_and_start_run(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_embedded": SIMPLE_ROUTINE,
             "repo_name": repo,
             "branch": "main",

@@ -33,7 +33,7 @@ from orchestrator.state.errors import RunNotFoundError
 
 @dataclass
 class ServiceRun:
-    agent_runner_type: Any = None
+    agent_runner_type: Any = AgentRunnerType.CLI_SUBPROCESS
     agent_runner_config: dict[str, Any] = field(default_factory=dict)
     status: str = "active"
     execution_mode: str = "legacy"
@@ -78,6 +78,7 @@ class RecordingWorkflowService:
         *,
         reason: str,
         error_detail: str | None = None,
+        refresh_existing: bool = True,
     ) -> ServiceRun:
         self._record("apply_pause_run", run_id, reason=reason, error_detail=error_detail)
         return self.run
@@ -278,6 +279,7 @@ async def test_signal_processed_committed_after_handler_success(session_factory)
             *,
             reason: str,
             error_detail: str | None = None,
+            refresh_existing: bool = True,
         ) -> ServiceRun:
             nonlocal signal_processed_during_handler
             async with session_factory() as session:
@@ -288,7 +290,12 @@ async def test_signal_processed_committed_after_handler_success(session_factory)
                     )
                 )
                 signal_processed_during_handler = result.scalar_one_or_none() is not None
-            return await super().apply_pause_run(run_id, reason=reason, error_detail=error_detail)
+            return await super().apply_pause_run(
+                run_id,
+                reason=reason,
+                error_detail=error_detail,
+                refresh_existing=refresh_existing,
+            )
 
     consumer = _consumer(session_factory, InspectingService())
     pos = await _insert_signal_event(session_factory, "run-1", WorkflowSignal.PAUSE)

@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from orchestrator.config.enums import Priority, RunStatus, TaskStatus
+from orchestrator.config.enums import AgentRunnerType, Priority, RunStatus, TaskStatus
 from orchestrator.db import (
     EventV2Model,
     ProjectionRegistry,
@@ -61,6 +61,7 @@ def _run_with_task() -> Run:
     )
     return Run(
         execution_mode="legacy",
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         id="attempt-store-run",
         repo_name="test-project",
         status=RunStatus.DRAFT,

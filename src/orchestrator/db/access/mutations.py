@@ -9,7 +9,7 @@ import uuid
 from datetime import datetime
 from typing import Any, cast
 
-from sqlalchemy import select, update as sql_update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -93,8 +93,6 @@ async def update_latest_attempt(
     tokens_cache: int | None = None,
     duration_ms: int | None = None,
     num_actions: int | None = None,
-    new_task_status: Any = None,
-    status: Any = None,
     metrics: Any = None,
     token_usage_by_model: Any = None,
     action_log: Any = None,
@@ -112,15 +110,7 @@ async def update_latest_attempt(
         )
     )
     attempt = result.scalar_one_or_none()
-    resolved_status = new_task_status if new_task_status is not None else status
     if attempt is None:
-        if resolved_status is not None:
-            await session.execute(
-                sql_update(TaskModel)
-                .where(TaskModel.id == task_id)
-                .values(status=getattr(resolved_status, "value", resolved_status))
-            )
-            await session.flush()
         return
 
     if output_lines is not None:
@@ -166,12 +156,6 @@ async def update_latest_attempt(
         token_usage_by_model=token_usage_by_model,
     )
 
-    if resolved_status is not None:
-        await session.execute(
-            sql_update(TaskModel)
-            .where(TaskModel.id == task_id)
-            .values(status=getattr(resolved_status, "value", resolved_status))
-        )
     await session.flush()
 
 

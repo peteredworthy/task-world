@@ -9,6 +9,7 @@ from typing import Any, cast
 
 from orchestrator.config.enums import ChecklistStatus, Priority, TaskStatus
 from orchestrator.state.models import Attempt, ChecklistItem, Run, TaskState
+from orchestrator.workflow import TaskAction, TaskDecisionContext, decide_task_transition
 from orchestrator.workflow.service import WorkflowService
 
 NOW = datetime(2026, 1, 1, 12, 0, 0)
@@ -60,59 +61,71 @@ def _checklist(n: int = 2) -> list[ChecklistItem]:
     ]
 
 
+def _reverted(task: TaskState) -> TaskState:
+    original = task.model_copy(deep=True)
+    decision = decide_task_transition(
+        task,
+        TaskAction.REVERT_PHASE_START,
+        TaskDecisionContext(now=NOW, new_attempt_id="new-attempt"),
+    )
+    assert decision.accepted
+    assert decision.result.success
+    assert task == original
+    return decision.task
+
+
 class TestRevertBuilding:
     def test_closes_current_attempt_with_reverted_outcome(self) -> None:
-        svc = _service()
         task = _task(TaskStatus.BUILDING, n_attempts=1)
-        svc._revert_task_to_phase_start(task, _run(), NOW)
+        task = _reverted(task)
         assert task.attempts[0].outcome == "reverted"
         assert task.attempts[0].completed_at == NOW
 
     def test_no_crash_when_no_existing_attempt(self) -> None:
-        svc = _service()
         task = _task(TaskStatus.BUILDING, n_attempts=0)
-        svc._revert_task_to_phase_start(task, _run(), NOW)
+        task = _reverted(task)
         assert len(task.attempts) == 1  # new attempt created by transition_to_building
 
     def test_resets_checklist_items_to_open(self) -> None:
-        svc = _service()
         task = _task(TaskStatus.BUILDING, n_attempts=1)
         task.checklist = _checklist()
-        svc._revert_task_to_phase_start(task, _run(), NOW)
+        task = _reverted(task)
         for item in task.checklist:
             assert item.status == ChecklistStatus.OPEN
             assert item.note is None
 
     def test_creates_new_building_attempt(self) -> None:
-        svc = _service()
         task = _task(TaskStatus.BUILDING, n_attempts=1)
-        svc._revert_task_to_phase_start(task, _run(), NOW)
+        task = _reverted(task)
         assert len(task.attempts) == 2
         assert task.status == TaskStatus.BUILDING
 
     def test_new_attempt_inherits_previous_start_commit(self) -> None:
-        svc = _service()
         task = _task(TaskStatus.BUILDING, n_attempts=1, start_commit="abc123")
-        svc._revert_task_to_phase_start(task, _run(), NOW)
+        task = _reverted(task)
         assert task.attempts[1].start_commit == "abc123"
 
     def test_checkout_not_called_when_worktree_and_start_commit_present(self) -> None:
         svc = _service()
         task = _task(TaskStatus.BUILDING, n_attempts=1, start_commit="abc123")
         run = _run(worktree_path="/some/worktree")
-        svc._revert_task_to_phase_start(task, run, NOW)
+        task = _reverted(task)
+        assert run.worktree_path == "/some/worktree"
+        assert task.attempts[-1].start_commit == "abc123"
         assert svc.checkouts == []
 
     def test_checkout_not_called_without_worktree(self) -> None:
         svc = _service()
         task = _task(TaskStatus.BUILDING, n_attempts=1, start_commit="abc123")
-        svc._revert_task_to_phase_start(task, _run(worktree_path=None), NOW)
+        task = _reverted(task)
+        assert task.attempts[-1].start_commit == "abc123"
         assert svc.checkouts == []
 
     def test_checkout_not_called_without_previous_start_commit(self) -> None:
         svc = _service()
         task = _task(TaskStatus.BUILDING, n_attempts=1, start_commit=None)
-        svc._revert_task_to_phase_start(task, _run(worktree_path="/some/worktree"), NOW)
+        task = _reverted(task)
+        assert task.attempts[-1].start_commit is None
         assert svc.checkouts == []
 
     def test_checkout_not_called_on_first_attempt(self) -> None:
@@ -120,24 +133,23 @@ class TestRevertBuilding:
         # len(attempts) == 1 < 2, so no "previous" attempt to restore from.
         svc = _service()
         task = _task(TaskStatus.BUILDING, n_attempts=0)
-        svc._revert_task_to_phase_start(task, _run(worktree_path="/worktree"), NOW)
+        task = _reverted(task)
+        assert task.attempts[-1].attempt_num == 1
         assert svc.checkouts == []
 
 
 class TestRevertVerifying:
     def test_closes_current_attempt_with_reverted_outcome(self) -> None:
-        svc = _service()
         task = _task(TaskStatus.VERIFYING, n_attempts=1)
-        svc._revert_task_to_phase_start(task, _run(), NOW)
+        task = _reverted(task)
         assert task.attempts[0].outcome == "reverted"
         assert task.attempts[0].completed_at == NOW
 
     def test_clears_grades_but_preserves_checklist_status_and_note(self) -> None:
         # Verifier re-run should not undo the builder's checklist work.
-        svc = _service()
         task = _task(TaskStatus.VERIFYING, n_attempts=1)
         task.checklist = _checklist()
-        svc._revert_task_to_phase_start(task, _run(), NOW)
+        task = _reverted(task)
         for item in task.checklist:
             assert item.grade is None
             assert item.grade_reason is None
@@ -145,9 +157,8 @@ class TestRevertVerifying:
             assert item.note == "builder note"  # preserved
 
     def test_creates_new_attempt_with_incremented_number(self) -> None:
-        svc = _service()
         task = _task(TaskStatus.VERIFYING, n_attempts=1)
-        svc._revert_task_to_phase_start(task, _run(), NOW)
+        task = _reverted(task)
         assert len(task.attempts) == 2
         assert task.attempts[-1].attempt_num == 2
 
@@ -155,5 +166,6 @@ class TestRevertVerifying:
         # Worktree is already at end_commit from the builder's submit; no revert needed.
         svc = _service()
         task = _task(TaskStatus.VERIFYING, n_attempts=2, start_commit="abc123")
-        svc._revert_task_to_phase_start(task, _run(worktree_path="/worktree"), NOW)
+        task = _reverted(task)
+        assert task.attempts[-1].start_commit is None
         assert svc.checkouts == []

@@ -55,7 +55,9 @@ async def drain_signals(
         elif signal.signal_type == WorkflowSignal.PAUSE:
             reason: str = (signal.payload or {}).get("reason", "manual_pause")
             error_detail: str | None = (signal.payload or {}).get("error_detail")
-            await service.apply_pause_run(run_id, reason=reason, error_detail=error_detail)
+            await service.apply_pause_run(
+                run_id, reason=reason, error_detail=error_detail, refresh_existing=False
+            )
 
         elif signal.signal_type == WorkflowSignal.RESUME:
             from orchestrator.config.enums import AgentRunnerType as _AT

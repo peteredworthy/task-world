@@ -20,7 +20,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from orchestrator.config import ChecklistStatus, RunStatus, TaskStatus
+from orchestrator.config import AgentRunnerType, ChecklistStatus, RunStatus, TaskStatus
 from orchestrator.config.models import RequirementConfig, RoutineConfig, StepConfig, TaskConfig
 from orchestrator.db import Base
 from orchestrator.db import create_session_factory
@@ -95,7 +95,9 @@ def _make_run(routine: RoutineConfig, run_id: str = "run-recovery") -> Any:
         repo_name="parity-recovery-repo",
         source_branch="main",
         id_generator=iter([run_id, "step-1", "task-1", "step-2", "task-2"]).__next__,
-    ).model_copy(update={"execution_mode": "legacy"})
+    ).model_copy(
+        update={"execution_mode": "legacy", "agent_runner_type": AgentRunnerType.CLI_SUBPROCESS}
+    )
 
 
 async def _complete_task_via_service(service: WorkflowService, run_id: str, task_id: str) -> None:

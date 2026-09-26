@@ -425,6 +425,78 @@ def test_runs_create_explicit_legacy_opt_in(runner: CliRunner) -> None:
         assert data["execution_mode"] == "legacy"
 
 
+def test_cli_legacy_start_uses_runner_prerequisite_and_guarded_policy(
+    runner: CliRunner,
+) -> None:
+    with runner.isolated_filesystem():
+        routines_dir = Path("routines")
+        routines_dir.mkdir()
+        _write_minimal_routine(routines_dir, "cli-legacy-start-policy")
+
+        unselected = runner.invoke(
+            cli,
+            [
+                "--db",
+                "test.db",
+                "--json",
+                "runs",
+                "create",
+                "cli-legacy-start-policy",
+                "--repo",
+                "some-repo",
+                "--branch",
+                "main",
+                "--execution-mode",
+                "legacy",
+            ],
+        )
+        assert unselected.exit_code == 0, unselected.output
+        unselected_id = json.loads(unselected.output)["id"]
+        rejected = runner.invoke(cli, ["--db", "test.db", "runs", "start", unselected_id])
+        assert rejected.exit_code != 0
+        assert "no selected runner" in rejected.output
+
+        selected = runner.invoke(
+            cli,
+            [
+                "--db",
+                "test.db",
+                "--json",
+                "runs",
+                "create",
+                "cli-legacy-start-policy",
+                "--repo",
+                "some-repo",
+                "--branch",
+                "main",
+                "--execution-mode",
+                "legacy",
+                "--agent-runner",
+                "cli_subprocess",
+            ],
+        )
+        assert selected.exit_code == 0, selected.output
+        selected_id = json.loads(selected.output)["id"]
+        started = runner.invoke(cli, ["--db", "test.db", "--json", "runs", "start", selected_id])
+        assert started.exit_code == 0, started.output
+        assert json.loads(started.output)["status"] == "active"
+        repeated = runner.invoke(cli, ["--db", "test.db", "runs", "start", selected_id])
+        assert repeated.exit_code != 0
+
+        async def readback() -> tuple[RunStatus, RunStatus]:
+            engine = create_engine("test.db")
+            try:
+                async with create_session_factory(engine)() as session:
+                    repo = RunRepository(session)
+                    return (await repo.get(unselected_id)).status, (
+                        await repo.get(selected_id)
+                    ).status
+            finally:
+                await engine.dispose()
+
+        assert asyncio.run(readback()) == (RunStatus.DRAFT, RunStatus.ACTIVE)
+
+
 def test_cli_created_graph_run_can_start_through_api(runner: CliRunner) -> None:
     with runner.isolated_filesystem():
         routines_dir = Path("routines")
@@ -443,6 +515,8 @@ def test_cli_created_graph_run_can_start_through_api(runner: CliRunner) -> None:
                 "some-repo",
                 "--branch",
                 "main",
+                "--agent-runner",
+                "cli_subprocess",
             ],
         )
         assert created.exit_code == 0, created.output

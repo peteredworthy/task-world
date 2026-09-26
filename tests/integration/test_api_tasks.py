@@ -79,6 +79,7 @@ async def _setup_active_run(
             "repo_name": repo_name,
             "branch": "main",
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
         },
     )
     run_id = resp.json()["id"]
@@ -102,6 +103,26 @@ async def test_get_task(client: AsyncClient, repo_name: str) -> None:
     assert len(data["checklist"]) == 1
     assert data["checklist"][0]["req_id"] == "R1"
     assert data["max_attempts"] == 3
+
+
+async def test_draft_without_runner_does_not_offer_or_accept_start(
+    client: AsyncClient, repo_name: str
+) -> None:
+    created = await client.post(
+        "/api/runs",
+        json={
+            "routine_id": "simple-routine",
+            "repo_name": repo_name,
+            "branch": "main",
+            "execution_mode": "legacy",
+        },
+    )
+    assert created.status_code == 201
+    run_id = created.json()["id"]
+    assert "start" not in created.json()["available_actions"]
+    rejected = await client.post(f"/api/runs/{run_id}/start")
+    assert rejected.status_code == 409
+    assert (await client.get(f"/api/runs/{run_id}")).json()["status"] == "draft"
 
 
 async def test_get_task_not_found(client: AsyncClient, repo_name: str) -> None:
@@ -162,6 +183,78 @@ async def test_full_task_lifecycle(
     # Verify task is now completed
     resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
     assert resp.json()["status"] == "completed"
+
+
+async def test_force_accept_reopens_failed_run_through_task_route(
+    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
+) -> None:
+    client, drain = client_and_drain
+    routine = {
+        "id": "single-attempt-force-accept",
+        "name": "Single attempt force accept",
+        "steps": [
+            {
+                "id": "S-01",
+                "title": "Only step",
+                "tasks": [
+                    {
+                        "id": "T-01",
+                        "title": "Only task",
+                        "task_context": "Build",
+                        "requirements": [{"id": "R1", "desc": "Works"}],
+                    }
+                ],
+            }
+        ],
+    }
+    created = await client.post(
+        "/api/runs",
+        json={
+            "repo_name": repo_name,
+            "branch": "main",
+            "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
+            "routine_embedded": routine,
+        },
+    )
+    assert created.status_code == 201
+    run_id = created.json()["id"]
+    task_id = created.json()["steps"][0]["tasks"][0]["id"]
+    assert (await client.post(f"/api/runs/{run_id}/start")).status_code == 202
+    await drain(run_id)
+    assert (await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")).status_code == 200
+    for _ in range(3):
+        assert (
+            await client.patch(
+                f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1",
+                json={"status": "done"},
+            )
+        ).status_code == 200
+        assert (await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")).status_code == 200
+        await drain(run_id)
+        assert (
+            await client.put(
+                f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1/grade",
+                json={"grade": "F", "grade_reason": "Failed"},
+            )
+        ).status_code == 200
+        assert (
+            await client.post(f"/api/runs/{run_id}/tasks/{task_id}/complete-verification")
+        ).status_code == 200
+        await drain(run_id)
+    failed_run = (await client.get(f"/api/runs/{run_id}")).json()
+    failed_task = (await client.get(f"/api/runs/{run_id}/tasks/{task_id}")).json()
+    assert failed_run["status"] == "failed", (
+        failed_task["status"],
+        failed_task["max_attempts"],
+        failed_run["steps"][0]["completed"],
+    )
+    forced = await client.post(
+        f"/api/runs/{run_id}/tasks/{task_id}/force-accept",
+        json={"comment": "operator override"},
+    )
+    assert forced.status_code == 200, forced.text
+    assert (await client.get(f"/api/runs/{run_id}")).json()["status"] == "completed"
 
 
 async def test_db_backed_activity_signals_are_persisted(
@@ -430,6 +523,7 @@ async def test_verifier_prompt_endpoint_preserves_resolved_contract_and_observat
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "repo_name": repo.name,
             "branch": "main",
             "routine_embedded": routine,

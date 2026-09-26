@@ -11,6 +11,7 @@ from orchestrator.graph_runtime.lifecycle_acceptance import (
 )
 from orchestrator.graph_runtime.lifecycle_view import (
     GraphRunLifecycleView,
+    graph_public_actions,
     read_graph_lifecycle_view,
 )
 from orchestrator.graph_runtime.crash_barrier import (
@@ -239,6 +240,7 @@ from orchestrator.graph_runtime.runner_recovery import (
 
 __all__ = [
     "GraphRunLifecycleView",
+    "graph_public_actions",
     "read_graph_lifecycle_view",
     "CRASH_BARRIER_AUTHORIZATION",
     "CRASH_BARRIER_ENV",

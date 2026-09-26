@@ -22,7 +22,14 @@ from typing import Any
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orchestrator.config import ChecklistStatus, Priority, RoutineSource, RunStatus, TaskStatus
+from orchestrator.config import (
+    AgentRunnerType,
+    ChecklistStatus,
+    Priority,
+    RoutineSource,
+    RunStatus,
+    TaskStatus,
+)
 from orchestrator.db import SqliteEventStore, create_engine, create_session_factory, init_db
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.state.errors import TaskNotFoundError
@@ -77,6 +84,7 @@ def _make_run(
         repo_name="test-repo",
         worktree_path=worktree_path,
         status=RunStatus.DRAFT,
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         routine_id="test-routine",
         routine_source=RoutineSource.EMBEDDED,
         routine_embedded={

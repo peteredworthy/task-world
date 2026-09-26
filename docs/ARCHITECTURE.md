@@ -338,6 +338,7 @@ task-world/
 │   │
 │   └── workflow/              # Workflow engine: state machine, signals, events, prompts
 │       ├── service.py         # WorkflowService (async wrapper; owns DB session)
+│       ├── legacy_policy.py   # Pure legacy run and manual-gate action decisions
 │       ├── completion.py      # Run completion logic
 │       ├── dry_run.py         # Dry run execution
 │       ├── locks.py           # Task-level pessimistic locking
@@ -361,6 +362,9 @@ task-world/
 │       │   ├── grades.py      # Grade threshold evaluation
 │       │   ├── transitions.py # State transition functions
 │       │   └── errors.py
+│       ├── commands/          # Semantic legacy application and typed fact recording
+│       │   └── status_mutations.py # Guarded legacy run/manual-gate acceptance
+│       │   └── task_run_admission.py # Guarded run prerequisite for task actions
 │       ├── events/            # Event models + persistence
 │       │   ├── types.py       # All WorkflowEvent subclasses
 │       │   └── logger.py      # PersistentEventEmitter: event persistence + listener fan-out
@@ -819,6 +823,20 @@ joined product-path contract.
 ## Event & Signaling System
 
 The system uses two separate mechanisms for communicating about workflow state: **Events** (what happened, immutable history) and **Signals** (what to do next, consumed once).
+
+### Lifecycle decision ownership
+
+Graph run lifecycle belongs to `graph/commands/lifecycle.py`; legacy run
+lifecycle belongs to `workflow/legacy_policy.py` and its guarded application in
+`workflow/commands/status_mutations.py`. Legacy task and step/gate progression
+have their own policy boundary. A queued signal records a request, accepted
+events record a decision, projections show its applied facts, and runner
+quiescence or accepted-tree receipts establish physical completion. The graph
+workflow row is historical compatibility data and cannot authorize graph work.
+See the [field inventory, producer map, coordination invariants, and transition
+table](reviews/centralize-transition-decisions-ownership.md) for the exact
+contracts. `scripts/check_transition_ownership_boundaries.py` enforces
+production producer and writer boundaries in the pre-commit gate.
 
 ### Events
 
@@ -1304,7 +1322,7 @@ Both Codex Server agent variants (`codex_server.py` and `codex_server_remote.py`
 |---------|---------|
 | Understand the domain | `docs/intent/03-PRD.md`, `docs/intent/10-SLICES-OVERVIEW.md` |
 | API structure | `src/orchestrator/api/app.py`, `api/routers/*.py`, `api/presenters/*.py` |
-| Core workflow logic | `src/orchestrator/workflow/engine.py`, `workflow/service.py` |
+| Core workflow logic | `src/orchestrator/workflow/legacy_policy.py`, `workflow/engine/transitions.py`, `workflow/service.py` |
 | Data models | `src/orchestrator/state/models.py`, `config/models.py` |
 | Database schema | `src/orchestrator/db/models.py` |
 | Agent implementations | `src/orchestrator/runners/agents/*/` |

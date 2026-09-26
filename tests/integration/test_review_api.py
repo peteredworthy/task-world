@@ -32,6 +32,7 @@ async def _create_and_start_run(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": project_path.name,
             "branch": "main",
@@ -139,6 +140,7 @@ class TestGetDiff:
             "/api/runs",
             json={
                 "execution_mode": "legacy",
+                "agent_runner_type": "cli_subprocess",
                 "routine_id": "simple-routine",
                 "repo_name": repo.name,
                 "branch": "main",
@@ -231,6 +233,7 @@ class TestGetDiffFiles:
             "/api/runs",
             json={
                 "execution_mode": "legacy",
+                "agent_runner_type": "cli_subprocess",
                 "routine_id": "simple-routine",
                 "repo_name": repo.name,
                 "branch": "main",
@@ -334,6 +337,7 @@ class TestGetCommits:
             "/api/runs",
             json={
                 "execution_mode": "legacy",
+                "agent_runner_type": "cli_subprocess",
                 "routine_id": "simple-routine",
                 "repo_name": repo.name,
                 "branch": "main",

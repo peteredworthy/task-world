@@ -52,6 +52,7 @@ from orchestrator.state.factory import create_run_from_routine
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow.service import WorkflowService
 from orchestrator.workflow import (
+    RunStatusChanged,
     UpdateLatestAttemptCommand,
     deserialize_event,
     handle_update_latest_attempt,
@@ -84,6 +85,7 @@ def _make_simple_run() -> Run:
         repo_name="proj-1",
         source_branch="main",
         status=RunStatus.DRAFT,
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         routine_id="simple-routine",
         routine_source=RoutineSource.LOCAL,
         steps=[
@@ -1046,7 +1048,9 @@ async def test_multi_step_routine(service: WorkflowService) -> None:
         source_branch="main",
         config={"feature_name": "auth"},
         routine_source=RoutineSource.LOCAL,
-    ).model_copy(update={"execution_mode": "legacy"})
+    ).model_copy(
+        update={"execution_mode": "legacy", "agent_runner_type": AgentRunnerType.CLI_SUBPROCESS}
+    )
 
     created = await service.create_run(run)
     assert len(created.steps) == 2
@@ -1353,7 +1357,25 @@ async def _rebuild_run_from_events(
     return await service.get_run(run_id)
 
 
-async def test_recover_run_accepts_paused_run(service: WorkflowService) -> None:
+async def _seed_historical_run_status(session: AsyncSession, run: Run) -> None:
+    await create_wired_event_store_v2(session, include_outbox=False).append(
+        [
+            RunStatusChanged(
+                run_id=run.id,
+                event_type="run_status_changed",
+                old_status=RunStatus.DRAFT,
+                new_status=run.status,
+                pause_reason=run.pause_reason,
+                last_error=run.last_error,
+            )
+        ]
+    )
+    await session.commit()
+
+
+async def test_recover_run_accepts_paused_run(
+    service: WorkflowService, session: AsyncSession
+) -> None:
     """A PAUSED run can be recovered — e.g. user pauses to jump back to a failed task."""
     run = _make_failed_run_with_downstream()
     run.id = "run-paused-recover"
@@ -1361,6 +1383,7 @@ async def test_recover_run_accepts_paused_run(service: WorkflowService) -> None:
     run.pause_reason = "manual_pause"
     run.completed_at = None
     await service.create_run(run)
+    await _seed_historical_run_status(session, run)
 
     result = await service.recover_run("run-paused-recover", "task-1")
     assert result.status == "paused"
@@ -1373,6 +1396,7 @@ async def test_recover_run_resets_target_and_downstream(
 ) -> None:
     run = _make_failed_run_with_downstream()
     await service.create_run(run)
+    await _seed_historical_run_status(session, run)
 
     result = await service.recover_run("run-recover-1", "task-1", additional_attempts=1)
     updated = await service.get_run("run-recover-1")
@@ -1431,6 +1455,7 @@ async def test_recover_run_preserves_downstream_checklist_when_requested(
     run = _make_failed_run_with_downstream()
     run.id = "run-recover-2"
     await service.create_run(run)
+    await _seed_historical_run_status(session, run)
 
     await service.recover_run("run-recover-2", "task-1", preserve_checklist=True)
     updated = await service.get_run("run-recover-2")

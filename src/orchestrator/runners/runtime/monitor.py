@@ -11,13 +11,17 @@ from typing import TYPE_CHECKING
 from orchestrator.config.enums import AgentRunnerType, RunStatus, TaskStatus
 from orchestrator.config.global_config import GlobalConfig
 from orchestrator.state.models import Run
-from orchestrator.workflow import AgentDiedEvent, RunStatusChanged
+from orchestrator.workflow import (
+    AgentDiedEvent,
+    ApplyLegacyRunAction,
+    LegacyRunAction,
+    handle_legacy_run_action,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from orchestrator.db import RunLivenessRecord
-    from orchestrator.workflow import WorkflowEvent
     from orchestrator.workflow.locks import LockManager
 
 logger = logging.getLogger(__name__)
@@ -92,7 +96,7 @@ class AgentRunnerMonitor:
         reason: str = "agent_process_died",
         pause_run: bool = True,
         task_id: str | None = None,
-    ) -> None:
+    ) -> bool:
         """Handle unexpected agent death.
 
         This is called by agent wrappers when they detect the agent process
@@ -123,7 +127,6 @@ class AgentRunnerMonitor:
             commit_with_event_outbox,
             create_wired_event_store_v2,
         )
-        from orchestrator.workflow import UpdateRunStatusCommand, handle_update_run_status
 
         async with self._session_factory() as session:
             repo = RunRepository(session)
@@ -136,30 +139,13 @@ class AgentRunnerMonitor:
                     "Run %s: legacy agent monitor ignores graph-owned lifecycle",
                     run_id,
                 )
-                return
+                return False
 
             # Only handle if the run is still ACTIVE
             # (might have been manually paused/stopped in the meantime)
             if run.status != RunStatus.ACTIVE:
                 logger.info(f"Run {run_id}: agent died but run is {run.status}, no action taken")
-                return
-
-            # Release any task locks held by the dead agent.
-            # When an agent dies mid-task, the lock it acquired on BUILDING or
-            # VERIFYING tasks remains held in-memory. Releasing them here prevents
-            # orphaned locks and ensures the next agent that picks up the run can
-            # acquire locks without stale state blocking it.
-            if self._lock_manager is not None:
-                for step in run.steps:
-                    for task in step.tasks:
-                        if task.status in (TaskStatus.BUILDING, TaskStatus.VERIFYING):
-                            released = self._lock_manager.release(task.id, "default")
-                            if released:
-                                logger.debug(
-                                    f"Run {run_id}: released orphaned lock on task "
-                                    f"{task.id} (status={task.status.value}) after "
-                                    f"agent {agent_runner_type.value} death"
-                                )
+                return False
 
             # Log the agent death event
             event = AgentDiedEvent(
@@ -171,22 +157,40 @@ class AgentRunnerMonitor:
                 reason=reason,
                 task_id=task_id,
             )
-            await event_store.append([event])
-
             if pause_run:
-                old_status = run.status
-                await handle_update_run_status(
-                    UpdateRunStatusCommand(
+                accepted = await handle_legacy_run_action(
+                    ApplyLegacyRunAction(
                         run_id=run_id,
-                        old_status=old_status,
-                        new_status=RunStatus.PAUSED,
-                        pause_reason=reason,
+                        action=LegacyRunAction.RUNNER_LOST,
+                        reason=reason,
+                        timestamp=event.timestamp,
                     ),
                     event_store,
                     session,
+                    preceding_events=(event,),
                 )
+                if not accepted:
+                    return False
+            else:
+                await event_store.append([event])
 
             await commit_with_event_outbox(session)
+
+        # The conditional acceptance may lose a race to a terminal transition.
+        # Release process-local task ownership only after the death transition
+        # has committed; a rejected stale notification has no physical effects.
+        if self._lock_manager is not None:
+            for step in run.steps:
+                for task in step.tasks:
+                    if task.status in (TaskStatus.BUILDING, TaskStatus.VERIFYING):
+                        released = self._lock_manager.release(task.id, "default")
+                        if released:
+                            logger.debug(
+                                "Run %s: released orphaned lock on task %s after agent %s death",
+                                run_id,
+                                task.id,
+                                agent_runner_type.value,
+                            )
 
         if pause_run:
             logger.warning(
@@ -198,6 +202,7 @@ class AgentRunnerMonitor:
                 f"Run {run_id}: agent {agent_runner_type.value} died (exit_code={exit_code}), "
                 f"logged event only (pause_run=False). Reason: {reason}"
             )
+        return True
 
     async def check_agent_alive(self, run: Run) -> bool:
         """Check if a run's agent is still active.
@@ -277,11 +282,7 @@ class AgentRunnerMonitor:
                 "AgentRunnerMonitor requires a session_factory to use recover_active_runs_on_startup"
             )
 
-        from orchestrator.db import (
-            RunRepository,
-            commit_with_event_outbox,
-            create_wired_event_store_v2,
-        )
+        from orchestrator.db import RunRepository
 
         dead_runs: list[RunLivenessRecord] = []
 
@@ -325,37 +326,16 @@ class AgentRunnerMonitor:
         if not dead_runs:
             return []
 
-        timestamp = datetime.now(timezone.utc)
-        events: list[WorkflowEvent] = []
+        paused_runs: list[str] = []
         for run in dead_runs:
             agent_runner_type = run.agent_runner_type or AgentRunnerType.CLI_SUBPROCESS
-            events.extend(
-                [
-                    AgentDiedEvent(
-                        timestamp=timestamp,
-                        run_id=run.id,
-                        event_type="agent_died",
-                        agent_runner_type=agent_runner_type,
-                        exit_code=None,
-                        reason="agent_not_running_on_startup",
-                    ),
-                    RunStatusChanged(
-                        timestamp=timestamp,
-                        run_id=run.id,
-                        event_type="run_status_changed",
-                        old_status=RunStatus.ACTIVE,
-                        new_status=RunStatus.PAUSED,
-                        pause_reason="agent_not_running_on_startup",
-                    ),
-                ]
+            changed = await self.on_agent_died(
+                run.id,
+                agent_runner_type,
+                reason="agent_not_running_on_startup",
             )
-
-        async with self._session_factory() as session:
-            event_store = create_wired_event_store_v2(session)
-            await event_store.append(events)
-            await commit_with_event_outbox(session)
-
-        paused_runs = [run.id for run in dead_runs]
+            if changed:
+                paused_runs.append(run.id)
         logger.warning(
             "Startup recovery: %d active run(s) had no surviving agent; moved to PAUSED. "
             "Reason: agent_not_running_on_startup. Run IDs: %s",

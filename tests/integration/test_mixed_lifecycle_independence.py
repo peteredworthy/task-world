@@ -38,6 +38,7 @@ async def _create(client: AsyncClient, mode: str, suffix: str) -> dict[str, Any]
         "/api/runs",
         json={
             "execution_mode": mode,
+            **({"agent_runner_type": "cli_subprocess"} if mode == "legacy" else {}),
             "routine_embedded": LINEAR_ROUTINE,
             "repo_name": f"mixed-{suffix}",
             "branch": "main",

@@ -363,6 +363,7 @@ class TestRepeatForWithStepProgression:
         """Missing variable should pause run."""
         routine = self._make_routine_with_repeat_for(repeat_for_expr="item in context.items")
         run = create_run_from_routine(routine, repo_name="proj", source_branch="main")
+        run.status = RunStatus.ACTIVE
 
         run.steps[0].completed = True
         run.current_step_index = 1
@@ -378,6 +379,7 @@ class TestRepeatForWithStepProgression:
         """Non-list value should pause run."""
         routine = self._make_routine_with_repeat_for(repeat_for_expr="item in context.items")
         run = create_run_from_routine(routine, repo_name="proj", source_branch="main")
+        run.status = RunStatus.ACTIVE
 
         run.steps[0].completed = True
         run.current_step_index = 1
@@ -395,6 +397,7 @@ class TestRepeatForWithStepProgression:
             repeat_for_expr="item in context.items", when_expr="context.enabled"
         )
         run = create_run_from_routine(routine, repo_name="proj", source_branch="main")
+        run.status = RunStatus.ACTIVE
 
         run.steps[0].completed = True
         run.current_step_index = 1

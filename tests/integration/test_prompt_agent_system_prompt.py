@@ -65,6 +65,7 @@ async def _setup_run_with_embedded_routine(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "repo_name": "test-project",
             "branch": "main",
             "routine_embedded": routine,
@@ -128,6 +129,7 @@ async def test_prompt_unchanged_via_file_based_routine(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": "proj-1",
             "branch": "main",

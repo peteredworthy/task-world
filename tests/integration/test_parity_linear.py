@@ -94,6 +94,7 @@ async def _create_run(client: AsyncClient) -> dict[str, Any]:
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_embedded": LINEAR_ROUTINE,
             "repo_name": "parity-linear-repo",
             "branch": "main",

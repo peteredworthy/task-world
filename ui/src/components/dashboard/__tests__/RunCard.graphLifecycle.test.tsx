@@ -7,7 +7,7 @@ import type { RunResponse } from '../../../types';
 
 afterEach(cleanup);
 
-function renderGraphCard(status: RunResponse['status'], availableActions: string[]) {
+function renderGraphCard(status: RunResponse['status'], availableActions?: string[]) {
   const run = {
     id: 'graph-run',
     repo_name: 'repo',
@@ -54,6 +54,12 @@ describe('graph lifecycle card controls', () => {
     renderGraphCard('stopping', []);
     expect(screen.queryByRole('button', { name: 'Pause run' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Resume run' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Abort run' })).toBeNull();
+  });
+
+  it('does not invent lifecycle actions when the server omits availability', () => {
+    renderGraphCard('active');
+    expect(screen.queryByRole('button', { name: 'Pause run' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Abort run' })).toBeNull();
   });
 });

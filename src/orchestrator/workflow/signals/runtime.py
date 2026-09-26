@@ -72,8 +72,7 @@ def resolve_no_task_action(run: Run, reason: NoTaskReason) -> LoopAction:
     """Decide what the executor loop should do for a given NoTaskReason.
 
     Pure function — no DB, no service, no side effects.  The only
-    external call is ``check_run_completion`` which mutates the Run
-    in-memory (sets status/completed_at) but performs no I/O.
+    completion choice is delegated to the pure legacy progression owner.
     """
     if reason == NoTaskReason.BLOCKED_BY_GATE:
         return LoopAction(kind="pause", pause_reason="awaiting_approval")
@@ -84,12 +83,13 @@ def resolve_no_task_action(run: Run, reason: NoTaskReason) -> LoopAction:
     if reason == NoTaskReason.NO_ACTIONABLE_TASKS:
         return LoopAction(kind="pause", pause_reason="no_actionable_tasks")
     if reason == NoTaskReason.ALL_COMPLETE:
-        from orchestrator.workflow.engine.transitions import check_run_completion
+        from orchestrator.workflow.engine import decide_run_completion
+        from orchestrator.workflow.legacy_policy import LegacyRunAction
 
-        new_status = check_run_completion(run, datetime.now(timezone.utc))
-        if new_status == RunStatus.COMPLETED:
+        completion = decide_run_completion(run)
+        if completion.action == LegacyRunAction.COMPLETE:
             return LoopAction(kind="complete")
-        if new_status == RunStatus.FAILED:
+        if completion.action == LegacyRunAction.FAIL:
             return LoopAction(kind="fail")
         # Still ACTIVE despite all steps done — shouldn't happen
         return LoopAction(kind="pause", pause_reason="all_steps_complete_but_active")

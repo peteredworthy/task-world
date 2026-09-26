@@ -9,10 +9,11 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orchestrator.config.enums import ChecklistStatus, RunStatus, TaskStatus
+from orchestrator.config.enums import ChecklistStatus, TaskStatus
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.db import SqliteEventStore, StoredEvent
 from orchestrator.db import AttemptModel, EventV2Model, RunModel, StepModel, TaskModel
@@ -46,15 +47,16 @@ from orchestrator.workflow import (
     RequestRunWorktreeResetCommand,
     ResetFanOutChildrenCommand,
     RetryFanOutChildCommand,
-    RewindStepIndexCommand,
+    StepIndexRewound,
     SetChecklistGradeCommand,
     UpdateChecklistItemCommand,
     UpdateLatestAttemptCommand,
     UpdateParentOversightFactsCommand,
     UpdateRunMetadataCommand,
-    UpdateRunStatusCommand,
+    ApplyLegacyRunAction,
+    LegacyRunAction,
+    StartFanOutParentCommand,
     UpdateRunWorktreeCommand,
-    UpdateTaskStatusCommand,
     build_create_run_command,
     handle_create_fan_out_children,
     handle_create_run,
@@ -73,16 +75,16 @@ from orchestrator.workflow import (
     handle_request_run_worktree_reset,
     handle_reset_fan_out_children,
     handle_retry_fan_out_child,
-    handle_rewind_step_index,
     handle_set_checklist_grade,
     handle_update_checklist_item,
     handle_update_latest_attempt,
     handle_update_parent_oversight_facts,
     handle_update_run_metadata,
-    handle_update_run_status,
+    handle_legacy_run_action,
+    handle_start_fan_out_parent,
     handle_update_run_worktree,
-    handle_update_task_status,
 )
+from orchestrator.workflow import InvalidTransitionError
 
 
 def _legacy_usage_snapshot(value: object) -> object:
@@ -198,8 +200,8 @@ async def _create_run(
             routine_id="routine-1",
             project_path="/tmp/project",
             repo_name="repo-1",
-            status=RunStatus.DRAFT,
             execution_mode=execution_mode,
+            runner_type="cli_subprocess" if execution_mode == "legacy" else None,
             config={"feature": "command-tests"},
         ),
     )
@@ -260,10 +262,54 @@ async def _create_task(
 async def _create_base_run_step_task(
     harness: CommandHarness,
     task_status: TaskStatus | None = None,
+    execution_mode: str = "graph",
 ) -> None:
-    await _create_run(harness)
+    await _create_run(harness, execution_mode=execution_mode)
     await _create_step(harness.session)
     await _create_task(harness, status=task_status)
+    if execution_mode == "legacy":
+        await harness.session.execute(
+            text("UPDATE tasks SET checklist = :checklist WHERE id = :task_id"),
+            {
+                "checklist": '[{"req_id":"R1","desc":"pass","priority":"critical","status":"open"}]',
+                "task_id": "task-1",
+            },
+        )
+
+
+async def _start_legacy_run(harness: CommandHarness) -> None:
+    await _run_handler(
+        harness,
+        handle_legacy_run_action,
+        ApplyLegacyRunAction(run_id="run-1", action=LegacyRunAction.START, timestamp=NOW),
+    )
+
+
+async def _set_fan_out_routine(harness: CommandHarness) -> None:
+    run = await _get_run(harness.session)
+    run.routine_embedded = {
+        "id": "routine-1",
+        "name": "Fan-out test",
+        "steps": [
+            {
+                "id": "S-01",
+                "title": "Fan-out step",
+                "tasks": [
+                    {
+                        "id": "TASK-1",
+                        "title": "Parent",
+                        "instructions": "Process items",
+                        "fan_out": {
+                            "input_glob": "input/*.md",
+                            "output_pattern": "output/{{item_stem}}.md",
+                            "per_item_prompt": "Process {{item_content}}",
+                        },
+                    }
+                ],
+            }
+        ],
+    }
+    await harness.session.flush()
 
 
 async def test_create_run_emits_event_and_projects_run(harness: CommandHarness) -> None:
@@ -756,18 +802,17 @@ async def test_create_task_emits_event_and_projects_task(harness: CommandHarness
     assert task.checklist == [{"id": "R2", "text": "command tests"}]
 
 
-async def test_update_run_status_emits_event_and_projects_status(
+async def test_start_run_action_emits_event_and_projects_status(
     harness: CommandHarness,
 ) -> None:
     await _create_run(harness, execution_mode="legacy")
 
     await _run_handler(
         harness,
-        handle_update_run_status,
-        UpdateRunStatusCommand(
+        handle_legacy_run_action,
+        ApplyLegacyRunAction(
             run_id="run-1",
-            old_status=RunStatus.DRAFT,
-            new_status=RunStatus.ACTIVE,
+            action=LegacyRunAction.START,
             timestamp=NOW,
         ),
     )
@@ -782,7 +827,7 @@ async def test_update_run_status_emits_event_and_projects_status(
     assert run.started_at == NOW.replace(tzinfo=None)
 
 
-async def test_update_run_status_rejects_graph_run_at_command_boundary(
+async def test_start_run_action_rejects_graph_run_at_command_boundary(
     harness: CommandHarness,
 ) -> None:
     from orchestrator.workflow import InvalidTransitionError
@@ -791,11 +836,11 @@ async def test_update_run_status_rejects_graph_run_at_command_boundary(
     with pytest.raises(InvalidTransitionError):
         await _run_handler(
             harness,
-            handle_update_run_status,
-            UpdateRunStatusCommand(
+            handle_legacy_run_action,
+            ApplyLegacyRunAction(
                 run_id="run-1",
-                old_status=RunStatus.DRAFT,
-                new_status=RunStatus.ACTIVE,
+                action=LegacyRunAction.START,
+                timestamp=NOW,
             ),
         )
     run = await _get_run(harness.session)
@@ -1137,44 +1182,102 @@ async def test_set_checklist_grade_emits_event_and_preserves_reason(
     assert task.checklist[0]["grade_reason"] == "excellent"
 
 
-async def test_update_task_status_emits_event_and_projects_status(
+async def test_start_fan_out_parent_emits_event_and_projects_status(
     harness: CommandHarness,
 ) -> None:
-    await _create_base_run_step_task(harness)
+    await _create_base_run_step_task(harness, execution_mode="legacy")
+    await _set_fan_out_routine(harness)
+    await _run_handler(
+        harness,
+        handle_legacy_run_action,
+        ApplyLegacyRunAction(run_id="run-1", action=LegacyRunAction.START, timestamp=NOW),
+    )
 
     await _run_handler(
         harness,
-        handle_update_task_status,
-        UpdateTaskStatusCommand(
-            run_id="run-1",
-            task_id="task-1",
-            old_status=TaskStatus.PENDING,
-            new_status=TaskStatus.VERIFYING,
-        ),
+        handle_start_fan_out_parent,
+        StartFanOutParentCommand(run_id="run-1", task_id="task-1"),
     )
 
     await _assert_latest_event(
         harness.session,
         "task_status_changed",
-        {"task_id": "task-1", "old_status": "pending", "new_status": "verifying"},
+        {"task_id": "task-1", "old_status": "pending", "new_status": "fan_out_running"},
     )
     task = await _get_task(harness.session, "task-1")
-    assert task.status == "verifying"
+    assert task.status == "fan_out_running"
+
+
+async def test_start_fan_out_parent_rejects_ordinary_task(
+    harness: CommandHarness,
+) -> None:
+    await _create_base_run_step_task(harness, execution_mode="legacy")
+    await _run_handler(
+        harness,
+        handle_legacy_run_action,
+        ApplyLegacyRunAction(run_id="run-1", action=LegacyRunAction.START, timestamp=NOW),
+    )
+    before = len(await _stored_events(harness.session))
+    with pytest.raises(InvalidTransitionError):
+        await handle_start_fan_out_parent(
+            StartFanOutParentCommand(run_id="run-1", task_id="task-1"),
+            harness.store,
+            harness.session,
+        )
+    assert len(await _stored_events(harness.session)) == before
+
+
+async def test_start_fan_out_parent_rejects_child_task(
+    harness: CommandHarness,
+) -> None:
+    await _create_base_run_step_task(harness, execution_mode="legacy")
+    await _set_fan_out_routine(harness)
+    await _create_task(harness, task_id="child-1", parent_task_id="task-1")
+    await _run_handler(
+        harness,
+        handle_legacy_run_action,
+        ApplyLegacyRunAction(run_id="run-1", action=LegacyRunAction.START, timestamp=NOW),
+    )
+    with pytest.raises(InvalidTransitionError):
+        await handle_start_fan_out_parent(
+            StartFanOutParentCommand(run_id="run-1", task_id="child-1"),
+            harness.store,
+            harness.session,
+        )
+    assert (await _get_task(harness.session, "child-1")).status == "pending"
+
+
+async def test_complete_run_rejects_completed_step_with_pending_task(
+    harness: CommandHarness,
+) -> None:
+    await _create_base_run_step_task(harness, execution_mode="legacy")
+    await _run_handler(
+        harness,
+        handle_legacy_run_action,
+        ApplyLegacyRunAction(run_id="run-1", action=LegacyRunAction.START, timestamp=NOW),
+    )
+    await harness.session.execute(text("UPDATE steps SET completed = 1 WHERE id = 'step-1'"))
+    with pytest.raises(InvalidTransitionError):
+        await handle_legacy_run_action(
+            ApplyLegacyRunAction(run_id="run-1", action=LegacyRunAction.COMPLETE, timestamp=NOW),
+            harness.store,
+            harness.session,
+        )
 
 
 async def test_record_clarification_request_emits_event_and_projects_pending_state(
     harness: CommandHarness,
 ) -> None:
-    await _create_base_run_step_task(harness)
-    await _run_handler(
-        harness,
-        handle_update_task_status,
-        UpdateTaskStatusCommand(
-            run_id="run-1",
-            task_id="task-1",
-            old_status=TaskStatus.PENDING,
-            new_status=TaskStatus.BUILDING,
-        ),
+    await _create_base_run_step_task(
+        harness, task_status=TaskStatus.BUILDING, execution_mode="legacy"
+    )
+    await _start_legacy_run(harness)
+    await harness.session.execute(
+        text("UPDATE tasks SET checklist = :checklist, current_attempt = 1 WHERE id = :task_id"),
+        {
+            "checklist": '[{"req_id":"R1","desc":"pass","priority":"critical","status":"open"}]',
+            "task_id": "task-1",
+        },
     )
 
     await _run_handler(
@@ -1220,17 +1323,15 @@ async def test_record_clarification_request_emits_event_and_projects_pending_sta
     assert json.loads(row[3]) == [{"id": "q1", "question": "Which option?"}]
 
 
-async def test_rewind_step_index_emits_event_and_rewinds_advanced_run(
+async def test_historical_step_rewind_event_projects_advanced_run(
     harness: CommandHarness,
 ) -> None:
     await _create_run(harness)
     await harness.session.execute(text("UPDATE runs SET current_step_index = 3 WHERE id = 'run-1'"))
     await harness.session.flush()
 
-    await _run_handler(
-        harness,
-        handle_rewind_step_index,
-        RewindStepIndexCommand(run_id="run-1", target_step_index=1),
+    await harness.store.append(
+        StepIndexRewound(run_id="run-1", event_type="step_index_rewound", target_step_index=1)
     )
 
     await _assert_latest_event(
@@ -1242,15 +1343,13 @@ async def test_rewind_step_index_emits_event_and_rewinds_advanced_run(
     assert run.current_step_index == 1
 
 
-async def test_rewind_step_index_emits_event_without_moving_lower_run(
+async def test_historical_step_rewind_event_replays_target_index(
     harness: CommandHarness,
 ) -> None:
     await _create_run(harness)
 
-    await _run_handler(
-        harness,
-        handle_rewind_step_index,
-        RewindStepIndexCommand(run_id="run-1", target_step_index=2),
+    await harness.store.append(
+        StepIndexRewound(run_id="run-1", event_type="step_index_rewound", target_step_index=2)
     )
 
     await _assert_latest_event(
@@ -1265,7 +1364,8 @@ async def test_rewind_step_index_emits_event_without_moving_lower_run(
 async def test_create_task_attempt_emits_event_and_projects_attempt(
     harness: CommandHarness,
 ) -> None:
-    await _create_base_run_step_task(harness)
+    await _create_base_run_step_task(harness, execution_mode="legacy")
+    await _start_legacy_run(harness)
 
     await _run_handler(
         harness,
@@ -1275,9 +1375,9 @@ async def test_create_task_attempt_emits_event_and_projects_attempt(
             task_id="task-1",
             attempt_id="attempt-1",
             attempt_num=1,
+            started_at=NOW,
             runner_type="cli_subprocess",
             agent_model="gpt-5.3-codex",
-            new_task_status=TaskStatus.FAILED,
         ),
     )
 
@@ -1288,21 +1388,67 @@ async def test_create_task_attempt_emits_event_and_projects_attempt(
             "task_id": "task-1",
             "attempt_id": "attempt-1",
             "attempt_num": 1,
-            "new_task_status": "failed",
+            "new_task_status": "building",
         },
     )
     task = await _get_task(harness.session, "task-1")
     attempt = await _get_attempt(harness.session)
     assert task.current_attempt == 1
-    assert task.status == "failed"
+    assert task.status == "building"
     assert attempt.runner_type == "cli_subprocess"
     assert attempt.agent_model == "gpt-5.3-codex"
 
 
-async def test_update_latest_attempt_projects_attempt_and_task_status(
+async def test_create_task_attempt_rejects_draft_and_cancelled_run(
     harness: CommandHarness,
 ) -> None:
-    await _create_base_run_step_task(harness)
+    await _create_base_run_step_task(harness, execution_mode="legacy")
+    command = CreateTaskAttemptCommand(
+        run_id="run-1",
+        task_id="task-1",
+        attempt_id="attempt-1",
+        attempt_num=1,
+        started_at=NOW,
+    )
+    before = len(await _stored_events(harness.session))
+    with pytest.raises(InvalidTransitionError, match="run is draft"):
+        await handle_create_task_attempt(command, harness.store, harness.session)
+    assert len(await _stored_events(harness.session)) == before
+
+    await _start_legacy_run(harness)
+    await _run_handler(
+        harness,
+        handle_legacy_run_action,
+        ApplyLegacyRunAction(
+            run_id="run-1",
+            action=LegacyRunAction.CANCEL,
+            physical_stop_complete=True,
+            timestamp=NOW,
+        ),
+    )
+    before = len(await _stored_events(harness.session))
+    with pytest.raises(InvalidTransitionError, match="run is cancelled"):
+        await handle_create_task_attempt(command, harness.store, harness.session)
+    assert len(await _stored_events(harness.session)) == before
+
+
+def test_create_task_attempt_rejects_caller_selected_task_status() -> None:
+    with pytest.raises(ValidationError):
+        CreateTaskAttemptCommand(
+            run_id="run-1",
+            task_id="task-1",
+            attempt_id="attempt-1",
+            attempt_num=1,
+            started_at=NOW,
+            new_task_status=TaskStatus.FAILED,
+        )
+
+
+async def test_update_latest_attempt_projects_attempt_without_task_transition(
+    harness: CommandHarness,
+) -> None:
+    await _create_base_run_step_task(harness, execution_mode="legacy")
+    await _start_legacy_run(harness)
     await _run_handler(
         harness,
         handle_create_task_attempt,
@@ -1311,6 +1457,7 @@ async def test_update_latest_attempt_projects_attempt_and_task_status(
             task_id="task-1",
             attempt_id="attempt-1",
             attempt_num=1,
+            started_at=NOW,
         ),
     )
 
@@ -1335,7 +1482,6 @@ async def test_update_latest_attempt_projects_attempt_and_task_status(
             gen_ai_usage_cache_read_input_tokens=2,
             duration_ms=150,
             num_actions=3,
-            new_task_status=TaskStatus.FAILED,
         ),
     )
 
@@ -1347,12 +1493,13 @@ async def test_update_latest_attempt_projects_attempt_and_task_status(
             "attempt_id": "attempt-1",
             "paused_at": "2025-01-15T10:31:00+00:00",
             "auto_verify_results": [{"id": "output_exists", "passed": False, "output": "missing"}],
-            "new_task_status": "failed",
+            "new_task_status": None,
         },
     )
     task = await _get_task(harness.session, "task-1")
     attempt = await _get_attempt(harness.session)
-    assert task.status == "failed"
+    assert task.status == "building"
+
     assert attempt.agent_output == "line one\nline two"
     assert attempt.error == "transient failure"
     assert attempt.outcome == "failed"
@@ -1398,10 +1545,21 @@ async def test_update_latest_attempt_projects_attempt_and_task_status(
     assert attempt.paused_at is None
 
 
+def test_attempt_telemetry_rejects_caller_selected_task_status() -> None:
+    with pytest.raises(ValidationError):
+        UpdateLatestAttemptCommand(
+            run_id="run-1",
+            task_id="task-1",
+            attempt_id="attempt-1",
+            new_task_status=TaskStatus.FAILED,
+        )
+
+
 async def test_update_latest_attempt_appends_output_and_accumulates_metrics(
     harness: CommandHarness,
 ) -> None:
-    await _create_base_run_step_task(harness)
+    await _create_base_run_step_task(harness, execution_mode="legacy")
+    await _start_legacy_run(harness)
     await _run_handler(
         harness,
         handle_create_task_attempt,
@@ -1410,6 +1568,7 @@ async def test_update_latest_attempt_appends_output_and_accumulates_metrics(
             task_id="task-1",
             attempt_id="attempt-1",
             attempt_num=1,
+            started_at=NOW,
         ),
     )
 
@@ -1435,18 +1594,17 @@ async def test_update_latest_attempt_appends_output_and_accumulates_metrics(
             output_lines=["second"],
             gen_ai_usage_input_tokens=3,
             gen_ai_usage_output_tokens=4,
-            new_task_status=TaskStatus.VERIFYING,
         ),
     )
 
     await _assert_latest_event(
         harness.session,
         "attempt_updated",
-        {"task_id": "task-1", "attempt_id": "attempt-1", "new_task_status": "verifying"},
+        {"task_id": "task-1", "attempt_id": "attempt-1", "new_task_status": None},
     )
     task = await _get_task(harness.session, "task-1")
     attempt = await _get_attempt(harness.session)
-    assert task.status == "verifying"
+    assert task.status == "building"
     assert attempt.agent_output == "first\nsecond"
 
 
@@ -1478,46 +1636,31 @@ async def test_update_run_metadata_merges_runner_config(
 async def test_record_task_reverted_emits_event_and_projects_snapshot(
     harness: CommandHarness,
 ) -> None:
-    await _create_base_run_step_task(harness, task_status=TaskStatus.VERIFYING)
-
-    snapshot = {
-        "id": "task-1",
-        "config_id": "TASK-1",
-        "title": "Task task-1",
-        "status": "building",
-        "complexity": "standard",
-        "checklist": [{"id": "R1", "text": "pass", "status": "open"}],
-        "attempts": [
-            {
-                "id": "attempt-1",
-                "attempt_num": 1,
-                "started_at": "2025-01-15T10:00:00Z",
-                "completed_at": "2025-01-15T10:30:00Z",
-                "outcome": "reverted",
-                "metrics": _legacy_usage_snapshot(
-                    {
-                        "tokens_read": 1,
-                        "tokens_write": 2,
-                        "tokens_cache": 0,
-                        "duration_ms": 3,
-                        "num_actions": 4,
-                    }
-                ),
-            },
-            {
-                "id": "attempt-2",
-                "attempt_num": 2,
-                "started_at": "2025-01-15T10:30:00Z",
-                "completed_at": None,
-                "outcome": None,
-                "metrics": {},
-            },
-        ],
-        "current_attempt": 2,
-        "max_attempts": 3,
-        "pending_action_type": None,
-        "pending_clarification_id": None,
-    }
+    await _create_base_run_step_task(harness, execution_mode="legacy")
+    await _start_legacy_run(harness)
+    await _run_handler(
+        harness,
+        handle_create_task_attempt,
+        CreateTaskAttemptCommand(
+            run_id="run-1",
+            task_id="task-1",
+            attempt_id="attempt-1",
+            attempt_num=1,
+            started_at=NOW,
+        ),
+    )
+    await harness.session.execute(text("UPDATE tasks SET status = 'verifying' WHERE id = 'task-1'"))
+    await _run_handler(
+        harness,
+        handle_legacy_run_action,
+        ApplyLegacyRunAction(
+            run_id="run-1",
+            action=LegacyRunAction.PAUSE,
+            reason="manual_pause",
+            physical_stop_complete=True,
+            timestamp=NOW,
+        ),
+    )
 
     await _run_handler(
         harness,
@@ -1525,8 +1668,8 @@ async def test_record_task_reverted_emits_event_and_projects_snapshot(
         RecordTaskRevertedCommand(
             run_id="run-1",
             task_id="task-1",
-            reverted_from_status=TaskStatus.VERIFYING,
-            task_snapshot=snapshot,
+            new_attempt_id="attempt-2",
+            reverted_at=NOW,
         ),
     )
 
@@ -1536,7 +1679,6 @@ async def test_record_task_reverted_emits_event_and_projects_snapshot(
         {
             "task_id": "task-1",
             "reverted_from_status": "verifying",
-            "task_snapshot": snapshot,
         },
     )
     task = await _get_task(harness.session, "task-1")
@@ -1546,10 +1688,53 @@ async def test_record_task_reverted_emits_event_and_projects_snapshot(
         .order_by(AttemptModel.attempt_num)
     )
     attempt_rows = list(attempts.scalars())
-    assert task.status == "building"
+    assert task.status == "verifying"
     assert task.current_attempt == 2
     assert [attempt.id for attempt in attempt_rows] == ["attempt-1", "attempt-2"]
     assert attempt_rows[0].outcome == "reverted"
+
+
+async def test_record_task_reverted_requires_paused_run(
+    harness: CommandHarness,
+) -> None:
+    await _create_base_run_step_task(harness, execution_mode="legacy")
+    await _start_legacy_run(harness)
+    await _run_handler(
+        harness,
+        handle_create_task_attempt,
+        CreateTaskAttemptCommand(
+            run_id="run-1",
+            task_id="task-1",
+            attempt_id="attempt-1",
+            attempt_num=1,
+            started_at=NOW,
+        ),
+    )
+    before = len(await _stored_events(harness.session))
+    with pytest.raises(InvalidTransitionError, match="run is active"):
+        await handle_record_task_reverted(
+            RecordTaskRevertedCommand(
+                run_id="run-1",
+                task_id="task-1",
+                new_attempt_id="attempt-2",
+                reverted_at=NOW,
+            ),
+            harness.store,
+            harness.session,
+        )
+    assert len(await _stored_events(harness.session)) == before
+
+
+def test_task_revert_command_rejects_caller_snapshot_status() -> None:
+    with pytest.raises(ValidationError):
+        RecordTaskRevertedCommand(
+            run_id="run-1",
+            task_id="task-1",
+            new_attempt_id="attempt-2",
+            reverted_at=NOW,
+            reverted_from_status=TaskStatus.VERIFYING,
+            task_snapshot={"id": "task-1", "status": "completed"},
+        )
 
 
 async def test_update_parent_oversight_facts_emits_event_and_projects_merged_state(
@@ -1596,7 +1781,13 @@ async def test_update_parent_oversight_facts_emits_event_and_projects_merged_sta
 async def test_create_fan_out_children_emits_event_and_projects_children_and_parent_status(
     harness: CommandHarness,
 ) -> None:
-    await _create_base_run_step_task(harness)
+    await _create_base_run_step_task(harness, execution_mode="legacy")
+    await _set_fan_out_routine(harness)
+    await _run_handler(
+        harness,
+        handle_legacy_run_action,
+        ApplyLegacyRunAction(run_id="run-1", action=LegacyRunAction.START, timestamp=NOW),
+    )
 
     await _run_handler(
         harness,
@@ -1605,7 +1796,6 @@ async def test_create_fan_out_children_emits_event_and_projects_children_and_par
             run_id="run-1",
             step_id="step-1",
             parent_task_id="task-1",
-            parent_new_status=TaskStatus.FAN_OUT_RUNNING,
             children=[
                 {
                     "id": "child-1",
@@ -1634,7 +1824,7 @@ async def test_create_fan_out_children_emits_event_and_projects_children_and_par
     await _assert_latest_event(
         harness.session,
         "fan_out_children_created",
-        {"parent_task_id": "task-1", "parent_new_status": "fan_out_running"},
+        {"parent_task_id": "task-1", "parent_new_status": None},
     )
     events = await _stored_events(harness.session)
     payload = json.loads(events[-1].payload)
@@ -1655,10 +1845,57 @@ async def test_create_fan_out_children_emits_event_and_projects_children_and_par
     assert child.checklist == [{"id": "R2", "text": "child"}]
 
 
+async def test_create_fan_out_children_rejects_second_child_set(
+    harness: CommandHarness,
+) -> None:
+    await _create_base_run_step_task(harness, execution_mode="legacy")
+    await _set_fan_out_routine(harness)
+    await _run_handler(
+        harness,
+        handle_legacy_run_action,
+        ApplyLegacyRunAction(run_id="run-1", action=LegacyRunAction.START, timestamp=NOW),
+    )
+    first = CreateFanOutChildrenCommand(
+        run_id="run-1",
+        step_id="step-1",
+        parent_task_id="task-1",
+        children=[{"id": "child-1", "config_id": "child-1", "title": "Child 1"}],
+    )
+    await _run_handler(harness, handle_create_fan_out_children, first)
+    before = len(await _stored_events(harness.session))
+    with pytest.raises(InvalidTransitionError):
+        await handle_create_fan_out_children(
+            first.model_copy(
+                update={"children": [{"id": "child-2", "config_id": "child-2", "title": "Child 2"}]}
+            ),
+            harness.store,
+            harness.session,
+        )
+    assert len(await _stored_events(harness.session)) == before
+    assert await harness.session.get(TaskModel, "child-2") is None
+
+
+def test_fan_out_children_command_rejects_caller_selected_parent_status() -> None:
+    with pytest.raises(ValidationError):
+        CreateFanOutChildrenCommand(
+            run_id="run-1",
+            step_id="step-1",
+            parent_task_id="task-1",
+            parent_new_status=TaskStatus.COMPLETED,
+        )
+
+
 async def test_reset_fan_out_children_emits_event_and_resets_only_non_completed_children(
     harness: CommandHarness,
 ) -> None:
-    await _create_base_run_step_task(harness, task_status=TaskStatus.FAN_OUT_RUNNING)
+    await _create_base_run_step_task(
+        harness, task_status=TaskStatus.FAN_OUT_RUNNING, execution_mode="legacy"
+    )
+    await _run_handler(
+        harness,
+        handle_legacy_run_action,
+        ApplyLegacyRunAction(run_id="run-1", action=LegacyRunAction.START, timestamp=NOW),
+    )
     await _create_task(
         harness, task_id="child-1", status=TaskStatus.FAILED, parent_task_id="task-1"
     )
@@ -1691,7 +1928,14 @@ async def test_reset_fan_out_children_emits_event_and_resets_only_non_completed_
 async def test_retry_fan_out_child_emits_retry_and_rewind_events_and_projects_state(
     harness: CommandHarness,
 ) -> None:
-    await _create_base_run_step_task(harness, task_status=TaskStatus.FAN_OUT_RUNNING)
+    await _create_base_run_step_task(
+        harness, task_status=TaskStatus.FAN_OUT_RUNNING, execution_mode="legacy"
+    )
+    await _run_handler(
+        harness,
+        handle_legacy_run_action,
+        ApplyLegacyRunAction(run_id="run-1", action=LegacyRunAction.START, timestamp=NOW),
+    )
     await _create_task(
         harness, task_id="child-1", status=TaskStatus.FAILED, parent_task_id="task-1"
     )
@@ -1702,7 +1946,7 @@ async def test_retry_fan_out_child_emits_retry_and_rewind_events_and_projects_st
     await _run_handler(
         harness,
         handle_retry_fan_out_child,
-        RetryFanOutChildCommand(run_id="run-1", child_task_id="child-1", step_order_index=1),
+        RetryFanOutChildCommand(run_id="run-1", child_task_id="child-1"),
     )
 
     await _assert_latest_events(
@@ -1715,5 +1959,22 @@ async def test_retry_fan_out_child_emits_retry_and_rewind_events_and_projects_st
     step = await _get_step(harness.session)
     assert parent.status == "fan_out_running"
     assert child.status == "pending"
-    assert run.current_step_index == 1
+    assert run.current_step_index == 0
     assert not step.completed
+
+
+async def test_reset_fan_out_children_rejects_terminal_run(
+    harness: CommandHarness,
+) -> None:
+    await _create_base_run_step_task(harness, execution_mode="legacy")
+    await _create_task(harness, task_id="child-1", parent_task_id="task-1")
+    await harness.session.execute(text("UPDATE runs SET status = 'completed' WHERE id = 'run-1'"))
+    await harness.session.execute(text("UPDATE tasks SET status = 'failed' WHERE id = 'child-1'"))
+    with pytest.raises(InvalidTransitionError):
+        await handle_reset_fan_out_children(
+            ResetFanOutChildrenCommand(run_id="run-1", parent_task_id="task-1"),
+            harness.store,
+            harness.session,
+        )
+    child = await _get_task(harness.session, "child-1")
+    assert child.status == "failed"

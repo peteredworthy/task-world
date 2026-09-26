@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.api.app import create_app
 from orchestrator.config import (
+    AgentRunnerType,
     ChecklistStatus,
     Priority,
     RoutineSource,
@@ -28,6 +29,7 @@ from orchestrator.db import (
 )
 from orchestrator.state import ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow import InMemorySignalTransport, InvalidTransitionError, WorkflowService
+from tests.integration.signal_helpers import make_drain_fn
 
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "routines"
@@ -62,7 +64,7 @@ async def _force_stopping(app: Any, run_id: str) -> None:
         await session.commit()
 
 
-async def _create_and_start_run(client: AsyncClient) -> str:
+async def _create_and_start_run(client: AsyncClient, app: Any) -> str:
     """Create and start a run, return run_id."""
     resp = await client.post(
         "/api/runs",
@@ -71,6 +73,7 @@ async def _create_and_start_run(client: AsyncClient) -> str:
             "repo_name": "proj-1",
             "branch": "main",
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
         },
     )
     assert resp.status_code == 201
@@ -78,13 +81,14 @@ async def _create_and_start_run(client: AsyncClient) -> str:
 
     resp = await client.post(f"/api/runs/{run_id}/start")
     assert resp.status_code == 202
+    await make_drain_fn(app, app.state.signal_transport)(run_id)
     return run_id
 
 
 async def test_api_stopping_exposed_in_rest(client_and_app: tuple[AsyncClient, Any]) -> None:
     """STOPPING status is exposed in the REST API (not hidden/remapped)."""
     client, app = client_and_app
-    run_id = await _create_and_start_run(client)
+    run_id = await _create_and_start_run(client, app)
     await _force_stopping(app, run_id)
 
     resp = await client.get(f"/api/runs/{run_id}")
@@ -95,7 +99,7 @@ async def test_api_stopping_exposed_in_rest(client_and_app: tuple[AsyncClient, A
 async def test_api_resume_stopping_returns_409(client_and_app: tuple[AsyncClient, Any]) -> None:
     """API returns 409 when resuming a STOPPING run."""
     client, app = client_and_app
-    run_id = await _create_and_start_run(client)
+    run_id = await _create_and_start_run(client, app)
     await _force_stopping(app, run_id)
 
     resp = await client.post(f"/api/runs/{run_id}/resume")
@@ -105,7 +109,7 @@ async def test_api_resume_stopping_returns_409(client_and_app: tuple[AsyncClient
 async def test_api_pause_stopping_returns_409(client_and_app: tuple[AsyncClient, Any]) -> None:
     """API returns 409 when pausing a STOPPING run."""
     client, app = client_and_app
-    run_id = await _create_and_start_run(client)
+    run_id = await _create_and_start_run(client, app)
     await _force_stopping(app, run_id)
 
     resp = await client.post(f"/api/runs/{run_id}/pause")
@@ -115,7 +119,7 @@ async def test_api_pause_stopping_returns_409(client_and_app: tuple[AsyncClient,
 async def test_api_cancel_stopping_returns_409(client_and_app: tuple[AsyncClient, Any]) -> None:
     """API returns 409 when cancelling a STOPPING run."""
     client, app = client_and_app
-    run_id = await _create_and_start_run(client)
+    run_id = await _create_and_start_run(client, app)
     await _force_stopping(app, run_id)
 
     resp = await client.post(f"/api/runs/{run_id}/cancel")
@@ -125,7 +129,7 @@ async def test_api_cancel_stopping_returns_409(client_and_app: tuple[AsyncClient
 async def test_api_recover_stopping_returns_409(client_and_app: tuple[AsyncClient, Any]) -> None:
     """API returns 409 when recovering a STOPPING run (restart)."""
     client, app = client_and_app
-    run_id = await _create_and_start_run(client)
+    run_id = await _create_and_start_run(client, app)
     await _force_stopping(app, run_id)
 
     resp = await client.post(
@@ -190,6 +194,7 @@ def _make_run_with_checklist() -> Run:
         repo_name="proj-1",
         source_branch="main",
         status=RunStatus.DRAFT,
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         routine_id="simple-routine",
         routine_source=RoutineSource.LOCAL,
         steps=[

@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.db import EventV2Model, RunModel
+from orchestrator.graph import decide_graph_lifecycle
 from orchestrator.graph_runtime.lifecycle_acceptance import (
     has_pending_graph_activation,
     has_pending_graph_pause,
@@ -50,6 +51,64 @@ class GraphRunLifecycleView(BaseModel):
     pending_activation: bool = False
     finalization_receipt: bool = False
     available_actions: tuple[str, ...] = ()
+
+
+def graph_public_actions(
+    state: str | None,
+    status: GraphPublicStatus,
+    *,
+    pending_stop: bool,
+    pending_pause: bool,
+    pending_activation: bool,
+    missing_history_after_legacy_activity: bool,
+) -> tuple[str, ...]:
+    """Expose operator requests admitted by the kernel and signal boundary.
+
+    Draft start seeds and starts the graph. A completed graph with no accepted
+    commit receipt can retry finalization through resume without reopening it.
+    """
+    if missing_history_after_legacy_activity:
+        return ()
+    if pending_stop and status != "stopping":
+        return ()
+    if status in {"completed", "cancelled"}:
+        return ()
+    if status in {"finalizing", "finalization_failed"}:
+        return ("resume",)
+    if status == "blocked" and state != "failed":
+        return ()
+    if pending_activation and status in {"draft", "failed"}:
+        return ()
+
+    if status == "draft":
+        if state in {None, "draft"}:
+            return ("start",)
+        if state == "queued" and decide_graph_lifecycle(state, "start").target_state:
+            return ("start",)
+        return ()
+    if status == "stopping":
+        if not pending_pause:
+            return ()
+        return (
+            ("cancel",)
+            if decide_graph_lifecycle(
+                state or "draft", "cancel", actor_role="operator"
+            ).target_state
+            else ()
+        )
+    if state in {"pausing", "resuming", "cancelling"}:
+        # These second edges are driven by quiescence and activation, not by
+        # an operator repeating the initial request.
+        return ()
+
+    actions: list[str] = []
+    for action in ("pause", "resume", "cancel"):
+        decision = decide_graph_lifecycle(state or "draft", action, actor_role="operator")
+        if decision.target_state is not None:
+            actions.append(action)
+    if pending_activation:
+        actions = [action for action in actions if action != "resume"]
+    return tuple(actions)
 
 
 async def read_graph_lifecycle_view(session: AsyncSession, run_id: str) -> GraphRunLifecycleView:
@@ -230,24 +289,14 @@ async def read_graph_lifecycle_view(session: AsyncSession, run_id: str) -> Graph
     else:
         raise ValueError(f"unknown graph run state: {state}")
 
-    actions: tuple[str, ...] = {
-        "draft": ("start",),
-        "active": ("pause", "cancel"),
-        "stopping": ("cancel",) if pending_pause or state == "pausing" else (),
-        "paused": ("resume", "cancel"),
-        "failed": ("resume",),
-        "finalizing": ("resume",),
-        "finalization_failed": ("resume",),
-        "completed": (),
-        "cancelled": (),
-        "blocked": (),
-    }[status]
-    if pending_activation and status in {"draft", "failed"}:
-        actions = ()
-    elif pending_activation and status == "paused":
-        actions = ("cancel",)
-    elif status == "blocked" and state == "failed" and not missing_history_after_legacy_activity:
-        actions = ("resume",)
+    actions = graph_public_actions(
+        state,
+        status,
+        pending_stop=pending_stop,
+        pending_pause=pending_pause,
+        pending_activation=pending_activation,
+        missing_history_after_legacy_activity=missing_history_after_legacy_activity,
+    )
     if missing_history_after_legacy_activity:
         visible_error = (
             "Canonical graph history is missing for a previously active run; "

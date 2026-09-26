@@ -16,7 +16,14 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.api.app import create_app
-from orchestrator.config import ChecklistStatus, Priority, RoutineSource, RunStatus, TaskStatus
+from orchestrator.config import (
+    AgentRunnerType,
+    ChecklistStatus,
+    Priority,
+    RoutineSource,
+    RunStatus,
+    TaskStatus,
+)
 from orchestrator.db import SqliteEventStore, create_engine, create_session_factory, init_db
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow import LocalAutoVerifyRunner
@@ -70,6 +77,7 @@ def _make_run_with_auto_verify(
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     return Run(
         execution_mode="legacy",
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         id="run-timing",
         repo_name="test-repo",
         worktree_path=project_path,
@@ -277,6 +285,7 @@ async def test_api_auto_verify_configured_failure_returns_409(
             "repo_name": "timing-test-repo",
             "branch": "main",
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
         },
     )
     assert resp.status_code in (200, 201), resp.text

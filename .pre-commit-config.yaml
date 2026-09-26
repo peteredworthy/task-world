@@ -31,6 +31,11 @@ repos:
         entry: uv run python scripts/check_graph_lifecycle_boundaries.py
         language: system
         pass_filenames: false
+      - id: transition-ownership-boundaries
+        name: transition-ownership-boundaries
+        entry: uv run python scripts/check_transition_ownership_boundaries.py
+        language: system
+        pass_filenames: false
       - id: pytest
         name: pytest
         entry: uv run pytest -x

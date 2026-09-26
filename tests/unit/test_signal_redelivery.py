@@ -65,6 +65,7 @@ class RecordingWorkflowService:
         *,
         reason: str,
         error_detail: str | None = None,
+        refresh_existing: bool = True,
     ) -> ServiceRun:
         self.calls.append(
             ("apply_pause_run", (run_id,), {"reason": reason, "error_detail": error_detail})

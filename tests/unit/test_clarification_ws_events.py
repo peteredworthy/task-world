@@ -19,7 +19,13 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.api.websocket import ConnectionManager
-from orchestrator.config.enums import ChecklistStatus, Priority, RunStatus, TaskStatus
+from orchestrator.config.enums import (
+    AgentRunnerType,
+    ChecklistStatus,
+    Priority,
+    RunStatus,
+    TaskStatus,
+)
 from orchestrator.db import (
     RunRepository,
     create_engine,
@@ -76,6 +82,8 @@ def _make_run() -> Run:
     """Build a minimal run with one task in BUILDING state."""
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     return Run(
+        execution_mode="legacy",
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         id="run-test",
         repo_name="proj-1",
         source_branch="main",
@@ -155,6 +163,7 @@ async def test_ws_clarification_requested(session: AsyncSession) -> None:
     svc = _make_service(session, recording_manager)
 
     await svc.create_run(run)
+    await svc.apply_start_run(run.id)
 
     questions = [
         ClarificationQuestion(
@@ -192,6 +201,7 @@ async def test_ws_clarification_responded(session: AsyncSession) -> None:
     svc = _make_service(session, recording_manager)
 
     await svc.create_run(run)
+    await svc.apply_start_run(run.id)
 
     questions = [
         ClarificationQuestion(

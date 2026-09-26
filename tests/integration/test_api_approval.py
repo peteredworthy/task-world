@@ -15,25 +15,29 @@ from orchestrator.config.models import (
     TaskConfig,
 )
 from orchestrator.db import init_db
+from orchestrator.workflow import InMemorySignalTransport
+from tests.integration.signal_helpers import DrainFn, make_drain_fn
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "routines"
 
 
 @pytest.fixture
-async def client() -> AsyncGenerator[AsyncClient, None]:
+async def client_and_drain() -> AsyncGenerator[tuple[AsyncClient, DrainFn], None]:
     """Create a test client with in-memory database."""
     app = create_app(
         db_path=":memory:",
         routine_dirs=[(FIXTURES, RoutineSource.LOCAL)],
     )
     await init_db(app.state.engine)
+    signal_transport = InMemorySignalTransport()
+    app.state.signal_transport = signal_transport
     transport = ASGITransport(app=app)  # type: ignore[arg-type]
     async with AsyncClient(transport=transport, base_url="http://test") as c:
-        yield c
+        yield c, make_drain_fn(app, signal_transport)
     await app.state.engine.dispose()
 
 
-async def _create_run_with_approval_task(client: AsyncClient) -> tuple[str, str]:
+async def _create_run_with_approval_task(client: AsyncClient, drain: DrainFn) -> tuple[str, str]:
     """Create a run with a task requiring approval, return (run_id, task_id)."""
     routine = RoutineConfig(
         id="approval-test-routine",
@@ -64,6 +68,7 @@ async def _create_run_with_approval_task(client: AsyncClient) -> tuple[str, str]
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "repo_name": "test-project",
             "branch": "main",
             "routine_embedded": routine.model_dump(mode="json"),
@@ -77,14 +82,16 @@ async def _create_run_with_approval_task(client: AsyncClient) -> tuple[str, str]
     # Start the run
     resp = await client.post(f"/api/runs/{run_id}/start")
     assert resp.status_code == 202
+    await drain(run_id)
 
     return run_id, task_id
 
 
 @pytest.mark.asyncio
-async def test_approve_endpoint_exists(client: AsyncClient) -> None:
+async def test_approve_endpoint_exists(client_and_drain: tuple[AsyncClient, DrainFn]) -> None:
     """Test that approve endpoint exists and accepts requests."""
-    run_id, task_id = await _create_run_with_approval_task(client)
+    client, drain = client_and_drain
+    run_id, task_id = await _create_run_with_approval_task(client, drain)
 
     # Try to call approve endpoint (will fail due to wrong status, but endpoint should exist)
     resp = await client.post(
@@ -100,9 +107,10 @@ async def test_approve_endpoint_exists(client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
-async def test_reject_endpoint_exists(client: AsyncClient) -> None:
+async def test_reject_endpoint_exists(client_and_drain: tuple[AsyncClient, DrainFn]) -> None:
     """Test that reject endpoint exists and accepts requests."""
-    run_id, task_id = await _create_run_with_approval_task(client)
+    client, drain = client_and_drain
+    run_id, task_id = await _create_run_with_approval_task(client, drain)
 
     # Try to call reject endpoint (will fail due to wrong status, but endpoint should exist)
     resp = await client.post(
@@ -118,9 +126,12 @@ async def test_reject_endpoint_exists(client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
-async def test_approve_from_wrong_status_returns_error(client: AsyncClient) -> None:
+async def test_approve_from_wrong_status_returns_error(
+    client_and_drain: tuple[AsyncClient, DrainFn],
+) -> None:
     """Test that calling approve from non-PENDING_USER_ACTION status returns error."""
-    run_id, task_id = await _create_run_with_approval_task(client)
+    client, drain = client_and_drain
+    run_id, task_id = await _create_run_with_approval_task(client, drain)
 
     # Task is in PENDING status initially
     resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
@@ -140,9 +151,12 @@ async def test_approve_from_wrong_status_returns_error(client: AsyncClient) -> N
 
 
 @pytest.mark.asyncio
-async def test_reject_from_wrong_status_returns_error(client: AsyncClient) -> None:
+async def test_reject_from_wrong_status_returns_error(
+    client_and_drain: tuple[AsyncClient, DrainFn],
+) -> None:
     """Test that calling reject from non-PENDING_USER_ACTION status returns error."""
-    run_id, task_id = await _create_run_with_approval_task(client)
+    client, drain = client_and_drain
+    run_id, task_id = await _create_run_with_approval_task(client, drain)
 
     # Task is in PENDING status initially
     resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
@@ -162,9 +176,10 @@ async def test_reject_from_wrong_status_returns_error(client: AsyncClient) -> No
 
 
 @pytest.mark.asyncio
-async def test_approve_optional_comment(client: AsyncClient) -> None:
+async def test_approve_optional_comment(client_and_drain: tuple[AsyncClient, DrainFn]) -> None:
     """Test that comment parameter is optional in approve request."""
-    run_id, task_id = await _create_run_with_approval_task(client)
+    client, drain = client_and_drain
+    run_id, task_id = await _create_run_with_approval_task(client, drain)
 
     # Should accept request without comment (will fail due to status, but validates request structure)
     resp = await client.post(
@@ -176,9 +191,10 @@ async def test_approve_optional_comment(client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
-async def test_reject_optional_reason(client: AsyncClient) -> None:
+async def test_reject_optional_reason(client_and_drain: tuple[AsyncClient, DrainFn]) -> None:
     """Test that reason parameter is optional in reject request."""
-    run_id, task_id = await _create_run_with_approval_task(client)
+    client, drain = client_and_drain
+    run_id, task_id = await _create_run_with_approval_task(client, drain)
 
     # Should accept request without reason (will fail due to status, but validates request structure)
     resp = await client.post(

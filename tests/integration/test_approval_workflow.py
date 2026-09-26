@@ -9,7 +9,7 @@ from collections.abc import AsyncGenerator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orchestrator.config import Priority, RoutineSource, RunStatus, TaskStatus
+from orchestrator.config import AgentRunnerType, Priority, RoutineSource, RunStatus, TaskStatus
 from orchestrator.db import (
     RunStateProjector,
     SqliteEventStore,
@@ -53,6 +53,7 @@ def _make_run_with_pending_approval() -> Run:
         repo_name="proj-1",
         source_branch="main",
         status=RunStatus.ACTIVE,
+        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         routine_id="simple-routine",
         routine_source=RoutineSource.LOCAL,
         steps=[
@@ -146,13 +147,18 @@ async def _replay_task_projection(
         await engine.dispose()
 
 
+async def _create_started_run(service: WorkflowService, run: Run) -> Run:
+    await service.create_run(run)
+    return await service.apply_start_run(run.id)
+
+
 async def test_approve_task_transitions_to_completed(
     service: WorkflowService,
     event_store: SqliteEventStore,
 ) -> None:
     """Test approval: task in PENDING_USER_ACTION -> approve -> COMPLETED."""
     run = _make_run_with_pending_approval()
-    await service.create_run(run)
+    await _create_started_run(service, run)
 
     # Approve the task
     result = await service.approve_task(
@@ -190,7 +196,7 @@ async def test_reject_task_transitions_to_building(
 ) -> None:
     """Test rejection: task in PENDING_USER_ACTION -> reject -> BUILDING (new attempt)."""
     run = _make_run_with_pending_approval()
-    await service.create_run(run)
+    await _create_started_run(service, run)
 
     # Get initial attempt number
     task_before = await service.get_task("run-1", "task-1")
@@ -229,7 +235,7 @@ async def test_approval_decision_event_emitted_on_approve(
 ) -> None:
     """Test ApprovalDecision event is emitted with correct fields on approval."""
     run = _make_run_with_pending_approval()
-    await service.create_run(run)
+    await _create_started_run(service, run)
 
     # Approve the task
     await service.approve_task(
@@ -266,7 +272,7 @@ async def test_approval_decision_event_emitted_on_reject(
 ) -> None:
     """Test ApprovalDecision event is emitted with correct fields on rejection."""
     run = _make_run_with_pending_approval()
-    await service.create_run(run)
+    await _create_started_run(service, run)
 
     # Reject the task
     await service.reject_task(
@@ -301,7 +307,7 @@ async def test_get_pending_actions_includes_approval(
 ) -> None:
     """Test that get_pending_actions includes approval tasks."""
     run = _make_run_with_pending_approval()
-    await service.create_run(run)
+    await _create_started_run(service, run)
 
     # Get pending actions
     actions = await service.get_pending_actions("run-1")
@@ -319,7 +325,7 @@ async def test_approve_without_comment(
 ) -> None:
     """Test approval without optional comment."""
     run = _make_run_with_pending_approval()
-    await service.create_run(run)
+    await _create_started_run(service, run)
 
     # Approve without comment
     result = await service.approve_task(
@@ -337,7 +343,7 @@ async def test_reject_without_reason(
 ) -> None:
     """Test rejection without optional reason."""
     run = _make_run_with_pending_approval()
-    await service.create_run(run)
+    await _create_started_run(service, run)
 
     # Reject without reason
     result = await service.reject_task(
@@ -359,7 +365,7 @@ async def test_reject_at_max_attempts_transitions_to_failed_and_replays(
     task = run.steps[0].tasks[0]
     task.current_attempt = 1
     task.max_attempts = 1
-    await service.create_run(run)
+    await _create_started_run(service, run)
 
     result = await service.reject_task(
         run_id="run-1",
@@ -417,7 +423,7 @@ async def test_get_pending_actions_excludes_future_steps(
         )
     )
     run.current_step_index = 0
-    await service.create_run(run)
+    await _create_started_run(service, run)
 
     actions = await service.get_pending_actions("run-1")
 

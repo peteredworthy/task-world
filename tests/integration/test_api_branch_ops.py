@@ -92,6 +92,7 @@ async def _create_and_start_run(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": project_path.name,  # Use just the repo name, not the full path
             "branch": "main",
@@ -180,6 +181,7 @@ async def test_back_merge_requires_active_or_paused(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": str(repo),
             "branch": "main",
@@ -201,6 +203,7 @@ async def test_branch_status_no_worktree(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": "not-a-git-repo",
             "branch": "main",

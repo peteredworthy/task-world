@@ -35,10 +35,7 @@ from orchestrator.config import (
     TaskStatus,
 )
 from orchestrator.state.factory import create_run_from_routine
-from orchestrator.state.models import (
-    Attempt,
-    Run,
-)
+from orchestrator.state.models import Run
 from orchestrator.workflow.service import WorkflowService
 from orchestrator.workflow import derive_output_path, resolve_template
 
@@ -103,6 +100,7 @@ def _make_fan_out_run(
         ).__next__,
     )
     run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
+    run.execution_mode = "legacy"
     run.status = RunStatus.ACTIVE
     run.worktree_path = worktree_path
     return run
@@ -122,6 +120,7 @@ def _make_script_run(
         id_generator=iter([run_id, "step-1", "task-1"]).__next__,
     )
     run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
+    run.execution_mode = "legacy"
     run.status = RunStatus.ACTIVE
     run.worktree_path = worktree_path
     return run
@@ -331,6 +330,7 @@ class TestFanOutExpansion:
             id_generator=iter(["run-glob-tmpl", "step-1", "task-1"]).__next__,
         )
         run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
+        run.execution_mode = "legacy"
         run.status = RunStatus.ACTIVE
         run.worktree_path = str(tmp_path)
 
@@ -494,6 +494,7 @@ class TestScriptExecution:
             id_generator=iter(["run-tmpl", "step-1", "task-1"]).__next__,
         )
         run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
+        run.execution_mode = "legacy"
         run.status = RunStatus.ACTIVE
         run.worktree_path = str(tmp_path)
 
@@ -546,15 +547,7 @@ class TestChildTaskStateManagement:
 
         child = children[0]
 
-        # Give the child an attempt so update_child_task_state has something to update
-        reloaded = await repo.get(run.id)
-        for step in reloaded.steps:
-            for t in step.tasks:
-                if t.id == child.id:
-                    t.attempts.append(Attempt(attempt_num=1, started_at=datetime.now(timezone.utc)))
-                    break
-        await save_run(repo.session, reloaded)
-        await session.commit()
+        await service.start_fan_out_child_task(run.id, child.id)
 
         # Update child state
         now = datetime.now(timezone.utc)
@@ -564,10 +557,10 @@ class TestChildTaskStateManagement:
             child.id,
             updates={
                 "outcome": "passed",
-                "status": TaskStatus.COMPLETED,
                 "auto_verify_results": auto_verify,
                 "completed_at": now,
             },
+            terminal=True,
         )
 
         # Verify updates were persisted
@@ -591,7 +584,14 @@ class TestChildTaskStateManagement:
         event_payload = json.loads(attempt_events[0].payload)
         assert event_payload["task_id"] == child.id
         assert event_payload["auto_verify_results"] == auto_verify
-        assert event_payload["new_task_status"] == "completed"
+        assert event_payload["new_task_status"] is None
+        child_transitions = [
+            json.loads(event.payload)
+            for event in events
+            if event.event_type == "task_status_changed"
+            and json.loads(event.payload).get("task_id") == child.id
+        ]
+        assert child_transitions[-1]["new_status"] == "completed"
         child_results = [
             item
             for item in reloaded.oversight_state.get("delegation_results", [])
@@ -638,9 +638,9 @@ class TestChildTaskStateManagement:
             child.id,
             updates={
                 "outcome": "passed",
-                "status": TaskStatus.COMPLETED,
                 "completed_at": datetime.now(timezone.utc),
             },
+            terminal=True,
         )
 
         reloaded = await repo.get(run.id)
@@ -733,9 +733,9 @@ class TestChildTaskStateManagement:
                     child_id,
                     updates={
                         "outcome": "passed",
-                        "status": TaskStatus.COMPLETED,
                         "completed_at": datetime.now(timezone.utc),
                     },
+                    terminal=True,
                 )
 
         await asyncio.gather(*(complete_child(child.id) for child in children))
@@ -787,10 +787,12 @@ class TestChildTaskStateManagement:
 
         fan_out_task = run.steps[1].tasks[0]
         children = await service.expand_fan_out_task(run.id, fan_out_task.id)
+        await service.start_fan_out_child_task(run.id, children[0].id)
         await service.update_child_task_state(
             run.id,
             children[0].id,
-            updates={"status": TaskStatus.COMPLETED},
+            updates={"outcome": "passed"},
+            terminal=True,
         )
         await service.complete_fan_out_parent(
             run.id,
@@ -828,6 +830,7 @@ class TestChildTaskStateManagement:
     ) -> None:
         routine = _load_routine("fan-out-test")
         run = _make_fan_out_run(routine, str(tmp_path))
+        run.steps[1].tasks[0].has_verification = False
         output_dir = tmp_path / "output"
         output_dir.mkdir()
         (output_dir / "step-01.md").write_text("file 1")
@@ -839,10 +842,12 @@ class TestChildTaskStateManagement:
 
         fan_out_task = run.steps[1].tasks[0]
         children = await service.expand_fan_out_task(run.id, fan_out_task.id)
+        await service.start_fan_out_child_task(run.id, children[0].id)
         await service.update_child_task_state(
             run.id,
             children[0].id,
-            updates={"status": TaskStatus.COMPLETED},
+            updates={"outcome": "passed"},
+            terminal=True,
         )
         await service.complete_fan_out_parent(
             run.id,
@@ -884,10 +889,12 @@ class TestChildTaskStateManagement:
 
         fan_out_task = run.steps[1].tasks[0]
         children = await service.expand_fan_out_task(run.id, fan_out_task.id)
+        await service.start_fan_out_child_task(run.id, children[0].id)
         await service.update_child_task_state(
             run.id,
             children[0].id,
-            updates={"status": TaskStatus.FAILED},
+            updates={"outcome": "failed"},
+            terminal=True,
         )
         await service.complete_fan_out_parent(
             run.id,
@@ -939,10 +946,12 @@ class TestChildTaskStateManagement:
 
         fan_out_task = run.steps[1].tasks[0]
         children = await service.expand_fan_out_task(run.id, fan_out_task.id)
+        await service.start_fan_out_child_task(run.id, children[0].id)
         await service.update_child_task_state(
             run.id,
             children[0].id,
-            updates={"status": TaskStatus.COMPLETED},
+            updates={"outcome": "passed"},
+            terminal=True,
         )
 
         await service.complete_fan_out_parent(
@@ -1054,9 +1063,9 @@ class TestChildTaskStateManagement:
             child.id,
             updates={
                 "outcome": "failed",
-                "status": TaskStatus.FAILED,
                 "completed_at": datetime.now(timezone.utc),
             },
+            terminal=True,
         )
 
         await service.retry_fan_out_child(run.id, child.id)
@@ -1119,6 +1128,7 @@ class TestFanOutRegression:
             id_generator=iter(["run-symlink", "step-1", "task-1"]).__next__,
         )
         run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
+        run.execution_mode = "legacy"
         run.status = RunStatus.ACTIVE
         run.worktree_path = str(worktree)
         run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
@@ -1199,6 +1209,7 @@ class TestFanOutRegression:
             id_generator=iter(["run-item-path", "step-1", "task-1"]).__next__,
         )
         run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
+        run.execution_mode = "legacy"
         run.status = RunStatus.ACTIVE
         run.worktree_path = str(tmp_path)
         run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
@@ -1301,6 +1312,7 @@ class TestFanOutRegression:
             id_generator=iter(["run-regression", "step-1", "task-1"]).__next__,
         )
         run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
+        run.execution_mode = "legacy"
         run.status = RunStatus.ACTIVE
         run.worktree_path = str(tmp_path)
         run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
@@ -1443,6 +1455,7 @@ class TestFanOutRegression:
             id_generator=iter(["run-concurrency", "step-1", "task-1"]).__next__,
         )
         run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
+        run.execution_mode = "legacy"
         run.status = RunStatus.ACTIVE
         run.worktree_path = str(tmp_path)
         run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
@@ -1589,6 +1602,7 @@ class TestFanOutRegression:
             id_generator=iter(["run-zero", "step-1", "task-1"]).__next__,
         )
         run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
+        run.execution_mode = "legacy"
         run.status = RunStatus.ACTIVE
         run.worktree_path = str(tmp_path)
         run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
@@ -1680,6 +1694,7 @@ class TestFanOutRegression:
             id_generator=iter(["run-pause", "step-1", "task-1"]).__next__,
         )
         run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
+        run.execution_mode = "legacy"
         run.status = RunStatus.ACTIVE
         run.worktree_path = str(tmp_path)
         run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS

@@ -17,13 +17,20 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from orchestrator.runners import AgentRunnerMonitor
 from orchestrator.config import AgentRunnerType, RunStatus, TaskStatus
 from orchestrator.config.models import RequirementConfig, RoutineConfig, StepConfig, TaskConfig
-from orchestrator.db import create_engine, create_session_factory, init_db
+from orchestrator.db import (
+    create_engine,
+    create_session_factory,
+    init_db,
+    create_wired_event_store_v2,
+    commit_with_event_outbox,
+)
 from orchestrator.db import RunRepository
 from orchestrator.db import SqliteEventStore
 from orchestrator.db.access.mutations import save_run
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.state.models import Run
 from orchestrator.workflow.locks import InMemoryLockManager
+from orchestrator.workflow import ApplyLegacyRunAction, LegacyRunAction, handle_legacy_run_action
 
 
 @pytest.fixture
@@ -79,6 +86,78 @@ def _create_test_run(
 
 
 @pytest.mark.asyncio
+async def test_runner_loss_command_does_not_overwrite_terminal_run(
+    db_setup: async_sessionmaker[AsyncSession],
+) -> None:
+    """A caller's stale old status cannot revive a completed run."""
+    async with db_setup() as session:
+        run = _create_test_run(run_id="terminal-command")
+        run.status = RunStatus.COMPLETED
+        await save_run(session, run)
+        await session.commit()
+
+    async with db_setup() as session:
+        events = await handle_legacy_run_action(
+            ApplyLegacyRunAction(
+                run_id="terminal-command",
+                action=LegacyRunAction.RUNNER_LOST,
+                reason="agent_process_died",
+                timestamp=datetime.now(timezone.utc),
+            ),
+            create_wired_event_store_v2(session),
+            session,
+        )
+        assert events == []
+
+    async with db_setup() as session:
+        assert (await RunRepository(session).get("terminal-command")).status == RunStatus.COMPLETED
+        assert await SqliteEventStore(session).get_stream("terminal-command") == []
+
+
+@pytest.mark.asyncio
+async def test_startup_liveness_snapshot_cannot_pause_run_completed_during_probe(
+    db_setup: async_sessionmaker[AsyncSession],
+) -> None:
+    """A terminal result accepted during liveness probing wins over stale loss."""
+
+    class CompletingMonitor(AgentRunnerMonitor):
+        async def check_agent_alive(self, run: Run) -> bool:
+            async with db_setup() as session:
+                await handle_legacy_run_action(
+                    ApplyLegacyRunAction(
+                        run_id=run.id,
+                        action=LegacyRunAction.COMPLETE,
+                        timestamp=datetime.now(timezone.utc),
+                    ),
+                    create_wired_event_store_v2(session),
+                    session,
+                )
+                await commit_with_event_outbox(session)
+            return False
+
+    async with db_setup() as session:
+        run = _create_test_run(
+            run_id="completed-during-probe",
+            agent_runner_type=AgentRunnerType.OPENHANDS_DOCKER,
+        )
+        run.status = RunStatus.ACTIVE
+        run.steps[0].completed = True
+        run.steps[0].tasks[0].status = TaskStatus.COMPLETED
+        await save_run(session, run)
+        await session.commit()
+
+    paused = await CompletingMonitor(db_setup).recover_active_runs_on_startup()
+    assert paused == []
+    async with db_setup() as session:
+        assert (
+            await RunRepository(session).get("completed-during-probe")
+        ).status == RunStatus.COMPLETED
+        events = await SqliteEventStore(session).get_stream("completed-during-probe")
+        assert [event.event_type for event in events] == ["run_status_changed"]
+        assert json.loads(events[0].payload)["new_status"] == "completed"
+
+
+@pytest.mark.asyncio
 async def test_on_agent_died_transitions_run_to_paused(
     db_setup: async_sessionmaker[AsyncSession],
 ) -> None:
@@ -102,6 +181,15 @@ async def test_on_agent_died_transitions_run_to_paused(
         agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
         exit_code=1,
         reason="agent_process_died",
+    )
+    assert (
+        await monitor.on_agent_died(
+            run_id="run1",
+            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+            exit_code=1,
+            reason="agent_process_died",
+        )
+        is False
     )
 
     async with session_factory() as session:

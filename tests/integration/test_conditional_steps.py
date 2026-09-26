@@ -27,13 +27,14 @@ from orchestrator.config.models import (
 from orchestrator.db import (
     create_engine,
     create_session_factory,
+    create_wired_event_store_v2,
     init_db,
 )
 from orchestrator.db.access.mutations import save_run
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.state.models import Run
 from orchestrator.workflow.service import WorkflowService
-from orchestrator.workflow import InMemorySignalTransport
+from orchestrator.workflow import InMemorySignalTransport, RunStatusChanged
 
 from tests.integration.signal_helpers import DrainFn, make_drain_fn
 
@@ -103,6 +104,21 @@ def _make_run_from_routine(routine: RoutineConfig) -> Run:
     run.created_at = now
     run.updated_at = now
     return run
+
+
+async def _seed_historical_pause(session: AsyncSession, run: Run) -> None:
+    """Persist a historical pause fact after creation's fixed DRAFT snapshot."""
+    await create_wired_event_store_v2(session).append(
+        RunStatusChanged(
+            run_id=run.id,
+            event_type="run_status_changed",
+            old_status=RunStatus.DRAFT,
+            new_status=RunStatus.PAUSED,
+            pause_reason=run.pause_reason,
+            last_error=run.last_error,
+        )
+    )
+    await session.commit()
 
 
 class TestConditionalStepPersistence:
@@ -478,7 +494,9 @@ class TestEdgeCases:
 class TestManualGatePause:
     """Tests for manual gate scenarios causing run pause."""
 
-    async def test_manual_gate_pauses_run(self, service: WorkflowService) -> None:
+    async def test_manual_gate_pauses_run(
+        self, service: WorkflowService, session: AsyncSession
+    ) -> None:
         """Manual gate condition should pause run with manual_gate reason."""
         routine = _make_routine_with_conditions(step2_condition="manual_gate")
         run = _make_run_from_routine(routine)
@@ -490,13 +508,16 @@ class TestManualGatePause:
         run.steps[1].skip_reason = None
 
         await service.create_run(run)
+        await _seed_historical_pause(session, run)
         loaded = await service._repo.get(run.id)
 
         assert loaded.status == RunStatus.PAUSED
         assert loaded.pause_reason == "manual_gate"
         assert loaded.steps[1].skipped is False
 
-    async def test_manual_gate_with_skip_state_persistence(self, service: WorkflowService) -> None:
+    async def test_manual_gate_with_skip_state_persistence(
+        self, service: WorkflowService, session: AsyncSession
+    ) -> None:
         """Manual gate pause state persists across save/load cycles."""
         routine = _make_routine_with_conditions(step2_condition="manual_gate")
         run = _make_run_from_routine(routine)
@@ -505,6 +526,7 @@ class TestManualGatePause:
         run.pause_reason = "manual_gate"
 
         await service.create_run(run)
+        await _seed_historical_pause(session, run)
         loaded = await service._repo.get(run.id)
 
         # State should be perfectly reconstructed
@@ -594,7 +616,9 @@ class TestOutputBasedConditions:
 class TestConditionSyntaxErrors:
     """Tests for handling condition syntax errors."""
 
-    async def test_condition_syntax_error_pauses_run(self, service: WorkflowService) -> None:
+    async def test_condition_syntax_error_pauses_run(
+        self, service: WorkflowService, session: AsyncSession
+    ) -> None:
         """Invalid condition syntax should pause run with error."""
         # Invalid syntax: missing closing parenthesis
         routine = _make_routine_with_conditions(step2_condition="steps.S1.completed and (")
@@ -606,13 +630,16 @@ class TestConditionSyntaxErrors:
         run.last_error = "Invalid condition syntax: steps.S1.completed and ("
 
         await service.create_run(run)
+        await _seed_historical_pause(session, run)
         loaded = await service._repo.get(run.id)
 
         assert loaded.status == RunStatus.PAUSED
         assert loaded.pause_reason == "error"
         assert "Invalid condition syntax" in loaded.last_error
 
-    async def test_condition_undefined_variable_error(self, service: WorkflowService) -> None:
+    async def test_condition_undefined_variable_error(
+        self, service: WorkflowService, session: AsyncSession
+    ) -> None:
         """Reference to undefined variable should record error."""
         routine = _make_routine_with_conditions(step2_condition="steps.S99.completed")
         run = _make_run_from_routine(routine)
@@ -623,13 +650,16 @@ class TestConditionSyntaxErrors:
         run.last_error = "Undefined step reference in condition: steps.S99"
 
         await service.create_run(run)
+        await _seed_historical_pause(session, run)
         loaded = await service._repo.get(run.id)
 
         assert loaded.status == RunStatus.PAUSED
         assert loaded.pause_reason == "error"
         assert "S99" in loaded.last_error
 
-    async def test_condition_type_error(self, service: WorkflowService) -> None:
+    async def test_condition_type_error(
+        self, service: WorkflowService, session: AsyncSession
+    ) -> None:
         """Type mismatch in condition should record error."""
         routine = _make_routine_with_conditions(step2_condition="steps.S1.completed + 5")
         run = _make_run_from_routine(routine)
@@ -640,6 +670,7 @@ class TestConditionSyntaxErrors:
         run.last_error = "Type error in condition: cannot add bool and int"
 
         await service.create_run(run)
+        await _seed_historical_pause(session, run)
         loaded = await service._repo.get(run.id)
 
         assert loaded.status == RunStatus.PAUSED
@@ -805,6 +836,7 @@ class TestRepeatForExpansionIntegration:
         run.current_step_index = 1
 
         # Trigger expansion with missing variable
+        run.status = RunStatus.ACTIVE
         run_config = {}  # No 'missing_items'
         check_step_progression(run, routine, run_config=run_config)
 
@@ -841,6 +873,7 @@ class TestRepeatForExpansionIntegration:
         run.current_step_index = 1
 
         # Trigger expansion with non-list value
+        run.status = RunStatus.ACTIVE
         run_config = {"items": "not a list"}
         check_step_progression(run, routine, run_config=run_config)
 
@@ -1070,6 +1103,7 @@ async def _create_run_with_manual_gate_for_api(
         "/api/runs",
         json={
             "execution_mode": "legacy",
+            "agent_runner_type": "cli_subprocess",
             "repo_name": "test-repo",
             "branch": "main",
             "routine_embedded": routine_config,
@@ -1278,6 +1312,7 @@ class TestSkipStepAPISurface:
             "/api/runs",
             json={
                 "execution_mode": "legacy",
+                "agent_runner_type": "cli_subprocess",
                 "repo_name": "test-repo",
                 "branch": "main",
                 "routine_embedded": routine_config,
@@ -1404,6 +1439,7 @@ class TestSkipStepAPISurface:
             "/api/runs",
             json={
                 "execution_mode": "legacy",
+                "agent_runner_type": "cli_subprocess",
                 "repo_name": "test-repo",
                 "branch": "main",
                 "routine_embedded": routine_config,
