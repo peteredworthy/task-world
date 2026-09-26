@@ -1355,6 +1355,24 @@ def test_unrelated_local_insert_function_is_not_sqlalchemy(tmp_path: Path) -> No
         "mapping['RunModel'].status='completed'",
         "for index,mapping in enumerate(session.execute(select(RunModel)).mappings()):\n"
         "        mapping['RunModel'].status='completed'",
+        "items=[item for item in session.scalars(select(RunModel))]\n    "
+        "for item in items:\n        item.status='completed'",
+        "[setattr(item,'status','completed') for item in session.scalars(select(RunModel))]",
+        "for batch in session.scalars(select(RunModel)).partitions(10):\n"
+        "        for item in batch:\n            item.status='completed'",
+        "for index,item in enumerate(session.scalars(select(RunModel)),1):\n"
+        "        item.status='completed'",
+        "item=session.execute(select(literal(1),RunModel)).one()[1]; item.status='completed'",
+        "value,item=session.execute(select(literal(1),RunModel)).one(); item.status='completed'",
+        "stmt=select(literal(1),RunModel); "
+        "item=session.execute(stmt).one()[1]; item.status='completed'",
+        "batches=session.scalars(select(RunModel)).partitions(10)\n    "
+        "for batch in batches:\n        for item in batch:\n"
+        "            item.status='completed'",
+        "items=list(item for item in session.scalars(select(RunModel)))\n    "
+        "for item in items:\n        item.status='completed'",
+        "for value,item in session.execute(select(literal(1),RunModel)):\n"
+        "        item.status='completed'",
     ),
 )
 def test_orm_row_write_forms_are_rejected_and_execute_on_sqlite(tmp_path: Path, body: str) -> None:
@@ -1362,7 +1380,7 @@ def test_orm_row_write_forms_are_rejected_and_execute_on_sqlite(tmp_path: Path, 
     path.parent.mkdir(parents=True)
     path.write_text(
         "from datetime import datetime\n"
-        "from sqlalchemy import select, text\n"
+        "from sqlalchemy import literal, select, text\n"
         "from sqlalchemy.dialects.sqlite import insert\n"
         "from sqlalchemy.orm import aliased\n"
         "from orchestrator.db import RunModel\n"
@@ -1452,6 +1470,25 @@ def test_orm_row_write_forms_are_rejected_and_execute_on_sqlite(tmp_path: Path, 
         "mapping['RunModel'].repo_name='renamed'",
         "for index,mapping in enumerate(session.execute(select(RunModel)).mappings()):\n"
         "        mapping['RunModel'].repo_name='renamed'",
+        "items=[item for item in session.scalars(select(RunModel))]\n    "
+        "for item in items:\n        item.repo_name='renamed'",
+        "[setattr(item,'repo_name','renamed') for item in session.scalars(select(RunModel))]",
+        "for batch in session.scalars(select(RunModel)).partitions(10):\n"
+        "        for item in batch:\n            item.repo_name='renamed'",
+        "for index,item in enumerate(session.scalars(select(RunModel)),1):\n"
+        "        item.repo_name='renamed'",
+        "item=session.execute(select(literal(1),RunModel)).one()[1]; item.repo_name='renamed'",
+        "value,item=session.execute(select(literal(1),RunModel)).one(); item.repo_name='renamed'",
+        "stmt=select(literal(1),RunModel); "
+        "item=session.execute(stmt).one()[1]; item.repo_name='renamed'",
+        "batches=session.scalars(select(RunModel)).partitions(10)\n    "
+        "for batch in batches:\n        for item in batch:\n"
+        "            item.repo_name='renamed'",
+        "items=list(item for item in session.scalars(select(RunModel)))\n    "
+        "for item in items:\n        item.repo_name='renamed'",
+        "for value,item in session.execute(select(literal(1),RunModel)):\n"
+        "        item.repo_name='renamed'",
+        "first=session.execute(select(OtherModel,RunModel)).one()[0]; first.status='completed'",
         "session.execute(insert(OtherModel).values(status='completed'))",
         "session.get(OtherModel,'r').status='completed'",
         "row=session.get(OtherModel,'r'); setattr(row,'status','completed')",
@@ -1462,7 +1499,7 @@ def test_orm_row_non_lifecycle_and_other_model_controls(tmp_path: Path, body: st
     path.parent.mkdir(parents=True)
     path.write_text(
         "from datetime import datetime\n"
-        "from sqlalchemy import select, text\n"
+        "from sqlalchemy import literal, select, text\n"
         "from sqlalchemy.dialects.sqlite import insert\n"
         "from sqlalchemy.orm import aliased\n"
         "from orchestrator.db import RunModel\n"
@@ -1550,6 +1587,34 @@ def test_nested_argument_shadows_materialized_mapping_provenance(tmp_path: Path)
         "    def inner(mapping):\n"
         "        item = mapping['RunModel']\n"
         "        item.status = 'completed'\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+def test_comprehension_target_shadows_outer_model_row(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from orchestrator.db import RunModel\n"
+        "def unrelated(session, others):\n"
+        "    item = session.get(RunModel, 'r')\n"
+        "    [setattr(item, 'status', 'completed') for item in others]\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+def test_cyclic_mapping_aliases_do_not_recurse_forever(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "def unrelated():\n"
+        "    first = {}\n"
+        "    second = {**first}\n"
+        "    first = {**second}\n"
+        "    for key, value in first.items():\n"
+        "        pass\n"
     )
 
     assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
