@@ -1341,6 +1341,20 @@ def test_unrelated_local_insert_function_is_not_sqlalchemy(tmp_path: Path) -> No
         "alias=aliased(RunModel); item=session.scalar(select(alias)); item.status='completed'",
         "item=session.scalar(select(RunModel).execution_options(populate_existing=True)); "
         "item.status='completed'",
+        "item=session.execute(select(RunModel)).one().RunModel; item.status='completed'",
+        "item=session.execute(select(RunModel)).fetchone()[0]; item.status='completed'",
+        "mapping=session.execute(select(RunModel)).mappings().one(); "
+        "item=mapping['RunModel']; item.status='completed'",
+        "for mapping in session.execute(select(RunModel)).mappings():\n"
+        "        mapping['RunModel'].status='completed'",
+        "for index,item in enumerate(session.scalars(select(RunModel))):\n"
+        "        item.status='completed'",
+        "row=session.execute(select(RunModel)).fetchone(); row[0].status='completed'",
+        "for row in session.execute(select(RunModel)):\n        row.RunModel.status='completed'",
+        "mapping=session.execute(select(RunModel)).mappings().all()[0]; "
+        "mapping['RunModel'].status='completed'",
+        "for index,mapping in enumerate(session.execute(select(RunModel)).mappings()):\n"
+        "        mapping['RunModel'].status='completed'",
     ),
 )
 def test_orm_row_write_forms_are_rejected_and_execute_on_sqlite(tmp_path: Path, body: str) -> None:
@@ -1424,6 +1438,20 @@ def test_orm_row_write_forms_are_rejected_and_execute_on_sqlite(tmp_path: Path, 
         "alias=aliased(RunModel); item=session.scalar(select(alias)); item.repo_name='renamed'",
         "item=session.scalar(select(RunModel).execution_options(populate_existing=True)); "
         "item.repo_name='renamed'",
+        "item=session.execute(select(RunModel)).one().RunModel; item.repo_name='renamed'",
+        "item=session.execute(select(RunModel)).fetchone()[0]; item.repo_name='renamed'",
+        "mapping=session.execute(select(RunModel)).mappings().one(); "
+        "item=mapping['RunModel']; item.repo_name='renamed'",
+        "for mapping in session.execute(select(RunModel)).mappings():\n"
+        "        mapping['RunModel'].repo_name='renamed'",
+        "for index,item in enumerate(session.scalars(select(RunModel))):\n"
+        "        item.repo_name='renamed'",
+        "row=session.execute(select(RunModel)).fetchone(); row[0].repo_name='renamed'",
+        "for row in session.execute(select(RunModel)):\n        row.RunModel.repo_name='renamed'",
+        "mapping=session.execute(select(RunModel)).mappings().all()[0]; "
+        "mapping['RunModel'].repo_name='renamed'",
+        "for index,mapping in enumerate(session.execute(select(RunModel)).mappings()):\n"
+        "        mapping['RunModel'].repo_name='renamed'",
         "session.execute(insert(OtherModel).values(status='completed'))",
         "session.get(OtherModel,'r').status='completed'",
         "row=session.get(OtherModel,'r'); setattr(row,'status','completed')",
@@ -1505,6 +1533,22 @@ def test_nested_argument_shadows_query_result_provenance(tmp_path: Path) -> None
         "    result = session.execute(select(RunModel))\n"
         "    def inner(result):\n"
         "        item = result.scalars().one()\n"
+        "        item.status = 'completed'\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+def test_nested_argument_shadows_materialized_mapping_provenance(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import select\n"
+        "from orchestrator.db import RunModel\n"
+        "def outer(session):\n"
+        "    mapping = session.execute(select(RunModel)).mappings().one()\n"
+        "    def inner(mapping):\n"
+        "        item = mapping['RunModel']\n"
         "        item.status = 'completed'\n"
     )
 

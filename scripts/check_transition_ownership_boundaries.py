@@ -553,6 +553,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.entity_bindings: list[dict[str, str]] = [{}]
         self.query_result_bindings: list[dict[str, _QueryRows | None]] = [{}]
         self.collection_bindings: list[dict[str, _QueryRows | None]] = [{}]
+        self.row_bindings: list[dict[str, _QueryRows | None]] = [{}]
         self.model_instance_bindings: list[dict[str, tuple[str, frozenset[str] | None] | None]] = [
             {}
         ]
@@ -1029,6 +1030,30 @@ class _BoundaryVisitor(ast.NodeVisitor):
         model = self._sql_query_model(value.func.value) if value.func.attr == "all" else None
         return (model, "model") if model is not None else None
 
+    def _materialized_row(self, value: ast.expr) -> _QueryRows | None:
+        if isinstance(value, ast.Await):
+            return self._materialized_row(value.value)
+        if isinstance(value, ast.Name):
+            for bindings in reversed(self.row_bindings):
+                if value.id in bindings:
+                    return bindings[value.id]
+            return None
+        if isinstance(value, ast.Subscript):
+            collection = self._collection_rows(value.value)
+            if (
+                collection is not None
+                and collection[1] in {"row", "mapping"}
+                and not isinstance(value.slice, ast.Slice)
+            ):
+                return collection
+            return None
+        if not isinstance(value, ast.Call) or not isinstance(value.func, ast.Attribute):
+            return None
+        if value.func.attr not in {"one", "one_or_none", "first", "fetchone"}:
+            return None
+        query = self._query_result_from_value(value.func.value)
+        return query if query is not None and query[1] in {"row", "mapping"} else None
+
     def _constructed_model_fields(
         self, value: ast.expr
     ) -> tuple[str, frozenset[str] | None] | None:
@@ -1060,6 +1085,9 @@ class _BoundaryVisitor(ast.NodeVisitor):
             return self._model_from_value(value.value)
         if isinstance(value, ast.Name):
             return self._bound_model(value.id)
+        if isinstance(value, ast.Attribute):
+            row = self._materialized_row(value.value)
+            return row[0] if row is not None and value.attr == row[0] else None
         if isinstance(value, ast.Subscript):
             collection = self._collection_rows(value.value)
             if (
@@ -1068,24 +1096,12 @@ class _BoundaryVisitor(ast.NodeVisitor):
                 and not isinstance(value.slice, ast.Slice)
             ):
                 return collection[0]
-            if isinstance(value.slice, ast.Constant) and value.slice.value == 0:
-                return self._row_tuple_model(value.value)
-            query = (
-                self._query_result_from_value(value.value.func.value)
-                if (
-                    isinstance(value.value, ast.Call)
-                    and isinstance(value.value.func, ast.Attribute)
-                    and value.value.func.attr in {"one", "one_or_none", "first"}
-                )
-                else None
-            )
-            if (
-                query is not None
-                and query[1] == "mapping"
-                and isinstance(value.slice, ast.Constant)
-                and value.slice.value == query[0]
-            ):
-                return query[0]
+            row = self._materialized_row(value.value)
+            if row is not None and isinstance(value.slice, ast.Constant):
+                if row[1] == "row" and value.slice.value == 0:
+                    return row[0]
+                if row[1] == "mapping" and value.slice.value == row[0]:
+                    return row[0]
             return None
         if not isinstance(value, ast.Call):
             return None
@@ -1120,21 +1136,8 @@ class _BoundaryVisitor(ast.NodeVisitor):
         return None
 
     def _row_tuple_model(self, value: ast.expr) -> str | None:
-        if isinstance(value, ast.Subscript):
-            collection = self._collection_rows(value.value)
-            if (
-                collection is not None
-                and collection[1] == "row"
-                and not isinstance(value.slice, ast.Slice)
-            ):
-                return collection[0]
-            return None
-        if not isinstance(value, ast.Call) or not isinstance(value.func, ast.Attribute):
-            return None
-        if value.func.attr not in {"one", "one_or_none", "first"}:
-            return None
-        query = self._query_result_from_value(value.func.value)
-        return query[0] if query is not None and query[1] == "row" else None
+        row = self._materialized_row(value)
+        return row[0] if row is not None and row[1] == "row" else None
 
     def _mapping_iteration_keys(self, node: ast.expr) -> frozenset[str] | None:
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
@@ -1178,6 +1181,10 @@ class _BoundaryVisitor(ast.NodeVisitor):
             return
         bindings = self.collection_bindings[-1]
         bindings[target.id] = collection
+
+    def _record_row_binding(self, target: ast.expr, row: _QueryRows | None) -> None:
+        if isinstance(target, ast.Name):
+            self.row_bindings[-1][target.id] = row
 
     def _record_model_instance_binding(
         self, target: ast.expr, instance: tuple[str, frozenset[str] | None] | None
@@ -1315,6 +1322,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.entity_bindings.append({})
         self.query_result_bindings.append({})
         self.collection_bindings.append({})
+        self.row_bindings.append({})
         self.model_instance_bindings.append({})
         self.event_class_bindings.append({})
         self.sql_update_bindings.append({})
@@ -1339,6 +1347,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
             self.select_statement_bindings[-1][argument.arg] = None
             self.iterated_key_bindings[-1][argument.arg] = None
             self.collection_bindings[-1][argument.arg] = None
+            self.row_bindings[-1][argument.arg] = None
             self.model_instance_bindings[-1][argument.arg] = None
             if argument.annotation is not None:
                 model = self._annotation_model(argument.annotation)
@@ -1347,6 +1356,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.entity_bindings.pop()
         self.query_result_bindings.pop()
         self.collection_bindings.pop()
+        self.row_bindings.pop()
         self.model_instance_bindings.pop()
         self.event_class_bindings.pop()
         self.sql_update_bindings.pop()
@@ -1532,6 +1542,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
                 self._record_binding(target.elts[0], row_model)
             self._record_query_result_binding(target, query)
             self._record_collection_binding(target, self._collection_rows(node.value))
+            self._record_row_binding(target, self._materialized_row(node.value))
             self._record_model_instance_binding(target, self._constructed_model_fields(node.value))
             self._record_event_class_binding(target, event)
             self._record_sql_bindings(target, node.value)
@@ -1549,6 +1560,9 @@ class _BoundaryVisitor(ast.NodeVisitor):
         )
         self._record_collection_binding(
             node.target, self._collection_rows(node.value) if node.value is not None else None
+        )
+        self._record_row_binding(
+            node.target, self._materialized_row(node.value) if node.value is not None else None
         )
         self._record_model_instance_binding(
             node.target,
@@ -1580,26 +1594,44 @@ class _BoundaryVisitor(ast.NodeVisitor):
             self.select_statement_bindings[-1][name] = None
             self.iterated_key_bindings[-1][name] = None
             self.collection_bindings[-1][name] = None
+            self.row_bindings[-1][name] = None
             self.query_result_bindings[-1][name] = None
             self.model_instance_bindings[-1][name] = None
 
-    def visit_For(self, node: ast.For) -> None:
-        self.visit(node.iter)
-        query = self._query_result_from_value(node.iter)
-        collection = self._collection_rows(node.iter)
-        if collection is not None:
-            query = collection
-        if query is None and (model := self._sql_query_model(node.iter)) is not None:
-            query = model, "model"
+    def _iterable_rows(self, value: ast.expr) -> _QueryRows | None:
+        query = self._query_result_from_value(value) or self._collection_rows(value)
         if query is not None:
-            if query[1] == "model":
-                self._record_binding(node.target, query[0])
-            elif (
-                query[1] == "row"
-                and isinstance(node.target, (ast.Tuple, ast.List))
-                and len(node.target.elts) == 1
-            ):
-                self._record_binding(node.target.elts[0], query[0])
+            return query
+        model = self._sql_query_model(value)
+        return (model, "model") if model is not None else None
+
+    def _bind_iteration_target(self, target: ast.expr, query: _QueryRows) -> None:
+        model, shape = query
+        if shape == "model":
+            self._record_binding(target, model)
+        elif shape == "row":
+            self._record_row_binding(target, query)
+            if isinstance(target, (ast.Tuple, ast.List)) and len(target.elts) == 1:
+                self._record_binding(target.elts[0], model)
+        elif shape == "mapping":
+            self._record_row_binding(target, query)
+
+    def _visit_iteration(self, node: ast.For | ast.AsyncFor) -> None:
+        self.visit(node.iter)
+        query = self._iterable_rows(node.iter)
+        target = node.target
+        if (
+            isinstance(node.iter, ast.Call)
+            and isinstance(node.iter.func, ast.Name)
+            and node.iter.func.id == "enumerate"
+            and len(node.iter.args) == 1
+            and isinstance(target, (ast.Tuple, ast.List))
+            and len(target.elts) == 2
+        ):
+            query = self._iterable_rows(node.iter.args[0])
+            target = target.elts[1]
+        if query is not None:
+            self._bind_iteration_target(target, query)
         keys = self._mapping_iteration_keys(node.iter)
         if (
             keys is not None
@@ -1613,35 +1645,11 @@ class _BoundaryVisitor(ast.NodeVisitor):
         for statement in node.orelse:
             self.visit(statement)
 
+    def visit_For(self, node: ast.For) -> None:
+        self._visit_iteration(node)
+
     def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
-        self.visit(node.iter)
-        query = self._query_result_from_value(node.iter)
-        collection = self._collection_rows(node.iter)
-        if collection is not None:
-            query = collection
-        if query is None and (model := self._sql_query_model(node.iter)) is not None:
-            query = model, "model"
-        if query is not None:
-            if query[1] == "model":
-                self._record_binding(node.target, query[0])
-            elif (
-                query[1] == "row"
-                and isinstance(node.target, (ast.Tuple, ast.List))
-                and len(node.target.elts) == 1
-            ):
-                self._record_binding(node.target.elts[0], query[0])
-        keys = self._mapping_iteration_keys(node.iter)
-        if (
-            keys is not None
-            and isinstance(node.target, (ast.Tuple, ast.List))
-            and len(node.target.elts) == 2
-            and isinstance(node.target.elts[0], ast.Name)
-        ):
-            self.iterated_key_bindings[-1][node.target.elts[0].id] = keys
-        for statement in node.body:
-            self.visit(statement)
-        for statement in node.orelse:
-            self.visit(statement)
+        self._visit_iteration(node)
 
 
 def check_transition_ownership_boundaries(
