@@ -535,7 +535,10 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.sql_text_aliases: set[str] = set()
         self.entity_bindings: list[dict[str, str]] = [{}]
         self.query_result_bindings: list[dict[str, tuple[str, bool]]] = [{}]
-        self.collection_bindings: list[dict[str, tuple[str, bool]]] = [{}]
+        self.collection_bindings: list[dict[str, tuple[str, bool] | None]] = [{}]
+        self.model_instance_bindings: list[dict[str, tuple[str, frozenset[str] | None] | None]] = [
+            {}
+        ]
         self.event_class_bindings: list[dict[str, str | None]] = [{}]
         self.sql_update_bindings: list[dict[str, _SqlUpdate | None]] = [{}]
         self.sql_query_bindings: list[dict[str, str | None]] = [{}]
@@ -940,10 +943,13 @@ class _BoundaryVisitor(ast.NodeVisitor):
             return self._bound_query_result(value.id)
         if not isinstance(value, ast.Call) or not isinstance(value.func, ast.Attribute):
             return None
-        if value.func.attr in {"execute", "scalars"} and value.args:
-            model = self._selected_model(value.args[0])
+        if value.func.attr in {"execute", "scalars"}:
+            statement = self._call_argument(value, 0, "statement")
+            model = self._selected_model(statement) if statement is not None else None
             if model is not None:
                 return model, value.func.attr == "scalars"
+        if value.func.attr in {"unique", "yield_per"}:
+            return self._query_result_from_value(value.func.value)
         if value.func.attr == "scalars" and isinstance(value.func.value, ast.Name):
             query = self._bound_query_result(value.func.value.id)
             if query is not None:
@@ -959,13 +965,39 @@ class _BoundaryVisitor(ast.NodeVisitor):
             return None
         if not isinstance(value, ast.Call) or not isinstance(value.func, ast.Attribute):
             return None
-        if value.func.attr != "all" or value.args or value.keywords:
+        if value.func.attr not in {"all", "fetchall", "fetchmany"}:
             return None
         query = self._query_result_from_value(value.func.value)
         if query is not None:
             return query
-        model = self._sql_query_model(value.func.value)
+        model = self._sql_query_model(value.func.value) if value.func.attr == "all" else None
         return (model, True) if model is not None else None
+
+    def _constructed_model_fields(
+        self, value: ast.expr
+    ) -> tuple[str, frozenset[str] | None] | None:
+        if isinstance(value, ast.Name):
+            for bindings in reversed(self.model_instance_bindings):
+                if value.id in bindings:
+                    return bindings[value.id]
+            return None
+        if not isinstance(value, ast.Call):
+            return None
+        model = self._model_name(value.func)
+        if model is None:
+            return None
+        values = self._sql_values(value, model)
+        return model, frozenset(values) if values is not None else None
+
+    def _merge_lifecycle_write(self, node: ast.Call) -> str | None:
+        if not isinstance(node.func, ast.Attribute) or node.func.attr != "merge":
+            return None
+        payload = self._call_argument(node, 0, "instance")
+        constructed = self._constructed_model_fields(payload) if payload is not None else None
+        if constructed is None:
+            return None
+        model, fields = constructed
+        return model if fields is None or SQL_LIFECYCLE_FIELDS[model].intersection(fields) else None
 
     def _model_from_value(self, value: ast.expr) -> str | None:
         if isinstance(value, ast.Await):
@@ -1068,10 +1100,15 @@ class _BoundaryVisitor(ast.NodeVisitor):
         if not isinstance(target, ast.Name):
             return
         bindings = self.collection_bindings[-1]
-        if collection is None:
-            bindings.pop(target.id, None)
-        else:
-            bindings[target.id] = collection
+        bindings[target.id] = collection
+
+    def _record_model_instance_binding(
+        self, target: ast.expr, instance: tuple[str, frozenset[str] | None] | None
+    ) -> None:
+        if not isinstance(target, ast.Name):
+            return
+        bindings = self.model_instance_bindings[-1]
+        bindings[target.id] = instance
 
     def _record_event_class_binding(self, target: ast.expr, event: str | None) -> None:
         if isinstance(target, ast.Name):
@@ -1189,6 +1226,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.entity_bindings.append({})
         self.query_result_bindings.append({})
         self.collection_bindings.append({})
+        self.model_instance_bindings.append({})
         self.event_class_bindings.append({})
         self.sql_update_bindings.append({})
         self.sql_query_bindings.append({})
@@ -1210,7 +1248,8 @@ class _BoundaryVisitor(ast.NodeVisitor):
             self.table_bindings[-1][argument.arg] = None
             self.select_statement_bindings[-1][argument.arg] = None
             self.iterated_key_bindings[-1][argument.arg] = None
-            self.collection_bindings[-1].pop(argument.arg, None)
+            self.collection_bindings[-1][argument.arg] = None
+            self.model_instance_bindings[-1][argument.arg] = None
             if argument.annotation is not None:
                 model = self._annotation_model(argument.annotation)
                 self._record_binding(ast.Name(id=argument.arg, ctx=ast.Store()), model)
@@ -1218,6 +1257,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.entity_bindings.pop()
         self.query_result_bindings.pop()
         self.collection_bindings.pop()
+        self.model_instance_bindings.pop()
         self.event_class_bindings.pop()
         self.sql_update_bindings.pop()
         self.sql_query_bindings.pop()
@@ -1292,7 +1332,11 @@ class _BoundaryVisitor(ast.NodeVisitor):
             and _graph_lifecycle_construction(node)
         ):
             self._violate(node, "unauthorized-graph-lifecycle-producer", "run_lifecycle_changed")
-        sql_model = self._lifecycle_sql_update(node) or self._bulk_lifecycle_write(node)
+        sql_model = (
+            self._lifecycle_sql_update(node)
+            or self._bulk_lifecycle_write(node)
+            or self._merge_lifecycle_write(node)
+        )
         if (
             self.relative not in INITIAL_STATE_FILES
             and sql_model is not None
@@ -1397,6 +1441,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
                 self._record_binding(target.elts[0], row_model)
             self._record_query_result_binding(target, query)
             self._record_collection_binding(target, self._collection_rows(node.value))
+            self._record_model_instance_binding(target, self._constructed_model_fields(node.value))
             self._record_event_class_binding(target, event)
             self._record_sql_bindings(target, node.value)
 
@@ -1413,6 +1458,10 @@ class _BoundaryVisitor(ast.NodeVisitor):
         )
         self._record_collection_binding(
             node.target, self._collection_rows(node.value) if node.value is not None else None
+        )
+        self._record_model_instance_binding(
+            node.target,
+            self._constructed_model_fields(node.value) if node.value is not None else None,
         )
         self._record_event_class_binding(
             node.target, self._event_name(node.value) if node.value is not None else None
@@ -1439,7 +1488,8 @@ class _BoundaryVisitor(ast.NodeVisitor):
             self.table_bindings[-1][name] = None
             self.select_statement_bindings[-1][name] = None
             self.iterated_key_bindings[-1][name] = None
-            self.collection_bindings[-1].pop(name, None)
+            self.collection_bindings[-1][name] = None
+            self.model_instance_bindings[-1][name] = None
 
     def visit_For(self, node: ast.For) -> None:
         self.visit(node.iter)

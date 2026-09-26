@@ -1252,6 +1252,15 @@ def test_common_write_sink_matrix_covers_each_scoped_model(
         "item=session.query(RunModel).all()[0]; item.status='completed'",
         "item=session.execute(select(RunModel)).all()[0][0]; item.status='completed'",
         "items=session.scalars(select(RunModel)).all(); items[-1].status='completed'",
+        "session.merge(RunModel(id='r', status='completed'))",
+        "obj=session.scalars(select(RunModel)).unique().one(); obj.status='completed'",
+        "for obj in session.scalars(select(RunModel)).fetchmany(1):\n"
+        "        obj.status='completed'",
+        "obj=session.execute(statement=select(RunModel)).scalar_one(); obj.status='completed'",
+        "session.merge(instance=RunModel(id='r', status='completed'))",
+        "pending=RunModel(id='r', status='completed'); session.merge(pending)",
+        "pending=RunModel(id='r', status='completed'); alias=pending; session.merge(alias)",
+        "changes={'status':'completed'}; session.merge(RunModel(id='r', **changes))",
     ),
 )
 def test_orm_row_write_forms_are_rejected_and_execute_on_sqlite(tmp_path: Path, body: str) -> None:
@@ -1311,6 +1320,15 @@ def test_orm_row_write_forms_are_rejected_and_execute_on_sqlite(tmp_path: Path, 
         "item=session.query(RunModel).all()[0]; item.repo_name='renamed'",
         "item=session.execute(select(RunModel)).all()[0][0]; item.repo_name='renamed'",
         "items=session.scalars(select(RunModel)).all(); items[-1].repo_name='renamed'",
+        "session.merge(RunModel(id='r', repo_name='renamed'))",
+        "obj=session.scalars(select(RunModel)).unique().one(); obj.repo_name='renamed'",
+        "for obj in session.scalars(select(RunModel)).fetchmany(1):\n"
+        "        obj.repo_name='renamed'",
+        "obj=session.execute(statement=select(RunModel)).scalar_one(); obj.repo_name='renamed'",
+        "session.merge(instance=RunModel(id='r', repo_name='renamed'))",
+        "pending=RunModel(id='r', repo_name='renamed'); session.merge(pending)",
+        "pending=RunModel(id='r', repo_name='renamed'); alias=pending; session.merge(alias)",
+        "changes={'repo_name':'renamed'}; session.merge(RunModel(id='r', **changes))",
         "session.get(OtherModel,'r').status='completed'",
         "row=session.get(OtherModel,'r'); setattr(row,'status','completed')",
     ),
@@ -1323,6 +1341,56 @@ def test_orm_row_non_lifecycle_and_other_model_controls(tmp_path: Path, body: st
         "from orchestrator.db import RunModel\n"
         "def unrelated(session):\n"
         f"    {body}\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+def test_merge_non_lifecycle_field_keeps_run_status_on_sqlite(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from orchestrator.db import RunModel\n"
+        "def update_name(session):\n"
+        "    session.merge(RunModel(id='r', repo_name='renamed'))\n"
+    )
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    engine = create_engine("sqlite:///:memory:")
+    RunModel.__table__.create(engine)
+    moment = datetime(2026, 1, 1, tzinfo=UTC)
+    namespace: dict[str, object] = {}
+    exec(compile(path.read_text(), str(path), "exec"), namespace)
+    update_name = cast(Callable[[Session], None], namespace["update_name"])
+    with Session(engine) as session:
+        session.add(
+            RunModel(
+                id="r", repo_name="demo", status="cancelled", created_at=moment, updated_at=moment
+            )
+        )
+        session.commit()
+        update_name(session)
+        session.commit()
+        session.expire_all()
+        row = session.get(RunModel, "r")
+        assert row is not None
+        assert row.status == "cancelled"
+        assert row.repo_name == "renamed"
+
+
+def test_nested_arguments_shadow_collection_and_constructor_provenance(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import select\n"
+        "from orchestrator.db import RunModel\n"
+        "def outer(session):\n"
+        "    items = session.scalars(select(RunModel)).all()\n"
+        "    pending = RunModel(id='r', status='completed')\n"
+        "    def inner(items, pending):\n"
+        "        for value in items:\n"
+        "            value.status = 'completed'\n"
+        "        session.merge(pending)\n"
     )
 
     assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
