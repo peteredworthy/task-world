@@ -88,6 +88,14 @@ SQL_LIFECYCLE_TABLE_FIELDS = {
     "tasks": SQL_LIFECYCLE_FIELDS["TaskModel"],
     "steps": SQL_LIFECYCLE_FIELDS["StepModel"],
 }
+# Scoped ORM relationships. The target is the mapped entity reached by the
+# attribute; collection relationships need element provenance for indexing and
+# iteration. Keep this aligned with the Run/Step/Task mappings in db/orm/models.py.
+ORM_RELATIONSHIPS: dict[str, dict[str, tuple[str, bool]]] = {
+    "RunModel": {"steps": ("StepModel", True)},
+    "StepModel": {"run": ("RunModel", False), "tasks": ("TaskModel", True)},
+    "TaskModel": {"step": ("StepModel", False)},
+}
 SQL_TOKEN = re.compile(
     r"--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|"
     r"`(?:``|[^`])*`|\[[^\]]*\]|[A-Za-z_][A-Za-z0-9_]*|:[A-Za-z_][A-Za-z0-9_]*|\d+|[=,().;]|\S",
@@ -1035,6 +1043,11 @@ class _BoundaryVisitor(ast.NodeVisitor):
 
     def _collection_rows(self, value: ast.expr) -> _QueryRows | None:
         """Return the scoped model and whether a SQLAlchemy collection yields models."""
+        if isinstance(value, ast.Attribute):
+            source = self._model_from_value(value.value)
+            relation = ORM_RELATIONSHIPS.get(source or "", {}).get(value.attr)
+            if relation is not None and relation[1]:
+                return _QueryRows((relation[0],), "model")
         if isinstance(value, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
             if len(value.generators) != 1:
                 return None
@@ -1141,7 +1154,11 @@ class _BoundaryVisitor(ast.NodeVisitor):
             return self._bound_model(value.id)
         if isinstance(value, ast.Attribute):
             row = self._materialized_row(value.value)
-            return value.attr if row is not None and value.attr in row.models else None
+            if row is not None and value.attr in row.models:
+                return value.attr
+            source = self._model_from_value(value.value)
+            relation = ORM_RELATIONSHIPS.get(source or "", {}).get(value.attr)
+            return relation[0] if relation is not None and not relation[1] else None
         if isinstance(value, ast.Subscript):
             collection = self._collection_rows(value.value)
             if (
