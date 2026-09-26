@@ -1662,6 +1662,88 @@ def test_aliased_sql_update_unscoped_and_non_lifecycle_controls(tmp_path: Path, 
 @pytest.mark.parametrize(
     "body",
     (
+        "session.execute(update(table=RunModel).where(RunModel.id=='r').values("
+        "status='completed'))",
+        "session.execute(insert(table=RunModel).values(id='r',repo_name='demo',"
+        "status='completed',created_at=datetime(2026,1,1),updated_at=datetime(2026,1,1))"
+        ".on_conflict_do_update(index_elements=['id'],set_={'status':'completed'}))",
+        "rows=session.scalars(select(RunModel)).all()\n    "
+        "for obj in reversed(rows):\n        obj.status='completed'",
+        "for obj in filter(None,session.scalars(select(RunModel))):\n"
+        "        obj.status='completed'",
+        "order=reversed(session.scalars(select(RunModel)).all())\n    "
+        "for obj in order:\n        obj.status='completed'",
+        "for obj in sorted(session.scalars(select(RunModel)),key=lambda row: row.id):\n"
+        "        obj.status='completed'",
+        "for obj in iter(session.scalars(select(RunModel))):\n        obj.status='completed'",
+    ),
+)
+def test_keyword_write_targets_and_iterator_adapters_are_rejected_on_sqlite(
+    tmp_path: Path, body: str
+) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from datetime import datetime\n"
+        "from sqlalchemy import select, update\n"
+        "from sqlalchemy.dialects.sqlite import insert\n"
+        "from orchestrator.db import RunModel\n"
+        "def bypass(session):\n"
+        f"    {body}\n"
+    )
+    engine = create_engine("sqlite:///:memory:")
+    RunModel.__table__.create(engine)
+    moment = datetime(2026, 1, 1, tzinfo=UTC)
+    namespace: dict[str, object] = {}
+    exec(compile(path.read_text(), str(path), "exec"), namespace)
+    bypass = cast(Callable[[Session], None], namespace["bypass"])
+    with Session(engine) as session:
+        session.add(
+            RunModel(
+                id="r", repo_name="demo", status="cancelled", created_at=moment, updated_at=moment
+            )
+        )
+        session.commit()
+        bypass(session)
+        session.commit()
+        session.expire_all()
+        row = session.get(RunModel, "r")
+        assert row is not None
+        assert row.status == "completed"
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+
+@pytest.mark.parametrize(
+    "body",
+    (
+        "session.execute(update(table=OtherModel).values(status='completed'))",
+        "session.execute(insert(table=OtherModel).values(status='completed'))",
+        "session.execute(update(table=RunModel).values(repo_name='renamed'))",
+        "rows=session.scalars(select(OtherModel)).all()\n    "
+        "for obj in reversed(rows):\n        obj.status='completed'",
+        "for obj in filter(None,session.scalars(select(OtherModel))):\n"
+        "        obj.status='completed'",
+        "for obj in reversed(session.scalars(select(RunModel)).all()):\n"
+        "        obj.repo_name='renamed'",
+    ),
+)
+def test_keyword_write_target_and_iterator_negative_controls(tmp_path: Path, body: str) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import select, update\n"
+        "from sqlalchemy.dialects.sqlite import insert\n"
+        "from orchestrator.db import RunModel\n"
+        "def unrelated(session):\n"
+        f"    {body}\n"
+    )
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+@pytest.mark.parametrize(
+    "body",
+    (
         "row=session.get(RunModel,'r'); setattr(row,'repo_name','renamed')",
         "row=session.get(RunModel,'r'); changes={'repo_name':'renamed'}\n"
         "    for key,value in changes.items():\n        setattr(row,key,value)",

@@ -669,8 +669,9 @@ class _BoundaryVisitor(ast.NodeVisitor):
         )
 
     def _lifecycle_sql_insert(self, node: ast.Call) -> str | None:
-        if node.args and self._is_sql_insert_function(node.func):
-            return self._model_name(node.args[0])
+        if self._is_sql_insert_function(node.func):
+            target = self._call_argument(node, 0, "table")
+            return self._model_name(target) if target is not None else None
         if isinstance(node.func, ast.Attribute) and node.func.attr == "insert":
             return self._model_name(node.func.value)
         return None
@@ -892,8 +893,9 @@ class _BoundaryVisitor(ast.NodeVisitor):
             return None
         if not isinstance(node, ast.Call):
             return None
-        if node.args and self._is_sql_update_function(node.func):
-            model = self._model_name(node.args[0])
+        if self._is_sql_update_function(node.func):
+            target = self._call_argument(node, 0, "table")
+            model = self._model_name(target) if target is not None else None
             return _SqlUpdate(model) if model is not None else None
         if isinstance(node.func, ast.Attribute) and node.func.attr == "update":
             model = self._model_name(node.func.value)
@@ -1066,6 +1068,11 @@ class _BoundaryVisitor(ast.NodeVisitor):
 
     def _collection_rows(self, value: ast.expr) -> _QueryRows | None:
         """Return the scoped model and whether a SQLAlchemy collection yields models."""
+        if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
+            if value.func.id in {"reversed", "iter", "sorted"} and len(value.args) == 1:
+                return self._iterable_rows(value.args[0])
+            if value.func.id == "filter" and len(value.args) == 2:
+                return self._iterable_rows(value.args[1])
         if isinstance(value, ast.Attribute):
             source = self._model_from_value(value.value)
             relation = ORM_RELATIONSHIPS.get(source or "", {}).get(value.attr)
