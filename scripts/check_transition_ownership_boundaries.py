@@ -544,6 +544,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.sql_text_expression_bindings: list[dict[str, bool]] = [{}]
         self.table_bindings: list[dict[str, str | None]] = [{}]
         self.select_statement_bindings: list[dict[str, str | None]] = [{}]
+        self.iterated_key_bindings: list[dict[str, frozenset[str] | None]] = [{}]
         self.function_names: list[str] = []
         self.policy_copy_functions = policy_copy_functions
         self.in_memory_adapters = in_memory_adapters
@@ -975,6 +976,36 @@ class _BoundaryVisitor(ast.NodeVisitor):
                     return model
         return None
 
+    def _row_tuple_model(self, value: ast.expr) -> str | None:
+        if not isinstance(value, ast.Call) or not isinstance(value.func, ast.Attribute):
+            return None
+        if value.func.attr not in {"one", "one_or_none", "first"}:
+            return None
+        query = self._query_result_from_value(value.func.value)
+        return query[0] if query is not None and not query[1] else None
+
+    def _mapping_iteration_keys(self, node: ast.expr) -> frozenset[str] | None:
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            return None
+        if node.func.attr != "items" or node.args or node.keywords:
+            return None
+        keys: set[str] = set()
+        for model in SQL_LIFECYCLE_FIELDS:
+            values = self._literal_values(node.func.value, model)
+            if values is not None:
+                keys.update(values)
+        return frozenset(keys) if keys else None
+
+    def _setattr_keys(self, node: ast.expr) -> frozenset[str] | None:
+        literal = self._literal_sql(node)
+        if literal is not None:
+            return frozenset({literal})
+        if isinstance(node, ast.Name):
+            for bindings in reversed(self.iterated_key_bindings):
+                if node.id in bindings:
+                    return bindings[node.id]
+        return None
+
     def _record_binding(self, target: ast.expr, model: str | None) -> None:
         if not isinstance(target, ast.Name):
             return
@@ -1022,6 +1053,9 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.table_bindings[-1][target.id] = self._model_name(value) if value is not None else None
         self.select_statement_bindings[-1][target.id] = (
             self._selected_model(value) if value is not None else None
+        )
+        self.iterated_key_bindings[-1][target.id] = (
+            self._setattr_keys(value) if value is not None else None
         )
         if isinstance(value, ast.Dict) or (
             isinstance(value, ast.Call)
@@ -1116,6 +1150,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.sql_text_expression_bindings.append({})
         self.table_bindings.append({})
         self.select_statement_bindings.append({})
+        self.iterated_key_bindings.append({})
         for argument in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
             self._record_event_class_binding(ast.Name(id=argument.arg, ctx=ast.Store()), None)
             self.sql_update_bindings[-1][argument.arg] = None
@@ -1126,6 +1161,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
             self.sql_text_expression_bindings[-1][argument.arg] = False
             self.table_bindings[-1][argument.arg] = None
             self.select_statement_bindings[-1][argument.arg] = None
+            self.iterated_key_bindings[-1][argument.arg] = None
             if argument.annotation is not None:
                 model = self._annotation_model(argument.annotation)
                 self._record_binding(ast.Name(id=argument.arg, ctx=ast.Store()), model)
@@ -1141,6 +1177,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.sql_text_expression_bindings.pop()
         self.table_bindings.pop()
         self.select_statement_bindings.pop()
+        self.iterated_key_bindings.pop()
         self.function_names.pop()
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
@@ -1216,6 +1253,31 @@ class _BoundaryVisitor(ast.NodeVisitor):
             raw_sql_write := self._literal_raw_sql_write(node)
         ):
             self._violate(node, "unauthorized-lifecycle-write", raw_sql_write)
+        if (
+            self.relative not in INITIAL_STATE_FILES
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "setattr"
+            and len(node.args) >= 3
+        ):
+            model = self._model_from_value(node.args[0])
+            keys = self._setattr_keys(node.args[1])
+            candidates = keys if keys is not None else LIFECYCLE_FIELDS
+            allowed_fields = DIRECT_WRITE_OWNERS.get(self.relative, {}).get(
+                owner_function, frozenset()
+            )
+            if owner_function == "handle_skip_manual_gate" and not self.manual_skip_copy_proven:
+                allowed_fields = frozenset()
+            known_entities = {name for bindings in self.entity_bindings for name in bindings}
+            for field in candidates:
+                target = ast.Attribute(value=node.args[0], attr=field, ctx=ast.Store())
+                protected = (
+                    field in SQL_LIFECYCLE_FIELDS[model]
+                    if model is not None
+                    else _is_lifecycle_target(target, known_entities)
+                )
+                if protected and field not in allowed_fields:
+                    self._violate(node, "unauthorized-lifecycle-write", f"setattr {field}")
+                    break
         constructor = self._event_name(node.func)
         allowed = EVENT_OWNERS.get(self.relative, {}).get(owner_function, frozenset())
         if (
@@ -1242,10 +1304,15 @@ class _BoundaryVisitor(ast.NodeVisitor):
         if owner_function == "handle_skip_manual_gate" and not self.manual_skip_copy_proven:
             allowed_fields = frozenset()
         for node in _targets(target):
+            model = self._model_from_value(node.value) if isinstance(node, ast.Attribute) else None
             if (
-                _is_lifecycle_target(
-                    node,
-                    {name for bindings in self.entity_bindings for name in bindings},
+                (
+                    node.attr in SQL_LIFECYCLE_FIELDS[model]
+                    if model is not None and isinstance(node, ast.Attribute)
+                    else _is_lifecycle_target(
+                        node,
+                        {name for bindings in self.entity_bindings for name in bindings},
+                    )
                 )
                 and isinstance(node, ast.Attribute)
                 and node.attr not in allowed_fields
@@ -1272,6 +1339,12 @@ class _BoundaryVisitor(ast.NodeVisitor):
         event = self._event_name(node.value)
         for target in node.targets:
             self._record_binding(target, model)
+            if (
+                isinstance(target, (ast.Tuple, ast.List))
+                and len(target.elts) == 1
+                and (row_model := self._row_tuple_model(node.value)) is not None
+            ):
+                self._record_binding(target.elts[0], row_model)
             self._record_query_result_binding(target, query)
             self._record_event_class_binding(target, event)
             self._record_sql_bindings(target, node.value)
@@ -1311,12 +1384,24 @@ class _BoundaryVisitor(ast.NodeVisitor):
             self.mapping_bindings[-1][name] = None
             self.table_bindings[-1][name] = None
             self.select_statement_bindings[-1][name] = None
+            self.iterated_key_bindings[-1][name] = None
 
     def visit_For(self, node: ast.For) -> None:
         self.visit(node.iter)
         query = self._query_result_from_value(node.iter)
-        if query is not None and query[1]:
-            self._record_binding(node.target, query[0])
+        if query is not None:
+            if query[1]:
+                self._record_binding(node.target, query[0])
+            elif isinstance(node.target, (ast.Tuple, ast.List)) and len(node.target.elts) == 1:
+                self._record_binding(node.target.elts[0], query[0])
+        keys = self._mapping_iteration_keys(node.iter)
+        if (
+            keys is not None
+            and isinstance(node.target, (ast.Tuple, ast.List))
+            and len(node.target.elts) == 2
+            and isinstance(node.target.elts[0], ast.Name)
+        ):
+            self.iterated_key_bindings[-1][node.target.elts[0].id] = keys
         for statement in node.body:
             self.visit(statement)
         for statement in node.orelse:
@@ -1325,8 +1410,19 @@ class _BoundaryVisitor(ast.NodeVisitor):
     def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
         self.visit(node.iter)
         query = self._query_result_from_value(node.iter)
-        if query is not None and query[1]:
-            self._record_binding(node.target, query[0])
+        if query is not None:
+            if query[1]:
+                self._record_binding(node.target, query[0])
+            elif isinstance(node.target, (ast.Tuple, ast.List)) and len(node.target.elts) == 1:
+                self._record_binding(node.target.elts[0], query[0])
+        keys = self._mapping_iteration_keys(node.iter)
+        if (
+            keys is not None
+            and isinstance(node.target, (ast.Tuple, ast.List))
+            and len(node.target.elts) == 2
+            and isinstance(node.target.elts[0], ast.Name)
+        ):
+            self.iterated_key_bindings[-1][node.target.elts[0].id] = keys
         for statement in node.body:
             self.visit(statement)
         for statement in node.orelse:

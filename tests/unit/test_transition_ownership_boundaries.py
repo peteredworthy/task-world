@@ -1228,6 +1228,111 @@ def test_common_write_sink_matrix_covers_each_scoped_model(
     assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
 
 
+@pytest.mark.parametrize(
+    "body",
+    (
+        "row=session.get(RunModel,'r'); setattr(row,'status','completed')",
+        "row=session.get(RunModel,'r'); changes={'status':'completed'}\n    "
+        "for key,value in changes.items():\n        setattr(row,key,value)",
+        "session.get(RunModel,'r').status='completed'",
+        "session.scalar(select(RunModel).where(RunModel.id=='r')).status='completed'",
+        "session.query(RunModel).filter_by(id='r').one().status='completed'",
+        "row,=session.execute(select(RunModel).where(RunModel.id=='r')).one(); "
+        "row.status='completed'",
+        "for row, in session.execute(select(RunModel).where(RunModel.id=='r')):\n"
+        "        row.status='completed'",
+    ),
+)
+def test_orm_row_write_forms_are_rejected_and_execute_on_sqlite(tmp_path: Path, body: str) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import select\n"
+        "from orchestrator.db import RunModel\n"
+        "def bypass(session):\n"
+        f"    {body}\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+    engine = create_engine("sqlite:///:memory:")
+    RunModel.__table__.create(engine)
+    moment = datetime(2026, 1, 1, tzinfo=UTC)
+    namespace: dict[str, object] = {}
+    exec(compile(path.read_text(), str(path), "exec"), namespace)
+    bypass = cast(Callable[[Session], None], namespace["bypass"])
+    with Session(engine) as session:
+        session.add(
+            RunModel(
+                id="r", repo_name="demo", status="cancelled", created_at=moment, updated_at=moment
+            )
+        )
+        session.commit()
+        bypass(session)
+        session.commit()
+        session.expire_all()
+        row = session.get(RunModel, "r")
+        assert row is not None
+        assert row.status == "completed"
+
+
+@pytest.mark.parametrize(
+    "body",
+    (
+        "row=session.get(RunModel,'r'); setattr(row,'repo_name','renamed')",
+        "row=session.get(RunModel,'r'); changes={'repo_name':'renamed'}\n"
+        "    for key,value in changes.items():\n        setattr(row,key,value)",
+        "session.get(RunModel,'r').repo_name='renamed'",
+        "session.scalar(select(RunModel)).repo_name='renamed'",
+        "session.query(RunModel).first().repo_name='renamed'",
+        "row,=session.execute(select(RunModel)).one(); row.repo_name='renamed'",
+        "for row, in session.execute(select(RunModel)):\n        row.repo_name='renamed'",
+        "session.get(OtherModel,'r').status='completed'",
+        "row=session.get(OtherModel,'r'); setattr(row,'status','completed')",
+    ),
+)
+def test_orm_row_non_lifecycle_and_other_model_controls(tmp_path: Path, body: str) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from sqlalchemy import select\n"
+        "from orchestrator.db import RunModel\n"
+        "def unrelated(session):\n"
+        f"    {body}\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
+def test_unknown_setattr_key_on_scoped_row_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/api/routers/probe.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from orchestrator.db import RunModel\n"
+        "def bypass(session, key):\n"
+        "    row = session.get(RunModel, 'r')\n"
+        "    setattr(row, key, 'completed')\n"
+    )
+
+    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
+
+
+def test_projector_setattr_remains_owned(tmp_path: Path) -> None:
+    path = tmp_path / "src/orchestrator/db/projections/run_state.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "from orchestrator.db import RunModel\n"
+        "def apply_event(row: RunModel):\n"
+        "    setattr(row, 'status', 'completed')\n"
+    )
+
+    assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
+
+
 def test_query_result_scalar_row_write_is_rejected(tmp_path: Path) -> None:
     path = tmp_path / "src/orchestrator/api/routers/backdoor.py"
     path.parent.mkdir(parents=True)
