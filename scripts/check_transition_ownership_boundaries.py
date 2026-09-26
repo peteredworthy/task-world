@@ -617,15 +617,18 @@ class _BoundaryVisitor(ast.NodeVisitor):
         return None
 
     def _model_name(self, node: ast.expr) -> str | None:
-        if isinstance(node, ast.Call) and node.args:
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Attribute) and node.func.attr == "alias":
+                return self._model_name(node.func.value)
+            element = self._call_argument(node, 0, "element")
             if isinstance(node.func, ast.Name) and node.func.id in self.sql_aliased_aliases:
-                return self._model_name(node.args[0])
+                return self._model_name(element) if element is not None else None
             if (
                 isinstance(node.func, ast.Attribute)
                 and node.func.attr == "aliased"
                 and self._module_name(node.func.value) == "sqlalchemy.orm"
             ):
-                return self._model_name(node.args[0])
+                return self._model_name(element) if element is not None else None
         if isinstance(node, ast.Name):
             for bindings in reversed(self.table_bindings):
                 if node.id in bindings:
