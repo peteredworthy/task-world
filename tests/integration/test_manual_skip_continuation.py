@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.dml import Update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.api import create_app
 from orchestrator.config import AgentRunnerType
@@ -814,5 +815,70 @@ async def test_operator_pause_during_manual_skip_preparation_prevents_rearm(
             )
             == 2
         )  # initial start and accepted manual skip; preparation adds no resume edge
+    finally:
+        await app.state.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_operator_pause_before_manual_skip_rearm_reservation_prevents_rearm(
+    tmp_path: Path,
+) -> None:
+    """The writer reservation must reload a newer committed operator pause."""
+    app = create_app(db_path=str(tmp_path / "pause-after-skip-evidence.db"))
+    await init_db(app.state.engine)
+    prepared = False
+    intervened = False
+    observed: list[str] = []
+    run_id = ""
+
+    class PauseBeforeReservation(AsyncSession):
+        async def execute(self, statement, *args, **kwargs):
+            nonlocal intervened
+            if prepared and not intervened and isinstance(statement, Update):
+                intervened = True
+                async with app.state.session_factory() as operator_session:
+                    await WorkflowService(operator_session).apply_pause_run(
+                        run_id,
+                        reason="manual_pause",
+                        error_detail="new operator pause",
+                    )
+            return await super().execute(statement, *args, **kwargs)
+
+    async def prepare(_run_id: str, _payload: dict[str, object] | None) -> bool:
+        nonlocal prepared
+        prepared = True
+        return True
+
+    async def observe(workflow: RunWorkflow) -> None:
+        observed.append(workflow.run_id)
+
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            run_id, step_id = await _create_paused_manual_run(client, app, with_work=True)
+            assert (
+                await client.post(f"/api/runs/{run_id}/steps/{step_id}/skip")
+            ).status_code == 200
+            consumer_sessions = async_sessionmaker(
+                app.state.engine,
+                expire_on_commit=False,
+                class_=PauseBeforeReservation,
+            )
+            consumer = SignalConsumer(
+                consumer_sessions,
+                _service,
+                workflow_preparer=prepare,
+                workflow_runner=observe,
+            )
+            await consumer._process_run(run_id)
+            await asyncio.sleep(0)
+            after = (await client.get(f"/api/runs/{run_id}")).json()
+            assert intervened
+            assert (after["status"], after["pause_reason"], after["last_error"]) == (
+                "paused",
+                "manual_pause",
+                "new operator pause",
+            )
+            assert observed == []
+            assert run_id not in consumer._active_workflows
     finally:
         await app.state.engine.dispose()

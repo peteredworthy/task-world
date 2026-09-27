@@ -1588,14 +1588,14 @@ class SignalConsumer:
                     )
                     return
             # Preparation may yield while another session accepts an operator
-            # pause.  A fresh session avoids reusing this delivery's SQLite
-            # read snapshot and makes that newer durable intervention win.
-            async with self._session_factory() as evidence_session:
-                evidence_service = await self._create_service(evidence_session)
-                current_run = await evidence_service.get_run(run_id)
-                after = decide_manual_skip_continuation_delivery(
-                    await delivery_facts(current_run, evidence_session), identity
-                )
+            # pause. Reserve the writer, then reload and recheck the exact
+            # accepted progression under that reservation. Keep it through
+            # registration and SignalProcessed so a later pause cannot slip
+            # between the read and physical rearm.
+            current_run = await service.reserve_legacy_manual_skip_rearm(run_id)
+            after = decide_manual_skip_continuation_delivery(
+                await delivery_facts(current_run, session), identity
+            )
             if not after.rearm:
                 logger.info(
                     "SignalConsumer: manual-skip continuation for %s lost ownership: %s",

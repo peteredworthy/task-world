@@ -4746,6 +4746,10 @@ class WorkflowService:
         """Hold the legacy writer while the consumer decides physical rearming."""
         return await self._reserve_and_reload_legacy_run(run_id)
 
+    async def reserve_legacy_manual_skip_rearm(self, run_id: str) -> Run:
+        """Hold the writer while checking the accepted manual-skip progression."""
+        return await self._reserve_and_reload_legacy_run(run_id)
+
     async def _latest_legacy_status_position(self, run_id: str) -> int | None:
         """Identify the accepted lifecycle episode, including same-value repeats."""
         return next(
