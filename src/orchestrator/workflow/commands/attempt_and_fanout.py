@@ -60,7 +60,7 @@ async def handle_create_task_attempt(
         TaskDecisionContext,
         decide_task_transition,
     )
-    from orchestrator.workflow.engine.errors import InvalidTransitionError
+    from orchestrator.workflow.errors import InvalidTransitionError
 
     run = await RunRepository(session).get(cmd.run_id)
     await reserve_legacy_task_run(session, run, LegacyTaskRunAction.START_ATTEMPT)
@@ -227,7 +227,7 @@ async def handle_record_task_reverted(
         decide_task_transition,
         task_reverted_event_from_decision,
     )
-    from orchestrator.workflow.engine.errors import InvalidTransitionError
+    from orchestrator.workflow.errors import InvalidTransitionError
 
     run = await RunRepository(session).get(cmd.run_id)
     await reserve_legacy_task_run(session, run, LegacyTaskRunAction.REVERT_PHASE)
@@ -280,7 +280,7 @@ async def handle_create_fan_out_children(
 ) -> "list[WorkflowEvent]":
     from orchestrator.config import RoutineConfig
     from orchestrator.db import RunModel, RunRepository, StepModel, TaskModel
-    from orchestrator.workflow.engine.errors import InvalidTransitionError
+    from orchestrator.workflow.errors import InvalidTransitionError
     from orchestrator.workflow.engine.transitions import (
         FanOutExpansionFacts,
         decide_fan_out_expansion,
@@ -395,7 +395,7 @@ async def handle_reset_fan_out_children(
     session: "AsyncSession",
 ) -> "list[WorkflowEvent]":
     from orchestrator.db import RunModel, StepModel, TaskModel
-    from orchestrator.workflow.engine.errors import InvalidTransitionError
+    from orchestrator.workflow.errors import InvalidTransitionError
 
     row = (
         await session.execute(
@@ -463,7 +463,7 @@ async def handle_retry_fan_out_child(
     session: "AsyncSession",
 ) -> "list[WorkflowEvent]":
     from orchestrator.db import RunModel, StepModel, TaskModel
-    from orchestrator.workflow.engine.errors import InvalidTransitionError
+    from orchestrator.workflow.errors import InvalidTransitionError
 
     row = (
         await session.execute(

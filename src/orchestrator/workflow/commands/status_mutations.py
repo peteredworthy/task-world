@@ -63,7 +63,7 @@ async def handle_legacy_run_action(
     A stale competing writer must reload and decide again.
     """
     from orchestrator.db import RunModel, RunRepository
-    from orchestrator.workflow.engine.errors import InvalidTransitionError
+    from orchestrator.workflow.errors import InvalidTransitionError
     from orchestrator.workflow.engine.transitions import decide_run_completion
 
     reserved = await session.execute(
@@ -146,7 +146,7 @@ async def handle_skip_manual_gate(
     """Apply one guarded manual skip and its consequent progression as a batch."""
     from orchestrator.config import RoutineConfig
     from orchestrator.db import RunModel, RunRepository
-    from orchestrator.workflow.engine.errors import InvalidTransitionError
+    from orchestrator.workflow.errors import InvalidTransitionError
     from orchestrator.workflow.engine.transitions import (
         StepDecisionContext,
         decide_run_completion,
@@ -284,7 +284,7 @@ async def handle_start_fan_out_parent(
 ) -> "list[WorkflowEvent]":
     from orchestrator.config import RoutineConfig
     from orchestrator.db import RunModel, StepModel, TaskModel
-    from orchestrator.workflow.engine.errors import InvalidTransitionError
+    from orchestrator.workflow.errors import InvalidTransitionError
 
     row = (
         await session.execute(

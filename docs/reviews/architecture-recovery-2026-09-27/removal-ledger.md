@@ -36,4 +36,35 @@ serve equivalent graph-derived data through the existing API response.
 
 | Wave | Starting commit | Ending commit | Importers before → after | Deleted tests | Ported tests | Result |
 |---|---|---|---|---|---|---|
-| 0 | `a4134972` | pending | 65 → 65 | 0 | 0 | In progress |
+| 0 | `a4134972` | `79d086e2` | 65 → 65 | 0 | 0 | Passed; pre-commit hooks passed |
+| 1 | `79d086e2` | pending | 65 → 48 | 0 | 0 | `make test`, Pyright, Ruff, boundary checker passed |
+
+## Wave 1: shared modules moved
+
+The dependency report measured 65 non-legacy production importers before the
+moves and 50 after the code moves. Refining `LEGACY_PREFIXES` to classify
+`api.mcp.graph_dispatcher` and `runners.runtime.monitor` as shared leaves 48.
+The import-linter violations fell from 61 to 57. The moves are:
+
+| Old path | Shared home | Reason |
+|---|---|---|
+| `runners/execution/usage.py` | `runners/usage.py` | Graph dispatch and the legacy phase handler use the same usage extraction. |
+| `runners/execution/output_batcher.py` | `runners/output_batcher.py` | `api.deps.make_graph_runner` uses the batcher. |
+| `workflow/engine/errors.py` | `workflow/errors.py` | Graph finalization, runner agents and API error translation use these types. The old module remains as a compatibility export until the engine is removed. |
+| Worktree command classes and handlers in `workflow/commands/run_lifecycle.py` | `workflow/worktree_commands.py` | Graph finalization uses the commit receipts. |
+
+`workflow/commands/run_lifecycle.py` retains run creation, deletion, snapshot
+expansion and task creation. Its initial snapshot event producers are tied to
+an existing transition checker rule keyed to that exact path. Moving the
+whole file would require a new checker exemption, so this split keeps those
+producers in place pending the graph creation work in Wave 2c. No new checker
+exemption was added. `api.mcp.graph_dispatcher` and
+`runners.runtime.monitor` remain shared modules; the latter still has legacy
+methods to remove in Wave 4.
+
+No tests or production behavior were intentionally removed. Focused runner
+tests passed (81), and focused workflow/graph/boundary tests passed (518).
+The transition ownership checker, Ruff and Pyright passed. `make test` passed:
+7,649 Python tests passed and 5 skipped (unchanged from baseline), 71 graph
+qualification tests passed, and 504 UI tests passed. The API import smoke also
+passed. There are no test reductions or new skips in this wave.

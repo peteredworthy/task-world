@@ -57,7 +57,7 @@ from orchestrator.workflow.engine.condition_evaluator import (
     Tokenizer,
     TokenType,
 )
-from orchestrator.workflow.engine.errors import (
+from orchestrator.workflow.errors import (
     GateBlockedError,
     InvalidTransitionError,
     RetiredAgentRunnerError,

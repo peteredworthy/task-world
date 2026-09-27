@@ -36,7 +36,7 @@ from orchestrator.workflow import (
     handle_fail_run_worktree_commit,
     handle_request_run_worktree_commit,
 )
-from orchestrator.workflow.engine.errors import RunFinalizationError
+from orchestrator.workflow.errors import RunFinalizationError
 
 
 _COMMIT_TYPE = "graph_run_finalization"

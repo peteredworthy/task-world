@@ -59,7 +59,7 @@ from orchestrator.runners import (
     get_graph_capable_agent_runner_types,
     is_graph_capable_configuration,
 )
-from orchestrator.workflow.engine.errors import RunFinalizationError
+from orchestrator.workflow.errors import RunFinalizationError
 from orchestrator.workflow.graph_finalization import GraphRunFinalizer
 
 if TYPE_CHECKING:

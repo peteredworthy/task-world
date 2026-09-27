@@ -26,7 +26,7 @@ from orchestrator.workflow.engine.condition_evaluator import (
     ConditionEvalError,
     StepOutcome,
 )
-from orchestrator.workflow.engine.errors import GateBlockedError
+from orchestrator.workflow.errors import GateBlockedError
 from orchestrator.workflow.events import (
     RunStepBackward,
     RunStepAdvanced,

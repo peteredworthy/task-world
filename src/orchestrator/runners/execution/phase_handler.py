@@ -15,14 +15,14 @@ from time import perf_counter
 from typing import TYPE_CHECKING, Any
 
 from orchestrator.config.enums import ChecklistStatus, RunStatus, TaskStatus
-from orchestrator.runners.execution.usage import extract_metrics_and_usage
+from orchestrator.runners.usage import extract_metrics_and_usage
 from orchestrator.runners.types import ExecutionContext, ExecutionMetrics
 from orchestrator.state.models import ModelTokenUsage
 
 if TYPE_CHECKING:
     from orchestrator.runners.execution.attempt_store import AttemptStore
     from orchestrator.runners.execution.event_broadcaster import EventBroadcaster
-    from orchestrator.runners.execution.output_batcher import OutputBatcher
+    from orchestrator.runners.output_batcher import OutputBatcher
     from orchestrator.runners.interface import AgentRunner
     from orchestrator.state.models import Run, TaskState
     from orchestrator.workflow.service import WorkflowService
@@ -65,7 +65,7 @@ class PhaseHandler:
         """Delegate to the shared, carrier-agnostic usage extractor.
 
         Kept as a thin method so existing call sites are unchanged; the logic is
-        shared with the graph dispatch path via ``runners.execution.usage``.
+        shared with the graph dispatch path via ``runners.usage``.
         """
         return extract_metrics_and_usage(result)
 

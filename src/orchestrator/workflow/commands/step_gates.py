@@ -12,7 +12,7 @@ from sqlalchemy.engine import CursorResult
 
 from orchestrator.config import GateType, RoutineConfig, RunStatus
 from orchestrator.db import RunModel, StepModel
-from orchestrator.workflow.engine.errors import InvalidTransitionError
+from orchestrator.workflow.errors import InvalidTransitionError
 from orchestrator.workflow.engine.transitions import current_actionable_step_index
 from orchestrator.workflow.events import StepHumanApprovalRecorded
 

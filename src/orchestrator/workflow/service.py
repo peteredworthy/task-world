@@ -132,7 +132,7 @@ from orchestrator.workflow.agent.clarifications import (
 from orchestrator.workflow.engine import Clock, WorkflowEngine, decide_actionable_task
 from orchestrator.workflow.agent.prompts import generate_builder_prompt, generate_recovery_prompt
 from orchestrator.workflow.agent.templates import resolve_template
-from orchestrator.workflow.engine.errors import (
+from orchestrator.workflow.errors import (
     GateBlockedError,
     InvalidTransitionError,
     RetiredAgentRunnerError,

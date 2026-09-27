@@ -8,7 +8,7 @@ from orchestrator.config.enums import AgentRunnerType, ChecklistStatus, RunStatu
 from orchestrator.config.models import RoutineConfig
 from orchestrator.state.models import Run, TaskState
 from orchestrator.state.session import SessionStateManager
-from orchestrator.workflow.engine.errors import GateBlockedError, InvalidTransitionError
+from orchestrator.workflow.errors import GateBlockedError, InvalidTransitionError
 from orchestrator.workflow.legacy_policy import (
     LegacyRunAction,
     LegacyRunContext,

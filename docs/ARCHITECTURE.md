@@ -298,6 +298,8 @@ task-world/
 │   │   ├── agent_factory.py   # Registry-based agent factory; each package self-registers
 │   │   ├── agent_detector.py  # Registry-based runner detection (preferred over detector.py)
 │   │   ├── errors.py          # Runner-specific error types
+│   │   ├── output_batcher.py  # Shared graph and legacy agent-output batching
+│   │   ├── usage.py           # Shared execution metrics and token-usage extraction
 │   │   ├── graph_tool_catalog.py # Typed immutable graph-tool specifications shared by adapters
 │   │   ├── planner_tools.py   # Authorized planner-tool ordering and reliable-plan preflight
 │   │   ├── agents/            # Concrete agent implementations
@@ -309,7 +311,7 @@ task-world/
 │   │   │   ├── detector.py    # Legacy detector; wired to GET /api/agent-runners (TD-02)
 │   │   │   ├── config_utils.py
 │   │   │   └── profile_resolution.py # Model profile → model string resolution
-│   │   ├── execution/         # Shared execution infrastructure
+│   │   ├── execution/         # Legacy attempt execution infrastructure
 │   │   │   ├── phase_handler.py   # Wires agent callbacks to WorkflowService
 │   │   │   ├── attempt_store.py   # Persists attempt metrics and agent metadata
 │   │   │   └── event_broadcaster.py # Persists AgentOutputEvent per batch
@@ -338,6 +340,8 @@ task-world/
 │   │
 │   └── workflow/              # Workflow engine: state machine, signals, events, prompts
 │       ├── service.py         # WorkflowService (async wrapper; owns DB session)
+│       ├── errors.py          # Shared workflow and graph finalization errors
+│       ├── worktree_commands.py # Shared worktree creation, commit, and reset events
 │       ├── legacy_policy.py   # Pure legacy run and manual-gate action decisions
 │       ├── completion.py      # Run completion logic
 │       ├── dry_run.py         # Dry run execution
@@ -362,9 +366,10 @@ task-world/
 │       │   ├── gates.py       # Checklist gate evaluation
 │       │   ├── grades.py      # Grade threshold evaluation
 │       │   ├── transitions.py # State transition functions
-│       │   └── errors.py
+│       │   └── errors.py      # Compatibility exports during legacy removal
 │       ├── commands/          # Semantic legacy application and typed fact recording
-│       │   └── status_mutations.py # Guarded legacy run/manual-gate acceptance
+│       │   ├── run_lifecycle.py # Legacy run snapshot and task creation commands
+│       │   ├── status_mutations.py # Guarded legacy run/manual-gate acceptance
 │       │   └── task_run_admission.py # Guarded run prerequisite for task actions
 │       ├── events/            # Event models + persistence
 │       │   ├── types.py       # All WorkflowEvent subclasses

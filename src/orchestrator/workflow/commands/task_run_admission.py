@@ -10,7 +10,7 @@ from sqlalchemy import update
 from orchestrator.config import RunStatus
 from orchestrator.db import RunModel
 from orchestrator.state import Run
-from orchestrator.workflow.engine.errors import InvalidTransitionError
+from orchestrator.workflow.errors import InvalidTransitionError
 from orchestrator.workflow.legacy_policy import (
     LegacyTaskRunAction,
     decide_legacy_task_run_admission,

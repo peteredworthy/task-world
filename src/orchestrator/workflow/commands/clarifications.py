@@ -30,7 +30,7 @@ async def _load_task(
     execution_mode: str,
 ) -> tuple[Any, Any]:
     from orchestrator.db import RunRepository
-    from orchestrator.workflow.engine.errors import InvalidTransitionError
+    from orchestrator.workflow.errors import InvalidTransitionError
 
     run = await RunRepository(session).get(run_id)
     if execution_mode == "legacy":
@@ -231,7 +231,7 @@ async def handle_record_approval_decision(
     session: "AsyncSession",
 ) -> list[ApprovalDecision]:
     from orchestrator.db import TaskModel
-    from orchestrator.workflow.engine.errors import InvalidTransitionError
+    from orchestrator.workflow.errors import InvalidTransitionError
 
     step, task = await _load_task(
         session, cmd.run_id, cmd.task_id, LegacyTaskRunAction.DECIDE_APPROVAL, "legacy"
