@@ -1636,6 +1636,21 @@ class SignalConsumer:
                 delivery.reason,
             )
             if delivery.rearm_workflow and run_id not in self._active_workflows:
+                current_run = await service.reserve_legacy_resume_redelivery(run_id)
+                fresh_delivery = decide_legacy_resume_delivery(
+                    LegacyRunFacts(
+                        status=RunStatus(self._status_value(current_run.status)),
+                        pause_reason=current_run.pause_reason,
+                        last_error=current_run.last_error,
+                        executable_runner=(
+                            current_run.agent_runner_type is not None
+                            and current_run.agent_runner_type != _AT.RETIRED
+                        ),
+                    ),
+                    clarification_continuation=clarification_continuation,
+                )
+                if fresh_delivery.apply_transition or not fresh_delivery.rearm_workflow:
+                    return
                 workflow = RunWorkflow(
                     run_id=run_id,
                     agent_runner_type=current_run.agent_runner_type,

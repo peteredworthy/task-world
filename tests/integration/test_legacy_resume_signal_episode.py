@@ -21,7 +21,12 @@ from orchestrator.workflow import (
 
 
 async def _check_queued_resume_during_preparation(
-    tmp_path: Path, same_value_episode: bool, *, historical_tokenless: bool = False
+    tmp_path: Path,
+    same_value_episode: bool,
+    *,
+    historical_tokenless: bool = False,
+    redelivery_race: bool = False,
+    redelivery_success: bool = False,
 ) -> None:
     engine = create_engine(tmp_path / "queued-resume-episode.db")
     await init_db(engine)
@@ -38,8 +43,24 @@ async def _check_queued_resume_during_preparation(
         ],
     )
 
+    class PauseOnRedeliveryRead(WorkflowService):
+        reads = 0
+
+        async def get_run(self, observed_run_id: str):
+            observed = await super().get_run(observed_run_id)
+            self.reads += 1
+            if redelivery_race and self.reads == 2:
+                async with sessions() as operator_session:
+                    operator = WorkflowService(operator_session)
+                    await operator.apply_pause_run(
+                        observed_run_id,
+                        reason="manual_pause",
+                        error_detail="new operator pause",
+                    )
+            return observed
+
     async def create_service(session):
-        return WorkflowService(session)
+        return PauseOnRedeliveryRead(session)
 
     try:
         async with sessions() as session:
@@ -70,6 +91,8 @@ async def _check_queued_resume_during_preparation(
                     run.id,
                     expected_pause_reason="manual_pause" if same_value_episode else None,
                 )
+            if redelivery_race or redelivery_success:
+                await service.apply_resume_run(run.id)
 
         if historical_tokenless:
             async with sessions() as operator_session:
@@ -96,10 +119,17 @@ async def _check_queued_resume_during_preparation(
 
         async with sessions() as session:
             persisted = await RunRepository(session).get(run.id)
-            assert persisted.status == RunStatus.PAUSED
-            assert persisted.pause_reason == "manual_pause"
-            assert persisted.last_error == (None if same_value_episode else "new operator pause")
-        assert run.id not in consumer._active_workflows
+            if redelivery_success:
+                assert persisted.status == RunStatus.ACTIVE
+                events = await create_wired_event_store_v2(session).get_stream(run.id)
+                assert sum(event.event_type == "run_status_changed" for event in events) == 3
+            else:
+                assert persisted.status == RunStatus.PAUSED
+                assert persisted.pause_reason == "manual_pause"
+                assert persisted.last_error == (
+                    None if same_value_episode else "new operator pause"
+                )
+        assert (run.id in consumer._active_workflows) is redelivery_success
     finally:
         await engine.dispose()
 
@@ -117,4 +147,18 @@ async def test_historical_resume_signal_rejects_new_pause_before_delivery(
 ) -> None:
     await _check_queued_resume_during_preparation(
         tmp_path, same_value_episode=False, historical_tokenless=True
+    )
+
+
+async def test_resume_redelivery_does_not_rearm_after_new_operator_pause(
+    tmp_path: Path,
+) -> None:
+    await _check_queued_resume_during_preparation(
+        tmp_path, same_value_episode=False, redelivery_race=True
+    )
+
+
+async def test_resume_redelivery_rearms_accepted_active_episode_once(tmp_path: Path) -> None:
+    await _check_queued_resume_during_preparation(
+        tmp_path, same_value_episode=False, redelivery_success=True
     )
