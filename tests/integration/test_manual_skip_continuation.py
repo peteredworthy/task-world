@@ -30,6 +30,8 @@ from orchestrator.envfiles import (
 )
 from orchestrator.workflow import (
     RunWorkflow,
+    RunStatusChanged,
+    RunStepBackward,
     SkipManualGateCommand,
     SignalConsumer,
     SignalEnqueued,
@@ -278,6 +280,122 @@ async def test_old_manual_skip_episode_cannot_rearm_same_projected_gate_and_inde
             == lifecycle_count_before
         )
         assert sum(event.event_type == "signal_processed" for event in stored) == 2
+    finally:
+        await app.state.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_revisited_manual_gate_identity_is_unique_at_identical_time(
+    tmp_path: Path,
+) -> None:
+    """Two accepted visits never rely on clock uniqueness for continuation identity."""
+    app = create_app(db_path=str(tmp_path / "same-time-manual-skip.db"))
+    await init_db(app.state.engine)
+    accepted_at = datetime(2026, 9, 26, 12, 0, tzinfo=UTC)
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            run_id, step_id = await _create_paused_manual_run(client, app, with_work=True)
+
+        async with app.state.session_factory() as first_session:
+            first = await handle_skip_manual_gate(
+                SkipManualGateCommand(
+                    run_id=run_id,
+                    step_id=step_id,
+                    timestamp=accepted_at,
+                ),
+                create_wired_event_store_v2(first_session),
+                first_session,
+            )
+            await WorkflowService(first_session).apply_manual_skip_continuation(first)
+
+        first_identity = first.continuation.identity.accepted_progression_id
+        first_position = int(first_identity.removeprefix("event-position:"))
+        assert first_identity == f"event-position:{first_position}"
+        async with app.state.session_factory() as revisit_session:
+            repository = RunRepository(revisit_session)
+            after_first = await repository.get(run_id)
+            reset_gate = after_first.steps[0].model_copy(
+                update={"completed": False, "skipped": False, "skip_reason": None},
+                deep=True,
+            )
+            store = create_wired_event_store_v2(revisit_session)
+            await store.append(
+                [
+                    RunStepBackward(
+                        run_id=run_id,
+                        from_step_index=1,
+                        to_step_index=0,
+                        reset_steps=(reset_gate,),
+                        timestamp=accepted_at,
+                    ),
+                    RunStatusChanged(
+                        run_id=run_id,
+                        old_status="active",
+                        new_status="paused",
+                        pause_reason="manual_gate",
+                        timestamp=accepted_at,
+                    ),
+                ]
+            )
+            await revisit_session.commit()
+
+        async with app.state.session_factory() as second_session:
+            second = await handle_skip_manual_gate(
+                SkipManualGateCommand(
+                    run_id=run_id,
+                    step_id=step_id,
+                    timestamp=accepted_at,
+                ),
+                create_wired_event_store_v2(second_session),
+                second_session,
+            )
+            await WorkflowService(second_session).apply_manual_skip_continuation(second)
+
+        second_identity = second.continuation.identity.accepted_progression_id
+        second_position = int(second_identity.removeprefix("event-position:"))
+        assert second_identity == f"event-position:{second_position}"
+        assert first_position < second_position
+
+        observed: list[str] = []
+
+        async def observe(workflow: RunWorkflow) -> None:
+            observed.append(workflow.run_id)
+
+        restarted = SignalConsumer(
+            app.state.session_factory,
+            _service,
+            workflow_runner=observe,
+        )
+        older_signal = await restarted._fetch_next_event_signal(run_id)
+        assert older_signal is not None
+        assert older_signal[2] is not None
+        assert older_signal[2]["accepted_progression_id"] == first_identity
+        assert first_position < older_signal[0] < second_position
+        assert await restarted._dispatch_event_signal(run_id, older_signal)
+        await asyncio.sleep(0)
+        assert observed == []
+        assert run_id not in restarted._active_workflows
+
+        current_signal = await restarted._fetch_next_event_signal(run_id)
+        assert current_signal is not None
+        assert current_signal[2] is not None
+        assert current_signal[2]["accepted_progression_id"] == second_identity
+        assert second_position < current_signal[0]
+        assert await restarted._dispatch_event_signal(run_id, current_signal)
+        await asyncio.sleep(0)
+        assert observed == [run_id]
+        assert await restarted._fetch_next_event_signal(run_id) is None
+
+        async with app.state.session_factory() as session:
+            stored = await SqliteEventStore(session).get_stream(run_id)
+        replayed_skip_identities: list[str] = []
+        for stored_event in stored:
+            if stored_event.event_type != "step_skipped":
+                continue
+            replayed = deserialize_event(stored_event.event_type, stored_event.payload)
+            if isinstance(replayed, StepSkipped) and replayed.skip_reason == "manual_skip":
+                replayed_skip_identities.append(f"event-position:{stored_event.position}")
+        assert replayed_skip_identities == [first_identity, second_identity]
     finally:
         await app.state.engine.dispose()
 

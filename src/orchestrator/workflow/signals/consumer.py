@@ -1541,7 +1541,9 @@ class SignalConsumer:
                         and event.step_index == identity.skipped_step_index
                         and event.skip_reason == "manual_skip"
                     ):
-                        accepted_progression_id = event.accepted_progression_id
+                        accepted_progression_id = (
+                            event.accepted_progression_id or f"event-position:{stored.position}"
+                        )
                 indexed_step = (
                     run.steps[identity.skipped_step_index]
                     if 0 <= identity.skipped_step_index < len(run.steps)

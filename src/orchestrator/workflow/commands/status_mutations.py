@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from datetime import datetime
 from collections.abc import Sequence
@@ -180,11 +179,6 @@ async def handle_skip_manual_gate(
     step.skipped = True
     step.skip_reason = "manual_skip"
     step.completed = True
-    accepted_progression_id = hashlib.sha256(
-        (
-            f"manual-skip:{cmd.run_id}:{step.id}:{decision.step_index}:{cmd.timestamp.isoformat()}"
-        ).encode()
-    ).hexdigest()
     skip_event = StepSkipped(
         timestamp=cmd.timestamp,
         run_id=cmd.run_id,
@@ -193,8 +187,9 @@ async def handle_skip_manual_gate(
         skip_reason="manual_skip",
         completed=True,
         current_step_index_after=decision.step_index + 1,
-        accepted_progression_id=accepted_progression_id,
     )
+    stored_skip = await event_store.append([skip_event])
+    accepted_progression_id = f"event-position:{stored_skip[0].position}"
     events = await handle_legacy_run_action(
         ApplyLegacyRunAction(
             run_id=cmd.run_id,
@@ -203,8 +198,8 @@ async def handle_skip_manual_gate(
         ),
         event_store,
         session,
-        preceding_events=(skip_event,),
     )
+    events.insert(0, skip_event)
     run.status = RunStatus.ACTIVE
     run.pause_reason = None
     run.last_error = None
