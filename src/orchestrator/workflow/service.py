@@ -1460,6 +1460,7 @@ class WorkflowService:
         # consequence with exact task evidence and a new writer reservation.
         if resume_strategy == "revert":
             revert_run_evidence = (run.status, run.pause_reason, run.last_error)
+            revert_status_position = await self._latest_legacy_status_position(run_id)
             revert_evidence = tuple(
                 (
                     task.id,
@@ -1504,6 +1505,8 @@ class WorkflowService:
                             fresh_evidence != revert_evidence
                             or (fresh.status, fresh.pause_reason, fresh.last_error)
                             != revert_run_evidence
+                            or await self._latest_legacy_status_position(run_id)
+                            != revert_status_position
                         ):
                             await commit_with_event_outbox(self._session)
                             return fresh
@@ -4723,6 +4726,17 @@ class WorkflowService:
             raise InvalidTransitionError("graph or missing run", "legacy run decision")
         self._session.expire_all()
         return await self._repo.get(run_id)
+
+    async def _latest_legacy_status_position(self, run_id: str) -> int | None:
+        """Identify the accepted lifecycle episode, including same-value repeats."""
+        return next(
+            (
+                stored.position
+                for stored in reversed(await self._store_v2.get_stream(run_id))
+                if stored.event_type == "run_status_changed"
+            ),
+            None,
+        )
 
     # --- Human interaction methods ---
 
