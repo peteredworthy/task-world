@@ -3,8 +3,8 @@
 Target: `codex/transition-completion`, based on checkpoint `603619991` plus the
 integrated P/M/G/O/A completion rounds. The bounded handoff is historical setup
 evidence; current ownership and status live in the ownership inventory and ledger.
-Task-V gates and the late Astra-triggered correction rounds pass. Exact final revision,
-normal hooks, and the next fresh Astra Medium full-target review remain pending.
+Task-V gates and the late Astra-triggered correction rounds pass. Normal commit hooks
+and the required fresh Astra Medium full-target review remain pending.
 
 ## Reproducible production observations
 
@@ -50,10 +50,11 @@ correction validation are recorded below; the next fresh review remains pending.
 - The 21 selected intended recovery/submission, auto-verification, fan-out, executor, approval and effect safety tests: 21 passed, 125 deselected, independently repeated.
 - Pyright after integration: 0 errors, 0 warnings.
 - First full gate: 12 failed, 7551 passed, 5 skipped. After the diagnosed fixture-contract corrections and successful isolated recheck, the full gate rerun passed; exact results below.
-- Final task-V gate: 7,630 passed/5 skipped; graph qualification 8 timing + 61 other cases; UI 504.
+- Final task-V gate: 7,632 passed/5 skipped; graph qualification 8 timing + 63 other cases; UI 504.
 - Final slow gate: 578 passed/1 skipped.
 - Late Astra-triggered graph-race and terminal early-return corrections passed independent focused 49, paired 89, UI 49, terminal 54 and graph 32 case sets.
 - The subsequent pre-position correction passed independent continuation 7, graph superset 367, product 60 and graph qualification 8+61; graph probe and static checks pass.
+- The pending-intent atomicity correction passed independent validation. Deterministic real-SQLite barriers prove an accepted or queued PAUSE or CANCEL at an unchanged graph head mechanically prevents automatic identified resume under the guarded transaction. Focused continuation passes 9, the selected graph suite 175, and graph qualification 8 timing + 63 other cases; the stop remains authoritative with no automatic resume edge, driver arm or blocked RESUME obligation. R3/R5/F6 are revalidated; R8/F8 await normal commit hooks and the required fresh Astra Medium review.
 - All listed production probes, deterministic lifecycle, static checks, architecture checks and the delegation boundary pass.
 
 Focused commands:
@@ -119,10 +120,10 @@ Current final-source results:
 
 - exact source revision: **pending**
 - implementation commit `a94803a91`: **superseded by the current uncommitted pre-position correction**
-- `make test`: **7,630 passed, 5 skipped; graph qualification 8+61; UI 504**
+- `make test`: **7,632 passed, 5 skipped; graph qualification 8+63; UI 504**
 - `make test-slow`: **578 passed, 1 skipped**
 - late correction validation: **focused 49; paired 89; UI 49; terminal 54; graph 32**
-- pre-position correction validation: **continuation 7; graph superset 367; product 60; qualification 8+61; probe/static passed**
+- lifecycle-intent correction validation: **independent validation passed; continuation 9; selected graph suite 175; qualification 8+63; real-SQLite unchanged-head PAUSE/CANCEL barriers; probe/static passed**
 - Ruff, Pyright, module imports, graph projection, graph lifecycle, signal routing, transition ownership, delegation boundaries and diff checks: **passed**
 - behavior, terminal, forward-tracker, safety and graph-continuation probes plus deterministic lifecycle: **passed**
 - normal commit hooks: **pending**

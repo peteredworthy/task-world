@@ -537,6 +537,111 @@ async def test_pending_stop_wins_over_exact_clarification_continuation(
     await engine.dispose()
 
 
+async def _assert_accepted_stop_between_continuation_evidence_and_append_wins_atomically(
+    tmp_path: Path,
+    stop_signal: str,
+) -> None:
+    """An accepted stop with an unchanged graph head fences automatic resume."""
+    engine = create_engine(str(tmp_path / f"accepted-{stop_signal}-race.db"))
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    run_id = f"accepted-{stop_signal}-race"
+    request_id = "answered-before-accepted-stop"
+    _, pause_position, obligation_id = await _seed_clarification_pause(
+        factory, tmp_path, run_id=run_id, request_id=request_id
+    )
+    resume_position = await _enqueue_exact_resume(
+        factory, run_id, request_id, pause_position, obligation_id
+    )
+    accepted_stop_id = 10_000 if stop_signal == "pause" else 10_001
+    graph_positions: list[tuple[int, int]] = []
+
+    async def acceptance_barrier(target_run_id: str, inspected_position: int) -> None:
+        assert target_run_id == run_id
+        if graph_positions:
+            return
+        async with factory() as session:
+            before = await GraphController(
+                factory, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
+            ).current_position(run_id)
+            await GraphLifecycleSignalAcceptor().accept(
+                session,
+                run_id=run_id,
+                signal_type=stop_signal,
+                enqueued_position=accepted_stop_id,
+                payload={"reason": "manual_pause"} if stop_signal == "pause" else {},
+            )
+            await commit_with_event_outbox(session)
+            after = await GraphController(
+                factory, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
+            ).current_position(run_id)
+        assert inspected_position == before == after
+        graph_positions.append((before, after))
+
+    driver_invocations: list[str] = []
+
+    async def graph_runner(target_run_id: str) -> None:
+        driver_invocations.append(target_run_id)
+
+    consumer = SignalConsumer(
+        factory,
+        _make_service,
+        graph_runner=graph_runner,
+        graph_resume_acceptance_barrier=acceptance_barrier,
+    )
+    await consumer._process_run(run_id)
+    await consumer._process_run(run_id)
+
+    async with factory() as session:
+        view = await read_graph_lifecycle_view(session, run_id)
+        graph_events = await GraphEventStore(session).read_run(run_id)
+        durable = list(
+            await session.scalars(select(EventV2Model).where(EventV2Model.aggregate_id == run_id))
+        )
+    serialized = [json.loads(row.payload) for row in durable]
+    assert graph_positions and driver_invocations == []
+    assert view.status == ("paused" if stop_signal == "pause" else "cancelled")
+    assert not any(
+        event.payload.get("continuation_request_id") == request_id
+        for event in graph_events
+        if event.event_type == "run_lifecycle_changed"
+    )
+    assert any(
+        item.get("obligation_id") == f"signal:{resume_position}" and item.get("status") == "applied"
+        for item in serialized
+    )
+    assert not any(
+        item.get("obligation_id") == f"signal:{resume_position}" and item.get("status") == "blocked"
+        for item in serialized
+    )
+    assert any(
+        item.get("obligation_id") == f"signal:{accepted_stop_id}"
+        and item.get("status") == "applied"
+        for item in serialized
+    )
+    await engine.dispose()
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_accepted_pause_between_continuation_evidence_and_append_wins_atomically(
+    tmp_path: Path,
+) -> None:
+    await _assert_accepted_stop_between_continuation_evidence_and_append_wins_atomically(
+        tmp_path, "pause"
+    )
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_accepted_cancel_between_continuation_evidence_and_append_wins_atomically(
+    tmp_path: Path,
+) -> None:
+    await _assert_accepted_stop_between_continuation_evidence_and_append_wins_atomically(
+        tmp_path, "cancel"
+    )
+
+
 async def _assert_graph_clarification_resume_preserves_newer_operator_pause(
     tmp_path: Path, intervention: str
 ) -> None:

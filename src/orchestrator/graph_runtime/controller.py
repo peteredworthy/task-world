@@ -341,7 +341,10 @@ class GraphController:
         ):
             msg = "command context does not match the loaded graph head"
             raise ValueError(msg)
-        if command_type in {"schedule_tick", "record_runner_baseline"}:
+        automatic_continuation = command_type == "resume" and isinstance(
+            command_payload.get("continuation_request_id"), str
+        )
+        if command_type in {"schedule_tick", "record_runner_baseline"} or automatic_continuation:
             async with self._session_factory() as signal_session:
                 pending_stop = await has_pending_graph_stop(signal_session, run_id)
             command_context = command_context.model_copy(
@@ -433,7 +436,10 @@ class GraphController:
                 # Signal enqueue and graph commands share SQLite's writer
                 # lock. Recheck after BEGIN IMMEDIATE so a stop intent written
                 # after command planning cannot admit another schedule/baseline.
-                if command_type in {"schedule_tick", "record_runner_baseline"}:
+                if command_type in {"schedule_tick", "record_runner_baseline"} or (
+                    command_type == "resume"
+                    and isinstance(command_payload.get("continuation_request_id"), str)
+                ):
                     pending_stop = await has_pending_graph_stop(session, run_id)
                     if pending_stop and not command_context.lifecycle_stop_pending:
                         command_context = command_context.model_copy(

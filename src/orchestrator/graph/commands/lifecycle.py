@@ -409,6 +409,19 @@ def _apply_lifecycle_command(
     id_gen: IdGenerator,
 ) -> list[EventEnvelope]:
     current_state = query_run_state(projection) or "draft"
+    if (
+        command_type == "resume"
+        and isinstance(payload, ResumeCommand)
+        and payload.continuation_request_id is not None
+        and context.lifecycle_stop_pending
+    ):
+        return [
+            command_rejected(
+                make_event,
+                command_type,
+                "newer lifecycle stop is pending",
+            )
+        ]
     open_attempt_states = {
         "baseline_captured",
         "submission_staged",
