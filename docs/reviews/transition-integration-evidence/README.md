@@ -4,7 +4,7 @@ Target: `codex/transition-completion`, based on checkpoint `603619991` plus the
 integrated P/M/G/O/A completion rounds. The bounded handoff is historical setup
 evidence; current ownership and status live in the ownership inventory and ledger.
 The canonical `events_v2.position` correction passed independent validation. Full default
-and slow gates now pass; normal commit hooks and the final Astra Medium review remain pending.
+and slow gates pass at implementation commit `c900aba652d9a02a83aaa89b519ccf3f850dc84c`; all normal commit hooks and the fresh Astra Medium full-spec review pass.
 
 ## Reproducible production observations
 
@@ -39,8 +39,8 @@ PYTHONPATH=. uv run python docs/reviews/transition-integration-evidence/graph_co
 The first six rows retain the setup probes. Tasks P/M/G/A add the later product
 observations through disposable service, REST, signal, graph, SQLite and file
 paths. Task O supplies the removed-path and checker evidence. Exact bounded
-commands and counts are recorded in the ledger; final task-V gates and fresh
-correction validation are recorded below; the next fresh review remains pending.
+commands and counts are recorded in the ledger; final task-V gates, commit hooks,
+and the accepted fresh Astra Medium full-spec review are recorded below.
 
 ## Regression and checker evidence
 
@@ -56,7 +56,7 @@ correction validation are recorded below; the next fresh review remains pending.
 - The subsequent pre-position correction passed independent continuation 7, graph superset 367, product 60 and graph qualification 8+61; graph probe and static checks pass.
 - The pending-intent atomicity correction passed independent validation. Deterministic real-SQLite barriers prove an accepted or queued PAUSE or CANCEL at an unchanged graph head mechanically prevents automatic identified resume under the guarded transaction. Focused continuation passes 9, the selected graph suite 175, and graph qualification 8 timing + 63 other cases; the stop remains authoritative with no automatic resume edge, driver arm or blocked RESUME obligation. R3/R5/F6 are revalidated; R8/F8 await normal commit hooks and the required fresh Astra Medium review.
 - The canonical `events_v2.position` correction is independently VALIDATED against all seven criteria: focused 12; broader 29; real-SQLite rollback; strictly ordered identities at the same timestamp; old signal creates no registration and current signal exactly one; persisted replay plus historical embedded/absent compatibility; Ruff, Pyright, ownership, module-import and diff checks with an idempotent refactor script.
-- All listed earlier production probes, deterministic lifecycle, static checks, architecture checks and the delegation boundary pass. Corrected-tree full gates pass; normal commit hooks and the final Astra Medium review remain pending.
+- All listed production probes, deterministic lifecycle, static/architecture checks and the delegation boundary pass. Fresh Astra independent evidence passed 95, 584, 72, safety 21, UI 49, all five probes, deterministic lifecycle and atomic rollback; verdict ACCEPTED with no R1–R8/F1–F8 or P/M/G/O/A/V gaps.
 
 Focused commands:
 
@@ -119,8 +119,7 @@ independent review.
 
 Current final-source results:
 
-- exact source revision: **pending**
-- implementation commit `a94803a91`: **superseded by the current uncommitted pre-position correction**
+- implementation commit: **`c900aba652d9a02a83aaa89b519ccf3f850dc84c`**
 - prior full-gate evidence: **7,632 passed, 5 skipped; graph qualification 8+63; UI 504; slow 578 passed, 1 skipped** — historical for the pre-correction tree
 - corrected-tree `make test`: **Python 7,633 passed, 5 skipped, 1 warning; graph qualification 8+63; UI 504**
 - corrected-tree `make test-slow`: **578 passed, 1 skipped**
@@ -128,12 +127,11 @@ Current final-source results:
 - lifecycle-intent correction validation: **independent validation passed; continuation 9; selected graph suite 175; qualification 8+63; real-SQLite unchanged-head PAUSE/CANCEL barriers; probe/static passed**
 - Ruff, Pyright, module imports, graph projection, graph lifecycle, signal routing, transition ownership, delegation boundaries and diff checks: **passed**
 - behavior, terminal, forward-tracker, safety and graph-continuation probes plus deterministic lifecycle: **passed**
-- normal commit hooks: **pending**
-- final Astra Medium full-target review after the canonical-position correction: **pending**
+- normal commit hooks: **passed — Ruff check/format, secrets, Pyright, graph projection/lifecycle, transition ownership, pytest, module imports, signal routing and UI; enum drift N/A**
+- fresh Astra Medium full-spec verdict: **ACCEPTED — no R1–R8/F1–F8 or P/M/G/O/A/V implementation gaps; independent 95, 584, 72, safety 21, UI 49, all five probes, deterministic lifecycle and atomic rollback passed**
 
 The earlier 7,561/8+35/UI-502 setup gate remains historical chronology only.
-The current final-source counts above supersede it. Do not infer a commit or
-final revision from these uncommitted results.
+The current final-source counts above supersede it. The exact implementation commit and completed review evidence are recorded above.
 
 Reports: [builder](builder.md), [independent reused verifier](independent-verifier.md),
 [fresh Astra Medium setup review](astra-review.md). The reused verifier report

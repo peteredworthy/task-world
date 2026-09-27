@@ -12,6 +12,68 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+COMPLETION_REPLACEMENTS: dict[str, tuple[tuple[str, str], ...]] = {
+    "docs/reviews/centralize-transition-decisions-ledger.md": (
+        (
+            "Normal commit hooks and final Astra Medium review are pending. Older gate",
+            "Implementation commit `c900aba652d9a02a83aaa89b519ccf3f850dc84c` passed every normal commit hook, and the fresh Astra Medium full-spec review returned ACCEPTED with no R1–R8/F1–F8 or P/M/G/O/A/V implementation gaps. Older gate",
+        ),
+        (
+            "| R8 / F8 | The canonical `events_v2.position` correction passed independent validation and corrected-tree gates pass: `make test` Python 7,633 passed/5 skipped/1 warning; graph qualification 8+63; UI 504; `make test-slow` 578 passed/1 skipped. | implemented-unproven only for normal commit hooks and the final Astra Medium review. |",
+            "| R8 / F8 | Implementation commit `c900aba652d9a02a83aaa89b519ccf3f850dc84c` passed all normal hooks. Fresh Astra Medium full-spec review ACCEPTED the result with no R1–R8/F1–F8 or P/M/G/O/A/V gaps; independent evidence passed 95, 584, 72, safety 21, UI 49, all five probes, deterministic lifecycle and atomic rollback. | validated — complete; no remaining implementation gap. |",
+        ),
+        (
+            "The handoff and older gap-finder rows are historical evidence, not current status. The\ncorrected-tree full gates pass; normal commit hooks and final Astra Medium review remain pending.",
+            "The handoff and older gap-finder rows are historical evidence, not current status. The\ncorrected tree, normal hooks, and fresh Astra Medium full-spec review all pass at implementation commit `c900aba652d9a02a83aaa89b519ccf3f850dc84c`.",
+        ),
+        (
+            "`make test-slow` passes 578/1 skipped. Normal commit hooks and final Astra review remain pending.",
+            "`make test-slow` passes 578/1 skipped. Commit hooks and the fresh Astra Medium full-spec review pass.",
+        ),
+        (
+            "| R8 | Counterexamples precede behavior changes. Independently prove REST/CLI/readback, gate, monitor loss, progression/recovery, terminal rejection, duplicates, stale/concurrent requests in one disposable graph/legacy app. Run full/slow/static/architecture gates and hooks. | Every correction round used identical Builder/Validator criteria; the canonical-position correction received real-SQLite counterexamples and independent validation. | The focused 12 and broader 29 mechanically prove all seven correction criteria. | Corrected-tree `make test`: Python 7,633/5 skipped/1 warning, graph 8+63, UI 504; `make test-slow`: 578/1 skipped; static checks pass. | implemented-unproven | Normal commit hooks and the final Astra Medium review remain. |",
+            "| R8 | Counterexamples precede behavior changes. Independently prove REST/CLI/readback, gate, monitor loss, progression/recovery, terminal rejection, duplicates, stale/concurrent requests in one disposable graph/legacy app. Run full/slow/static/architecture gates and hooks. | Every correction round used identical Builder/Validator criteria; the canonical-position correction received real-SQLite counterexamples and independent validation. | Focused 12/broader 29 and fresh Astra sets 95/584/72, safety 21, UI 49, five probes, deterministic lifecycle and atomic rollback pass. | Commit `c900aba652d9a02a83aaa89b519ccf3f850dc84c` passed all normal hooks, including pytest and UI; enum drift was not applicable. | validated | None identified. |",
+        ),
+        (
+            "| F8 / R1–R8 | Current ownership/transition and removed-path/exception inventory; exact counterexamples/results/commands/revisions per row; full gates and fresh independent review. | Ownership/architecture/evidence docs reflect final owners and independently validated canonical-position correction. | Focused 12, broader 29, rollback, ordering, registration and replay/compatibility criteria pass. | Corrected-tree `make test` Python 7,633/5 skipped/1 warning, graph 8+63, UI 504; slow 578/1 skipped; static checks pass. | implemented-unproven | Normal commit hooks and the final Astra Medium review remain. |",
+            "| F8 / R1–R8 | Current ownership/transition and removed-path/exception inventory; exact counterexamples/results/commands/revisions per row; full gates and fresh independent review. | Ownership/architecture/evidence docs reflect final owners and independently validated canonical-position correction. | Fresh Astra full-spec review and all product/probe/rollback evidence pass with no R1–R8/F1–F8 or P/M/G/O/A/V gaps. | Commit `c900aba652d9a02a83aaa89b519ccf3f850dc84c` passed all normal hooks and final gates. | validated | None identified. |",
+        ),
+        (
+            "## Baseline and evidence log\n\n- 2026-09-26 pending-intent atomicity correction:",
+            "## Baseline and evidence log\n\n- 2026-09-26 final completion: implementation commit `c900aba652d9a02a83aaa89b519ccf3f850dc84c` passed normal hooks for Ruff check/format, secrets, Pyright, graph projection/lifecycle, transition ownership, pytest, module imports, signal routing and UI; enum drift was not applicable. Fresh Astra Medium full-spec verdict: ACCEPTED, with no R1–R8/F1–F8 or P/M/G/O/A/V implementation gaps. Independent evidence passed 95, 584, 72, safety 21, UI 49, all five probes, deterministic lifecycle and atomic rollback. R8/F8 are validated and the implementation is complete.\n- 2026-09-26 pending-intent atomicity correction:",
+        ),
+    ),
+    "docs/reviews/transition-integration-evidence/README.md": (
+        (
+            "and slow gates now pass; normal commit hooks and the final Astra Medium review remain pending.",
+            "and slow gates pass at implementation commit `c900aba652d9a02a83aaa89b519ccf3f850dc84c`; all normal commit hooks and the fresh Astra Medium full-spec review pass.",
+        ),
+        (
+            "- All listed earlier production probes, deterministic lifecycle, static checks, architecture checks and the delegation boundary pass. Corrected-tree full gates pass; normal commit hooks and the final Astra Medium review remain pending.",
+            "- All listed production probes, deterministic lifecycle, static/architecture checks and the delegation boundary pass. Fresh Astra independent evidence passed 95, 584, 72, safety 21, UI 49, all five probes, deterministic lifecycle and atomic rollback; verdict ACCEPTED with no R1–R8/F1–F8 or P/M/G/O/A/V gaps.",
+        ),
+        (
+            "- exact source revision: **pending**\n- implementation commit `a94803a91`: **superseded by the current uncommitted pre-position correction**",
+            "- implementation commit: **`c900aba652d9a02a83aaa89b519ccf3f850dc84c`**",
+        ),
+        (
+            "- normal commit hooks: **pending**",
+            "- normal commit hooks: **passed — Ruff check/format, secrets, Pyright, graph projection/lifecycle, transition ownership, pytest, module imports, signal routing and UI; enum drift N/A**",
+        ),
+        (
+            "- final Astra Medium full-target review after the canonical-position correction: **pending**",
+            "- fresh Astra Medium full-spec verdict: **ACCEPTED — no R1–R8/F1–F8 or P/M/G/O/A/V implementation gaps; independent 95, 584, 72, safety 21, UI 49, all five probes, deterministic lifecycle and atomic rollback passed**",
+        ),
+        (
+            "The current final-source counts above supersede it. Do not infer a commit or\nfinal revision from these uncommitted results.",
+            "The current final-source counts above supersede it. The exact implementation commit and completed review evidence are recorded above.",
+        ),
+        (
+            "commands and counts are recorded in the ledger; final task-V gates and fresh\ncorrection validation are recorded below; the next fresh review remains pending.",
+            "commands and counts are recorded in the ledger; final task-V gates, commit hooks,\nand the accepted fresh Astra Medium full-spec review are recorded below.",
+        ),
+    ),
+}
 FINAL_GATE_PRE_REPLACEMENTS: dict[str, tuple[tuple[str, str], ...]] = {
     "docs/reviews/centralize-transition-decisions-ledger.md": (
         (
@@ -68,6 +130,10 @@ FINAL_GATE_PRE_REPLACEMENTS: dict[str, tuple[tuple[str, str], ...]] = {
         (
             "- All listed earlier production probes, deterministic lifecycle, static checks, architecture checks and the delegation boundary pass. Full default and slow gates plus the final Astra Medium review remain pending on the corrected tree.",
             "- All listed earlier production probes, deterministic lifecycle, static checks, architecture checks and the delegation boundary pass. Corrected-tree full gates pass; normal commit hooks and the final Astra Medium review remain pending.",
+        ),
+        (
+            "commands and counts are recorded in the ledger; final task-V gates and fresh\ncorrection validation are recorded below; the next fresh review remains pending.",
+            "commands and counts are recorded in the ledger; final task-V gates, commit hooks,\nand the accepted fresh Astra Medium full-spec review are recorded below.",
         ),
     ),
 }
@@ -305,7 +371,7 @@ REPLACEMENTS: dict[str, tuple[tuple[str, str], ...]] = {
 
 
 def main() -> None:
-    for relative, replacements in (*FINAL_GATE_PRE_REPLACEMENTS.items(), *REPLACEMENTS.items()):
+    for relative, replacements in COMPLETION_REPLACEMENTS.items():
         path = ROOT / relative
         original = path.read_text()
         updated = original
