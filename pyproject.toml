@@ -46,6 +46,7 @@ dev = [
     "pytest-timeout>=2.4.0",
     "libcst>=1.5",
     "pytest-testmon>=2.2.0",
+    "import-linter>=2.15",
 ]
 
 [build-system]
@@ -54,6 +55,41 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/orchestrator"]
+
+[tool.importlinter]
+root_package = "orchestrator"
+
+[[tool.importlinter.contracts]]
+id = "graph-does-not-import-legacy"
+name = "Graph packages do not import legacy execution modules"
+type = "forbidden"
+source_modules = [
+    "orchestrator.graph",
+    "orchestrator.graph_runtime",
+    "orchestrator.workflow.graph_driver",
+    "orchestrator.workflow.graph_finalization",
+    "orchestrator.api.routers.graph",
+]
+forbidden_modules = [
+    "orchestrator.workflow.engine",
+    "orchestrator.workflow.legacy_policy",
+    "orchestrator.workflow.commands",
+    "orchestrator.workflow.delegation",
+    "orchestrator.workflow.agent",
+    "orchestrator.workflow.artifacts",
+    "orchestrator.workflow.completion",
+    "orchestrator.workflow.signals.runtime",
+    "orchestrator.workflow.signals.handlers",
+    "orchestrator.runners.executor",
+    "orchestrator.runners.execution",
+    "orchestrator.runners.runtime.monitor",
+    "orchestrator.api.mcp",
+    "orchestrator.db.projections.run_lifecycle",
+    "orchestrator.db.projections.task_state",
+    "orchestrator.state.session",
+    "orchestrator.executor",
+    "orchestrator.app",
+]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
