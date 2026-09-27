@@ -152,6 +152,23 @@ ROOT = Path(__file__).resolve().parents[2]
             "    StepCompleted(run_id=run.id, step_id=run.steps[0].id)\n",
             "unauthorized-transition-producer",
         ),
+        (
+            "src/orchestrator/workflow/service.py",
+            "def repeat(run):\n    StepRepeated(run_id=run.id, step_id='s')\n",
+            "unauthorized-transition-producer",
+        ),
+        (
+            "src/orchestrator/workflow/service.py",
+            "def advance(run):\n    RunStepAdvanced(run_id=run.id, from_step_index=0, "
+            "to_step_index=1)\n",
+            "unauthorized-transition-producer",
+        ),
+        (
+            "src/orchestrator/workflow/service.py",
+            "def rewind(run):\n    RunStepBackward(run_id=run.id, from_step_index=1, "
+            "to_step_index=0)\n",
+            "unauthorized-transition-producer",
+        ),
     ],
 )
 def test_representative_bypass_is_rejected(
@@ -2589,16 +2606,26 @@ def test_copy_policy_cannot_mutate_its_original_input(tmp_path: Path) -> None:
     ]
 
 
-def test_in_memory_adapter_must_invoke_pure_decision(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def _apply_task_decision_to_legacy_object(task):\n    return task\n",
+        "from orchestrator.workflow import transition_to_building\n",
+        "from orchestrator.workflow import transition_to_building as start_task\n",
+        "import orchestrator.workflow as workflow\ndef bypass(task, now):\n"
+        "    return workflow.transition_to_building(task, now)\n",
+        "from orchestrator import workflow\nstart_task = workflow.transition_to_building\n",
+        "__all__ = ['transition_to_building']\n",
+    ],
+)
+def test_removed_transition_adapter_cannot_be_reintroduced(tmp_path: Path, source: str) -> None:
     path = tmp_path / "src/orchestrator/workflow/engine/transitions.py"
     path.parent.mkdir(parents=True)
-    path.write_text(
-        "def _apply_task_decision_to_legacy_object(task):\n    task.status = 'completed'\n"
-    )
+    path.write_text(source)
 
     violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
 
-    assert "adapter-bypasses-policy" in {violation.code for violation in violations}
+    assert "retired-transition-adapter" in {violation.code for violation in violations}
 
 
 def test_accepted_event_factory_must_raise_on_rejected_decision(tmp_path: Path) -> None:

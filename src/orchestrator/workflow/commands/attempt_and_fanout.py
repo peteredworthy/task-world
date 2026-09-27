@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 
@@ -277,8 +278,13 @@ async def handle_create_fan_out_children(
     event_store: "SqliteEventStore",
     session: "AsyncSession",
 ) -> "list[WorkflowEvent]":
-    from orchestrator.db import RunModel, StepModel, TaskModel
+    from orchestrator.config import RoutineConfig
+    from orchestrator.db import RunModel, RunRepository, StepModel, TaskModel
     from orchestrator.workflow.engine.errors import InvalidTransitionError
+    from orchestrator.workflow.engine.transitions import (
+        FanOutExpansionFacts,
+        decide_fan_out_expansion,
+    )
     from .status_mutations import StartFanOutParentCommand, handle_start_fan_out_parent
 
     row = (
@@ -291,46 +297,78 @@ async def handle_create_fan_out_children(
     ).one_or_none()
     if row is None:
         raise InvalidTransitionError("missing parent", "create fan-out children")
-    parent, step, run = row
-    if (
-        run.execution_mode != "legacy"
-        or run.status != RunStatus.ACTIVE.value
-        or step.id != cmd.step_id
-        or parent.parent_task_id is not None
-    ):
-        raise InvalidTransitionError("invalid fan-out parent", "create fan-out children")
+    _, _, run = row
     reserved_run = await session.execute(
         update(RunModel)
         .where(
             RunModel.id == cmd.run_id,
-            RunModel.execution_mode == "legacy",
-            RunModel.status == RunStatus.ACTIVE.value,
+            RunModel.execution_mode == run.execution_mode,
+            RunModel.status == run.status,
         )
-        .values(status=RunStatus.ACTIVE.value)
+        .values(updated_at=run.updated_at)
     )
     if cast(CursorResult[Any], reserved_run).rowcount != 1:
         raise InvalidTransitionError("stale run", "create fan-out children")
-    if any(
-        isinstance(event, FanOutChildrenCreated) and event.parent_task_id == cmd.parent_task_id
+    session.expire_all()
+    domain_run = await RunRepository(session).get(cmd.run_id)
+    domain_step = next((item for item in domain_run.steps if item.id == cmd.step_id), None)
+    domain_parent = next(
+        (task for item in domain_run.steps for task in item.tasks if task.id == cmd.parent_task_id),
+        None,
+    )
+    existing_children = tuple(
+        task.id
+        for item in domain_run.steps
+        for task in item.tasks
+        if task.parent_task_id == cmd.parent_task_id
+    )
+    has_accepted_expansion = any(
+        event.event_type == "fan_out_children_created"
+        and json.loads(event.payload).get("parent_task_id") == cmd.parent_task_id
         for event in await event_store.get_stream(cmd.run_id)
-    ):
-        raise InvalidTransitionError("children already created", "create fan-out children")
-    existing_children = await session.scalar(
-        select(TaskModel.id).where(TaskModel.parent_task_id == cmd.parent_task_id).limit(1)
     )
     child_ids = [child.get("id") for child in cmd.children]
-    if (
-        existing_children is not None
-        or any(not isinstance(child_id, str) or not child_id for child_id in child_ids)
-        or len(child_ids) != len(set(child_ids))
-    ):
-        raise InvalidTransitionError("duplicate or invalid children", "create fan-out children")
-    if (
-        child_ids
-        and await session.scalar(select(TaskModel.id).where(TaskModel.id.in_(child_ids)).limit(1))
-        is not None
-    ):
-        raise InvalidTransitionError("child id already exists", "create fan-out children")
+    valid_child_ids = tuple(child_id if isinstance(child_id, str) else "" for child_id in child_ids)
+    colliding = (
+        tuple(await session.scalars(select(TaskModel.id).where(TaskModel.id.in_(valid_child_ids))))
+        if valid_child_ids
+        else ()
+    )
+    routine = (
+        RoutineConfig.model_validate(domain_run.routine_embedded)
+        if domain_run.routine_embedded is not None
+        else None
+    )
+    step_config = (
+        next((item for item in routine.steps if item.id == domain_step.config_id), None)
+        if routine is not None and domain_step is not None
+        else None
+    )
+    task_config = (
+        next((item for item in step_config.tasks if item.id == domain_parent.config_id), None)
+        if step_config is not None and domain_parent is not None
+        else None
+    )
+    decision = decide_fan_out_expansion(
+        FanOutExpansionFacts(
+            execution_mode=domain_run.execution_mode,
+            run_status=domain_run.status,
+            parent_status=domain_parent.status if domain_parent is not None else None,
+            parent_is_root=domain_parent is not None and domain_parent.parent_task_id is None,
+            step_matches=domain_step is not None and domain_parent in domain_step.tasks,
+            has_routine=routine is not None,
+            has_fan_out_config=task_config is not None and task_config.fan_out is not None,
+            has_worktree=bool(domain_run.worktree_path),
+            has_accepted_expansion=has_accepted_expansion,
+            existing_child_ids=existing_children,
+            proposed_child_ids=valid_child_ids,
+            colliding_child_ids=colliding,
+        )
+    )
+    if not decision.accepted:
+        raise InvalidTransitionError("fan-out expansion", decision.reason or "rejected")
+    if decision.no_op:
+        return []
     parent_events = await handle_start_fan_out_parent(
         StartFanOutParentCommand(run_id=cmd.run_id, task_id=cmd.parent_task_id),
         event_store,

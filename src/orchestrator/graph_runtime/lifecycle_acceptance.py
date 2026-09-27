@@ -9,7 +9,7 @@ No helper here commits. JSONL bootstrap restores every obligation and receipt.
 from __future__ import annotations
 
 import json
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import exists, func, select
@@ -21,6 +21,9 @@ from orchestrator.workflow import (
     GraphLifecycleObligationResolved,
     SignalProcessed,
 )
+
+if TYPE_CHECKING:
+    from orchestrator.graph import GraphContinuationFacts
 
 GRAPH_LIFECYCLE_SIGNAL_TYPES = frozenset({"run_start", "resume", "pause", "cancel"})
 GRAPH_STOP_SIGNAL_TYPES = frozenset({"pause", "cancel"})
@@ -278,6 +281,200 @@ async def has_pending_graph_pause(session: AsyncSession, run_id: str) -> bool:
 async def has_pending_graph_activation(session: AsyncSession, run_id: str) -> bool:
     """Find accepted or queued start/resume intent awaiting its physical effect."""
     return await _has_pending_graph_signals(session, run_id, frozenset({"run_start", "resume"}))
+
+
+async def read_graph_continuation_facts(
+    session: AsyncSession,
+    run_id: str,
+    *,
+    clarification_request_id: str | None = None,
+    physical_owner: bool = False,
+) -> "GraphContinuationFacts":
+    """Read the narrow canonical evidence required by continuation policy."""
+    from orchestrator.graph import GraphContinuationFacts, run_state
+    from orchestrator.graph_runtime.store import GraphEventStore, graph_aggregate_id
+
+    store = GraphEventStore(session)
+    await store.ensure_runtime_projection_checkpoint(run_id)
+    projection, _, _ = await store.load_projection_with_tail(run_id)
+    pause_row = (
+        await session.execute(
+            select(
+                EventV2Model.position,
+                func.json_extract(EventV2Model.payload, "$.payload.trigger"),
+                func.json_extract(EventV2Model.payload, "$.payload.error_detail"),
+                func.json_extract(EventV2Model.payload, "$.payload.lifecycle_obligation_id"),
+            )
+            .where(
+                EventV2Model.aggregate_id == graph_aggregate_id(run_id),
+                EventV2Model.event_type == "run_lifecycle_changed",
+                func.json_extract(EventV2Model.payload, "$.payload.to_state") == "paused",
+            )
+            .order_by(EventV2Model.position.desc())
+            .limit(1)
+        )
+    ).one_or_none()
+    pause_obligation = (
+        await session.execute(
+            select(
+                EventV2Model.position,
+                func.json_extract(EventV2Model.payload, "$.enqueued_position"),
+                func.json_extract(EventV2Model.payload, "$.payload.clarification_request_id"),
+            )
+            .where(
+                EventV2Model.aggregate_id == run_id,
+                EventV2Model.event_type == "graph_lifecycle_obligation_accepted",
+                func.json_extract(EventV2Model.payload, "$.signal_type") == "pause",
+                func.json_extract(EventV2Model.payload, "$.obligation_id")
+                == (pause_row[3] if pause_row is not None else None),
+            )
+            .order_by(EventV2Model.position.desc())
+            .limit(1)
+        )
+    ).one_or_none()
+    pause_receipt_position = None
+    if pause_row is not None and pause_row[3] is not None:
+        pause_receipt_position = await session.scalar(
+            select(EventV2Model.position)
+            .where(
+                EventV2Model.aggregate_id == run_id,
+                EventV2Model.event_type == "graph_lifecycle_obligation_resolved",
+                func.json_extract(EventV2Model.payload, "$.obligation_id") == pause_row[3],
+                func.json_extract(EventV2Model.payload, "$.status") == "applied",
+            )
+            .order_by(EventV2Model.position.desc())
+            .limit(1)
+        )
+    processed_positions = select(
+        func.json_extract(EventV2Model.payload, "$.enqueued_position")
+    ).where(
+        EventV2Model.aggregate_id == run_id,
+        EventV2Model.event_type == "signal_processed",
+    )
+    pending_pause = (
+        await session.execute(
+            select(
+                EventV2Model.position,
+                func.json_extract(EventV2Model.payload, "$.payload.clarification_request_id"),
+            )
+            .where(
+                EventV2Model.aggregate_id == run_id,
+                EventV2Model.event_type == "signal_enqueued",
+                func.json_extract(EventV2Model.payload, "$.signal_type") == "pause",
+                func.json_extract(EventV2Model.payload, "$.payload.reason").in_(
+                    ("awaiting_user_input", "awaiting_clarification")
+                ),
+                EventV2Model.position.not_in(processed_positions),
+            )
+            .order_by(EventV2Model.position.desc())
+            .limit(1)
+        )
+    ).one_or_none()
+    pending_pause_position = pending_pause[0] if pending_pause is not None else None
+    pending_request_id = pending_pause[1] if pending_pause is not None else None
+    if clarification_request_id is not None and pending_request_id != clarification_request_id:
+        pending_pause_position = None
+        pending_request_id = None
+    resume_obligation = None
+    resume_edge_position = None
+    resume_receipt_position = None
+    if pause_row is not None and pause_row[3] is not None and clarification_request_id:
+        resume_edge = (
+            await session.execute(
+                select(
+                    EventV2Model.position,
+                    func.json_extract(EventV2Model.payload, "$.payload.trigger"),
+                )
+                .where(
+                    EventV2Model.aggregate_id == graph_aggregate_id(run_id),
+                    EventV2Model.event_type == "run_lifecycle_changed",
+                    func.json_extract(EventV2Model.payload, "$.payload.command_type") == "resume",
+                    func.json_extract(EventV2Model.payload, "$.payload.continuation_request_id")
+                    == clarification_request_id,
+                    func.json_extract(
+                        EventV2Model.payload, "$.payload.continuation_pause_obligation_id"
+                    )
+                    == pause_row[3],
+                )
+                .order_by(EventV2Model.position.desc())
+                .limit(1)
+            )
+        ).one_or_none()
+        resume_obligation = (
+            await session.execute(
+                select(
+                    EventV2Model.position,
+                    func.json_extract(EventV2Model.payload, "$.obligation_id"),
+                )
+                .where(
+                    EventV2Model.aggregate_id == run_id,
+                    EventV2Model.event_type == "graph_lifecycle_obligation_accepted",
+                    func.json_extract(EventV2Model.payload, "$.signal_type") == "resume",
+                    func.json_extract(EventV2Model.payload, "$.payload.clarification_request_id")
+                    == clarification_request_id,
+                    func.json_extract(
+                        EventV2Model.payload, "$.payload.clarification_pause_obligation_id"
+                    )
+                    == pause_row[3],
+                    func.json_extract(EventV2Model.payload, "$.obligation_id")
+                    == (resume_edge[1] if resume_edge is not None else None),
+                )
+                .order_by(EventV2Model.position.desc())
+                .limit(1)
+            )
+        ).one_or_none()
+        resume_edge_position = resume_edge[0] if resume_edge is not None else None
+        if resume_obligation is not None:
+            resume_receipt_position = await session.scalar(
+                select(EventV2Model.position)
+                .where(
+                    EventV2Model.aggregate_id == run_id,
+                    EventV2Model.event_type == "graph_lifecycle_obligation_resolved",
+                    func.json_extract(EventV2Model.payload, "$.obligation_id")
+                    == resume_obligation[1],
+                    func.json_extract(EventV2Model.payload, "$.status") == "applied",
+                )
+                .order_by(EventV2Model.position.desc())
+                .limit(1)
+            )
+    finalization_receipt = await session.scalar(
+        select(func.json_extract(EventV2Model.payload, "$.accepted_tree_sha"))
+        .where(
+            EventV2Model.aggregate_id == run_id,
+            EventV2Model.event_type == "run_worktree_commit_completed",
+            func.json_extract(EventV2Model.payload, "$.commit_type") == "graph_run_finalization",
+        )
+        .order_by(EventV2Model.position.desc())
+        .limit(1)
+    )
+    latest_lifecycle_position = await session.scalar(
+        select(func.max(EventV2Model.position)).where(
+            EventV2Model.aggregate_id == graph_aggregate_id(run_id),
+            EventV2Model.event_type == "run_lifecycle_changed",
+        )
+    )
+    return GraphContinuationFacts(
+        state=run_state(projection),
+        pause_position=pause_obligation[1] if pause_obligation is not None else None,
+        pause_obligation_id=pause_row[3] if pause_row is not None else None,
+        pause_edge_position=pause_row[0] if pause_row is not None else None,
+        pause_receipt_position=pause_receipt_position,
+        pause_clarification_request_id=(
+            pause_obligation[2] if pause_obligation is not None else None
+        ),
+        pause_reason=pause_row[1] if pause_row is not None else None,
+        pause_error=pause_row[2] if pause_row is not None else None,
+        pending_clarification_pause_position=pending_pause_position,
+        pending_clarification_request_id=pending_request_id,
+        pending_stop=await has_pending_graph_stop(session, run_id),
+        pending_activation=await has_pending_graph_activation(session, run_id),
+        physical_owner=physical_owner,
+        accepted_resume_position=(resume_obligation[0] if resume_obligation else None),
+        resume_edge_position=resume_edge_position,
+        resume_receipt_position=resume_receipt_position,
+        latest_lifecycle_position=latest_lifecycle_position,
+        finalization_receipt=(isinstance(finalization_receipt, str) and bool(finalization_receipt)),
+    )
 
 
 async def _has_pending_graph_signals(

@@ -36,6 +36,8 @@ class ServiceRun:
     agent_runner_type: Any = AgentRunnerType.CLI_SUBPROCESS
     agent_runner_config: dict[str, Any] = field(default_factory=dict)
     status: str = "active"
+    pause_reason: str | None = None
+    last_error: str | None = None
     execution_mode: str = "legacy"
 
 

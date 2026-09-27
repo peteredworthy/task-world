@@ -6,9 +6,10 @@ import os
 import subprocess
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 
 from sqlalchemy import event as sqlalchemy_event, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
@@ -52,12 +53,17 @@ from orchestrator.state.errors import (
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow.service import WorkflowService
+from orchestrator.workflow.worktree_mutations import WorktreeMutationCoordinator
 from orchestrator.workflow import (
+    GateBlockedError,
     InvalidTransitionError,
     RunStatusChanged,
+    TaskAction,
+    TaskDecisionContext,
     TransitionResult,
     UpdateLatestAttemptCommand,
     deserialize_event,
+    decide_task_transition,
     handle_update_latest_attempt,
 )
 from tests.unit.graph_test_utils import canonical_event_payload
@@ -225,6 +231,86 @@ async def test_full_lifecycle(service: WorkflowService) -> None:
     result = await service.complete_verification("run-1", "task-1")
     assert result.success is True
     assert result.new_status == TaskStatus.COMPLETED
+
+    duplicate = await service.complete_verification("run-1", "task-1")
+    assert duplicate.success is True
+    assert duplicate.no_op is True
+    assert duplicate.new_status == TaskStatus.COMPLETED
+
+
+async def test_complete_verification_rejects_empty_attempt_from_task_owner(
+    service: WorkflowService,
+) -> None:
+    run = _make_simple_run()
+    task = run.steps[0].tasks[0]
+    task.status = TaskStatus.PENDING
+    task.attempts = []
+    task.current_attempt = 0
+    await service.create_run(run)
+    await service.apply_start_run(run.id)
+
+    persisted = await service.get_task(run.id, task.id)
+    owner = decide_task_transition(
+        persisted,
+        TaskAction.COMPLETE_VERIFICATION,
+        TaskDecisionContext(
+            now=datetime(2025, 1, 15, 10, 35, tzinfo=timezone.utc),
+            duplicate_delivery=True,
+            preview=True,
+        ),
+    )
+
+    assert not owner.accepted
+    assert owner.reason is not None
+    with pytest.raises(InvalidTransitionError, match=owner.reason):
+        await service.complete_verification(run.id, task.id)
+
+
+async def test_submission_and_verification_no_ops_match_task_owner(
+    service: WorkflowService,
+) -> None:
+    run = _make_simple_run()
+    await service.create_run(run)
+    await service.apply_start_run(run.id)
+    await service.start_task(run.id, "task-1")
+    await service.update_checklist_item(
+        run.id,
+        "task-1",
+        "R1",
+        ChecklistStatus.DONE,
+    )
+    await service.submit_for_verification(run.id, "task-1")
+
+    verifying = await service.get_task(run.id, "task-1")
+    decision_time = datetime(2025, 1, 15, 10, 35, tzinfo=timezone.utc)
+    submit_owner = decide_task_transition(
+        verifying,
+        TaskAction.SUBMIT_FOR_VERIFICATION,
+        TaskDecisionContext(now=decision_time, duplicate_delivery=True),
+    )
+    submitted_again = await service.submit_for_verification(run.id, "task-1")
+    submission_preview = await service.check_submission(run.id, "task-1")
+    assert submit_owner.accepted and submit_owner.no_op
+    assert submitted_again == submit_owner.result
+    assert submission_preview == submit_owner.result
+
+    await service.set_grade(run.id, "task-1", "R1", "A")
+    await service.complete_verification(run.id, "task-1")
+    completed = await service.get_task(run.id, "task-1")
+    verify_owner = decide_task_transition(
+        completed,
+        TaskAction.COMPLETE_VERIFICATION,
+        TaskDecisionContext(
+            now=decision_time,
+            duplicate_delivery=True,
+            preview=True,
+        ),
+    )
+    verification_preview = await service.check_verification(run.id, "task-1")
+    verified_again = await service.complete_verification(run.id, "task-1")
+    assert verify_owner.accepted and verify_owner.no_op
+    assert verification_preview == verify_owner.result
+    assert verified_again == verify_owner.result
 
 
 async def test_complete_verification_reloads_grade_after_writer_reservation(
@@ -1518,6 +1604,308 @@ async def test_recover_run_resets_target_and_downstream(
     assert replayed_downstream.checklist[0].status == ChecklistStatus.OPEN
     assert replayed_downstream.checklist[0].note is None
     assert replayed.steps[0].completed is False
+
+
+async def test_stale_recovery_reloads_competing_attempt_budget(
+    tmp_path: Path,
+) -> None:
+    """A stale service cannot overwrite a recovery accepted by another session."""
+    engine = create_engine(tmp_path / "stale-recovery.db")
+    await init_db(engine)
+    sessions = create_session_factory(engine)
+    try:
+        async with sessions() as first, sessions() as competitor:
+            stale_service = WorkflowService(first)
+            competing_service = WorkflowService(competitor)
+            run = _make_failed_run_with_downstream()
+            await competing_service.create_run(run)
+            await _seed_historical_run_status(competitor, run)
+
+            stale = await stale_service.get_run(run.id)
+            assert stale.steps[0].tasks[0].max_attempts == 2
+            await first.commit()  # retain the identity-map snapshot without a read lock
+
+            await competing_service.recover_run(
+                run.id,
+                "task-1",
+                additional_attempts=3,
+                reset_branch=False,
+            )
+
+            await stale_service.recover_run(
+                run.id,
+                "task-1",
+                additional_attempts=1,
+                reset_branch=False,
+            )
+
+            accepted = await stale_service.get_run(run.id)
+            # The second request is reevaluated from the accepted recovery. It
+            # adds its own budget/attempt instead of restoring the stale values.
+            assert accepted.steps[0].tasks[0].max_attempts == 6
+            assert accepted.steps[0].tasks[0].current_attempt == 2
+    finally:
+        await engine.dispose()
+
+
+async def test_reset_path_recovery_redecides_after_competing_acceptance(
+    tmp_path: Path,
+) -> None:
+    """The reset receipt commit cannot expose a stale recovery decision."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+    (repo / "README.md").write_text("base\n")
+    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-m", "base"], cwd=repo, check=True, capture_output=True)
+
+    engine = create_engine(tmp_path / "reset-race.db")
+    await init_db(engine)
+    sessions = create_session_factory(engine)
+    try:
+        async with sessions() as first, sessions() as competitor:
+            competing_service = WorkflowService(competitor)
+            run = _make_failed_run_with_downstream()
+            run.worktree_path = str(repo)
+            await competing_service.create_run(run)
+            await _seed_historical_run_status(competitor, run)
+
+            async def accept_competing_recovery() -> None:
+                await competing_service.recover_run(
+                    run.id,
+                    "task-1",
+                    additional_attempts=6,
+                    reset_branch=False,
+                )
+
+            class AfterResetCoordinator(WorktreeMutationCoordinator):
+                fired = False
+
+                async def run(
+                    self, path: str | Path, operation: Callable[[], Awaitable[Any]]
+                ) -> Any:
+                    result = await super().run(path, operation)
+                    if not self.fired:
+                        self.fired = True
+                        await accept_competing_recovery()
+                    return result
+
+            stale_service = WorkflowService(first, worktree_mutations=AfterResetCoordinator())
+            await stale_service.recover_run(
+                run.id,
+                "task-1",
+                additional_attempts=2,
+            )
+
+            accepted = await stale_service.get_run(run.id)
+            target = accepted.steps[0].tasks[0]
+            assert target.max_attempts == 10
+            assert target.current_attempt == 2
+    finally:
+        await engine.dispose()
+
+
+async def test_completion_reloads_steps_after_competing_rewind(tmp_path: Path) -> None:
+    """Completion cannot use cached complete steps after another writer rewinds them."""
+    engine = create_engine(tmp_path / "completion-race.db")
+    await init_db(engine)
+    sessions = create_session_factory(engine)
+    try:
+        async with sessions() as first, sessions() as competitor:
+            service = WorkflowService(first)
+            run = _make_simple_run()
+            run.id = "completion-race"
+            run.status = RunStatus.ACTIVE
+            run.steps = [
+                StepState(
+                    id=f"step-{index}",
+                    config_id=f"S-{index}",
+                    completed=True,
+                    tasks=[
+                        TaskState(
+                            id=f"task-{index}",
+                            config_id=f"T-{index}",
+                            status=TaskStatus.COMPLETED,
+                        )
+                    ],
+                )
+                for index in (1, 2)
+            ]
+            await service.create_run(run)
+            await _seed_historical_run_status(first, run)
+
+            cached = await service.get_run(run.id)
+            assert all(step.completed for step in cached.steps)
+            await first.commit()
+
+            await competitor.execute(
+                text("UPDATE steps SET completed = 0 WHERE run_id = :run_id"),
+                {"run_id": run.id},
+            )
+            await competitor.commit()
+
+            with pytest.raises(InvalidTransitionError, match="unfinished steps remain"):
+                await service.apply_complete_run(run.id)
+            await first.rollback()
+
+            current = await service.get_run(run.id)
+            assert current.status == RunStatus.ACTIVE
+            assert [step.completed for step in current.steps] == [False, False]
+    finally:
+        await engine.dispose()
+
+
+async def _exercise_submission_reload_after_git_receipt(
+    tmp_path: Path,
+    submission_method: str,
+    *,
+    replace_attempt: bool = False,
+) -> None:
+    """A checklist change after the Git receipt defeats the stale submission."""
+    repo = tmp_path / "submit-repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+    (repo / "README.md").write_text("base\n")
+    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-m", "base"], cwd=repo, check=True, capture_output=True)
+
+    engine = create_engine(tmp_path / "submit-race.db")
+    await init_db(engine)
+    sessions = create_session_factory(engine)
+    try:
+        async with sessions() as competitor:
+            setup = WorkflowService(competitor)
+            run = _make_simple_run()
+            run.id = "submit-race"
+            run.worktree_path = str(repo)
+            await setup.create_run(run)
+            await setup.apply_start_run(run.id)
+            await setup.start_task(run.id, "task-1")
+            await setup.update_checklist_item(run.id, "task-1", "R1", ChecklistStatus.DONE)
+            (repo / "README.md").write_text("builder change\n")
+
+            class CommitBarrierSession(AsyncSession):
+                fired = False
+
+                async def commit(self) -> None:
+                    await super().commit()
+                    if not self.fired:
+                        self.fired = True
+                        if replace_attempt:
+                            await setup.apply_fail_run(run.id, "competing failure")
+                            await setup.recover_run(
+                                run.id,
+                                "task-1",
+                                additional_attempts=1,
+                                reset_branch=False,
+                            )
+                            await setup.apply_resume_run(run.id)
+                        else:
+                            await setup.update_checklist_item(
+                                run.id, "task-1", "R1", ChecklistStatus.OPEN
+                            )
+
+            async with CommitBarrierSession(bind=engine, expire_on_commit=False) as first:
+                stale = WorkflowService(first)
+                expected_error = InvalidTransitionError if replace_attempt else GateBlockedError
+                with pytest.raises(expected_error) as blocked:
+                    await getattr(stale, submission_method)(run.id, "task-1")
+                expected_text = "replacement attempt" if replace_attempt else "checklist"
+                assert expected_text in str(blocked.value).lower()
+                await first.rollback()
+
+            competitor.expire_all()
+            current = await setup.get_run(run.id)
+            task = current.steps[0].tasks[0]
+            assert task.status == TaskStatus.BUILDING
+            if replace_attempt:
+                assert task.current_attempt == 2
+                assert len(task.attempts) == 2
+                assert task.attempts[-1].end_commit is None
+            else:
+                assert task.checklist[0].status == ChecklistStatus.OPEN
+    finally:
+        await engine.dispose()
+
+
+async def test_submit_reloads_checklist_after_git_receipt_commit(tmp_path: Path) -> None:
+    await _exercise_submission_reload_after_git_receipt(tmp_path, "submit_for_verification")
+
+
+async def test_apply_submission_reloads_checklist_after_git_receipt_commit(
+    tmp_path: Path,
+) -> None:
+    await _exercise_submission_reload_after_git_receipt(tmp_path, "apply_submission")
+
+
+async def test_apply_submission_rejects_receipt_for_replacement_attempt(
+    tmp_path: Path,
+) -> None:
+    await _exercise_submission_reload_after_git_receipt(
+        tmp_path,
+        "apply_submission",
+        replace_attempt=True,
+    )
+
+
+async def test_submit_rejects_receipt_for_replacement_attempt(tmp_path: Path) -> None:
+    await _exercise_submission_reload_after_git_receipt(
+        tmp_path,
+        "submit_for_verification",
+        replace_attempt=True,
+    )
+
+
+async def test_backward_transition_reloads_competing_cursor_and_steps(tmp_path: Path) -> None:
+    """A stale rewind cannot advance over a competitor's incomplete step zero."""
+    engine = create_engine(tmp_path / "backward-race.db")
+    await init_db(engine)
+    sessions = create_session_factory(engine)
+    try:
+        async with sessions() as first, sessions() as competitor:
+            stale_service = WorkflowService(first)
+            competing_service = WorkflowService(competitor)
+            run = _make_simple_run()
+            run.id = "backward-race"
+            run.status = RunStatus.ACTIVE
+            run.current_step_index = 2
+            run.steps = [
+                StepState(
+                    id=f"step-{index}",
+                    config_id=f"S-{index}",
+                    completed=index < 2,
+                    tasks=[
+                        TaskState(
+                            id=f"task-{index}",
+                            config_id=f"T-{index}",
+                            status=(TaskStatus.COMPLETED if index < 2 else TaskStatus.PENDING),
+                        )
+                    ],
+                )
+                for index in range(3)
+            ]
+            await competing_service.create_run(run)
+            await _seed_historical_run_status(competitor, run)
+
+            cached = await stale_service.get_run(run.id)
+            assert cached.current_step_index == 2
+            await first.commit()
+
+            await competing_service.transition_backward(run.id, 0, "competing rewind")
+            with pytest.raises(InvalidTransitionError):
+                await stale_service.transition_backward(run.id, 1, "stale rewind")
+            await first.rollback()
+
+            first.expire_all()
+            current = await stale_service.get_run(run.id)
+            assert current.current_step_index == 0
+            assert [step.completed for step in current.steps] == [False, False, False]
+    finally:
+        await engine.dispose()
 
 
 async def test_recover_run_preserves_downstream_checklist_when_requested(

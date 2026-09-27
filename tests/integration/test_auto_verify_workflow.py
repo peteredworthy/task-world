@@ -4,6 +4,7 @@ Tests use a real SQLite in-memory database, real subprocess execution via
 LocalAutoVerifyRunner, and real temporary directories. No mocking.
 """
 
+import asyncio
 from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
 import json
@@ -11,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.config import (
@@ -21,9 +23,15 @@ from orchestrator.config import (
     RunStatus,
     TaskStatus,
 )
-from orchestrator.db import SqliteEventStore, create_engine, create_session_factory, init_db
-from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
-from orchestrator.workflow import LocalAutoVerifyRunner
+from orchestrator.db import (
+    RunModel,
+    SqliteEventStore,
+    create_engine,
+    create_session_factory,
+    init_db,
+)
+from orchestrator.state.models import Attempt, ChecklistItem, Run, StepState, TaskState
+from orchestrator.workflow import InvalidTransitionError, LocalAutoVerifyRunner
 
 from orchestrator.workflow.service import (
     WorkflowService,
@@ -367,6 +375,56 @@ class TestResolveAutoVerifyConfig:
 # --- Integration tests with real DB and subprocess ---
 
 
+async def test_submit_rejects_no_attempt_states_before_auto_verify(
+    session: AsyncSession, tmp_path: Path
+) -> None:
+    """Direct submission asks the owner before indexing or running a check."""
+    service = WorkflowService(session, auto_verify_runner=LocalAutoVerifyRunner())
+    for suffix, status in (("pending", TaskStatus.PENDING), ("building", TaskStatus.BUILDING)):
+        marker = tmp_path / f"submit-{suffix}-ran"
+        run = _make_run_with_auto_verify(
+            str(tmp_path),
+            [{"id": "must-not-run", "cmd": f"touch {marker}", "must": True}],
+        )
+        run.id = f"run-submit-{suffix}"
+        run.steps[0].id = f"step-submit-{suffix}"
+        run.steps[0].tasks[0].id = f"task-submit-{suffix}"
+        run.status = RunStatus.ACTIVE
+        run.steps[0].tasks[0].status = status
+        await service.create_run(run)
+        await service.apply_start_run(run.id)
+
+        with pytest.raises(InvalidTransitionError, match="Cannot verify"):
+            await service.submit_for_verification(run.id, run.steps[0].tasks[0].id)
+        await session.rollback()
+        assert not marker.exists()
+
+
+async def test_check_submission_rejects_no_attempt_states_before_auto_verify(
+    session: AsyncSession, tmp_path: Path
+) -> None:
+    """Split readiness checking asks the owner before indexing or running a check."""
+    service = WorkflowService(session, auto_verify_runner=LocalAutoVerifyRunner())
+    for suffix, status in (("pending", TaskStatus.PENDING), ("building", TaskStatus.BUILDING)):
+        marker = tmp_path / f"check-{suffix}-ran"
+        run = _make_run_with_auto_verify(
+            str(tmp_path),
+            [{"id": "must-not-run", "cmd": f"touch {marker}", "must": True}],
+        )
+        run.id = f"run-check-{suffix}"
+        run.steps[0].id = f"step-check-{suffix}"
+        run.steps[0].tasks[0].id = f"task-check-{suffix}"
+        run.status = RunStatus.ACTIVE
+        run.steps[0].tasks[0].status = status
+        await service.create_run(run)
+        await service.apply_start_run(run.id)
+
+        with pytest.raises(InvalidTransitionError, match="Cannot verify"):
+            await service.check_submission(run.id, run.steps[0].tasks[0].id)
+        await session.rollback()
+        assert not marker.exists()
+
+
 async def test_submit_without_auto_verify_unchanged(session: AsyncSession, tmp_path: Path) -> None:
     """When no auto_verify config, submit_for_verification works as before."""
     runner = LocalAutoVerifyRunner()
@@ -685,3 +743,317 @@ async def test_auto_verify_results_persist_across_sessions(
         assert "hello" in task.attempts[0].auto_verify_results[0]["output"]
 
     await engine2.dispose()
+
+
+@pytest.mark.asyncio
+async def test_failed_submission_auto_verify_cannot_overwrite_recovered_attempt(
+    tmp_path: Path,
+) -> None:
+    """A failed check from attempt one cannot write into recovered attempt two."""
+    engine = create_engine(str(tmp_path / "submission-replacement.db"))
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    entered = tmp_path / "submission-entered"
+    release = tmp_path / "submission-release"
+    command = f"touch {entered}; while [ ! -f {release} ]; do sleep 0.02; done; exit 1"
+
+    async with factory() as setup_session:
+        service = WorkflowService(setup_session, auto_verify_runner=LocalAutoVerifyRunner())
+        run = _make_run_with_auto_verify(
+            str(tmp_path),
+            [{"id": "blocking-check", "cmd": command, "must": True}],
+        )
+        await service.create_run(run)
+        await service.apply_start_run(run.id)
+        await service.start_task(run.id, "task-1")
+        await service.update_checklist_item(run.id, "task-1", "R1", ChecklistStatus.DONE)
+
+    async with factory() as submission_session, factory() as replacement_session:
+        submission = asyncio.create_task(
+            WorkflowService(
+                submission_session,
+                auto_verify_runner=LocalAutoVerifyRunner(),
+            ).submit_for_verification("run-av", "task-1")
+        )
+        for _ in range(100):
+            if entered.exists():
+                break
+            await asyncio.sleep(0.01)
+        assert entered.exists(), "attempt-one check did not reach its real subprocess barrier"
+
+        replacement = WorkflowService(replacement_session)
+        await replacement.apply_stop_run("run-av")
+        await replacement.apply_pause_run("run-av", reason="replace submission attempt")
+        await replacement.recover_run("run-av", "task-1", reset_branch=False)
+        await replacement.apply_resume_run("run-av")
+        release.touch()
+
+        with pytest.raises(InvalidTransitionError, match="stale auto-verification"):
+            await asyncio.wait_for(submission, timeout=5)
+        current = await replacement.get_task("run-av", "task-1")
+
+    assert current.current_attempt == 2
+    assert current.status == TaskStatus.BUILDING
+    assert len(current.attempts) == 2
+    assert current.attempts[-1].auto_verify_results == []
+    assert current.attempts[-1].verifier_comment is None
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_checked_submission_auto_verify_cannot_approve_recovered_attempt(
+    tmp_path: Path,
+) -> None:
+    """A passing readiness check cannot authorize a replacement attempt."""
+    engine = create_engine(str(tmp_path / "checked-submission-replacement.db"))
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    entered = tmp_path / "checked-submission-entered"
+    release = tmp_path / "checked-submission-release"
+    command = f"touch {entered}; while [ ! -f {release} ]; do sleep 0.02; done"
+
+    async with factory() as setup_session:
+        service = WorkflowService(setup_session, auto_verify_runner=LocalAutoVerifyRunner())
+        run = _make_run_with_auto_verify(
+            str(tmp_path),
+            [{"id": "blocking-check", "cmd": command, "must": True}],
+        )
+        await service.create_run(run)
+        await service.apply_start_run(run.id)
+        await service.start_task(run.id, "task-1")
+        await service.update_checklist_item(run.id, "task-1", "R1", ChecklistStatus.DONE)
+
+    async with factory() as check_session, factory() as replacement_session:
+        checking = asyncio.create_task(
+            WorkflowService(
+                check_session,
+                auto_verify_runner=LocalAutoVerifyRunner(),
+            ).check_submission("run-av", "task-1")
+        )
+        for _ in range(100):
+            if entered.exists():
+                break
+            await asyncio.sleep(0.01)
+        assert entered.exists(), "attempt-one readiness check did not reach its subprocess barrier"
+
+        replacement = WorkflowService(replacement_session)
+        await replacement.apply_stop_run("run-av")
+        await replacement.apply_pause_run("run-av", reason="replace checked submission")
+        await replacement.recover_run("run-av", "task-1", reset_branch=False)
+        await replacement.apply_resume_run("run-av")
+        replacement_before_release = await replacement.get_task("run-av", "task-1")
+        release.touch()
+
+        with pytest.raises(InvalidTransitionError, match="stale auto-verification"):
+            await asyncio.wait_for(checking, timeout=5)
+        current = await replacement.get_task("run-av", "task-1")
+
+    assert current.current_attempt == 2
+    assert current.status == TaskStatus.BUILDING
+    assert current.checklist == replacement_before_release.checklist
+    assert current.attempts[-1].auto_verify_results == []
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_step_auto_verify_subprocess_does_not_hold_sqlite_writer(
+    tmp_path: Path,
+) -> None:
+    engine = create_engine(str(tmp_path / "auto-verify.db"))
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    entered = tmp_path / "verify-entered"
+    release = tmp_path / "verify-release"
+    command = f"touch {entered}; while [ ! -f {release} ]; do sleep 0.02; done"
+
+    async with factory() as setup_session:
+        service = WorkflowService(setup_session, auto_verify_runner=LocalAutoVerifyRunner())
+        run = _make_run_with_auto_verify(str(tmp_path), [])
+        assert run.routine_embedded is not None
+        run.routine_embedded["steps"][0]["step_auto_verify"] = [
+            {"id": "step-check", "cmd": command, "must": True}
+        ]
+        await service.create_run(run)
+        other = _make_run_without_auto_verify(str(tmp_path))
+        other.id = "run-unrelated"
+        await service.create_run(other)
+        await service.apply_start_run(run.id)
+        await service.start_task(run.id, "task-1")
+        await service.update_checklist_item(run.id, "task-1", "R1", ChecklistStatus.DONE)
+        await service.submit_for_verification(run.id, "task-1")
+        await service.set_grade(run.id, "task-1", "R1", "A")
+
+    async with factory() as verify_session, factory() as unrelated_session:
+        completing = asyncio.create_task(
+            WorkflowService(
+                verify_session,
+                auto_verify_runner=LocalAutoVerifyRunner(),
+            ).complete_verification("run-av", "task-1")
+        )
+        for _ in range(100):
+            if entered.exists():
+                break
+            await asyncio.sleep(0.01)
+        assert entered.exists(), "real auto-verify subprocess did not reach its barrier"
+
+        try:
+            await asyncio.wait_for(
+                unrelated_session.execute(
+                    update(RunModel)
+                    .where(RunModel.id == "run-unrelated")
+                    .values(last_error="harmless concurrent write")
+                ),
+                timeout=1,
+            )
+            await unrelated_session.commit()
+        finally:
+            release.touch()
+        result = await asyncio.wait_for(completing, timeout=5)
+
+    assert result.success is True
+    assert result.new_status == TaskStatus.COMPLETED
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_step_auto_verify_result_cannot_complete_replacement_attempt(
+    tmp_path: Path,
+) -> None:
+    engine = create_engine(str(tmp_path / "replacement.db"))
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    entered = tmp_path / "replacement-entered"
+    release = tmp_path / "replacement-release"
+    command = f"touch {entered}; while [ ! -f {release} ]; do sleep 0.02; done"
+
+    async with factory() as setup_session:
+        service = WorkflowService(setup_session, auto_verify_runner=LocalAutoVerifyRunner())
+        run = _make_run_with_auto_verify(str(tmp_path), [])
+        assert run.routine_embedded is not None
+        run.routine_embedded["steps"][0]["step_auto_verify"] = [
+            {"id": "step-check", "cmd": command, "must": True}
+        ]
+        await service.create_run(run)
+        await service.apply_start_run(run.id)
+        await service.start_task(run.id, "task-1")
+        (tmp_path / "work.txt").write_text("attempt-one\n")
+        await service.update_checklist_item(run.id, "task-1", "R1", ChecklistStatus.DONE)
+        await service.submit_for_verification(run.id, "task-1")
+        await service.set_grade(run.id, "task-1", "R1", "A")
+
+    async with factory() as verify_session, factory() as replacement_session:
+        completing = asyncio.create_task(
+            WorkflowService(
+                verify_session,
+                auto_verify_runner=LocalAutoVerifyRunner(),
+            ).complete_verification("run-av", "task-1")
+        )
+        for _ in range(100):
+            if entered.exists():
+                break
+            await asyncio.sleep(0.01)
+        assert entered.exists(), "attempt-one verifier did not reach its barrier"
+
+        replacement = WorkflowService(replacement_session)
+        try:
+            await replacement.apply_stop_run("run-av")
+            await replacement.apply_pause_run("run-av", reason="replace attempt")
+            await replacement.recover_run("run-av", "task-1", reset_branch=False)
+            await replacement.apply_resume_run("run-av")
+            (tmp_path / "work.txt").write_text("attempt-two\n")
+            await replacement.update_checklist_item("run-av", "task-1", "R1", ChecklistStatus.DONE)
+            await replacement.submit_for_verification("run-av", "task-1")
+            await replacement.set_grade("run-av", "task-1", "R1", "A")
+        finally:
+            release.touch()
+
+        with pytest.raises(InvalidTransitionError, match="stale verification"):
+            await asyncio.wait_for(completing, timeout=5)
+        replacement_task = await replacement.get_task("run-av", "task-1")
+
+    assert replacement_task.current_attempt == 2
+    assert replacement_task.status == TaskStatus.VERIFYING
+    assert (tmp_path / "work.txt").read_text() == "attempt-two\n"
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_step_auto_verify_rejects_downstream_task_reset_by_recovery(
+    tmp_path: Path,
+) -> None:
+    engine = create_engine(str(tmp_path / "downstream-recovery.db"))
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    entered = tmp_path / "downstream-entered"
+    release = tmp_path / "downstream-release"
+    command = f"touch {entered}; while [ ! -f {release} ]; do sleep 0.02; done"
+
+    async with factory() as setup_session:
+        service = WorkflowService(setup_session, auto_verify_runner=LocalAutoVerifyRunner())
+        run = _make_run_with_auto_verify(str(tmp_path), [])
+        assert run.routine_embedded is not None
+        step_config = run.routine_embedded["steps"][0]
+        step_config["step_auto_verify"] = [{"id": "step-check", "cmd": command, "must": True}]
+        step_config["tasks"].append(
+            {
+                "id": "T-02",
+                "title": "Downstream task",
+                "task_context": "Finish downstream work",
+                "requirements": [{"id": "R2", "desc": "Downstream works"}],
+            }
+        )
+        first = run.steps[0].tasks[0]
+        first.status = TaskStatus.COMPLETED
+        first.current_attempt = 1
+        first.attempts = [Attempt(id="attempt-one", attempt_num=1, outcome="passed")]
+        first.checklist[0].status = ChecklistStatus.DONE
+        first.checklist[0].grade = "A"
+        run.steps[0].tasks.append(
+            TaskState(
+                id="task-2",
+                config_id="T-02",
+                status=TaskStatus.VERIFYING,
+                current_attempt=1,
+                attempts=[Attempt(id="attempt-two", attempt_num=1)],
+                checklist=[
+                    ChecklistItem(
+                        req_id="R2",
+                        desc="Downstream works",
+                        priority=Priority.CRITICAL,
+                        status=ChecklistStatus.DONE,
+                        grade="A",
+                    )
+                ],
+            )
+        )
+        await service.create_run(run)
+        await service.apply_start_run(run.id)
+
+    async with factory() as verify_session, factory() as recovery_session:
+        completing = asyncio.create_task(
+            WorkflowService(
+                verify_session,
+                auto_verify_runner=LocalAutoVerifyRunner(),
+            ).complete_verification("run-av", "task-2")
+        )
+        for _ in range(100):
+            if entered.exists():
+                break
+            await asyncio.sleep(0.01)
+        assert entered.exists(), "downstream verifier did not reach its barrier"
+
+        recovery = WorkflowService(recovery_session)
+        try:
+            await recovery.apply_stop_run("run-av")
+            await recovery.apply_pause_run("run-av", reason="recover upstream")
+            await recovery.recover_run("run-av", "task-1", reset_branch=False)
+        finally:
+            release.touch()
+
+        with pytest.raises(InvalidTransitionError, match="stale verification"):
+            await asyncio.wait_for(completing, timeout=5)
+        reset_task = await recovery.get_task("run-av", "task-2")
+
+    assert reset_task.status == TaskStatus.PENDING
+    assert reset_task.attempts == []
+    await engine.dispose()

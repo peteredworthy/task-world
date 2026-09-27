@@ -335,7 +335,7 @@ async def respond_to_clarification(
     # Queueing even while ACTIVE closes the fast-response race where the PAUSE
     # signal is durable but has not yet been consumed. FIFO consumption then
     # applies PAUSE followed by RESUME, with the consumer as sole state writer.
-    if await service.enqueue_clarification_resume(run_id):
+    if await service.enqueue_clarification_resume(run_id, request_id):
         logger.info(f"API: Enqueued resume for run {run_id} after clarification response")
     return TransitionResponse(
         success=result.success,

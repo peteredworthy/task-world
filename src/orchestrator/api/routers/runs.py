@@ -62,6 +62,7 @@ from orchestrator.api.schemas.runs import (
     RunEvidenceItem,
     RunEvidenceResponse,
     RunListResponse,
+    RunActionAvailability,
     RunResponse,
     RunTraceResponse,
     StepConditionSchema,
@@ -92,6 +93,7 @@ from orchestrator.workflow import (
     LegacyRunFacts,
     available_legacy_run_actions,
     decide_legacy_run_request,
+    decide_legacy_run_request_availability,
     manual_gate_facts_from_run,
 )
 from orchestrator.db import EventV2Model, RunRepository, create_wired_event_store_v2
@@ -536,30 +538,62 @@ def _run_to_response(
             # worktree_path is not relative to cwd, use as-is
             worktree_relative_path = run.worktree_path
 
+    legacy_facts = LegacyRunFacts(
+        status=run.status,
+        pause_reason=run.pause_reason,
+        last_error=run.last_error,
+        executable_runner=(
+            run.agent_runner_type is not None and run.agent_runner_type != AgentRunnerType.RETIRED
+        ),
+        all_steps_complete=all(step.completed for step in run.steps),
+    )
+    available_actions = (
+        list(graph_lifecycle.available_actions)
+        if graph_lifecycle
+        else list(
+            available_legacy_run_actions(
+                legacy_facts, manual_gate_facts_from_run(run, routine_config)
+            )
+        )
+    )
+    if graph_lifecycle:
+        action_availability = {
+            action: RunActionAvailability(
+                available=True,
+                required_inputs=(
+                    ["agent_runner"]
+                    if action == "resume"
+                    and (
+                        run.agent_runner_type is None
+                        or run.agent_runner_type == AgentRunnerType.RETIRED
+                    )
+                    and graph_lifecycle.status not in {"finalizing", "finalization_failed"}
+                    else []
+                ),
+            )
+            for action in available_actions
+        }
+    else:
+        action_availability: dict[str, RunActionAvailability] = {}
+        for action in available_actions:
+            required_inputs: list[Literal["agent_runner"]] = []
+            if action != "skip_manual_gate":
+                availability = decide_legacy_run_request_availability(
+                    legacy_facts, LegacyRunAction(action)
+                )
+                required_inputs = list(availability.required_inputs)
+            action_availability[action] = RunActionAvailability(
+                available=True,
+                required_inputs=required_inputs,
+            )
+
     return RunResponse(
         id=run.id,
         repo_name=run.repo_name,
         status=graph_lifecycle.status if graph_lifecycle else run.status.value,
         pause_reason=graph_lifecycle.pause_reason if graph_lifecycle else run.pause_reason,
-        available_actions=(
-            list(graph_lifecycle.available_actions)
-            if graph_lifecycle
-            else list(
-                available_legacy_run_actions(
-                    LegacyRunFacts(
-                        status=run.status,
-                        pause_reason=run.pause_reason,
-                        last_error=run.last_error,
-                        executable_runner=(
-                            run.agent_runner_type is not None
-                            and run.agent_runner_type != AgentRunnerType.RETIRED
-                        ),
-                        all_steps_complete=all(step.completed for step in run.steps),
-                    ),
-                    manual_gate_facts_from_run(run, routine_config),
-                )
-            )
-        ),
+        available_actions=available_actions,
+        action_availability=action_availability,
         pending_action_count=(
             len(graph_pending_actions) if graph_pending_actions is not None else None
         ),
@@ -1565,7 +1599,11 @@ async def approve_step(
 
     # Apply the continuation chosen by the approval owner.
     if approval_result.resume_run:
-        run = await service.resume_run(run_id)
+        run = await service.resume_run(
+            run_id,
+            expected_pause_reason=approval_result.expected_pause_reason,
+            expected_last_error=approval_result.expected_last_error,
+        )
         await commit_with_event_outbox(session)
         logger.info(f"API: Auto-resumed run {run_id} after step approval")
     else:
@@ -1605,7 +1643,7 @@ async def approve_step(
 async def skip_step(
     run_id: str,
     step_id: str,
-    repository: Annotated[RunRepository, Depends(get_run_repository)],
+    service: Annotated[WorkflowService, Depends(get_workflow_service)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> RunResponse:
     """Skip a manual gate step.
@@ -1617,7 +1655,7 @@ async def skip_step(
     from orchestrator.workflow import InvalidTransitionError
 
     try:
-        await handle_skip_manual_gate(
+        result = await handle_skip_manual_gate(
             SkipManualGateCommand(
                 run_id=run_id,
                 step_id=step_id,
@@ -1628,8 +1666,8 @@ async def skip_step(
         )
     except InvalidTransitionError as error:
         raise HTTPException(status_code=409, detail=error.to_status) from error
-    await commit_with_event_outbox(session)
-    return _run_to_response(await repository.get(run_id))
+    run = await service.apply_manual_skip_continuation(result)
+    return _run_to_response(run)
 
 
 @router.post("/{run_id}/transition-back", response_model=RunResponse)

@@ -24,10 +24,12 @@ EVENT_NAMES = frozenset(
         "StepSkipped",
         "StepIndexRewound",
         "RunStepBackward",
+        "RunStepAdvanced",
         "TaskReverted",
         "FanOutChildrenReset",
         "FanOutChildRetried",
         "StepCompleted",
+        "StepRepeated",
         "StepHumanApprovalRecorded",
         "ClarificationRequested",
         "ClarificationResponded",
@@ -213,12 +215,24 @@ COPY_POLICY_INPUTS = {
     "decide_step_progression": "run",
     "decide_step_rewind": "run",
     "decide_recover_to_task": "run",
+    "decide_transition_conditions": "run",
 }
-IN_MEMORY_ADAPTERS = {
-    "_apply_task_decision_to_legacy_object": "decide_task_transition",
-    "check_step_progression": "decide_step_progression",
-    "check_run_completion": "decide_run_completion",
-}
+RETIRED_TRANSITION_ADAPTERS = frozenset(
+    {
+        "_apply_task_decision_to_legacy_object",
+        "check_step_progression",
+        "check_run_completion",
+        "transition_to_building",
+        "transition_to_verifying",
+        "transition_to_recovering",
+        "transition_to_pending_clarification",
+        "transition_from_clarification",
+        "transition_to_pending_approval",
+        "transition_from_approval",
+        "transition_after_verification",
+        "transition_force_accept",
+    }
+)
 ACCEPTED_EVENT_FACTORIES = {
     TASK_POLICY_FILE: {
         "legacy_task_event_from_decision": "decision.accepted",
@@ -500,21 +514,29 @@ def _proven_adapters_and_factories(
     adapters: set[str] = set()
     factories: set[str] = set()
     violations: list[Violation] = []
-    if relative == TASK_POLICY_FILE:
-        for name, required_decision in IN_MEMORY_ADAPTERS.items():
-            function = functions.get(name)
-            if function is None:
-                continue
-            if required_decision in {
-                call.func.id
-                for call in ast.walk(function)
-                if isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
-            }:
-                adapters.add(name)
-            else:
-                violations.append(
-                    Violation(relative, function.lineno, "adapter-bypasses-policy", name)
-                )
+    seen: set[tuple[int, str]] = set()
+    for node in ast.walk(tree):
+        retired_name: str | None = None
+        if isinstance(node, ast.alias) and node.name in RETIRED_TRANSITION_ADAPTERS:
+            retired_name = node.name
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.name in RETIRED_TRANSITION_ADAPTERS:
+                retired_name = node.name
+        elif isinstance(node, ast.Name) and node.id in RETIRED_TRANSITION_ADAPTERS:
+            retired_name = node.id
+        elif isinstance(node, ast.Attribute) and node.attr in RETIRED_TRANSITION_ADAPTERS:
+            retired_name = node.attr
+        elif (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and node.value in RETIRED_TRANSITION_ADAPTERS
+        ):
+            retired_name = node.value
+        if retired_name is not None and (node.lineno, retired_name) not in seen:
+            seen.add((node.lineno, retired_name))
+            violations.append(
+                Violation(relative, node.lineno, "retired-transition-adapter", retired_name)
+            )
     for name in ACCEPTED_EVENT_FACTORIES.get(relative, {}):
         function = functions.get(name)
         if function is None:

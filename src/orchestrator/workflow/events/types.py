@@ -7,6 +7,7 @@ from typing import Any, Literal, cast
 
 from pydantic import BaseModel, Field, model_validator
 
+from orchestrator.state import StepState
 from orchestrator.config import FailureDiagnostic
 from orchestrator.config.enums import AgentRunnerType, ChecklistStatus, RunStatus, TaskStatus
 
@@ -298,6 +299,8 @@ class StepSkipped(WorkflowEvent):
     skip_reason: str | None = None  # Why the step was skipped
     completed: bool = True
     current_step_index_after: int | None = None
+    # Exact accepted manual-skip episode. Historical/conditional skips omit it.
+    accepted_progression_id: str | None = None
 
 
 class StepHumanApprovalRecorded(WorkflowEvent):
@@ -310,13 +313,29 @@ class StepHumanApprovalRecorded(WorkflowEvent):
     comment: str | None = None
 
 
+class RunStepAdvanced(WorkflowEvent):
+    """Accepted configured forward destination, independent of task completion."""
+
+    event_type: str = "run_step_advanced"
+    from_step_index: int = Field(ge=0)
+    to_step_index: int = Field(ge=0)
+    reason: str | None = None
+    # Exact accepted conditional-accounting fact. Absent in historical events.
+    transition_tracker: dict[str, Any] | None = None
+
+
 class RunStepBackward(WorkflowEvent):
     """Emitted when a run transitions backward to an earlier step."""
 
     from_step_index: int = 0
     to_step_index: int = 0
     reason: str | None = None
+    # Exact accepted conditional-accounting fact. Prefer this idempotent snapshot
+    # when present; historical delta-only events retain their original behavior.
+    transition_tracker: dict[str, Any] | None = None
     transition_tracker_delta: dict[str, int] | None = None
+    # Absent in historical events, which retain their historical projection rules.
+    reset_steps: tuple[StepState, ...] | None = None
 
 
 class AgentChangedEvent(WorkflowEvent):
@@ -608,6 +627,15 @@ class RunDeleted(WorkflowEvent):
     event_type: str = "run_deleted"
     deleted_by: str | None = None
     reason: str | None = None
+
+
+class StepRepeated(WorkflowEvent):
+    """Accepted replacement of one routine step with identified item copies."""
+
+    event_type: str = "step_repeated"
+    step_id: str
+    step_index: int = Field(ge=0)
+    copies: tuple[StepState, ...] = Field(min_length=1)
 
 
 class StepCreated(WorkflowEvent):

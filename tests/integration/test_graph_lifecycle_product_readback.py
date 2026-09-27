@@ -15,7 +15,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy import select, update
 
-from orchestrator.api import create_app
+from orchestrator.api import ResumeRunRequest, create_app
 from orchestrator.cli.main import cli
 from orchestrator.config import AgentRunnerType, GlobalConfig, PathsConfig, RoutineConfig, RunStatus
 from orchestrator.artifacts import ArtifactStore
@@ -36,6 +36,7 @@ from orchestrator.graph_runtime import (
     GraphDispatchExecutor,
     GraphEventStore,
     graph_aggregate_id,
+    read_graph_continuation_facts,
     read_graph_lifecycle_view,
     seed_run,
 )
@@ -47,6 +48,7 @@ from orchestrator.workflow import (
     SignalConsumer,
     GraphRunDriver,
     WorkflowService,
+    WorkflowSignal,
 )
 from tests.integration.test_graph_run_driver import (
     AgentFactory,
@@ -68,6 +70,13 @@ from tests.integration.test_graph_runner_e2e import (
 from tests.unit.graph_test_utils import canonical_event_payload
 from orchestrator.api import cleanup_startup_worktrees_once
 from orchestrator.state import create_run_from_routine
+
+
+RESUME_PAYLOAD = json.loads(
+    (Path(__file__).parents[1] / "fixtures" / "transition_resume_payload.json").read_text(
+        encoding="utf-8"
+    )
+)
 
 
 @pytest.fixture
@@ -111,6 +120,8 @@ async def _assert_graph_resume_selection(
     initial_type: AgentRunnerType,
     request_type: str | None,
     request_config: dict[str, str],
+    *,
+    exact_payload: dict[str, object] | None = None,
 ) -> None:
     _, sessions = graph_file_db
     repo = tmp_path / "resume-runner"
@@ -142,16 +153,23 @@ async def _assert_graph_resume_selection(
             before = await client.get(f"/api/runs/{run_id}")
             missing = await client.post(f"/api/runs/{run_id}/resume")
             assert "resume" in before.json()["available_actions"]
+            assert before.json()["action_availability"]["resume"] == {
+                "available": True,
+                "required_inputs": ["agent_runner"],
+            }
             assert missing.status_code == 409
             assert missing.json()["error"] == "retired_agent_runner"
-        response = await client.post(
-            f"/api/runs/{run_id}/resume",
-            json={
-                **({"agent_runner_type": request_type} if request_type is not None else {}),
-                "agent_runner_config": request_config,
-            },
-        )
+        request_payload = exact_payload or {
+            **({"agent_runner_type": request_type} if request_type is not None else {}),
+            "agent_runner_config": request_config,
+            "resume_strategy": "continue",
+        }
+        response = await client.post(f"/api/runs/{run_id}/resume", json=request_payload)
         assert response.status_code == 202, response.text
+        if exact_payload is not None:
+            pending = (await client.get(f"/api/runs/{run_id}")).json()
+            assert pending["status"] == "paused"
+            assert "resume" not in pending["available_actions"]
     consumer = SignalConsumer(sessions, _create_service, graph_runner=observe_dispatch)
     await consumer._process_run(run_id)
     task = consumer._graph_driver_tasks.get(run_id)
@@ -177,6 +195,7 @@ async def _assert_graph_resume_selection(
         readback = await client.get(f"/api/runs/{run_id}")
     assert readback.json()["agent_runner_type"] == expected_type.value
     assert readback.json()["agent_runner_config"] == request_config
+    assert readback.json()["status"] == "active"
     await app.state.engine.dispose()
 
 
@@ -213,13 +232,193 @@ async def test_graph_resume_explicitly_replaces_retired_runner(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
+    assert (
+        ResumeRunRequest.model_validate(RESUME_PAYLOAD).model_dump(exclude_none=True, mode="json")
+        == RESUME_PAYLOAD
+    )
     await _assert_graph_resume_selection(
         graph_file_db,
         tmp_path,
         AgentRunnerType.RETIRED,
-        "cli_subprocess",
-        {"command": "claude", "model": "replacement"},
+        RESUME_PAYLOAD["agent_runner_type"],
+        RESUME_PAYLOAD["agent_runner_config"],
+        exact_payload=RESUME_PAYLOAD,
     )
+
+
+@pytest.mark.asyncio
+async def test_graph_resume_duplicate_pending_rest_request_is_a_stable_noop(
+    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    """One pending REST intent creates one obligation, edge, and driver arm."""
+    _, sessions = graph_file_db
+    repo = tmp_path / "duplicate-pending-resume"
+    _init_repo(repo)
+    run_id = "duplicate-pending-resume"
+    routine = _routine()
+    await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
+    await _seed_active_run(sessions, run_id, FixedClock(), SequentialIds(), routine=routine)
+    async with sessions() as session:
+        row = await session.get(RunModel, run_id)
+        assert row is not None
+        row.runner_type = AgentRunnerType.RETIRED.value
+        row.runner_config = {"legacy": "unchanged-until-delivery"}
+        await session.commit()
+        await WorkflowService(session).pause_run(run_id, reason="manual_pause")
+    await SignalConsumer(sessions, _create_service)._process_run(run_id)
+
+    app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        first = await client.post(f"/api/runs/{run_id}/resume", json=RESUME_PAYLOAD)
+        pending = (await client.get(f"/api/runs/{run_id}")).json()
+        second = await client.post(f"/api/runs/{run_id}/resume", json=RESUME_PAYLOAD)
+    assert first.status_code == 202
+    assert pending["status"] == "paused"
+    assert pending["action_availability"].get("resume", {"available": False})["available"] is False
+    assert second.status_code == 409
+
+    async with sessions() as session:
+        persisted_pending = await WorkflowService(session).get_run(run_id)
+        durable_pending = list(
+            await session.scalars(select(EventV2Model).where(EventV2Model.aggregate_id == run_id))
+        )
+        graph_pending = await GraphEventStore(session).read_run(run_id)
+    resume_signals = [
+        event
+        for event in durable_pending
+        if event.event_type == "signal_enqueued"
+        and json.loads(event.payload).get("signal_type") == "resume"
+    ]
+    assert len(resume_signals) == 1
+    resume_signal = resume_signals[0]
+    enqueued_position = resume_signal.position
+    serialized_signal = json.loads(resume_signal.payload)
+    signal_timestamp = serialized_signal.pop("timestamp")
+    queued_payload = serialized_signal["payload"]
+    operator_request_id = queued_payload["operator_request_id"]
+    assert isinstance(operator_request_id, str) and operator_request_id
+    assert serialized_signal == {
+        "run_id": run_id,
+        "event_type": "signal_enqueued",
+        "signal_type": "resume",
+        "payload": {**RESUME_PAYLOAD, "operator_request_id": operator_request_id},
+    }
+    assert resume_signal.aggregate_id == run_id
+    assert resume_signal.event_type == "signal_enqueued"
+    assert resume_signal.position == enqueued_position
+    assert enqueued_position > 0
+    assert resume_signal.version > 0
+    assert resume_signal.timestamp == signal_timestamp
+    assert datetime.fromisoformat(signal_timestamp).tzinfo is not None
+    queued_payload = serialized_signal["payload"]
+    assert persisted_pending.agent_runner_type == AgentRunnerType.RETIRED
+    assert persisted_pending.agent_runner_config == {"legacy": "unchanged-until-delivery"}
+    assert (
+        sum(
+            event.event_type == "graph_lifecycle_obligation_accepted"
+            and json.loads(event.payload)["signal_type"] == "resume"
+            for event in durable_pending
+        )
+        == 0
+    )
+    pending_edge_count = sum(event.event_type == "run_lifecycle_changed" for event in graph_pending)
+
+    arms: list[str] = []
+
+    async def observe_dispatch(received_run_id: str) -> None:
+        arms.append(received_run_id)
+
+    consumer = SignalConsumer(sessions, _create_service, graph_runner=observe_dispatch)
+    await consumer._process_run(run_id)
+    task = consumer._graph_driver_tasks.get(run_id)
+    assert task is not None
+    await asyncio.wait_for(task, timeout=2)
+    await consumer._process_run(run_id)
+
+    async with sessions() as session:
+        delivered = await WorkflowService(session).get_run(run_id)
+        durable_delivered = list(
+            await session.scalars(select(EventV2Model).where(EventV2Model.aggregate_id == run_id))
+        )
+        graph_delivered = await GraphEventStore(session).read_run(run_id)
+    delivered_counts = (
+        sum(
+            event.event_type == "graph_lifecycle_obligation_accepted"
+            and json.loads(event.payload)["signal_type"] == "resume"
+            for event in durable_delivered
+        ),
+        sum(event.event_type == "run_lifecycle_changed" for event in graph_delivered),
+        len(arms),
+    )
+    assert delivered_counts == (1, pending_edge_count + 1, 1)
+    assert delivered.agent_runner_type == AgentRunnerType.CLI_SUBPROCESS
+    assert delivered.agent_runner_config == RESUME_PAYLOAD["agent_runner_config"]
+    accepted_obligations = [
+        json.loads(event.payload)
+        for event in durable_delivered
+        if event.event_type == "graph_lifecycle_obligation_accepted"
+        and json.loads(event.payload)["signal_type"] == "resume"
+    ]
+    assert accepted_obligations == [
+        {
+            "event_type": "graph_lifecycle_obligation_accepted",
+            "run_id": run_id,
+            "timestamp": accepted_obligations[0]["timestamp"],
+            "obligation_id": f"signal:{enqueued_position}",
+            "signal_type": "resume",
+            "enqueued_position": enqueued_position,
+            "payload": queued_payload,
+        }
+    ]
+    resume_edges = [
+        event
+        for event in graph_delivered
+        if event.event_type == "run_lifecycle_changed"
+        and event.payload.get("continuation_request_id") == operator_request_id
+    ]
+    assert len(resume_edges) == 1
+    assert resume_edges[0].payload == {
+        "command_type": "resume",
+        "from_state": "paused",
+        "to_state": "resuming",
+        "trigger": f"signal:{enqueued_position}",
+        "continuation_request_id": operator_request_id,
+    }
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        delivered_readback = (await client.get(f"/api/runs/{run_id}")).json()
+    assert delivered_readback["status"] == "active"
+    assert delivered_readback["agent_runner_type"] == RESUME_PAYLOAD["agent_runner_type"]
+    assert delivered_readback["agent_runner_config"] == RESUME_PAYLOAD["agent_runner_config"]
+
+    restarted = SignalConsumer(sessions, _create_service, graph_runner=observe_dispatch)
+    await restarted._process_run(run_id)
+    async with sessions() as session:
+        durable_restarted = list(
+            await session.scalars(select(EventV2Model).where(EventV2Model.aggregate_id == run_id))
+        )
+        graph_restarted = await GraphEventStore(session).read_run(run_id)
+    assert (
+        sum(
+            event.event_type == "signal_enqueued"
+            and json.loads(event.payload).get("signal_type") == "resume"
+            for event in durable_restarted
+        ),
+        sum(
+            event.event_type == "graph_lifecycle_obligation_accepted"
+            and json.loads(event.payload)["signal_type"] == "resume"
+            for event in durable_restarted
+        ),
+        sum(event.event_type == "run_lifecycle_changed" for event in graph_restarted),
+        len(arms),
+    ) == (1, *delivered_counts)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        final = (await client.get(f"/api/runs/{run_id}")).json()
+    assert final["status"] == "active"
+    assert final["agent_runner_type"] == RESUME_PAYLOAD["agent_runner_type"]
+    assert final["agent_runner_config"] == RESUME_PAYLOAD["agent_runner_config"]
+    await app.state.engine.dispose()
 
 
 @pytest.mark.asyncio
@@ -1174,9 +1373,11 @@ async def test_historical_finalization_receipt_without_accepted_tree_is_not_comp
 
     async with sessions() as session:
         view = await read_graph_lifecycle_view(session, run_id)
+        facts = await read_graph_continuation_facts(session, run_id)
     assert view.run_state == "completed"
     assert view.status == "blocked"
     assert view.finalization_receipt is False
+    assert facts.finalization_receipt is False
     assert "lacks accepted-tree evidence" in (view.last_error or "")
     assert "manual repair" in (view.last_error or "")
     assert view.available_actions == ()
@@ -1204,6 +1405,7 @@ async def test_empty_graph_commits_initial_accepted_tree_once_across_restart(
     assert second.completed is True, second
     async with sessions() as session:
         view = await read_graph_lifecycle_view(session, run_id)
+        facts = await read_graph_continuation_facts(session, run_id)
         row = await WorkflowService(session).get_run(run_id)
         events = (
             await session.scalars(select(EventV2Model).where(EventV2Model.aggregate_id == run_id))
@@ -1211,12 +1413,91 @@ async def test_empty_graph_commits_initial_accepted_tree_once_across_restart(
     baseline = [e for e in events if e.event_type == "graph_finalization_baseline_accepted"]
     receipts = [e for e in events if e.event_type == "run_worktree_commit_completed"]
     assert view.status == "completed"
+    assert facts.finalization_receipt is True
     assert row.status == RunStatus.DRAFT
     assert len(baseline) == 1
     assert len(receipts) == 1
     accepted_tree = json.loads(baseline[0].payload)["accepted_tree_sha"]
     assert json.loads(receipts[0].payload)["accepted_tree_sha"] == accepted_tree
     assert get_head_tree(repo) == accepted_tree
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_operator_resume_retries_only_missing_accepted_tree_finalization_receipt(
+    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = graph_file_db
+    repo = tmp_path / "retry-finalization"
+    _init_repo(repo)
+    run_id = "retry-finalization"
+    routine = RoutineConfig.model_validate(
+        {"id": "retry-finalization", "name": "Retry finalization", "steps": []}
+    )
+    await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
+    driver = _driver(sessions, repo=repo, agents={}, dispatch_order=[])
+    assert (await driver.run(run_id)).completed is True
+
+    async with sessions() as session:
+        receipt = await session.scalar(
+            select(EventV2Model)
+            .where(
+                EventV2Model.aggregate_id == run_id,
+                EventV2Model.event_type == "run_worktree_commit_completed",
+            )
+            .order_by(EventV2Model.position.desc())
+            .limit(1)
+        )
+        assert receipt is not None
+        historical_payload = json.loads(receipt.payload)
+        historical_payload["accepted_tree_sha"] = None
+        receipt.payload = json.dumps(historical_payload)
+        await session.commit()
+
+    async with sessions() as session:
+        before = await read_graph_continuation_facts(session, run_id)
+        assert before.state == "completed"
+        assert before.finalization_receipt is False
+        await WorkflowService(session).resume_run(
+            run_id, operator_request_id="retry-finalization-receipt"
+        )
+
+    consumer = SignalConsumer(sessions, _create_service, graph_runner=driver.run)
+    await consumer._process_run(run_id)
+    assert consumer.graph_driver_ownership(run_id).owned is False
+
+    async with sessions() as session:
+        after = await read_graph_continuation_facts(session, run_id)
+        view = await read_graph_lifecycle_view(session, run_id)
+        graph_edges = list(
+            await session.scalars(
+                select(EventV2Model).where(
+                    EventV2Model.aggregate_id == graph_aggregate_id(run_id),
+                    EventV2Model.event_type == "run_lifecycle_changed",
+                )
+            )
+        )
+        receipts = list(
+            await session.scalars(
+                select(EventV2Model).where(
+                    EventV2Model.aggregate_id == run_id,
+                    EventV2Model.event_type == "run_worktree_commit_completed",
+                )
+            )
+        )
+    assert after.state == "completed"
+    assert after.finalization_receipt is True
+    assert view.status == "completed"
+    assert (
+        sum(
+            json.loads(event.payload)["payload"].get("to_state") == "completed"
+            for event in graph_edges
+        )
+        == 1
+    )
+    assert len(receipts) == 2
+    assert json.loads(receipts[-1].payload)["accepted_tree_sha"] == get_head_tree(repo)
 
 
 @pytest.mark.asyncio
@@ -1309,3 +1590,264 @@ async def test_restart_applies_pending_pause_without_rearming_stale_active_row(
         assert armed == []
     finally:
         await consumer.stop()
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_failed_graph_rejects_automatic_clarification_but_operator_resume_rearms_driver(
+    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    """Both deliveries cross the real consumer/controller boundary; only the operator wins."""
+    _, sessions = graph_file_db
+    repo = tmp_path / "failed-clarification-vs-operator"
+    _init_repo(repo)
+    run_id = "failed-clarification-vs-operator"
+    routine = _routine()
+    await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
+    clock, ids = FixedClock(), SequentialIds()
+    await _seed_and_force_failed_graph(sessions, routine, run_id=run_id, clock=clock, ids=ids)
+    async with sessions() as session:
+        service = WorkflowService(session)
+        automatic_signal = await service._get_signal_queue().enqueue(
+            run_id,
+            WorkflowSignal.RESUME,
+            {
+                "source": "clarification_response",
+                "clarification_request_id": "answered-after-failure",
+                "clarification_pause_position": 41,
+                "clarification_pause_obligation_id": "signal:41",
+                "expected_pause_reason": "awaiting_user_input",
+            },
+        )
+        await commit_with_event_outbox(session)
+
+    dispatches: list[str] = []
+    driver = _shared_driver(
+        sessions,
+        repo=repo,
+        agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
+        dispatch_order=dispatches,
+        clock=clock,
+        ids=ids,
+    )
+    started = asyncio.Event()
+    release = asyncio.Event()
+    outcomes: list[object] = []
+
+    async def run_driver(received_run_id: str) -> None:
+        started.set()
+        await release.wait()
+        outcomes.append(await driver.run(received_run_id))
+
+    automatic = SignalConsumer(sessions, _create_service, graph_runner=run_driver)
+    await automatic._process_run(run_id)
+    assert automatic.graph_driver_ownership(run_id).owned is False
+    async with sessions() as session:
+        failed = await read_graph_lifecycle_view(session, run_id)
+        automatic_facts = await read_graph_continuation_facts(
+            session, run_id, clarification_request_id="answered-after-failure"
+        )
+    assert failed.status == "failed"
+    assert automatic_facts.resume_edge_position is None
+    assert dispatches == []
+
+    async with sessions() as session:
+        row = await session.get(RunModel, run_id)
+        assert row is not None
+        row.runner_type = AgentRunnerType.CLI_SUBPROCESS.value
+        row.runner_config = {"command": "scripted", "model": "operator-selected"}
+        await session.commit()
+    async with sessions() as session:
+        await WorkflowService(session).resume_run(
+            run_id, operator_request_id="operator-reopen-failed"
+        )
+    operator = SignalConsumer(sessions, _create_service, graph_runner=run_driver)
+    await operator._process_run(run_id)
+    task = operator._graph_driver_tasks.get(run_id)
+    assert task is not None
+    await asyncio.wait_for(started.wait(), timeout=2)
+    assert operator.graph_driver_ownership(run_id).owned is True
+    async with sessions() as session:
+        reopened = await read_graph_lifecycle_view(session, run_id)
+        selected = await WorkflowService(session).get_run(run_id)
+        durable = list(
+            await session.scalars(select(EventV2Model).where(EventV2Model.aggregate_id == run_id))
+        )
+        graph_events = await GraphEventStore(session).read_run(run_id)
+    assert reopened.status == "active"
+    assert selected.agent_runner_type == AgentRunnerType.CLI_SUBPROCESS
+    assert selected.agent_runner_config == {
+        "command": "scripted",
+        "model": "operator-selected",
+    }
+    enqueued = [
+        (event.position, json.loads(event.payload))
+        for event in durable
+        if event.event_type == "signal_enqueued"
+    ]
+    operator_position, operator_enqueued = next(
+        item
+        for item in enqueued
+        if item[1].get("payload", {}).get("operator_request_id") == "operator-reopen-failed"
+    )
+    assert operator_enqueued["signal_type"] == "resume"
+    accepted = [
+        json.loads(event.payload)
+        for event in durable
+        if event.event_type == "graph_lifecycle_obligation_accepted"
+    ]
+    resolved = [
+        json.loads(event.payload)
+        for event in durable
+        if event.event_type == "graph_lifecycle_obligation_resolved"
+    ]
+    automatic_obligation = f"signal:{automatic_signal.id}"
+    operator_obligation = f"signal:{operator_position}"
+    automatic_acceptance = [
+        item for item in accepted if item["obligation_id"] == automatic_obligation
+    ]
+    operator_acceptance = [
+        item for item in accepted if item["obligation_id"] == operator_obligation
+    ]
+    assert len(automatic_acceptance) == 1
+    assert automatic_acceptance[0]["signal_type"] == "resume"
+    assert automatic_acceptance[0]["enqueued_position"] == automatic_signal.id
+    assert automatic_acceptance[0]["payload"] == {
+        "source": "clarification_response",
+        "clarification_request_id": "answered-after-failure",
+        "clarification_pause_position": 41,
+        "clarification_pause_obligation_id": "signal:41",
+        "expected_pause_reason": "awaiting_user_input",
+    }
+    assert len(operator_acceptance) == 1
+    assert operator_acceptance[0]["signal_type"] == "resume"
+    assert operator_acceptance[0]["enqueued_position"] == operator_position
+    assert operator_acceptance[0]["payload"] == {"operator_request_id": "operator-reopen-failed"}
+    assert [
+        (item["obligation_id"], item["status"])
+        for item in resolved
+        if item["obligation_id"] in {f"signal:{automatic_signal.id}", f"signal:{operator_position}"}
+    ] == [
+        (f"signal:{automatic_signal.id}", "applied"),
+        (f"signal:{operator_position}", "applied"),
+    ]
+    receipt_rows = [
+        event
+        for event in durable
+        if event.event_type == "graph_lifecycle_obligation_resolved"
+        and json.loads(event.payload)["obligation_id"]
+        in {automatic_obligation, operator_obligation}
+    ]
+    assert [json.loads(event.payload)["last_error"] for event in receipt_rows] == [None, None]
+    assert [event.position for event in receipt_rows] == sorted(
+        event.position for event in receipt_rows
+    )
+    lifecycle = [event for event in graph_events if event.event_type == "run_lifecycle_changed"]
+    assert sum(event.payload.get("to_state") == "failed" for event in lifecycle) == 1
+    assert sum(event.payload.get("to_state") == "active" for event in lifecycle) == 1
+    release.set()
+    await asyncio.wait_for(task, timeout=30)
+    assert len(outcomes) == 1
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_completed_graph_rejects_automatic_clarification_without_reopen_or_rearm(
+    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    """A completed graph consumes stale automatic delivery without generic resume fallthrough."""
+    _, sessions = graph_file_db
+    repo = tmp_path / "completed-clarification-noop"
+    _init_repo(repo)
+    run_id = "completed-clarification-noop"
+    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
+    driver = _driver(
+        sessions,
+        repo=repo,
+        agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
+        dispatch_order=[],
+    )
+    assert (await driver.run(run_id)).completed is True
+    automatic_driver_runs: list[str] = []
+
+    async def observed_driver_run(received_run_id: str) -> None:
+        automatic_driver_runs.append(received_run_id)
+        await driver.run(received_run_id)
+
+    async with sessions() as session:
+        before = await read_graph_lifecycle_view(session, run_id)
+        before_events = await GraphEventStore(session).read_run(run_id)
+        service = WorkflowService(session)
+        automatic_signal = await service._get_signal_queue().enqueue(
+            run_id,
+            WorkflowSignal.RESUME,
+            {
+                "source": "clarification_response",
+                "clarification_request_id": "answered-after-completion",
+                "clarification_pause_position": 71,
+                "clarification_pause_obligation_id": "signal:71",
+                "expected_pause_reason": "awaiting_user_input",
+            },
+        )
+        await commit_with_event_outbox(session)
+    assert before.status == "completed"
+
+    consumer = SignalConsumer(sessions, _create_service, graph_runner=observed_driver_run)
+    await consumer._process_run(run_id)
+    assert consumer.graph_driver_ownership(run_id).owned is False
+    assert automatic_driver_runs == []
+    async with sessions() as session:
+        after = await read_graph_lifecycle_view(session, run_id)
+        after_events = await GraphEventStore(session).read_run(run_id)
+        facts = await read_graph_continuation_facts(
+            session, run_id, clarification_request_id="answered-after-completion"
+        )
+        durable = list(
+            await session.scalars(select(EventV2Model).where(EventV2Model.aggregate_id == run_id))
+        )
+    assert after.status == "completed"
+    assert facts.resume_edge_position is None
+    accepted = [
+        json.loads(event.payload)
+        for event in durable
+        if event.event_type == "graph_lifecycle_obligation_accepted"
+    ]
+    resolved = [
+        json.loads(event.payload)
+        for event in durable
+        if event.event_type == "graph_lifecycle_obligation_resolved"
+    ]
+    obligation_id = f"signal:{automatic_signal.id}"
+    matching_acceptance = [item for item in accepted if item["obligation_id"] == obligation_id]
+    assert len(matching_acceptance) == 1
+    assert matching_acceptance[0]["signal_type"] == "resume"
+    assert matching_acceptance[0]["enqueued_position"] == automatic_signal.id
+    assert matching_acceptance[0]["payload"] == {
+        "source": "clarification_response",
+        "clarification_request_id": "answered-after-completion",
+        "clarification_pause_position": 71,
+        "clarification_pause_obligation_id": "signal:71",
+        "expected_pause_reason": "awaiting_user_input",
+    }
+    matching_receipts = [item for item in resolved if item["obligation_id"] == obligation_id]
+    assert [
+        (item["obligation_id"], item["status"], item["last_error"]) for item in matching_receipts
+    ] == [(obligation_id, "applied", None)]
+    accepted_row = next(
+        event
+        for event in durable
+        if event.event_type == "graph_lifecycle_obligation_accepted"
+        and json.loads(event.payload)["obligation_id"] == obligation_id
+    )
+    receipt_row = next(
+        event
+        for event in durable
+        if event.event_type == "graph_lifecycle_obligation_resolved"
+        and json.loads(event.payload)["obligation_id"] == obligation_id
+    )
+    assert accepted_row.position < receipt_row.position
+    assert sum(event.event_type == "run_lifecycle_changed" for event in after_events) == sum(
+        event.event_type == "run_lifecycle_changed" for event in before_events
+    )

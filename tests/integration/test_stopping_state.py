@@ -288,6 +288,23 @@ async def test_apply_stop_run_writes_events_v2_and_projects_stopping(
 
 
 @pytest.mark.asyncio
+async def test_direct_cancel_request_rejects_stopping_without_signal(
+    svc_session: tuple[WorkflowService, AsyncSession],
+) -> None:
+    """Service request admission agrees with policy/readback while stopping."""
+    svc, _ = svc_session
+    await _setup_building_task(svc)
+    await svc.apply_stop_run("run-1")
+
+    before = await svc._get_signal_queue().pending("run-1")
+    with pytest.raises(InvalidTransitionError, match="cannot request cancel"):
+        await svc.cancel_run("run-1")
+    after = await svc._get_signal_queue().pending("run-1")
+
+    assert after == before
+
+
+@pytest.mark.asyncio
 async def test_submit_for_verification_rejected_while_paused(
     svc_session: tuple[WorkflowService, AsyncSession],
 ) -> None:

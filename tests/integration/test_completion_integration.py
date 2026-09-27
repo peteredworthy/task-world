@@ -110,6 +110,8 @@ async def test_worktree_deleted_on_successful_completion(
     # Grade all requirements as passing (to trigger completion)
     task = run.steps[0].tasks[0]
     task.status = TaskStatus.VERIFYING
+    task.current_attempt = 1
+    task.attempts = [Attempt(attempt_num=1, started_at=run.created_at)]
     for item in task.checklist:
         item.grade = "A"
         item.status = ChecklistStatus.DONE
@@ -165,6 +167,8 @@ async def test_worktree_kept_when_flag_false(
     # Grade all requirements as passing
     task = run.steps[0].tasks[0]
     task.status = TaskStatus.VERIFYING
+    task.current_attempt = 1
+    task.attempts = [Attempt(attempt_num=1, started_at=run.created_at)]
     for item in task.checklist:
         item.grade = "A"
         item.status = ChecklistStatus.DONE
@@ -342,6 +346,8 @@ async def test_no_error_when_worktree_manager_not_configured(
     # Grade all requirements as passing
     task = run.steps[0].tasks[0]
     task.status = TaskStatus.VERIFYING
+    task.current_attempt = 1
+    task.attempts = [Attempt(attempt_num=1, started_at=run.created_at)]
     for item in task.checklist:
         item.grade = "A"
         item.status = ChecklistStatus.DONE
@@ -379,6 +385,8 @@ async def test_no_error_when_worktree_path_not_set(
     # Grade all requirements as passing
     task = run.steps[0].tasks[0]
     task.status = TaskStatus.VERIFYING
+    task.current_attempt = 1
+    task.attempts = [Attempt(attempt_num=1, started_at=run.created_at)]
     for item in task.checklist:
         item.grade = "A"
         item.status = ChecklistStatus.DONE

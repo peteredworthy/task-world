@@ -92,6 +92,8 @@ class RecordStepHumanApprovalCommand(BaseModel):
 class RecordStepHumanApprovalResult:
     events: tuple[WorkflowEvent, ...]
     resume_run: bool
+    expected_pause_reason: str | None = None
+    expected_last_error: str | None = None
 
 
 async def handle_record_step_human_approval(
@@ -150,6 +152,8 @@ async def handle_record_step_human_approval(
             RunModel.id == cmd.run_id,
             RunModel.execution_mode == run.execution_mode,
             RunModel.status == run.status,
+            RunModel.pause_reason == run.pause_reason,
+            RunModel.last_error == run.last_error,
             RunModel.current_step_index == run.current_step_index,
         )
         .values(updated_at=run.updated_at)
@@ -178,4 +182,6 @@ async def handle_record_step_human_approval(
     return RecordStepHumanApprovalResult(
         events=(event,),
         resume_run=decision.resume_run,
+        expected_pause_reason=run.pause_reason if decision.resume_run else None,
+        expected_last_error=run.last_error if decision.resume_run else None,
     )

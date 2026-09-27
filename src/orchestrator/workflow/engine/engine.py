@@ -344,6 +344,8 @@ class WorkflowEngine:
         run_id: str,
         task_id: str,
         end_commit: str | None = None,
+        *,
+        duplicate_delivery: bool = False,
     ) -> TransitionResult:
         """Submit task for verification (builder done).
 
@@ -356,9 +358,14 @@ class WorkflowEngine:
         decision = decide_task_transition(
             task,
             TaskAction.SUBMIT_FOR_VERIFICATION,
-            TaskDecisionContext(now=self._clock.now()),
+            TaskDecisionContext(
+                now=self._clock.now(),
+                duplicate_delivery=duplicate_delivery,
+            ),
         )
         result = decision.result
+        if decision.no_op:
+            return result
         if decision.blocking_items:
             # Emit gate evaluation event for failed gate
             self._emitter.emit(
@@ -393,7 +400,13 @@ class WorkflowEngine:
         return result
 
     def complete_verification(
-        self, run_id: str, task_id: str, agent_id: str = "default"
+        self,
+        run_id: str,
+        task_id: str,
+        agent_id: str = "default",
+        *,
+        duplicate_delivery: bool = False,
+        artifact_conditions: dict[str, bool] | None = None,
     ) -> TransitionResult:
         """Complete verification phase.
 
@@ -409,9 +422,15 @@ class WorkflowEngine:
         decision = decide_task_transition(
             task,
             TaskAction.COMPLETE_VERIFICATION,
-            TaskDecisionContext(now=self._clock.now(), new_attempt_id=str(uuid4())),
+            TaskDecisionContext(
+                now=self._clock.now(),
+                new_attempt_id=str(uuid4()),
+                duplicate_delivery=duplicate_delivery,
+            ),
         )
         result = decision.result
+        if decision.no_op:
+            return result
         if result.success:
             self._apply_task_decision(run, task_id, decision.task)
             task = decision.task
@@ -463,6 +482,7 @@ class WorkflowEngine:
                     now=self._clock.now(),
                     identity_seed=f"{run_id}:{task_id}:{task.current_attempt}:verification",
                     run_config=run.config,
+                    artifact_conditions=artifact_conditions,
                 ),
             )
             step_changed = progression.changed
@@ -503,7 +523,9 @@ class WorkflowEngine:
 
         return result
 
-    def force_accept(self, run_id: str, task_id: str) -> TransitionResult:
+    def force_accept(
+        self, run_id: str, task_id: str, *, artifact_conditions: dict[str, bool] | None = None
+    ) -> TransitionResult:
         """Override failed verification and mark task as COMPLETED.
 
         Bypasses grade evaluation. Handles step/run completion cascade.
@@ -550,6 +572,7 @@ class WorkflowEngine:
                 now=self._clock.now(),
                 identity_seed=f"{run_id}:{task_id}:{task.current_attempt}:force_accept",
                 run_config=run.config,
+                artifact_conditions=artifact_conditions,
             ),
         )
         run = progression.run

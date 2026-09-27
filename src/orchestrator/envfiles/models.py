@@ -36,3 +36,5 @@ class SnapshotManifest(BaseModel):
     source_dir: str | None = None
     env_file_specs: list[EnvFileSpec] = Field(default_factory=lambda: list[EnvFileSpec]())
     snapshots: list[SnapshotPoint] = Field(default_factory=lambda: list[SnapshotPoint]())
+    pending_terminal_effect_id: str | None = None
+    pending_terminal_effect_episode_key: str | None = None

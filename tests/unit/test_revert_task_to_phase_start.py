@@ -84,7 +84,7 @@ class TestRevertBuilding:
     def test_no_crash_when_no_existing_attempt(self) -> None:
         task = _task(TaskStatus.BUILDING, n_attempts=0)
         task = _reverted(task)
-        assert len(task.attempts) == 1  # new attempt created by transition_to_building
+        assert len(task.attempts) == 1  # new attempt created by apply_to_building_decision
 
     def test_resets_checklist_items_to_open(self) -> None:
         task = _task(TaskStatus.BUILDING, n_attempts=1)
@@ -129,7 +129,7 @@ class TestRevertBuilding:
         assert svc.checkouts == []
 
     def test_checkout_not_called_on_first_attempt(self) -> None:
-        # With 0 existing attempts: transition_to_building creates attempt 1.
+        # With 0 existing attempts: apply_to_building_decision creates attempt 1.
         # len(attempts) == 1 < 2, so no "previous" attempt to restore from.
         svc = _service()
         task = _task(TaskStatus.BUILDING, n_attempts=0)

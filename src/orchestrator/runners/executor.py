@@ -44,7 +44,7 @@ from orchestrator.runners.health_check import (
     format_health_check_timeout,
     parse_health_check_command,
 )
-from orchestrator.workflow import InvalidTransitionError
+from orchestrator.workflow import InvalidTransitionError, SupersededFanOutAttemptError
 from orchestrator.workflow import ArtifactRegistry, SummaryCache, TaskContextBuilder
 from orchestrator.workflow import generate_builder_prompt
 from orchestrator.git import (
@@ -1267,6 +1267,7 @@ class AgentRunnerExecutor:
             """Execute a single child task with retries."""
             child_id = child.id
             passed = False
+            originating_attempt_ids: dict[str, str] = {}
 
             for attempt_num in range(1, fan_out.max_attempts + 1):
                 try:
@@ -1289,6 +1290,7 @@ class AgentRunnerExecutor:
                             mcp_servers=mcp_servers,
                             attempt_num=attempt_num,
                             verifier_feedback=child_feedback,
+                            originating_attempt_ids=originating_attempt_ids,
                         )
 
                     if passed:
@@ -1339,6 +1341,14 @@ class AgentRunnerExecutor:
                         ],
                     )
                     raise
+                except SupersededFanOutAttemptError:
+                    logger.info(
+                        "Run %s: child %s callback attempt was superseded; "
+                        "stopping this worker generation",
+                        run.id,
+                        child_id,
+                    )
+                    raise
                 except InvalidTransitionError as e:
                     if e.from_status == RunStatus.PAUSED.value:
                         # Run was paused mid-fan-out (e.g. agent killed, server
@@ -1383,6 +1393,7 @@ class AgentRunnerExecutor:
                         run.id,
                         child_id,
                         {},
+                        originating_attempt_id=originating_attempt_ids[child_id],
                         parent_task_id=child.parent_task_id,
                         fan_out_index=child.fan_out_index or 0,
                         terminal=True,
@@ -1413,6 +1424,16 @@ class AgentRunnerExecutor:
         # Check if any child was interrupted by a run pause or rate limit.
         # If so, leave the parent in FAN_OUT_RUNNING for resumption.
         for result in gather_results:
+            if isinstance(result, SupersededFanOutAttemptError):
+                await self._append_task_log(
+                    run.id,
+                    parent_task.id,
+                    [
+                        "Fan-out worker result was superseded by a newer child attempt; "
+                        "leaving the parent and replacement attempt unchanged."
+                    ],
+                )
+                return
             if (
                 isinstance(result, InvalidTransitionError)
                 and result.from_status == RunStatus.PAUSED.value
@@ -1504,6 +1525,7 @@ class AgentRunnerExecutor:
         mcp_servers: list[Any] | None = None,
         attempt_num: int = 1,
         verifier_feedback: str | None = None,
+        originating_attempt_ids: dict[str, str] | None = None,
     ) -> bool:
         """Execute a single fan-out child task.
 
@@ -1526,8 +1548,11 @@ class AgentRunnerExecutor:
         # sibling child rows during concurrent fan-out execution.
         async with self._session_factory() as sess:
             svc = await self._create_service(sess)
-            await svc.start_fan_out_child_task(run.id, child_id)
+            started_child = await svc.start_fan_out_child_task(run.id, child_id)
             await sess.commit()
+        originating_attempt_id = started_child.attempts[-1].id
+        if originating_attempt_ids is not None:
+            originating_attempt_ids[child_id] = originating_attempt_id
 
         # Read input file content
         try:
@@ -1628,6 +1653,7 @@ class AgentRunnerExecutor:
                         "outcome": "failed",
                         "completed_at": datetime.now(timezone.utc),
                     },
+                    originating_attempt_id=originating_attempt_id,
                 )
             return False
 
@@ -1656,6 +1682,7 @@ class AgentRunnerExecutor:
                             "outcome": "passed",
                             "completed_at": datetime.now(timezone.utc),
                         },
+                        originating_attempt_id=originating_attempt_id,
                         parent_task_id=child.parent_task_id,
                         fan_out_index=child.fan_out_index or 0,
                         fan_out_output=child.fan_out_output,
@@ -1670,6 +1697,7 @@ class AgentRunnerExecutor:
                             "outcome": "failed",
                             "completed_at": datetime.now(timezone.utc),
                         },
+                        originating_attempt_id=originating_attempt_id,
                     )
 
             return all_passed
@@ -1684,6 +1712,7 @@ class AgentRunnerExecutor:
                         "outcome": "passed",
                         "completed_at": datetime.now(timezone.utc),
                     },
+                    originating_attempt_id=originating_attempt_id,
                     parent_task_id=child.parent_task_id,
                     fan_out_index=child.fan_out_index or 0,
                     fan_out_output=child.fan_out_output,

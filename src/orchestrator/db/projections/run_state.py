@@ -28,6 +28,7 @@ from orchestrator.workflow import (
     RunMetadataUpdated,
     RunStatusChanged,
     RunStepBackward,
+    RunStepAdvanced,
     RunWorktreeCommitCompleted,
     RunWorktreeCommitFailed,
     RunWorktreeCommitRequested,
@@ -43,6 +44,7 @@ from orchestrator.workflow import (
     StepIndexRewound,
     StepSkipped,
     TaskStatusChanged,
+    StepRepeated,
     WorkflowEvent,
 )
 from orchestrator.workflow.legacy_run_facts import (
@@ -175,10 +177,12 @@ class RunStateProjector:
             AgentChangedEvent,
             AttemptUpdated,
             TaskStatusChanged,
+            StepRepeated,
             StepCompleted,
             StepHumanApprovalRecorded,
             StepSkipped,
             RunStepBackward,
+            RunStepAdvanced,
             GradesEvaluated,
             AutoVerifyCompleted,
             ChecklistGateEvaluated,
@@ -273,6 +277,25 @@ class RunStateProjector:
                         "runner_started_at": _datetime_param(event.agent_runner_started_at),
                     },
                 )
+            case StepRepeated():
+                # A repeated projection of the same fact must not shift later steps twice.
+                original = await session.get(StepModel, event.step_id)
+                if original is not None:
+                    await session.execute(
+                        text(
+                            "UPDATE steps SET order_index = order_index + :delta "
+                            "WHERE run_id = :run_id AND order_index > :step_index"
+                        ),
+                        {
+                            "delta": len(event.copies) - 1,
+                            "run_id": event.run_id,
+                            "step_index": event.step_index,
+                        },
+                    )
+                    await session.execute(
+                        text("DELETE FROM steps WHERE id = :step_id AND run_id = :run_id"),
+                        {"step_id": event.step_id, "run_id": event.run_id},
+                    )
             case StepCreated():
                 await session.execute(
                     text(
@@ -453,9 +476,22 @@ class RunStateProjector:
                     .where(RunModel.id == event.run_id)
                     .values(current_step_index=current_step_index_after)
                 )
+            case RunStepAdvanced():
+                values: dict[str, Any] = {"current_step_index": event.to_step_index}
+                if event.transition_tracker is not None:
+                    values["transition_tracker"] = event.transition_tracker
+                await session.execute(
+                    update(RunModel)
+                    .where(
+                        RunModel.id == event.run_id,
+                    )
+                    .values(**values)
+                )
             case RunStepBackward():
                 values: dict[str, Any] = {"current_step_index": event.to_step_index}
-                if event.transition_tracker_delta:
+                if event.transition_tracker is not None:
+                    values["transition_tracker"] = event.transition_tracker
+                elif event.transition_tracker_delta:
                     row = await session.execute(
                         select(RunModel.transition_tracker).where(RunModel.id == event.run_id)
                     )
@@ -472,15 +508,34 @@ class RunStateProjector:
                 await session.execute(
                     update(RunModel).where(RunModel.id == event.run_id).values(**values)
                 )
-                await session.execute(
-                    update(StepModel)
-                    .where(
-                        StepModel.run_id == event.run_id,
-                        StepModel.order_index >= event.to_step_index,
-                        StepModel.order_index <= event.from_step_index,
+                if event.reset_steps is not None:
+                    for step in event.reset_steps:
+                        await session.execute(
+                            update(StepModel)
+                            .where(
+                                StepModel.id == step.id,
+                                StepModel.run_id == event.run_id,
+                            )
+                            .values(
+                                completed=step.completed,
+                                skipped=step.skipped,
+                                skip_reason=step.skip_reason,
+                                human_approval=step.human_approval.model_dump(mode="json")
+                                if step.human_approval is not None
+                                else None,
+                            )
+                        )
+                else:
+                    # Historical events did not carry exact reset evidence.
+                    await session.execute(
+                        update(StepModel)
+                        .where(
+                            StepModel.run_id == event.run_id,
+                            StepModel.order_index >= event.to_step_index,
+                            StepModel.order_index <= event.from_step_index,
+                        )
+                        .values(completed=False)
                     )
-                    .values(completed=False)
-                )
             case StepIndexRewound():
                 await session.execute(
                     update(RunModel)

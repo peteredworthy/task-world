@@ -158,10 +158,10 @@ class TestSkipStepAPI:
         skip_resp = await client.post(f"/api/runs/{run_id}/steps/{step2_id}/skip")
         assert skip_resp.status_code == 200
 
-        # Verify run is resumed or paused at next manual gate
+        # A final manual gate resolves the run through the terminal coordinator.
         run_data = skip_resp.json()
         assert run_data["id"] == run_id
-        assert run_data["status"] == "active"
+        assert run_data["status"] == "completed"
         assert run_data["pause_reason"] is None
 
         # Step 2 should be marked as skipped

@@ -1,0 +1,8 @@
+{
+  "agent_runner_type": "cli_subprocess",
+  "agent_runner_config": {
+    "command": "codex",
+    "model": "replacement-model"
+  },
+  "resume_strategy": "continue"
+}

@@ -516,15 +516,26 @@ export function useResumeRun() {
       agentConfig?: Record<string, unknown>;
       resumeStrategy?: string;
     }) => {
-      const hasPayload = agentType || agentConfig || resumeStrategy;
-      return api.resumeRun(runId, hasPayload ? {
-        agent_runner_type: agentType,
-        agent_runner_config: agentConfig,
-        resume_strategy: resumeStrategy,
-      } : undefined);
+      return api.resumeRun(
+        runId,
+        buildResumeRunPayload({ agentType, agentConfig, resumeStrategy }),
+      );
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['runs'] }),
   });
+}
+
+export function buildResumeRunPayload({ agentType, agentConfig, resumeStrategy }: {
+  agentType?: string;
+  agentConfig?: Record<string, unknown>;
+  resumeStrategy?: string;
+}) {
+  if (!agentType && !agentConfig && !resumeStrategy) return undefined;
+  return {
+    agent_runner_type: agentType,
+    agent_runner_config: agentConfig,
+    resume_strategy: resumeStrategy,
+  };
 }
 
 export function useCancelRun() {

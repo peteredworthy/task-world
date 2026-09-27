@@ -39,10 +39,15 @@ from orchestrator.graph.command_bindings import (
 from orchestrator.graph.commands import (
     COMMAND_SPECS,
     ExecutionAdmissionResult,
+    GraphContinuationDecision,
+    GraphContinuationFacts,
+    GraphContinuationIdentity,
     GraphLifecycleDecision,
     apply_command,
     authoritative_batch_verification_report_ids,
     execution_admission,
+    decide_graph_continuation_delivery,
+    decide_graph_continuation_request,
     decide_graph_lifecycle,
 )
 from orchestrator.graph.command_models import (
@@ -669,7 +674,12 @@ from orchestrator.graph.retry_policy import (
 from orchestrator.graph.store import DuplicateEventError, InMemoryEventStore
 
 __all__ = [
+    "GraphContinuationDecision",
+    "GraphContinuationFacts",
+    "GraphContinuationIdentity",
     "GraphLifecycleDecision",
+    "decide_graph_continuation_delivery",
+    "decide_graph_continuation_request",
     "decide_graph_lifecycle",
     "ExecutionAdmissionResult",
     "execution_admission",

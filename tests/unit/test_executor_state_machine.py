@@ -254,15 +254,15 @@ class TestResolveNoTaskAction:
         action = resolve_no_task_action(run, NoTaskReason.ALL_COMPLETE)
         assert action.kind == "fail"
 
-    def test_all_complete_but_not_terminal_returns_safety_pause(self) -> None:
-        """Edge case: all steps completed=True but run is not ACTIVE → None
-        from check_run_completion → safety pause."""
+    def test_all_complete_observation_preserves_newer_paused_state(self) -> None:
+        """A stale completion observation cannot replace newer pause diagnostics."""
         run = _make_run_all_complete()
-        # Force status to PAUSED so check_run_completion returns None
         run.status = RunStatus.PAUSED
+        run.pause_reason = "manual_pause"
         action = resolve_no_task_action(run, NoTaskReason.ALL_COMPLETE)
         assert action.kind == "pause"
-        assert action.pause_reason == "all_steps_complete_but_active"
+        assert action.no_op is True
+        assert action.pause_reason == "manual_pause"
 
 
 # ---------------------------------------------------------------------------

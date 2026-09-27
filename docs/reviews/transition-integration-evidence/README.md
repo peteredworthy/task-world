@@ -1,0 +1,136 @@
+# Transition completion evidence
+
+Target: `codex/transition-completion`, based on checkpoint `603619991` plus the
+integrated P/M/G/O/A completion rounds. The bounded handoff is historical setup
+evidence; current ownership and status live in the ownership inventory and ledger.
+Task-V gates and the late Astra-triggered correction rounds pass. Exact final revision,
+normal hooks, and the next fresh Astra Medium full-target review remain pending.
+
+## Reproducible production observations
+
+Run from the intended worktree. Each probe uses disposable SQLite/files and
+production service, REST, signal or graph paths. They print observations; they
+are diagnostic evidence, not an overall pass verdict. No live server or paid
+model is invoked.
+
+```bash
+uv run python docs/reviews/transition-integration-evidence/behavior_probe.py
+uv run python docs/reviews/transition-integration-evidence/terminal_probe.py
+uv run python docs/reviews/transition-integration-evidence/forward_tracker_probe.py
+uv run python docs/reviews/transition-integration-evidence/safety_probe.py
+PYTHONPATH=. uv run python docs/reviews/transition-integration-evidence/graph_continuation_probe.py
+```
+
+| Probe case | Current required observation |
+|---|---|
+| repeat | 2 persisted steps; original task start 409 |
+| forward | index 2, explicit run_step_advanced fact |
+| artifact_backward | active at index 0; both tasks pending; backward fact |
+| clarification_intervention | paused/manual_pause/operator intervened |
+| approval_intervention | paused/manual_pause/operator intervened |
+| terminal rollback → restart → recovery → complete | canonical VALUE=repaired |
+| manual skip → ordinary work | one identified physical rearm; duplicate/restart adds no lifecycle edge |
+| final and repeated manual gates | exact skip facts; terminal effect once; intervening manual gate remains paused |
+| graph automatic clarification after manual pause | remains paused/manual_pause; no queued automatic continuation |
+| legitimate graph clarification | exact answered PAUSE obligation resumes; duplicate/restart physically rearms once |
+| conditional forward/immediate/backward accounting | persisted and replayed tracker equals the accepted pure decision; a blocked second use consumes no count |
+| retired-runner resume | readback requests explicit replacement; exact UI payload is accepted by REST and signal application |
+
+The first six rows retain the setup probes. Tasks P/M/G/A add the later product
+observations through disposable service, REST, signal, graph, SQLite and file
+paths. Task O supplies the removed-path and checker evidence. Exact bounded
+commands and counts are recorded in the ledger; final task-V gates and fresh
+correction validation are recorded below; the next fresh review remains pending.
+
+## Regression and checker evidence
+
+- Before port: 6 donor progression acceptance cases failed against target; 2 clarification continuation tests failed with active instead of paused.
+- Builder affected progression suite: 156 passed. Independent merged progression/replay/clarification files: 11 passed.
+- Clarification plus existing approval/policy suite: 97 passed.
+- The 21 selected intended recovery/submission, auto-verification, fan-out, executor, approval and effect safety tests: 21 passed, 125 deselected, independently repeated.
+- Pyright after integration: 0 errors, 0 warnings.
+- First full gate: 12 failed, 7551 passed, 5 skipped. After the diagnosed fixture-contract corrections and successful isolated recheck, the full gate rerun passed; exact results below.
+- Final task-V gate: 7,629 passed/5 skipped; graph qualification 8 timing + 60 other cases; UI 504.
+- Final slow gate: 578 passed/1 skipped.
+- Late Astra-triggered graph-race and terminal early-return corrections passed independent focused 49, paired 89, UI 49, terminal 54 and graph 32 case sets.
+- All listed production probes, deterministic lifecycle, static checks, architecture checks and the delegation boundary pass.
+
+Focused commands:
+
+```bash
+uv run pytest -n 0 -q tests/integration/test_legacy_progression_persistence.py tests/unit/test_legacy_progression_facts.py tests/integration/test_clarification_continuation_acceptance.py
+uv run pytest -n 0 -q tests/integration/test_clarification_workflow.py tests/integration/test_api_clarifications.py tests/integration/test_api_human_approval.py tests/unit/test_legacy_transition_policy.py
+uv run python scripts/check_transition_ownership_boundaries.py
+uv run python scripts/check_module_imports.py
+uv run pyright
+make test
+```
+
+Current additional product probes and deterministic entry points:
+
+```bash
+uv run python docs/reviews/transition-integration-evidence/forward_tracker_probe.py
+PYTHONPATH=. uv run python docs/reviews/transition-integration-evidence/graph_continuation_probe.py
+uv run python examples/recovery/deterministic_lifecycle.py
+uv run pytest -n 0 -q tests/integration/test_manual_skip_continuation.py
+uv run pytest -n 0 -q tests/integration/test_api_runs.py tests/integration/test_graph_lifecycle_product_readback.py
+npm --prefix ui test -- src/components/run/__tests__/ResumeDialog.test.tsx tests/components/RunCard.test.tsx
+```
+
+The paired API/graph files and the UI command consume the same pinned
+`tests/fixtures/transition_resume_payload.json` request.
+
+The first gate found incomplete attempt fixtures, a scripted run collaborator
+missing pause-diagnostic fields, and a graph finalization/cancel race requiring
+an isolated rerun. No production guard or test assertion is relaxed to make
+these pass. The attempt-fixture recheck passed 80 tests; the signal/graph-race recheck passed 41 tests. The complete rerun then passed without changing graph production code or weakening assertions.
+
+## Preservation and review provenance
+
+Pre-integration snapshots: `/tmp/transition-integration-backup-20260926T195438Z`.
+Both changed-file archives matched their SHA-256 manifests; all 81 donor snapshot
+paths remained unchanged during independent verification. Donor worktree remains
+available. No commits, resets or archives were made in this setup pass.
+
+Initial agent creation hit the thread limit; the first independent verifier was
+reused. A fresh Astra Medium setup reviewer subsequently ran and accepted the
+task P handoff correction. Its [report](astra-review.md) distinguishes independent
+probes from root-run gates. That setup review predates P/M/G/O/A completion and
+is not the required fresh full-target review; the latter remains pending.
+
+The `intended-*` and `current-*` text files in this directory are **pre-integration**
+comparison observations; “current” means the donor at comparison time. They are
+retained for provenance, not as current target behavior.
+
+## Fresh-review handoff correction
+
+A fresh Astra Medium setup reviewer reproduced missing persisted transition counts
+for a conditional forward jump. Task P now owns accepted counter facts and
+mechanical replay, including immediate-next/backward controls and max-iteration
+round trips. This is a newly recorded remaining original-spec gap, not a claim
+that the merged progression implementation is fully complete. The shared I5
+handoff criterion was expanded with the same task-P contract for correction and
+independent review.
+
+## Final task-V gate results
+
+Current final-source results:
+
+- exact source revision: **pending**
+- `make test`: **7,629 passed, 5 skipped; graph qualification 8+60; UI 504**
+- `make test-slow`: **578 passed, 1 skipped**
+- late correction validation: **focused 49; paired 89; UI 49; terminal 54; graph 32**
+- Ruff, Pyright, module imports, graph projection, graph lifecycle, signal routing, transition ownership, delegation boundaries and diff checks: **passed**
+- behavior, terminal, forward-tracker, safety and graph-continuation probes plus deterministic lifecycle: **passed**
+- normal commit hooks: **pending**
+- next fresh Astra Medium full-target review after the late corrections: **pending**
+
+The earlier 7,561/8+35/UI-502 setup gate remains historical chronology only.
+The current final-source counts above supersede it. Do not infer a commit or
+final revision from these uncommitted results.
+
+Reports: [builder](builder.md), [independent reused verifier](independent-verifier.md),
+[fresh Astra Medium setup review](astra-review.md). The reused verifier report
+predates the final broad-gate result and fresh-review availability; this section
+supersedes its limitations about those later checks, without claiming they were
+independently run by that verifier.

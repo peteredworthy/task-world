@@ -705,14 +705,14 @@ class TestRepeatForExpansionIntegration:
         run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
 
         # Simulate workflow progression with repeat_for expansion
-        from orchestrator.workflow import check_step_progression
+        from tests.legacy_decision_helpers import apply_step_progression_decision
 
         run.steps[0].completed = True
         run.current_step_index = 1
 
         # Trigger expansion with run config containing list
         run_config = {"items": ["server1", "server2", "server3"]}
-        check_step_progression(run, routine, run_config=run_config)
+        apply_step_progression_decision(run, routine, run_config=run_config)
 
         # Should be expanded to 3 copies plus original step
         assert len(run.steps) == 4  # S1 + 3 expanded copies of S2
@@ -750,14 +750,14 @@ class TestRepeatForExpansionIntegration:
 
         run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
 
-        from orchestrator.workflow import check_step_progression
+        from tests.legacy_decision_helpers import apply_step_progression_decision
 
         run.steps[0].completed = True
         run.current_step_index = 1
 
         # Trigger expansion with empty list
         run_config = {"items": []}
-        check_step_progression(run, routine, run_config=run_config)
+        apply_step_progression_decision(run, routine, run_config=run_config)
 
         # S2 should be marked as skipped
         assert run.steps[1].skipped is True
@@ -799,10 +799,10 @@ class TestRepeatForExpansionIntegration:
         run.steps[0].completed = True
         run.current_step_index = 1
 
-        from orchestrator.workflow import check_step_progression
+        from tests.legacy_decision_helpers import apply_step_progression_decision
 
         # Trigger expansion - should resolve from S1's output
-        check_step_progression(run, routine)
+        apply_step_progression_decision(run, routine)
 
         # Should be expanded based on S1's output list
         # At minimum should have S1 + at least one expanded copy
@@ -830,7 +830,7 @@ class TestRepeatForExpansionIntegration:
 
         run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
 
-        from orchestrator.workflow import check_step_progression
+        from tests.legacy_decision_helpers import apply_step_progression_decision
 
         run.steps[0].completed = True
         run.current_step_index = 1
@@ -838,7 +838,7 @@ class TestRepeatForExpansionIntegration:
         # Trigger expansion with missing variable
         run.status = RunStatus.ACTIVE
         run_config = {}  # No 'missing_items'
-        check_step_progression(run, routine, run_config=run_config)
+        apply_step_progression_decision(run, routine, run_config=run_config)
 
         # Run should be paused
         assert run.status == RunStatus.PAUSED
@@ -867,7 +867,7 @@ class TestRepeatForExpansionIntegration:
 
         run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
 
-        from orchestrator.workflow import check_step_progression
+        from tests.legacy_decision_helpers import apply_step_progression_decision
 
         run.steps[0].completed = True
         run.current_step_index = 1
@@ -875,7 +875,7 @@ class TestRepeatForExpansionIntegration:
         # Trigger expansion with non-list value
         run.status = RunStatus.ACTIVE
         run_config = {"items": "not a list"}
-        check_step_progression(run, routine, run_config=run_config)
+        apply_step_progression_decision(run, routine, run_config=run_config)
 
         # Run should be paused
         assert run.status == RunStatus.PAUSED
@@ -905,14 +905,14 @@ class TestRepeatForExpansionIntegration:
 
             run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
 
-            from orchestrator.workflow import check_step_progression
+            from tests.legacy_decision_helpers import apply_step_progression_decision
 
             run.steps[0].completed = True
             run.current_step_index = 1
 
             items = [f"item_{i}" for i in range(num_items)]
             run_config = {"items": items}
-            check_step_progression(run, routine, run_config=run_config)
+            apply_step_progression_decision(run, routine, run_config=run_config)
 
             # Should have S1 + num_items copies
             expected_count = 1 + num_items
@@ -940,13 +940,13 @@ class TestRepeatForExpansionIntegration:
 
         run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
 
-        from orchestrator.workflow import check_step_progression
+        from tests.legacy_decision_helpers import apply_step_progression_decision
 
         run.steps[0].completed = True
         run.current_step_index = 1
 
         run_config = {"servers": ["prod", "staging", "dev"]}
-        check_step_progression(run, routine, run_config=run_config)
+        apply_step_progression_decision(run, routine, run_config=run_config)
 
         expanded_steps = [s for s in run.steps if s.config_id == "S2"]
         assert expanded_steps[0].title == "Deploy Server [1/3]"
@@ -975,13 +975,13 @@ class TestRepeatForExpansionIntegration:
 
         run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
 
-        from orchestrator.workflow import check_step_progression
+        from tests.legacy_decision_helpers import apply_step_progression_decision
 
         run.steps[0].completed = True
         run.current_step_index = 1
 
         run_config = {"items": ["a", "b"]}
-        check_step_progression(run, routine, run_config=run_config)
+        apply_step_progression_decision(run, routine, run_config=run_config)
 
         expanded_steps = [s for s in run.steps if s.id.startswith("S2-")]
         for step in expanded_steps:
@@ -1009,13 +1009,13 @@ class TestRepeatForExpansionIntegration:
 
         run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
 
-        from orchestrator.workflow import check_step_progression
+        from tests.legacy_decision_helpers import apply_step_progression_decision
 
         run.steps[0].completed = True
         run.current_step_index = 1
 
         run_config = {"items": ["x", "y", "z"]}
-        check_step_progression(run, routine, run_config=run_config)
+        apply_step_progression_decision(run, routine, run_config=run_config)
 
         # Save to database
         await service.create_run(run)

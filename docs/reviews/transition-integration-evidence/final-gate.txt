@@ -1,0 +1,20 @@
+Command: UV_CACHE_DIR=/tmp/transition-comparison-uv-cache make test
+Exit status: 0
+uv run pytest
+============ 7561 passed, 5 skipped, 1 warning in 111.59s (0:01:51) ============
+uv run pytest --run-slow --run-e2e --audit-graph-qualification --collect-only -q \
+uv run pytest --run-slow --run-e2e -n 0 --timeout=180 -q \
+8 passed in 7.62s
+uv run pytest --run-slow --run-e2e --timeout=180 -q --dist loadgroup \
+35 passed in 104.31s (0:01:44)
+npm --prefix ui run lint
+> ui@0.0.0 lint
+> eslint .
+npm --prefix ui run typecheck
+> ui@0.0.0 typecheck
+> tsc -b
+npm --prefix ui test
+> ui@0.0.0 test
+> vitest run
+ Test Files  64 passed (64)
+      Tests  502 passed (502)

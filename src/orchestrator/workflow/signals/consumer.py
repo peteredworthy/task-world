@@ -226,6 +226,7 @@ class SignalConsumer:
         graph_lifecycle_view_reader: Callable[[str], Awaitable[GraphRunLifecycleView]]
         | None = None,
         workflow_preparer: Callable[[str, dict[str, Any] | None], Awaitable[bool]] | None = None,
+        graph_resume_acceptance_barrier: Callable[[str, int], Awaitable[None]] | None = None,
         projector: RunLifecycleProjector | None = None,
         journal_max_bytes: int = 64 * 1024 * 1024,
         graph_reconcile_interval: float = _GRAPH_LIVENESS_RECONCILE_INTERVAL_SECONDS,
@@ -248,6 +249,7 @@ class SignalConsumer:
         self._graph_owner_checker = graph_owner_checker
         self._graph_lifecycle_view_reader = graph_lifecycle_view_reader
         self._workflow_preparer = workflow_preparer
+        self._graph_resume_acceptance_barrier = graph_resume_acceptance_barrier
         if projector is None:
             from orchestrator.db import RunLifecycleProjector
 
@@ -1297,7 +1299,9 @@ class SignalConsumer:
                 run_id, payload, session, service, signal_position=signal_position
             )
         elif signal_type == WorkflowSignal.PAUSE:
-            await self._handle_pause(run_id, payload, session, service)
+            await self._handle_pause(
+                run_id, payload, session, service, signal_position=signal_position
+            )
         elif signal_type == WorkflowSignal.CANCEL:
             await self._handle_cancel(run_id, payload, session, service)
         elif signal_type == WorkflowSignal.ACTIVITY_COMPLETED:
@@ -1388,10 +1392,76 @@ class SignalConsumer:
         if getattr(current_run, "execution_mode", "legacy") == "graph":
             if resume_strategy not in {None, "continue"}:
                 raise GraphLifecycleQuiescenceError("graph resume supports only continue strategy")
+            clarification_continuation = (payload or {}).get("source") == "clarification_response"
+            requested_continuation = None
+            if clarification_continuation:
+                from orchestrator.graph import (
+                    GraphContinuationDecision,
+                    GraphContinuationIdentity,
+                    decide_graph_continuation_delivery,
+                )
+                from orchestrator.graph_runtime import read_graph_continuation_facts
+
+                request_id = (payload or {}).get("clarification_request_id")
+                pause_position = (payload or {}).get("clarification_pause_position")
+                pause_obligation_id = (payload or {}).get("clarification_pause_obligation_id")
+                if not isinstance(request_id, str) or not request_id:
+                    raise GraphLifecycleQuiescenceError(
+                        "graph clarification resume lacks stable request identity"
+                    )
+                requested_continuation = GraphContinuationDecision(
+                    disposition="apply_resume",
+                    identity=GraphContinuationIdentity(
+                        source="clarification_response",
+                        request_id=request_id,
+                        pause_position=pause_position if isinstance(pause_position, int) else None,
+                        pause_obligation_id=(
+                            pause_obligation_id if isinstance(pause_obligation_id, str) else None
+                        ),
+                    ),
+                    expected_pause_reason=(payload or {}).get("expected_pause_reason"),
+                    expected_pause_position=(
+                        pause_position if isinstance(pause_position, int) else None
+                    ),
+                )
+                facts = await read_graph_continuation_facts(
+                    session,
+                    run_id,
+                    clarification_request_id=request_id,
+                    physical_owner=self.graph_driver_ownership(run_id).owned,
+                )
+                before = decide_graph_continuation_delivery(facts, requested_continuation)
+                if before.disposition == "reject":
+                    logger.info(
+                        "SignalConsumer: graph clarification continuation for %s rejected "
+                        "before preparation: %s",
+                        run_id,
+                        before.reason,
+                    )
+                    return
             if self._workflow_preparer is not None:
                 prepared = await self._workflow_preparer(run_id, payload)
                 if not prepared:
                     raise GraphLifecycleQuiescenceError("graph resume preparation did not complete")
+            if requested_continuation is not None:
+                from orchestrator.graph import decide_graph_continuation_delivery
+                from orchestrator.graph_runtime import read_graph_continuation_facts
+
+                facts = await read_graph_continuation_facts(
+                    session,
+                    run_id,
+                    clarification_request_id=requested_continuation.identity.request_id,
+                    physical_owner=self.graph_driver_ownership(run_id).owned,
+                )
+                after = decide_graph_continuation_delivery(facts, requested_continuation)
+                if after.disposition == "reject":
+                    logger.info(
+                        "SignalConsumer: graph clarification continuation for %s rejected "
+                        "after preparation: %s",
+                        run_id,
+                        after.reason,
+                    )
+                    return
             if agent_runner_type is not None or agent_runner_config is not None:
                 await service.apply_graph_runner_selection(
                     run_id,
@@ -1399,12 +1469,23 @@ class SignalConsumer:
                     agent_runner_config=agent_runner_config,
                 )
             accepted = await self._accept_graph_resume(
-                run_id, payload, signal_position=signal_position
+                run_id,
+                payload,
+                signal_position=signal_position,
+                continuation=requested_continuation,
             )
-            if not accepted:
+            if accepted == "reject":
+                if clarification_continuation:
+                    logger.info(
+                        "SignalConsumer: stale graph clarification continuation for %s no-oped",
+                        run_id,
+                    )
+                    return
                 raise GraphLifecycleQuiescenceError(
                     "graph resume was not accepted by graph lifecycle policy"
                 )
+            if accepted == "retry_finalization":
+                return
             self._graph_admission_blocked.discard(run_id)
             if (
                 not await self.arm_graph_run(run_id)
@@ -1421,17 +1502,128 @@ class SignalConsumer:
             return
         from orchestrator.workflow.legacy_policy import (
             LegacyRunFacts,
+            ManualSkipContinuationFacts,
+            ManualSkipContinuationIdentity,
+            decide_manual_skip_continuation_delivery,
             decide_legacy_resume_delivery,
         )
 
+        manual_skip_continuation = (payload or {}).get("source") == "manual_skip"
+        if manual_skip_continuation:
+            try:
+                identity = ManualSkipContinuationIdentity(
+                    run_id=run_id,
+                    skipped_step_id=(payload or {})["skipped_step_id"],
+                    skipped_step_index=(payload or {})["skipped_step_index"],
+                    accepted_progression_id=(payload or {})["accepted_progression_id"],
+                    expected_current_step_index=(payload or {})["expected_current_step_index"],
+                )
+            except (KeyError, TypeError, ValueError):
+                logger.info("SignalConsumer: invalid manual-skip continuation for %s", run_id)
+                return
+
+            async def delivery_facts(
+                run: Any, session: AsyncSession
+            ) -> ManualSkipContinuationFacts:
+                from orchestrator.db import SqliteEventStore
+                from orchestrator.workflow import StepSkipped, deserialize_event
+
+                accepted_progression_id: str | None = None
+                for stored in await SqliteEventStore(session).get_stream(run_id):
+                    if stored.event_type != "step_skipped":
+                        continue
+                    event = deserialize_event(stored.event_type, stored.payload)
+                    if (
+                        isinstance(event, StepSkipped)
+                        and event.step_id == identity.skipped_step_id
+                        and event.step_index == identity.skipped_step_index
+                        and event.skip_reason == "manual_skip"
+                    ):
+                        accepted_progression_id = event.accepted_progression_id
+                indexed_step = (
+                    run.steps[identity.skipped_step_index]
+                    if 0 <= identity.skipped_step_index < len(run.steps)
+                    else None
+                )
+                return ManualSkipContinuationFacts(
+                    status=RunStatus(self._status_value(run.status)),
+                    pause_reason=run.pause_reason,
+                    current_step_index=run.current_step_index,
+                    skipped_step_id=indexed_step.id if indexed_step is not None else None,
+                    skipped_step_index=(
+                        identity.skipped_step_index if indexed_step is not None else None
+                    ),
+                    skipped_step_accepted=(
+                        indexed_step is not None
+                        and indexed_step.skipped
+                        and indexed_step.skip_reason == "manual_skip"
+                        and indexed_step.completed
+                    ),
+                    accepted_progression_id=accepted_progression_id,
+                    executable_runner=(
+                        run.agent_runner_type is not None and run.agent_runner_type != _AT.RETIRED
+                    ),
+                )
+
+            async with self._session_factory() as before_session:
+                before = decide_manual_skip_continuation_delivery(
+                    await delivery_facts(current_run, before_session), identity
+                )
+            if not before.rearm:
+                logger.info(
+                    "SignalConsumer: manual-skip continuation for %s is stale: %s",
+                    run_id,
+                    before.reason,
+                )
+                return
+            if self._workflow_preparer is not None:
+                prepared = await self._workflow_preparer(run_id, payload)
+                if not prepared:
+                    logger.info(
+                        "SignalConsumer: manual-skip preparation for %s did not complete", run_id
+                    )
+                    return
+            # Preparation may yield while another session accepts an operator
+            # pause.  A fresh session avoids reusing this delivery's SQLite
+            # read snapshot and makes that newer durable intervention win.
+            async with self._session_factory() as evidence_session:
+                evidence_service = await self._create_service(evidence_session)
+                current_run = await evidence_service.get_run(run_id)
+                after = decide_manual_skip_continuation_delivery(
+                    await delivery_facts(current_run, evidence_session), identity
+                )
+            if not after.rearm:
+                logger.info(
+                    "SignalConsumer: manual-skip continuation for %s lost ownership: %s",
+                    run_id,
+                    after.reason,
+                )
+                return
+            if run_id in self._active_workflows:
+                return
+            workflow = RunWorkflow(
+                run_id=run_id,
+                agent_runner_type=current_run.agent_runner_type,
+                agent_runner_config=current_run.agent_runner_config,
+            )
+            self._active_workflows[run_id] = workflow
+            if self._workflow_runner is not None:
+                asyncio.create_task(self._safe_run_workflow(run_id, workflow))
+            logger.info("SignalConsumer: manual-skip rearmed workflow for %s", run_id)
+            return
+
+        clarification_continuation = (payload or {}).get("source") == "clarification_response"
         delivery = decide_legacy_resume_delivery(
             LegacyRunFacts(
                 status=RunStatus(self._status_value(current_run.status)),
+                pause_reason=current_run.pause_reason,
+                last_error=current_run.last_error,
                 executable_runner=(
                     current_run.agent_runner_type is not None
                     and current_run.agent_runner_type != _AT.RETIRED
                 ),
-            )
+            ),
+            clarification_continuation=clarification_continuation,
         )
         if not delivery.apply_transition:
             logger.info(
@@ -1461,12 +1653,28 @@ class SignalConsumer:
                 )
                 return
 
+        conditional_resume: dict[str, Any] = {}
+        if clarification_continuation:
+            conditional_resume["clarification_continuation"] = True
+        if payload is not None and "expected_pause_reason" in payload:
+            conditional_resume.update(
+                expected_pause_reason=payload["expected_pause_reason"],
+                expected_last_error=payload.get("expected_last_error"),
+            )
         run = await service.apply_resume_run(
             run_id,
             agent_runner_type=agent_runner_type,
             agent_runner_config=agent_runner_config,
             resume_strategy=resume_strategy,
+            **conditional_resume,
         )
+
+        if run.status != RunStatus.ACTIVE:
+            logger.info(
+                "SignalConsumer: conditional RESUME for %s was not applied",
+                run_id,
+            )
+            return
 
         workflow = RunWorkflow(
             run_id=run_id,
@@ -1485,10 +1693,21 @@ class SignalConsumer:
         payload: dict[str, Any] | None,
         *,
         signal_position: int | None,
-    ) -> bool:
+        continuation: Any | None = None,
+    ) -> Literal["apply_resume", "rearm_physical", "retry_finalization", "noop", "reject"]:
         """Apply an identified graph resume; only an operator request reopens failure."""
-        from orchestrator.graph import Actor, ActorKind, GraphCommandContext, run_state
-        from orchestrator.graph_runtime import GraphController, GraphEventStore
+        from orchestrator.graph import (
+            Actor,
+            ActorKind,
+            GraphCommandContext,
+            decide_graph_continuation_delivery,
+            run_state,
+        )
+        from orchestrator.graph_runtime import (
+            GraphController,
+            GraphEventStore,
+            StaleProjectionError,
+        )
         from orchestrator.workflow.graph_driver import SystemClock, UuidIdGenerator
 
         async with self._session_factory() as session:
@@ -1499,16 +1718,55 @@ class SignalConsumer:
             # survive this session so the newly armed driver can read them.
             await session.commit()
         state = run_state(projection)
+        if continuation is None and isinstance((payload or {}).get("operator_request_id"), str):
+            from orchestrator.graph import (
+                GraphContinuationDecision,
+                GraphContinuationIdentity,
+            )
+
+            continuation = GraphContinuationDecision(
+                disposition="apply_resume",
+                identity=GraphContinuationIdentity(
+                    source="operator",
+                    request_id=(payload or {})["operator_request_id"],
+                ),
+            )
+        if continuation is not None:
+            from orchestrator.graph_runtime import read_graph_continuation_facts
+
+            async with self._session_factory() as evidence_session:
+                facts = await read_graph_continuation_facts(
+                    evidence_session,
+                    run_id,
+                    clarification_request_id=continuation.identity.request_id,
+                    physical_owner=self.graph_driver_ownership(run_id).owned,
+                )
+            disposition = decide_graph_continuation_delivery(
+                facts,
+                continuation,
+                operator_authorized=continuation.identity.source == "operator",
+            )
+            if disposition.disposition == "reject":
+                return "reject"
+            if disposition.disposition == "rearm_physical":
+                return "rearm_physical"
+            if disposition.disposition == "noop":
+                return "noop"
+            if disposition.disposition == "retry_finalization":
+                from orchestrator.workflow.graph_finalization import GraphRunFinalizer
+
+                await GraphRunFinalizer(self._session_factory).ensure_receipt(run_id)
+                return "retry_finalization"
         if state == "failed" and not (payload or {}).get("operator_request_id"):
             logger.warning(
                 "SignalConsumer: RESUME for failed graph %s lacks operator request",
                 run_id,
             )
-            return False
+            return "reject"
         if state not in {"failed", "paused", "resuming", "active", "completed"}:
-            return False
+            return "reject"
         if state in {"resuming", "active", "completed"}:
-            return True
+            return "noop"
         request_id = (payload or {}).get("operator_request_id")
         actor = (
             Actor(kind=ActorKind.HUMAN, id=request_id, role="operator")
@@ -1523,24 +1781,56 @@ class SignalConsumer:
             journal_max_bytes=self._journal_max_bytes,
         )
         for _ in range(4):
+            if continuation is not None:
+                from orchestrator.graph_runtime import read_graph_continuation_facts
+
+                async with self._session_factory() as evidence_session:
+                    retry_facts = await read_graph_continuation_facts(
+                        evidence_session,
+                        run_id,
+                        clarification_request_id=continuation.identity.request_id,
+                        physical_owner=self.graph_driver_ownership(run_id).owned,
+                    )
+                retry_disposition = decide_graph_continuation_delivery(
+                    retry_facts,
+                    continuation,
+                    operator_authorized=continuation.identity.source == "operator",
+                )
+                if retry_disposition.disposition != "apply_resume":
+                    return retry_disposition.disposition
             position = await controller.current_position(run_id)
-            result = await controller.handle_command(
-                run_id,
-                position,
-                "resume",
-                {"trigger": f"signal:{signal_position or request_id or 'resume'}"},
-                context=GraphCommandContext(
-                    run_id=run_id,
-                    current_graph_position=position,
-                    actor=actor,
-                ),
-            )
+            if self._graph_resume_acceptance_barrier is not None:
+                await self._graph_resume_acceptance_barrier(run_id, position)
+            try:
+                result = await controller.handle_command(
+                    run_id,
+                    position,
+                    "resume",
+                    {
+                        "trigger": f"signal:{signal_position or request_id or 'resume'}",
+                        "continuation_request_id": (
+                            continuation.identity.request_id if continuation is not None else None
+                        ),
+                        "continuation_pause_obligation_id": (
+                            continuation.identity.pause_obligation_id
+                            if continuation is not None
+                            else None
+                        ),
+                    },
+                    context=GraphCommandContext(
+                        run_id=run_id,
+                        current_graph_position=position,
+                        actor=actor,
+                    ),
+                )
+            except StaleProjectionError:
+                continue
             if any(event.event_type == "run_lifecycle_changed" for event in result.events):
-                return True
+                return "apply_resume"
             state = run_state(await controller.read_projection(run_id))
             if state in {"resuming", "active"}:
-                return True
-        return False
+                return "noop"
+        return "reject"
 
     async def _handle_pause(
         self,
@@ -1548,6 +1838,7 @@ class SignalConsumer:
         payload: dict[str, Any] | None,
         session: AsyncSession,
         service: WorkflowService,
+        signal_position: int | None = None,
     ) -> None:
         """PAUSE: with active workflow → remove; then apply PAUSED directly."""
         reason: str = (payload.get("reason") if payload else None) or "signal_pause"
@@ -1573,6 +1864,9 @@ class SignalConsumer:
                     run_id,
                     reason=reason,
                     error_detail=error_detail,
+                    lifecycle_obligation_id=(
+                        f"signal:{signal_position}" if signal_position is not None else None
+                    ),
                     journal_max_bytes=self._journal_max_bytes,
                 )
             except Exception as exc:

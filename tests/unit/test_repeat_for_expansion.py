@@ -24,8 +24,8 @@ from orchestrator.workflow import (
     _parse_repeat_for_expression,
     _get_variable_value_for_repeat,
     _create_repeat_step_copies,
-    check_step_progression,
 )
+from tests.legacy_decision_helpers import apply_step_progression_decision
 
 
 class TestParseRepeatForExpression:
@@ -322,7 +322,7 @@ class TestRepeatForWithStepProgression:
         run.current_step_index = 1
 
         run_config = {"items": ["a", "b", "c"]}
-        check_step_progression(run, routine, run_config=run_config)
+        apply_step_progression_decision(run, routine, run_config=run_config)
 
         # S2 should be expanded to 3 copies (original is replaced)
         assert len(run.steps) == 4  # S1 + 3 copies of S2
@@ -352,7 +352,7 @@ class TestRepeatForWithStepProgression:
         run.current_step_index = 1
 
         run_config = {"items": []}
-        check_step_progression(run, routine, run_config=run_config)
+        apply_step_progression_decision(run, routine, run_config=run_config)
 
         # Step S2 should be marked as skipped
         assert run.steps[1].skipped is True
@@ -369,7 +369,7 @@ class TestRepeatForWithStepProgression:
         run.current_step_index = 1
 
         run_config = {}  # Missing 'items'
-        check_step_progression(run, routine, run_config=run_config)
+        apply_step_progression_decision(run, routine, run_config=run_config)
 
         # Run should be paused
         assert run.status == RunStatus.PAUSED
@@ -385,7 +385,7 @@ class TestRepeatForWithStepProgression:
         run.current_step_index = 1
 
         run_config = {"items": "not a list"}  # String instead of list
-        check_step_progression(run, routine, run_config=run_config)
+        apply_step_progression_decision(run, routine, run_config=run_config)
 
         # Run should be paused
         assert run.status == RunStatus.PAUSED
@@ -403,7 +403,7 @@ class TestRepeatForWithStepProgression:
         run.current_step_index = 1
 
         run_config = {"items": ["a", "b"], "enabled": True}
-        check_step_progression(run, routine, run_config=run_config)
+        apply_step_progression_decision(run, routine, run_config=run_config)
 
         # Should expand to copies (2 items), NOT skip
         # First expansion happens, then each copy evaluates its condition
@@ -423,7 +423,7 @@ class TestRepeatForWithStepProgression:
         run.steps[0].completed = True
         run.current_step_index = 1
 
-        check_step_progression(run, routine)
+        apply_step_progression_decision(run, routine)
 
         # S2 should be expanded based on S1's output
         # Should have multiple copies since steps.S1.output returns a list

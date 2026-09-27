@@ -40,6 +40,9 @@ function makeRun(overrides: Partial<RunResponse> = {}): RunResponse {
     repo_name: '/home/user/project',
     status,
     available_actions: actionsByStatus[status] ?? [],
+    action_availability: Object.fromEntries(
+      (actionsByStatus[status] ?? []).map(action => [action, { available: true, required_inputs: [] }]),
+    ),
     pause_reason: null,
     routine_id: 'my-routine',
     routine_sha: null,

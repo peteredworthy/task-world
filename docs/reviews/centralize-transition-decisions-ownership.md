@@ -1,6 +1,6 @@
 # Lifecycle transition ownership
 
-This inventory covers run lifecycle, legacy task and step progression, and their callers. Graph record, snapshot, lease, and execution-attempt machines retain their own owners. The [requirements ledger](centralize-transition-decisions-ledger.md) records validation of these contracts.
+This inventory covers run lifecycle, legacy task and step progression, and their callers. Graph record, snapshot, lease, and execution-attempt machines retain their own owners. The [requirements ledger](centralize-transition-decisions-ledger.md) records bounded validation and the pending final gates for these contracts.
 
 ## State and authority
 
@@ -33,6 +33,63 @@ This inventory covers run lifecycle, legacy task and step progression, and their
 | `db/projections/` and historical event decoding | Apply accepted facts mechanically. They validate event structure/relationships without rerunning current transition policy, consulting live resources, or performing effects. |
 
 The permanent transition-ownership checker scans production packages for unauthorized event constructors, public generic setters, direct lifecycle writes and direct SQL status updates. It also rejects route-owned human-gate eligibility, monitor-owned runner-loss legality, and caller-inferred `StepCompleted` construction. Display-only gate rendering and startup liveness queries remain narrow, named exceptions. Its event exceptions are limited to current owner functions and creation/projection responsibilities; the former engine/service `StepCompleted` exceptions have been removed. The existing graph-lifecycle checker separately prevents legacy status from authorizing graph execution.
+
+## Completed bounded contracts and removed paths
+
+The completion rounds preserve the ownership table above and close the bounded
+handoff gaps as follows:
+
+| Round | Completed contract |
+| --- | --- |
+| P | Conditional immediate, forward, backward and self-loop progression serializes the exact tracker snapshot chosen by `decide_transition_conditions`; unconditional transitions carry no conditional count. Replay and duplicate projection apply the accepted payload mechanically. |
+| M | Manual skip reserves and reloads the current legacy authority, emits one exact progression batch, and returns a typed terminal, stay-paused or physical-rearm disposition. A durable progression identity fences stale same-index delivery. |
+| G | Graph automatic clarification continuation is a graph-kernel request/delivery decision bound to the answered request and exact PAUSE/RESUME obligations. Legacy row state cannot authorize it; newer operator pause, queued cancel, failed reopen rules and finalization remain canonical. |
+| O | The mutable private task applicator, nine public `transition_*` wrappers and `check_step_progression`/`check_run_completion` were removed with their engine/workflow exports. Legacy scenario tests use a test-only adapter over the public pure decisions. The checker permanently rejects those retired names. |
+| A | Readback distinguishes an initiable action from missing required request input. Legacy and graph resume flows require the operator's explicit replacement runner/configuration; UI, REST schema and signal application consume the same typed contract. |
+
+Removed production decision paths are therefore: public generic run/task status
+setters and step-index rewind commands; route-owned manual-gate and human-gate
+legality; monitor-owned run-status filtering; caller-created step completion,
+repeat and jump facts; graph continuation reason tables outside the kernel; the
+mutable transition adapters listed above; and UI-owned lifecycle availability
+tables. Historical event models remain public for decoding. Projectors may
+pattern-match accepted events, and creation/snapshot expansion may construct
+initial historical facts; neither is transition authority.
+
+The remaining production exceptions are responsibility-scoped rather than
+module allowlists:
+
+- `handle_create_run` and snapshot expansion create initial `pending` facts.
+- Named semantic command handlers construct only their accepted event types
+  after pure-decision acceptance; event factories raise on rejected decisions.
+- `db/projections/` and accepted-history decoders apply or decode existing facts.
+- `WorkflowEngine` is the synchronous, in-memory policy coordinator used inside
+  a guarded service operation or isolated engine tests; it owns no runner/PID,
+  database, Git or worktree effect.
+- The CLI legacy start compatibility path applies the same guarded legacy owner
+  directly. REST remains signal-first and returns requested, not applied, state.
+
+## `physical_stop_complete` audit
+
+Every production literal `physical_stop_complete=True` belongs to one of the
+following evidence categories. The flag never means that a caller merely wants
+the target status.
+
+| Sites | Evidence or enclosing contract |
+| --- | --- |
+| `WorkflowService._apply_terminal_stop`, `apply_pause_run` | Signal delivery occurs between legacy runner invocations. For terminal stop the consumer has removed active workflow ownership; `_apply_terminal_stop` performs the terminal effect reservation/capture/receipt protocol. Pause application follows the accepted STOPPING request. The service reloads and guarded application rechecks the row before append. |
+| `_pause_child_run`, `_cancel_child_run` | Retained legacy child-control compatibility helpers operate only at the between-invocation service boundary. They first record STOP where needed and persist paused-at attempt evidence. No product path calls them after parent/child run control retirement; they are not authority for graph runs. |
+| Initial, script, verification, fan-out, recovery-skip/abandon and force-accept progression; `_resolve_run_completion_transition`; manual skip | These are logical COMPLETE/FAIL/PAUSE consequences after the current synchronous task/script/verifier/recovery action has returned, or while already paused at a manual gate. There is no live runner owned by the decision call. Terminal filesystem effects still use the separate durable terminal-effect identity and receipt. |
+| `WorkflowEngine.cancel_run`, `pause_run`, `escalate_requirement` and progression helpers; `_pause_for_progression` | The engine is an in-memory state machine with no external runner/resource ownership. Product service callers invoke it only inside their guarded synchronous operation; the literal asserts that this local coordinator has no outstanding physical stop to perform. |
+| `decide_legacy_run_request` | This is request-admission only, as its docstring states. The flag deliberately bypasses application-time physical gating so action availability can be answered; the signal consumer and guarded application must establish physical evidence again before accepting the applied transition. |
+
+Graph lifecycle does not use this legacy flag. Graph PAUSE/CANCEL application
+requires exact driver/runner ownership quiescence and an identified lifecycle
+obligation/receipt; public completion additionally requires the accepted-tree
+commit receipt. The donor branch's terminal ordinal identity was intentionally
+not ported: this tree retains the target's stable durable terminal-effect
+operation identity, which is reused on redelivery/restart of one operation and
+changes for a later terminal episode after recovery.
 
 ## Transition table
 

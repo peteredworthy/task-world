@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+from dataclasses import dataclass
 from datetime import datetime
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, cast
@@ -12,10 +14,13 @@ from sqlalchemy import select, update
 from sqlalchemy.engine import CursorResult
 
 from orchestrator.config.enums import AgentRunnerType, RunStatus, TaskStatus
+from orchestrator.workflow.artifacts import observe_step_artifact_conditions
 from orchestrator.workflow.legacy_policy import (
     LegacyRunAction,
     LegacyRunContext,
     LegacyRunFacts,
+    ManualSkipContinuationDecision,
+    ManualSkipContinuationIdentity,
     decide_legacy_run,
     decide_manual_gate_skip,
     decide_start_fan_out_parent,
@@ -42,6 +47,7 @@ class ApplyLegacyRunAction(BaseModel):
     error_detail: str | None = None
     physical_stop_complete: bool = False
     refresh_existing: bool = False
+    terminal_effect_id: str | None = None
     timestamp: datetime
 
 
@@ -57,40 +63,29 @@ async def handle_legacy_run_action(
     append. The row and event version then advance in the same transaction.
     A stale competing writer must reload and decide again.
     """
-    from orchestrator.db import RunModel, StepModel, TaskModel
+    from orchestrator.db import RunModel, RunRepository
     from orchestrator.workflow.engine.errors import InvalidTransitionError
+    from orchestrator.workflow.engine.transitions import decide_run_completion
 
-    row = await session.scalar(select(RunModel).where(RunModel.id == cmd.run_id))
-    if row is None:
-        raise InvalidTransitionError("missing run", cmd.action.value)
-    if row.execution_mode != "legacy":
-        raise InvalidTransitionError("graph lifecycle", cmd.action.value)
-    step_rows = (
-        await session.execute(
-            select(StepModel.id, StepModel.completed, StepModel.skipped).where(
-                StepModel.run_id == cmd.run_id
-            )
+    reserved = await session.execute(
+        update(RunModel)
+        .where(RunModel.id == cmd.run_id, RunModel.execution_mode == "legacy")
+        .values(updated_at=RunModel.updated_at)
+        .returning(
+            RunModel.status,
+            RunModel.pause_reason,
+            RunModel.last_error,
+            RunModel.runner_type,
         )
-    ).all()
-    task_rows = (
-        await session.execute(
-            select(TaskModel.step_id, TaskModel.status)
-            .join(StepModel, StepModel.id == TaskModel.step_id)
-            .where(StepModel.run_id == cmd.run_id)
-        )
-    ).all()
-    all_obligations_complete = bool(step_rows) and all(
-        step.completed
-        and (
-            step.skipped
-            or all(
-                task.status == TaskStatus.COMPLETED.value
-                for task in task_rows
-                if task.step_id == step.id
-            )
-        )
-        for step in step_rows
     )
+    row = reserved.one_or_none()
+    if row is None:
+        raise InvalidTransitionError("graph or missing run", cmd.action.value)
+    session.expire_all()
+    completion_verified = False
+    if cmd.action == LegacyRunAction.COMPLETE:
+        run = await RunRepository(session).get(cmd.run_id)
+        completion_verified = decide_run_completion(run).action == LegacyRunAction.COMPLETE
     facts = LegacyRunFacts(
         status=RunStatus(row.status),
         pause_reason=row.pause_reason,
@@ -100,7 +95,7 @@ async def handle_legacy_run_action(
             and row.runner_type
             in {kind.value for kind in AgentRunnerType if kind != AgentRunnerType.RETIRED}
         ),
-        all_steps_complete=all_obligations_complete,
+        all_steps_complete=completion_verified,
     )
     decision = decide_legacy_run(
         facts,
@@ -118,18 +113,13 @@ async def handle_legacy_run_action(
     if decision.no_op:
         return []
     assert decision.new_status is not None
-    reserved = await session.execute(
-        update(RunModel)
-        .where(
-            RunModel.id == cmd.run_id,
-            RunModel.execution_mode == "legacy",
-            RunModel.status == row.status,
-        )
-        .values(updated_at=row.updated_at)
+    event = legacy_run_event_from_decision(
+        cmd.run_id,
+        facts,
+        decision,
+        cmd.timestamp,
+        terminal_effect_id=cmd.terminal_effect_id,
     )
-    if cast(CursorResult[Any], reserved).rowcount != 1:
-        raise InvalidTransitionError("stale run", cmd.action.value)
-    event = legacy_run_event_from_decision(cmd.run_id, facts, decision, cmd.timestamp)
     accepted_events = [*preceding_events, event]
     await event_store.append(accepted_events)
     return accepted_events
@@ -141,23 +131,38 @@ class SkipManualGateCommand(BaseModel):
     timestamp: datetime
 
 
+@dataclass(frozen=True)
+class SkipManualGateResult:
+    """Accepted events and the one continuation they durably established."""
+
+    events: tuple["WorkflowEvent", ...]
+    continuation: ManualSkipContinuationDecision
+
+
 async def handle_skip_manual_gate(
     cmd: SkipManualGateCommand,
     event_store: "SqliteEventStore",
     session: "AsyncSession",
-) -> "list[WorkflowEvent]":
+) -> SkipManualGateResult:
     """Apply one guarded manual skip and its consequent progression as a batch."""
     from orchestrator.config import RoutineConfig
     from orchestrator.db import RunModel, RunRepository
     from orchestrator.workflow.engine.errors import InvalidTransitionError
     from orchestrator.workflow.engine.transitions import (
         StepDecisionContext,
+        decide_run_completion,
         decide_step_progression,
     )
 
-    row = await session.scalar(select(RunModel).where(RunModel.id == cmd.run_id))
-    if row is None or row.execution_mode != "legacy":
+    reserved = await session.execute(
+        update(RunModel)
+        .where(RunModel.id == cmd.run_id, RunModel.execution_mode == "legacy")
+        .values(updated_at=RunModel.updated_at)
+        .returning(RunModel.id)
+    )
+    if reserved.one_or_none() is None:
         raise InvalidTransitionError("graph or missing run", "skip manual gate")
+    session.expire_all()
     run = await RunRepository(session).get(cmd.run_id)
     try:
         routine_config = (
@@ -170,25 +175,16 @@ async def handle_skip_manual_gate(
     decision = decide_manual_gate_skip(manual_gate_facts_from_run(run, routine_config), cmd.step_id)
     if not decision.accepted or decision.step_index is None:
         raise InvalidTransitionError("manual gate", decision.reason or "skip rejected")
-    reserved = await session.execute(
-        update(RunModel)
-        .where(
-            RunModel.id == cmd.run_id,
-            RunModel.execution_mode == "legacy",
-            RunModel.status == RunStatus.PAUSED.value,
-            RunModel.pause_reason == "manual_gate",
-            RunModel.current_step_index == row.current_step_index,
-        )
-        .values(updated_at=row.updated_at)
-    )
-    if cast(CursorResult[Any], reserved).rowcount != 1:
-        raise InvalidTransitionError("stale manual gate", "skip manual gate")
-
     run = run.model_copy(deep=True)
     step = run.steps[decision.step_index]
     step.skipped = True
     step.skip_reason = "manual_skip"
     step.completed = True
+    accepted_progression_id = hashlib.sha256(
+        (
+            f"manual-skip:{cmd.run_id}:{step.id}:{decision.step_index}:{cmd.timestamp.isoformat()}"
+        ).encode()
+    ).hexdigest()
     skip_event = StepSkipped(
         timestamp=cmd.timestamp,
         run_id=cmd.run_id,
@@ -197,6 +193,7 @@ async def handle_skip_manual_gate(
         skip_reason="manual_skip",
         completed=True,
         current_step_index_after=decision.step_index + 1,
+        accepted_progression_id=accepted_progression_id,
     )
     events = await handle_legacy_run_action(
         ApplyLegacyRunAction(
@@ -226,17 +223,24 @@ async def handle_skip_manual_gate(
             now=cmd.timestamp,
             identity_seed=f"{cmd.run_id}:{cmd.step_id}:manual_skip",
             run_config=run.config,
+            artifact_conditions=await observe_step_artifact_conditions(run.worktree_path),
         ),
     )
     if progression.events:
         await event_store.append(list(progression.events))
         events.extend(progression.events)
-    if progression.run_action is not None:
+    continuation_action = progression.run_action
+    if continuation_action is None:
+        continuation_action = decide_run_completion(progression.run).action
+    if continuation_action is not None and continuation_action not in {
+        LegacyRunAction.COMPLETE,
+        LegacyRunAction.FAIL,
+    }:
         events.extend(
             await handle_legacy_run_action(
                 ApplyLegacyRunAction(
                     run_id=cmd.run_id,
-                    action=progression.run_action,
+                    action=continuation_action,
                     reason=progression.run_reason,
                     error_detail=progression.run_error,
                     physical_stop_complete=True,
@@ -246,7 +250,31 @@ async def handle_skip_manual_gate(
                 session,
             )
         )
-    return events
+    accepted_events = tuple(events)
+    identity = ManualSkipContinuationIdentity(
+        run_id=cmd.run_id,
+        skipped_step_id=step.id,
+        skipped_step_index=decision.step_index,
+        accepted_progression_id=accepted_progression_id,
+        expected_current_step_index=progression.run.current_step_index,
+    )
+    if continuation_action in {LegacyRunAction.COMPLETE, LegacyRunAction.FAIL}:
+        continuation = ManualSkipContinuationDecision(
+            disposition="terminal_resolution",
+            identity=identity,
+            terminal_action=continuation_action,
+        )
+    elif continuation_action == LegacyRunAction.PAUSE and progression.run_reason == "manual_gate":
+        continuation = ManualSkipContinuationDecision(
+            disposition="paused_manual_gate",
+            identity=identity,
+        )
+    else:
+        continuation = ManualSkipContinuationDecision(
+            disposition="physical_rearm",
+            identity=identity,
+        )
+    return SkipManualGateResult(events=accepted_events, continuation=continuation)
 
 
 class StartFanOutParentCommand(BaseModel):

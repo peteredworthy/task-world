@@ -207,11 +207,19 @@ class StepSummary(ApiModel):
     condition: StepConditionSchema | None = None
 
 
+class RunActionAvailability(ApiModel):
+    """Operator action initiation and the request inputs still required."""
+
+    available: bool
+    required_inputs: list[Literal["agent_runner"]] = []
+
+
 class RunResponse(ApiModel):
     id: str
     repo_name: str
     status: str
     available_actions: list[str] | None = None
+    action_availability: dict[str, RunActionAvailability] = {}
     pending_action_count: int | None = None
     pending_action_task_id: str | None = None
     pending_action_type: str | None = None

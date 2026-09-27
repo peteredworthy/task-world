@@ -92,7 +92,7 @@ export function ResumeDialog({ open, run, onClose }: ResumeDialogProps) {
   const selectedAgent = state.selectedAgentIndex !== '' ? allAgents[Number(state.selectedAgentIndex)] : null;
   const titleId = 'resume-dialog-title';
   const hasWorktree = canResetWorktreeOnResume(run);
-  const requiresReplacementAgent = !run.agent_runner_type || run.agent_runner_type === 'retired';
+  const requiresReplacementAgent = run.action_availability?.resume?.required_inputs.includes('agent_runner') ?? false;
   const selectingAgent = state.showAgentPicker || requiresReplacementAgent;
 
   async function handleResumeWithCurrentAgent() {

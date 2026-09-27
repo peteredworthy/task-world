@@ -8,6 +8,7 @@ from orchestrator.graph_runtime.lifecycle_acceptance import (
     has_pending_graph_stop,
     latest_graph_lifecycle_blocked_error,
     pending_graph_lifecycle_run_ids,
+    read_graph_continuation_facts,
 )
 from orchestrator.graph_runtime.lifecycle_view import (
     GraphRunLifecycleView,
@@ -278,6 +279,7 @@ __all__ = [
     "has_pending_graph_stop",
     "latest_graph_lifecycle_blocked_error",
     "pending_graph_lifecycle_run_ids",
+    "read_graph_continuation_facts",
     "GraphDispatchContext",
     "GraphDispatchExecutor",
     "GraphMcpExecutionRegistry",

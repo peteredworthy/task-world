@@ -73,6 +73,7 @@ from orchestrator.workflow.commands.step_gates import (
 from orchestrator.workflow.commands.status_mutations import (
     ApplyLegacyRunAction,
     SkipManualGateCommand,
+    SkipManualGateResult,
     StartFanOutParentCommand,
     handle_legacy_run_action,
     handle_skip_manual_gate,
@@ -82,6 +83,7 @@ from orchestrator.workflow.commands.status_mutations import (
 __all__ = [
     "ApplyLegacyRunAction",
     "SkipManualGateCommand",
+    "SkipManualGateResult",
     "StartFanOutParentCommand",
     "CreateFanOutChildrenCommand",
     "CompleteRunWorktreeCommitCommand",

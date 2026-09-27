@@ -5,11 +5,13 @@ from typing import Literal
 
 import pytest
 
-from orchestrator.config import ChecklistStatus, Priority, TaskStatus
+from orchestrator.config import ChecklistStatus, Priority, RunStatus, TaskStatus
 from orchestrator.state.models import Attempt, ChecklistItem, TaskState
 from orchestrator.workflow import (
+    FanOutExpansionFacts,
     TaskAction,
     TaskDecisionContext,
+    decide_fan_out_expansion,
     decide_task_transition,
     legacy_task_event_from_decision,
     task_reverted_event_from_decision,
@@ -17,6 +19,86 @@ from orchestrator.workflow import (
 
 
 NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+
+def _expandable_fan_out_facts(**updates: object) -> FanOutExpansionFacts:
+    return FanOutExpansionFacts(
+        execution_mode="legacy",
+        run_status=RunStatus.ACTIVE,
+        parent_status=TaskStatus.PENDING,
+        parent_is_root=True,
+        step_matches=True,
+        has_routine=True,
+        has_fan_out_config=True,
+        has_worktree=True,
+        proposed_child_ids=("child-1",),
+    ).model_copy(update=updates)
+
+
+def test_fan_out_expansion_owner_returns_normal_and_duplicate_results() -> None:
+    normal = decide_fan_out_expansion(_expandable_fan_out_facts())
+    duplicate = decide_fan_out_expansion(
+        _expandable_fan_out_facts(existing_child_ids=("persisted-child",))
+    )
+    accepted_empty = decide_fan_out_expansion(
+        _expandable_fan_out_facts(
+            has_accepted_expansion=True,
+            existing_child_ids=(),
+            proposed_child_ids=("late-child",),
+        )
+    )
+
+    assert normal.accepted and not normal.no_op
+    assert normal.child_ids == ("child-1",)
+    assert duplicate.accepted and duplicate.no_op
+    assert duplicate.child_ids == ("persisted-child",)
+    assert accepted_empty.accepted and accepted_empty.no_op
+    assert accepted_empty.child_ids == ()
+
+
+@pytest.mark.parametrize("status", list(RunStatus))
+def test_fan_out_expansion_owner_covers_every_run_status(status: RunStatus) -> None:
+    decision = decide_fan_out_expansion(_expandable_fan_out_facts(run_status=status))
+
+    if status == RunStatus.ACTIVE:
+        assert decision.accepted
+    else:
+        assert not decision.accepted
+        assert decision.reason == "fan-out expansion requires active run"
+
+
+@pytest.mark.parametrize("status", list(TaskStatus))
+def test_fan_out_expansion_owner_covers_every_parent_status(status: TaskStatus) -> None:
+    decision = decide_fan_out_expansion(_expandable_fan_out_facts(parent_status=status))
+
+    if status in {TaskStatus.PENDING, TaskStatus.BUILDING, TaskStatus.FAN_OUT_RUNNING}:
+        assert decision.accepted
+    else:
+        assert not decision.accepted
+        assert decision.reason == "fan-out parent is not expandable"
+
+
+@pytest.mark.parametrize(
+    ("updates", "reason"),
+    [
+        ({"execution_mode": "graph"}, "fan-out expansion requires legacy"),
+        ({"parent_is_root": False}, "invalid fan-out parent"),
+        ({"step_matches": False}, "invalid fan-out parent"),
+        ({"has_routine": False}, "fan-out configuration is required"),
+        ({"has_fan_out_config": False}, "fan-out configuration is required"),
+        ({"has_worktree": False}, "fan-out worktree is required"),
+        ({"proposed_child_ids": ("",)}, "invalid or duplicate children"),
+        ({"proposed_child_ids": ("child-1", "child-1")}, "invalid or duplicate children"),
+        ({"colliding_child_ids": ("child-1",)}, "invalid or duplicate children"),
+    ],
+)
+def test_fan_out_expansion_owner_rejects_invalid_facts(
+    updates: dict[str, object], reason: str
+) -> None:
+    decision = decide_fan_out_expansion(_expandable_fan_out_facts(**updates))
+
+    assert not decision.accepted
+    assert decision.reason == reason
 
 
 @pytest.mark.parametrize(
@@ -45,6 +127,9 @@ def test_task_decision_is_pure_and_repeatable(
             )
         ],
     )
+    if action == TaskAction.SUBMIT_FOR_VERIFICATION:
+        task.current_attempt = 1
+        task.attempts = [Attempt(id="attempt-1", attempt_num=1, started_at=NOW)]
     original = task.model_copy(deep=True)
     context = TaskDecisionContext(
         now=NOW,
@@ -208,6 +293,107 @@ def test_fan_out_parent_verification_configuration_controls_target() -> None:
         legacy_task_event_from_decision("run-1", completion.task, duplicate, NOW)
 
 
+@pytest.mark.parametrize("status", [TaskStatus.COMPLETED, TaskStatus.FAILED])
+def test_complete_verification_duplicate_delivery_is_owner_decided(status: TaskStatus) -> None:
+    task = TaskState(id="task-1", config_id="T1", status=status)
+
+    ordinary = decide_task_transition(
+        task,
+        TaskAction.COMPLETE_VERIFICATION,
+        TaskDecisionContext(now=NOW, new_attempt_id="attempt-2"),
+    )
+    duplicate = decide_task_transition(
+        task,
+        TaskAction.COMPLETE_VERIFICATION,
+        TaskDecisionContext(now=NOW, duplicate_delivery=True),
+    )
+
+    assert not ordinary.accepted
+    assert ordinary.reason == f"Cannot complete verification from {status.value}"
+    assert duplicate.accepted
+    assert duplicate.no_op
+    assert duplicate.result.no_op
+    assert duplicate.result.new_status == status
+    assert duplicate.task == task
+
+
+def test_submission_duplicate_and_preview_are_owner_decided() -> None:
+    verifying = TaskState(id="task-1", config_id="T1", status=TaskStatus.VERIFYING)
+    ordinary = decide_task_transition(
+        verifying,
+        TaskAction.SUBMIT_FOR_VERIFICATION,
+        TaskDecisionContext(now=NOW),
+    )
+    duplicate = decide_task_transition(
+        verifying,
+        TaskAction.SUBMIT_FOR_VERIFICATION,
+        TaskDecisionContext(now=NOW, duplicate_delivery=True),
+    )
+    building = TaskState(
+        id="task-2",
+        config_id="T2",
+        status=TaskStatus.BUILDING,
+        current_attempt=1,
+        attempts=[Attempt(id="attempt-1", attempt_num=1, started_at=NOW)],
+        checklist=[
+            ChecklistItem(
+                req_id="R1",
+                desc="done",
+                priority=Priority.CRITICAL,
+                status=ChecklistStatus.DONE,
+            )
+        ],
+    )
+    preview = decide_task_transition(
+        building,
+        TaskAction.SUBMIT_FOR_VERIFICATION,
+        TaskDecisionContext(now=NOW, preview=True),
+    )
+
+    assert not ordinary.accepted
+    assert duplicate.accepted and duplicate.no_op
+    assert duplicate.result.new_status == TaskStatus.VERIFYING
+    assert preview.accepted and preview.no_op
+    assert preview.result.new_status == TaskStatus.BUILDING
+    assert preview.task == building
+
+
+def test_verification_preview_is_owner_decided() -> None:
+    verifying = TaskState(
+        id="task-1",
+        config_id="T1",
+        status=TaskStatus.VERIFYING,
+        current_attempt=1,
+        attempts=[Attempt(id="attempt-1", attempt_num=1)],
+    )
+    preview = decide_task_transition(
+        verifying,
+        TaskAction.COMPLETE_VERIFICATION,
+        TaskDecisionContext(now=NOW, preview=True),
+    )
+
+    assert preview.accepted and preview.no_op
+    assert preview.result.new_status == TaskStatus.VERIFYING
+    assert preview.task == verifying
+
+
+@pytest.mark.parametrize(
+    "status",
+    [TaskStatus.PENDING, TaskStatus.BUILDING, TaskStatus.VERIFYING],
+)
+def test_complete_verification_rejects_empty_attempt_evidence(status: TaskStatus) -> None:
+    task = TaskState(id="task-empty", config_id="T1", status=status)
+
+    decision = decide_task_transition(
+        task,
+        TaskAction.COMPLETE_VERIFICATION,
+        TaskDecisionContext(now=NOW, duplicate_delivery=True, preview=True),
+    )
+
+    assert not decision.accepted
+    assert decision.reason == "verification attempt evidence is required"
+
+
 @pytest.mark.parametrize("phase", [TaskStatus.BUILDING, TaskStatus.VERIFYING])
 def test_revert_phase_start_uses_pure_phase_specific_reset(phase: TaskStatus) -> None:
     task = TaskState(
@@ -300,6 +486,83 @@ def test_fan_out_child_terminal_decision_requires_outcome_evidence(
     assert not decide_task_transition(
         child.model_copy(update={"attempts": []}), action, context
     ).accepted
+
+
+def test_fan_out_child_start_admission_and_duplicate_are_owner_decided() -> None:
+    pending = TaskState(
+        id="child-1",
+        config_id="T-child",
+        parent_task_id="parent-1",
+        status=TaskStatus.PENDING,
+    )
+    context = TaskDecisionContext(
+        now=NOW,
+        new_attempt_id="attempt-1",
+        duplicate_delivery=True,
+        fan_out_child_admission=True,
+        run_status=RunStatus.ACTIVE,
+        run_execution_mode="legacy",
+    )
+    started = decide_task_transition(pending, TaskAction.START_BUILDING, context)
+    duplicate = decide_task_transition(started.task, TaskAction.START_BUILDING, context)
+
+    assert started.accepted and not started.no_op
+    assert started.task.status == TaskStatus.BUILDING
+    assert duplicate.accepted and duplicate.no_op
+    assert duplicate.result.no_op
+    assert duplicate.task == started.task
+
+    paused = decide_task_transition(
+        pending,
+        TaskAction.START_BUILDING,
+        context.model_copy(update={"run_status": RunStatus.PAUSED}),
+    )
+    ordinary = decide_task_transition(
+        pending.model_copy(update={"parent_task_id": None}),
+        TaskAction.START_BUILDING,
+        context,
+    )
+    graph = decide_task_transition(
+        pending,
+        TaskAction.START_BUILDING,
+        context.model_copy(update={"run_execution_mode": "graph"}),
+    )
+    assert not paused.accepted and paused.reason == "fan-out child start requires an active run"
+    assert not ordinary.accepted and ordinary.reason == "fan-out child role is required"
+    assert not graph.accepted and graph.reason == "fan-out child start requires legacy execution"
+
+
+@pytest.mark.parametrize("status", list(TaskStatus))
+def test_fan_out_child_start_owner_covers_every_task_status(status: TaskStatus) -> None:
+    task = TaskState(
+        id="child-1",
+        config_id="T-child",
+        parent_task_id="parent-1",
+        status=status,
+    )
+    decision = decide_task_transition(
+        task,
+        TaskAction.START_BUILDING,
+        TaskDecisionContext(
+            now=NOW,
+            new_attempt_id="attempt-1",
+            duplicate_delivery=True,
+            fan_out_child_admission=True,
+            run_status=RunStatus.ACTIVE,
+            run_execution_mode="legacy",
+        ),
+    )
+
+    if status == TaskStatus.PENDING:
+        assert decision.accepted and not decision.no_op
+        assert decision.task.status == TaskStatus.BUILDING
+    elif status == TaskStatus.BUILDING:
+        assert decision.accepted and decision.no_op
+        assert decision.task == task
+    else:
+        assert not decision.accepted
+        assert decision.reason == "fan-out child start requires a pending child"
+        assert decision.task == task
 
 
 @pytest.mark.parametrize(

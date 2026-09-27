@@ -13,6 +13,7 @@ from orchestrator.db.orm.models import ProjectionCheckpointModel
 from orchestrator.time_utils import format_utc_datetime
 from orchestrator.workflow import (
     RunCreated,
+    StepRepeated,
     WorkflowEvent,
     expand_run_snapshot_for_projection,
 )
@@ -24,7 +25,9 @@ def _expand_events_for_projection(events: Sequence[WorkflowEvent]) -> list[Workf
     expanded: list[WorkflowEvent] = []
     for event in events:
         expanded.append(event)
-        if isinstance(event, RunCreated) and event.run_snapshot:
+        if isinstance(event, StepRepeated) or (
+            isinstance(event, RunCreated) and event.run_snapshot
+        ):
             expanded.extend(expand_run_snapshot_for_projection(event))
     return expanded
 

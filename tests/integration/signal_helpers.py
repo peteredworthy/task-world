@@ -84,6 +84,8 @@ async def drain_signals(
                 agent_runner_type=agent_runner_type,
                 agent_runner_config=agent_runner_config,
                 resume_strategy=resume_strategy,
+                expected_pause_reason=(signal.payload or {}).get("expected_pause_reason"),
+                expected_last_error=(signal.payload or {}).get("expected_last_error"),
             )
 
         elif signal.signal_type == WorkflowSignal.CANCEL:

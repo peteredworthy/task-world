@@ -11,16 +11,18 @@ from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
 from pathlib import Path
 import re
+import shlex
 import shutil
 
 import pytest
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from orchestrator.api import get_attempt_logs, get_task as get_task_detail
 from orchestrator.config.models import RequirementConfig, StepConfig, TaskConfig
 from orchestrator.config.models import RoutineConfig
-from orchestrator.db import Base
+from orchestrator.db import Base, TaskModel
 from orchestrator.db import SqliteEventStore
 from orchestrator.db import create_session_factory
 from orchestrator.db import RunRepository
@@ -37,7 +39,17 @@ from orchestrator.config import (
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.state.models import Run, TaskState
 from orchestrator.workflow.service import WorkflowService
-from orchestrator.workflow import derive_output_path, resolve_template
+from orchestrator.workflow import (
+    FanOutExpansionFacts,
+    InvalidTransitionError,
+    SupersededFanOutAttemptError,
+    TaskAction,
+    TaskDecisionContext,
+    decide_fan_out_expansion,
+    decide_task_transition,
+    derive_output_path,
+    resolve_template,
+)
 
 pytestmark = pytest.mark.slow
 
@@ -45,6 +57,66 @@ pytestmark = pytest.mark.slow
 async def _minimal_service_factory(session: AsyncSession) -> WorkflowService:
     """Minimal WorkflowService factory for test executor subclasses."""
     return WorkflowService(session)
+
+
+async def test_fan_out_aggregation_reloads_children_after_competing_reset(
+    session_factory: async_sessionmaker[AsyncSession],
+    tmp_path: Path,
+) -> None:
+    """A cached failed child cannot fail its parent after a competing reset."""
+    routine = _load_routine("fan-out-test")
+    run = _make_fan_out_run(routine, str(tmp_path))
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+    (output_dir / "step-01.md").write_text("file 1")
+
+    async with session_factory() as first, session_factory() as competitor:
+        competing_service = WorkflowService(competitor)
+        await save_run(competitor, run)
+        await competitor.commit()
+        parent = run.steps[1].tasks[0]
+        children = await competing_service.expand_fan_out_task(run.id, parent.id)
+        await competing_service.start_fan_out_child_task(run.id, children[0].id)
+        await competing_service.update_child_task_state(
+            run.id,
+            children[0].id,
+            originating_attempt_id=(await competing_service.get_task(run.id, children[0].id))
+            .attempts[-1]
+            .id,
+            updates={"outcome": "failed"},
+            terminal=True,
+        )
+
+        stale_service = WorkflowService(first)
+        cached = await stale_service.get_run(run.id)
+        cached_child = next(
+            task for step in cached.steps for task in step.tasks if task.parent_task_id == parent.id
+        )
+        assert cached_child.status == TaskStatus.FAILED
+        await first.commit()
+
+        await competing_service.reset_fan_out_children(run.id, parent.id)
+        await stale_service.complete_fan_out_parent(
+            run.id,
+            parent.id,
+            all_passed=False,
+        )
+
+        first.expire_all()
+        current = await stale_service.get_run(run.id)
+        current_parent = next(
+            task for step in current.steps for task in step.tasks if task.id == parent.id
+        )
+        current_child = next(
+            task
+            for step in current.steps
+            for task in step.tasks
+            if task.parent_task_id == parent.id
+        )
+        assert current_child.status == TaskStatus.PENDING
+        assert current_parent.status == TaskStatus.FAN_OUT_RUNNING
+        assert current.status == RunStatus.ACTIVE
+        assert current.steps[1].completed is False
 
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "routines"
@@ -179,6 +251,41 @@ class _FanOutExecutor(AgentRunnerExecutor):
         return self._agent
 
 
+class _SupersedingFanOutAgent(_FanOutIntegrationAgent):
+    def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
+        super().__init__()
+        self._session_factory = session_factory
+        self.calls = 0
+        self.replacement_attempt_id: str | None = None
+
+    async def execute(
+        self, context: ExecutionContext, *args: object, **kwargs: object
+    ) -> ExecutionResult:
+        del args, kwargs
+        self.calls += 1
+        async with self._session_factory() as session:
+            service = WorkflowService(session)
+            child = await service.get_task(context.run_id, context.task_id)
+            attempt_one_id = child.attempts[-1].id
+            await service.update_child_task_state(
+                context.run_id,
+                context.task_id,
+                originating_attempt_id=attempt_one_id,
+                updates={"outcome": "failed"},
+                terminal=True,
+            )
+            await service.retry_fan_out_child(context.run_id, context.task_id)
+            replacement = await service.start_fan_out_child_task(context.run_id, context.task_id)
+            self.replacement_attempt_id = replacement.attempts[-1].id
+        return ExecutionResult(success=True, output_lines=["late success"])
+
+
+class _SupersedingFanOutExecutor(_FanOutExecutor):
+    def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
+        super().__init__(session_factory)
+        self._agent = _SupersedingFanOutAgent(session_factory)
+
+
 # ---------------------------------------------------------------------------
 # Fan-out expansion tests
 # ---------------------------------------------------------------------------
@@ -274,6 +381,22 @@ class TestFanOutExpansion:
         first = await service.expand_fan_out_task(run.id, fan_out_task.id)
         second = await service.expand_fan_out_task(run.id, fan_out_task.id)
 
+        owner = decide_fan_out_expansion(
+            FanOutExpansionFacts(
+                execution_mode="legacy",
+                run_status=RunStatus.ACTIVE,
+                parent_status=TaskStatus.FAN_OUT_RUNNING,
+                parent_is_root=True,
+                step_matches=True,
+                has_routine=True,
+                has_fan_out_config=True,
+                has_worktree=True,
+                existing_child_ids=tuple(child.id for child in first),
+            )
+        )
+
+        assert owner.accepted and owner.no_op
+        assert owner.child_ids == tuple(child.id for child in second)
         assert [child.id for child in second] == [child.id for child in first]
         reloaded = await repo.get(run.id)
         children = [
@@ -287,6 +410,68 @@ class TestFanOutExpansion:
         assert reloaded.oversight_state["delegation_decisions"][-1]["stable_state"] == (
             "WaitingOnDelegate"
         )
+
+    @pytest.mark.asyncio
+    async def test_expand_fan_out_uses_owner_for_invalid_run_admission(
+        self, session: AsyncSession, tmp_path: Path
+    ) -> None:
+        routine = _load_routine("fan-out-test")
+        run = _make_fan_out_run(routine, str(tmp_path))
+        run.status = RunStatus.PAUSED
+        await save_run(session, run)
+        await session.commit()
+        parent = run.steps[1].tasks[0]
+        owner = decide_fan_out_expansion(
+            FanOutExpansionFacts(
+                execution_mode=run.execution_mode,
+                run_status=run.status,
+                parent_status=parent.status,
+                parent_is_root=True,
+                step_matches=True,
+                has_routine=True,
+                has_fan_out_config=True,
+                has_worktree=True,
+            )
+        )
+
+        with pytest.raises(InvalidTransitionError, match=owner.reason or ""):
+            await WorkflowService(session).expand_fan_out_task(run.id, parent.id)
+
+        assert not owner.accepted
+        assert owner.reason == "fan-out expansion requires active run"
+
+    @pytest.mark.asyncio
+    async def test_accepted_empty_expansion_stays_empty_when_input_appears_later(
+        self, session: AsyncSession, tmp_path: Path
+    ) -> None:
+        output_dir = tmp_path / "output"
+        output_dir.mkdir()
+        routine = _load_routine("fan-out-test")
+        run = _make_fan_out_run(routine, str(tmp_path))
+        await save_run(session, run)
+        await session.commit()
+        parent = run.steps[1].tasks[0]
+        service = WorkflowService(session)
+
+        first = await service.expand_fan_out_task(run.id, parent.id)
+        (output_dir / "step-01.md").write_text("late input")
+        second = await service.expand_fan_out_task(run.id, parent.id)
+        events = await SqliteEventStore(session).get_stream(run.id)
+        expansion_events = [
+            event for event in events if event.event_type == "fan_out_children_created"
+        ]
+
+        assert first == []
+        assert second == []
+        assert len(expansion_events) == 1
+        assert json.loads(expansion_events[0].payload)["children"] == []
+        reloaded = await RunRepository(session).get(run.id)
+        assert not [
+            task
+            for step in reloaded.steps
+            for task in step.tasks
+            if task.parent_task_id == parent.id
+        ]
 
     @pytest.mark.asyncio
     async def test_expand_fan_out_resolves_template_variables_in_glob(
@@ -384,6 +569,80 @@ class TestFanOutExpansion:
 
 
 class TestScriptExecution:
+    @pytest.mark.asyncio
+    async def test_recovered_attempt_rejects_old_script_process_success(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        tmp_path: Path,
+    ) -> None:
+        """An old process cannot complete the replacement attempt made by recovery."""
+        entered = tmp_path / "script-entered"
+        release = tmp_path / "script-release"
+        script = (
+            f"touch {shlex.quote(str(entered))}; "
+            f"while [ ! -f {shlex.quote(str(release))} ]; do sleep 0.02; done; exit 0"
+        )
+        routine = RoutineConfig(
+            id="recover-running-script",
+            name="Recover Running Script",
+            steps=[
+                {  # type: ignore[list-item]
+                    "id": "S-01",
+                    "title": "Script Step",
+                    "tasks": [
+                        {
+                            "id": "T-01",
+                            "title": "Script Task",
+                            "script": script,
+                            "requirements": [],
+                        }
+                    ],
+                }
+            ],
+        )
+        run = _make_script_run(routine, str(tmp_path), run_id="run-script-recovery-race")
+        run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
+        run.agent_runner_config = {"command": "test-agent"}
+
+        async with session_factory() as setup:
+            await save_run(setup, run)
+            await setup.commit()
+
+        async with session_factory() as executing_session:
+            executing_service = WorkflowService(executing_session)
+            execution = asyncio.create_task(
+                executing_service.execute_script_task(run.id, run.steps[0].tasks[0].id)
+            )
+            for _ in range(250):
+                if entered.exists():
+                    break
+                await asyncio.sleep(0.02)
+            assert entered.exists(), "real script subprocess did not reach the barrier"
+
+            async with session_factory() as competitor_session:
+                competitor = WorkflowService(competitor_session)
+                await competitor.apply_pause_run(run.id, reason="replace_running_script")
+                await competitor.recover_run(
+                    run.id,
+                    run.steps[0].tasks[0].id,
+                    reset_branch=False,
+                )
+                await competitor.apply_resume_run(run.id)
+
+            release.touch()
+            with pytest.raises(InvalidTransitionError, match="stale script execution"):
+                await execution
+
+        async with session_factory() as read_session:
+            current = await RunRepository(read_session).get(run.id)
+            task = current.steps[0].tasks[0]
+            assert current.status == RunStatus.ACTIVE
+            assert task.status == TaskStatus.BUILDING
+            assert task.current_attempt == 2
+            assert len(task.attempts) == 2
+            assert task.attempts[-1].outcome is None
+            assert task.attempts[-1].error is None
+
     @pytest.mark.asyncio
     async def test_script_task_success(self, session: AsyncSession, tmp_path: Path) -> None:
         """A script that exits 0 should mark the task COMPLETED."""
@@ -524,6 +783,73 @@ class TestScriptExecution:
 
 class TestChildTaskStateManagement:
     @pytest.mark.asyncio
+    async def test_stale_child_attempt_callbacks_cannot_mutate_retried_attempt(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        tmp_path: Path,
+    ) -> None:
+        routine = _load_routine("fan-out-test")
+        run = _make_fan_out_run(routine, str(tmp_path), run_id="stale-child-callback")
+        output_dir = tmp_path / "output"
+        output_dir.mkdir()
+        (output_dir / "step-01.md").write_text("file 1")
+
+        async with session_factory() as stale_session, session_factory() as competitor_session:
+            competitor = WorkflowService(competitor_session)
+            await save_run(competitor_session, run)
+            await competitor_session.commit()
+            parent = run.steps[1].tasks[0]
+            child = (await competitor.expand_fan_out_task(run.id, parent.id))[0]
+            started = await competitor.start_fan_out_child_task(run.id, child.id)
+            attempt_one_id = started.attempts[-1].id
+
+            stale = WorkflowService(stale_session)
+            cached = await stale.get_task(run.id, child.id)
+            assert cached.attempts[-1].id == attempt_one_id
+            await stale_session.commit()
+
+            await competitor.update_child_task_state(
+                run.id,
+                child.id,
+                originating_attempt_id=attempt_one_id,
+                updates={"outcome": "failed"},
+                terminal=True,
+            )
+            await competitor.retry_fan_out_child(run.id, child.id)
+            current = await competitor.start_fan_out_child_task(run.id, child.id)
+            attempt_two_id = current.attempts[-1].id
+            assert attempt_two_id != attempt_one_id
+
+            for stale_outcome in ("passed", "failed"):
+                with pytest.raises(SupersededFanOutAttemptError, match="was superseded"):
+                    await stale.update_child_task_state(
+                        run.id,
+                        child.id,
+                        originating_attempt_id=attempt_one_id,
+                        updates={"outcome": stale_outcome},
+                        terminal=True,
+                    )
+                await stale_session.rollback()
+
+            competitor_session.expire_all()
+            unchanged = await competitor.get_task(run.id, child.id)
+            assert unchanged.status == TaskStatus.BUILDING
+            assert unchanged.attempts[-1].id == attempt_two_id
+            assert unchanged.attempts[-1].outcome is None
+
+            await competitor.update_child_task_state(
+                run.id,
+                child.id,
+                originating_attempt_id=attempt_two_id,
+                updates={"outcome": "passed"},
+                terminal=True,
+            )
+            completed = await competitor.get_task(run.id, child.id)
+            assert completed.status == TaskStatus.COMPLETED
+            assert completed.attempts[-1].id == attempt_two_id
+            assert completed.attempts[-1].outcome == "passed"
+
+    @pytest.mark.asyncio
     async def test_update_child_task_state(self, session: AsyncSession, tmp_path: Path) -> None:
         """update_child_task_state should apply outcome, status, and auto_verify_results."""
         routine = _load_routine("fan-out-test")
@@ -555,6 +881,7 @@ class TestChildTaskStateManagement:
         await service.update_child_task_state(
             run.id,
             child.id,
+            originating_attempt_id=(await service.get_task(run.id, child.id)).attempts[-1].id,
             updates={
                 "outcome": "passed",
                 "auto_verify_results": auto_verify,
@@ -618,6 +945,18 @@ class TestChildTaskStateManagement:
         children = await service.expand_fan_out_task(run.id, fan_out_task.id)
         child = children[0]
 
+        owner_start = decide_task_transition(
+            child,
+            TaskAction.START_BUILDING,
+            TaskDecisionContext(
+                now=datetime(2025, 1, 1, tzinfo=timezone.utc),
+                new_attempt_id="owner-start-attempt",
+                duplicate_delivery=True,
+                fan_out_child_admission=True,
+                run_status=run.status,
+                run_execution_mode=run.execution_mode,
+            ),
+        )
         await service.start_fan_out_child_task(run.id, child.id)
         reloaded = await repo.get(run.id)
         started_child = next(
@@ -625,6 +964,7 @@ class TestChildTaskStateManagement:
         )
         assert started_child.status == TaskStatus.BUILDING
         assert started_child.current_attempt == 1
+        assert owner_start.accepted and not owner_start.no_op
         launch_decisions = [
             item
             for item in reloaded.oversight_state["delegation_decisions"]
@@ -636,6 +976,7 @@ class TestChildTaskStateManagement:
         await service.update_child_task_state(
             run.id,
             child.id,
+            originating_attempt_id=(await service.get_task(run.id, child.id)).attempts[-1].id,
             updates={
                 "outcome": "passed",
                 "completed_at": datetime.now(timezone.utc),
@@ -687,7 +1028,25 @@ class TestChildTaskStateManagement:
         child = children[0]
 
         await service.start_fan_out_child_task(run.id, child.id)
+        owner_run = await repo.get(run.id)
+        owner_child = next(
+            task for step in owner_run.steps for task in step.tasks if task.id == child.id
+        )
+        owner_duplicate = decide_task_transition(
+            owner_child,
+            TaskAction.START_BUILDING,
+            TaskDecisionContext(
+                now=datetime(2025, 1, 1, tzinfo=timezone.utc),
+                new_attempt_id="unused-duplicate-attempt",
+                duplicate_delivery=True,
+                fan_out_child_admission=True,
+                run_status=owner_run.status,
+                run_execution_mode=owner_run.execution_mode,
+            ),
+        )
         await service.start_fan_out_child_task(run.id, child.id)
+
+        assert owner_duplicate.accepted and owner_duplicate.no_op
 
         reloaded = await repo.get(run.id)
         started_child = next(
@@ -700,6 +1059,39 @@ class TestChildTaskStateManagement:
             item.get("reason") != "fan_out_child_already_building"
             for item in reloaded.oversight_state["delegation_decisions"]
         )
+
+    @pytest.mark.asyncio
+    async def test_fan_out_child_start_service_rejects_verifying_child(
+        self,
+        session: AsyncSession,
+        tmp_path: Path,
+    ) -> None:
+        status = TaskStatus.VERIFYING
+        routine = _load_routine("fan-out-test")
+        run = _make_fan_out_run(routine, str(tmp_path))
+        output_dir = tmp_path / "output"
+        output_dir.mkdir()
+        (output_dir / "step-01.md").write_text("file 1")
+        service = WorkflowService(session)
+        repo = RunRepository(session)
+        await save_run(repo.session, run)
+        await session.commit()
+        parent = run.steps[1].tasks[0]
+        child = (await service.expand_fan_out_task(run.id, parent.id))[0]
+        await session.execute(
+            update(TaskModel).where(TaskModel.id == child.id).values(status=status.value)
+        )
+        await session.commit()
+
+        with pytest.raises(
+            InvalidTransitionError,
+            match="fan-out child start requires a pending child",
+        ):
+            await service.start_fan_out_child_task(run.id, child.id)
+
+        persisted = await service.get_task(run.id, child.id)
+        assert persisted.status == status
+        assert persisted.attempts == []
 
     @pytest.mark.asyncio
     async def test_concurrent_child_completions_record_results_only_at_parent_aggregation(
@@ -731,6 +1123,9 @@ class TestChildTaskStateManagement:
                 await child_service.update_child_task_state(
                     run.id,
                     child_id,
+                    originating_attempt_id=(await child_service.get_task(run.id, child_id))
+                    .attempts[-1]
+                    .id,
                     updates={
                         "outcome": "passed",
                         "completed_at": datetime.now(timezone.utc),
@@ -791,6 +1186,7 @@ class TestChildTaskStateManagement:
         await service.update_child_task_state(
             run.id,
             children[0].id,
+            originating_attempt_id=(await service.get_task(run.id, children[0].id)).attempts[-1].id,
             updates={"outcome": "passed"},
             terminal=True,
         )
@@ -848,6 +1244,7 @@ class TestChildTaskStateManagement:
         await service.update_child_task_state(
             run.id,
             children[0].id,
+            originating_attempt_id=(await service.get_task(run.id, children[0].id)).attempts[-1].id,
             updates={"outcome": "passed"},
             terminal=True,
         )
@@ -905,6 +1302,7 @@ class TestChildTaskStateManagement:
         await service.update_child_task_state(
             run.id,
             children[0].id,
+            originating_attempt_id=(await service.get_task(run.id, children[0].id)).attempts[-1].id,
             updates={"outcome": "passed"},
             terminal=True,
         )
@@ -944,6 +1342,7 @@ class TestChildTaskStateManagement:
         await service.update_child_task_state(
             run.id,
             children[0].id,
+            originating_attempt_id=(await service.get_task(run.id, children[0].id)).attempts[-1].id,
             updates={"outcome": "failed"},
             terminal=True,
         )
@@ -1001,6 +1400,7 @@ class TestChildTaskStateManagement:
         await service.update_child_task_state(
             run.id,
             children[0].id,
+            originating_attempt_id=(await service.get_task(run.id, children[0].id)).attempts[-1].id,
             updates={"outcome": "passed"},
             terminal=True,
         )
@@ -1112,6 +1512,7 @@ class TestChildTaskStateManagement:
         await service.update_child_task_state(
             run.id,
             child.id,
+            originating_attempt_id=(await service.get_task(run.id, child.id)).attempts[-1].id,
             updates={
                 "outcome": "failed",
                 "completed_at": datetime.now(timezone.utc),
@@ -1136,6 +1537,54 @@ class TestChildTaskStateManagement:
 
 
 class TestFanOutRegression:
+    @pytest.mark.asyncio
+    async def test_superseded_executor_callback_stops_without_retrying_replacement(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        tmp_path: Path,
+    ) -> None:
+        routine = _load_routine("fan-out-test")
+        run = _make_fan_out_run(routine, str(tmp_path), run_id="superseded-executor")
+        run.steps[0].completed = True
+        run.current_step_index = 1
+        output_dir = tmp_path / "output"
+        output_dir.mkdir()
+        (output_dir / "step-01.md").write_text("file 1")
+        async with session_factory() as session:
+            service = WorkflowService(session)
+            await save_run(session, run)
+            await session.commit()
+            parent = run.steps[1].tasks[0]
+            task_config = routine.steps[1].tasks[0]
+            executor = _SupersedingFanOutExecutor(session_factory)
+
+            await executor._execute_fan_out(
+                run,
+                parent,
+                task_config,
+                service,
+                AgentRunnerType.CLI_SUBPROCESS,
+                run.agent_runner_config,
+            )
+
+        assert executor._agent.calls == 1
+        assert executor._agent.replacement_attempt_id is not None
+        async with session_factory() as verify_session:
+            persisted = await WorkflowService(verify_session).get_run(run.id)
+        child = next(
+            task
+            for step in persisted.steps
+            for task in step.tasks
+            if task.parent_task_id == parent.id
+        )
+        persisted_parent = next(
+            task for step in persisted.steps for task in step.tasks if task.id == parent.id
+        )
+        assert child.status == TaskStatus.BUILDING
+        assert child.attempts[-1].id == executor._agent.replacement_attempt_id
+        assert child.attempts[-1].outcome is None
+        assert persisted_parent.status == TaskStatus.FAN_OUT_RUNNING
+
     @pytest.mark.asyncio
     async def test_fan_out_child_prompt_does_not_follow_input_symlink_outside_worktree(
         self,
@@ -1422,6 +1871,7 @@ class TestFanOutRegression:
 
             parent_task = await service.get_task(run.id, parent_task.id)
             persisted_run = await service.get_run(run.id)
+            assert persisted_run.status == RunStatus.ACTIVE
             await executor._execute_task(
                 run=persisted_run,
                 task_state=parent_task,

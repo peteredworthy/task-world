@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import hashlib
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from orchestrator.config.models import EnvFileSpec
 from orchestrator.envfiles.models import (
@@ -236,6 +237,32 @@ class EnvFileLifecycle:
             },
         )
 
+    def reserve_terminal_effect_id(
+        self,
+        run_id: str,
+        committed_effect_ids: set[str],
+        episode_key: str,
+    ) -> str:
+        """Persist one terminal-operation identity before filesystem effects.
+
+        A failed surrounding database transaction cannot erase this intent.
+        Redelivery reuses it until a committed terminal event references it;
+        the next recovery episode then reserves a fresh identity.
+        """
+        manifest = self.store.load_manifest(run_id)
+        pending = manifest.pending_terminal_effect_id
+        if (
+            pending is not None
+            and pending not in committed_effect_ids
+            and manifest.pending_terminal_effect_episode_key == episode_key
+        ):
+            return pending
+        pending = f"legacy-terminal:{run_id}:{uuid4()}"
+        manifest.pending_terminal_effect_id = pending
+        manifest.pending_terminal_effect_episode_key = episode_key
+        self.store.save_manifest(manifest)
+        return pending
+
     async def on_run_end(
         self,
         run_id: str,
@@ -302,6 +329,19 @@ class EnvFileLifecycle:
                 manifest.env_file_specs,
                 snapshot_id=snapshot_id,
             )
+
+    def finalize_terminal_effect(self, run_id: str, terminal_effect_id: str) -> None:
+        """Clear a reservation only after its terminal event is durably committed.
+
+        The operation is idempotent so a caller can retry cleanup after a
+        post-commit filesystem failure without repeating the terminal effect.
+        """
+        manifest = self.store.load_manifest(run_id)
+        if manifest.pending_terminal_effect_id != terminal_effect_id:
+            return
+        manifest.pending_terminal_effect_id = None
+        manifest.pending_terminal_effect_episode_key = None
+        self.store.save_manifest(manifest)
 
 
 def _terminal_snapshot_id(terminal_effect_id: str | None) -> str:

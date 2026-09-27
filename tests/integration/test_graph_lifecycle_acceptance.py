@@ -13,11 +13,14 @@ from orchestrator.db import (
     init_db,
 )
 from orchestrator.graph_runtime import (
+    GraphController,
     GraphLifecycleSignalAcceptor,
     has_pending_graph_stop,
     latest_graph_lifecycle_blocked_error,
     pending_graph_lifecycle_run_ids,
+    read_graph_continuation_facts,
 )
+from orchestrator.graph import FakeClock, SequentialIdGenerator
 
 
 @pytest.mark.graph_qualification
@@ -180,6 +183,109 @@ async def test_graph_lifecycle_obligation_survives_empty_database_bootstrap(tmp_
     finally:
         await source.dispose()
         await restored.dispose()
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_continuation_facts_bind_repeated_reason_to_exact_pause_and_resume(tmp_path):
+    engine = create_engine(tmp_path / "continuation-identity.db")
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    controller = GraphController(factory, FakeClock(), SequentialIdGenerator(), auto_dispatch=False)
+    acceptor = GraphLifecycleSignalAcceptor()
+    run_id = "repeated-reason"
+
+    async def command(name: str, payload: dict[str, object] | None = None) -> None:
+        position = await controller.current_position(run_id)
+        await controller.handle_command(run_id, position, name, payload)
+
+    async def accept_pause(position: int, request_id: str) -> None:
+        obligation_id = f"signal:{position}"
+        async with factory() as session:
+            await acceptor.accept(
+                session,
+                run_id=run_id,
+                signal_type="pause",
+                enqueued_position=position,
+                payload={
+                    "reason": "awaiting_user_input",
+                    "clarification_request_id": request_id,
+                },
+            )
+            await session.commit()
+        await command(
+            "pause",
+            {
+                "trigger": "awaiting_user_input",
+                "lifecycle_obligation_id": obligation_id,
+            },
+        )
+        await command(
+            "pause",
+            {
+                "trigger": "awaiting_user_input",
+                "lifecycle_obligation_id": obligation_id,
+            },
+        )
+        async with factory() as session:
+            await acceptor.mark_applied(session, obligation_id)
+            await session.commit()
+
+    async def accept_resume(position: int, request_id: str, pause_id: str) -> None:
+        obligation_id = f"signal:{position}"
+        async with factory() as session:
+            await acceptor.accept(
+                session,
+                run_id=run_id,
+                signal_type="resume",
+                enqueued_position=position,
+                payload={
+                    "source": "clarification_response",
+                    "clarification_request_id": request_id,
+                    "clarification_pause_obligation_id": pause_id,
+                },
+            )
+            await session.commit()
+        for _ in range(2):
+            await command(
+                "resume",
+                {
+                    "trigger": obligation_id,
+                    "continuation_request_id": request_id,
+                    "continuation_pause_obligation_id": pause_id,
+                },
+            )
+        async with factory() as session:
+            await acceptor.mark_applied(session, obligation_id)
+            await session.commit()
+
+    try:
+        await command("accept_run")
+        await command("start")
+        await accept_pause(17, "clarify-old")
+        await accept_resume(18, "clarify-old", "signal:17")
+        await accept_pause(19, "clarify-new")
+
+        async with factory() as session:
+            newest = await read_graph_continuation_facts(
+                session, run_id, clarification_request_id="clarify-new"
+            )
+            stale = await read_graph_continuation_facts(
+                session, run_id, clarification_request_id="clarify-old"
+            )
+
+        assert newest.pause_obligation_id == "signal:19"
+        assert newest.pause_clarification_request_id == "clarify-new"
+        assert newest.pause_edge_position is not None
+        assert newest.pause_receipt_position is not None
+        assert newest.accepted_resume_position is None
+        assert stale.pause_obligation_id == "signal:19"
+        assert stale.pause_clarification_request_id == "clarify-new"
+        assert stale.accepted_resume_position is None
+        assert stale.resume_edge_position is None
+        assert stale.resume_receipt_position is None
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.graph_qualification

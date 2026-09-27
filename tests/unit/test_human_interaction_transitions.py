@@ -6,11 +6,11 @@ import pytest
 
 from orchestrator.config import ChecklistStatus, Priority, TaskStatus
 from orchestrator.state.models import Attempt, ChecklistItem, TaskState
-from orchestrator.workflow import (
-    transition_from_approval,
-    transition_from_clarification,
-    transition_to_pending_approval,
-    transition_to_pending_clarification,
+from tests.legacy_decision_helpers import (
+    apply_from_approval_decision,
+    apply_from_clarification_decision,
+    apply_to_pending_approval_decision,
+    apply_to_pending_clarification_decision,
 )
 
 
@@ -69,9 +69,9 @@ def verifying_task() -> TaskState:
 # --- Clarification Transitions ---
 
 
-def test_transition_to_pending_clarification_from_building(building_task: TaskState):
+def test_apply_to_pending_clarification_decision_from_building(building_task: TaskState):
     """Can transition to PENDING_USER_ACTION for clarification from BUILDING."""
-    result = transition_to_pending_clarification(building_task, "clarification-123")
+    result = apply_to_pending_clarification_decision(building_task, "clarification-123")
 
     assert result.success is True
     assert result.new_status == TaskStatus.PENDING_USER_ACTION
@@ -80,9 +80,9 @@ def test_transition_to_pending_clarification_from_building(building_task: TaskSt
     assert building_task.pending_clarification_id == "clarification-123"
 
 
-def test_transition_to_pending_clarification_from_invalid_status(verifying_task: TaskState):
+def test_apply_to_pending_clarification_decision_from_invalid_status(verifying_task: TaskState):
     """Cannot request clarification from states other than BUILDING."""
-    result = transition_to_pending_clarification(verifying_task, "clarification-123")
+    result = apply_to_pending_clarification_decision(verifying_task, "clarification-123")
 
     assert result.success is False
     assert result.error == "Cannot request clarification from verifying"
@@ -91,7 +91,7 @@ def test_transition_to_pending_clarification_from_invalid_status(verifying_task:
     assert verifying_task.pending_clarification_id is None
 
 
-def test_transition_from_clarification_back_to_building():
+def test_apply_from_clarification_decision_back_to_building():
     """Can resume from clarification back to BUILDING."""
     task = TaskState(
         config_id="task-1",
@@ -103,7 +103,7 @@ def test_transition_from_clarification_back_to_building():
         current_attempt=1,
     )
 
-    result = transition_from_clarification(task)
+    result = apply_from_clarification_decision(task)
 
     assert result.success is True
     assert result.new_status == TaskStatus.BUILDING
@@ -112,16 +112,16 @@ def test_transition_from_clarification_back_to_building():
     assert task.pending_clarification_id is None
 
 
-def test_transition_from_clarification_invalid_status(building_task: TaskState):
+def test_apply_from_clarification_decision_invalid_status(building_task: TaskState):
     """Cannot resume from clarification if not in PENDING_USER_ACTION."""
-    result = transition_from_clarification(building_task)
+    result = apply_from_clarification_decision(building_task)
 
     assert result.success is False
     assert result.error == "Cannot resume from building"
     assert building_task.status == TaskStatus.BUILDING  # Unchanged
 
 
-def test_transition_from_clarification_wrong_action_type():
+def test_apply_from_clarification_decision_wrong_action_type():
     """Cannot resume from clarification if pending_action_type is not 'clarification'."""
     task = TaskState(
         config_id="task-1",
@@ -132,7 +132,7 @@ def test_transition_from_clarification_wrong_action_type():
         current_attempt=1,
     )
 
-    result = transition_from_clarification(task)
+    result = apply_from_clarification_decision(task)
 
     assert result.success is False
     assert result.error == "Not a clarification action: approval"
@@ -142,9 +142,9 @@ def test_transition_from_clarification_wrong_action_type():
 # --- Approval Transitions ---
 
 
-def test_transition_to_pending_approval_from_verifying(verifying_task: TaskState):
+def test_apply_to_pending_approval_decision_from_verifying(verifying_task: TaskState):
     """Can transition to PENDING_USER_ACTION for approval from VERIFYING."""
-    result = transition_to_pending_approval(verifying_task)
+    result = apply_to_pending_approval_decision(verifying_task)
 
     assert result.success is True
     assert result.new_status == TaskStatus.PENDING_USER_ACTION
@@ -152,9 +152,9 @@ def test_transition_to_pending_approval_from_verifying(verifying_task: TaskState
     assert verifying_task.pending_action_type == "approval"
 
 
-def test_transition_to_pending_approval_from_invalid_status(building_task: TaskState):
+def test_apply_to_pending_approval_decision_from_invalid_status(building_task: TaskState):
     """Cannot request approval from states other than VERIFYING."""
-    result = transition_to_pending_approval(building_task)
+    result = apply_to_pending_approval_decision(building_task)
 
     assert result.success is False
     assert result.error == "Cannot await approval from building"
@@ -162,7 +162,7 @@ def test_transition_to_pending_approval_from_invalid_status(building_task: TaskS
     assert building_task.pending_action_type is None
 
 
-def test_transition_from_approval_approved(now: datetime):
+def test_apply_from_approval_decision_approved(now: datetime):
     """Approving completes the task."""
     task = TaskState(
         config_id="task-1",
@@ -176,7 +176,7 @@ def test_transition_from_approval_approved(now: datetime):
         ],
     )
 
-    result = transition_from_approval(task, approved=True, now=now)
+    result = apply_from_approval_decision(task, approved=True, now=now)
 
     assert result.success is True
     assert result.new_status == TaskStatus.COMPLETED
@@ -186,7 +186,7 @@ def test_transition_from_approval_approved(now: datetime):
     assert task.attempts[-1].outcome == "passed"
 
 
-def test_transition_from_approval_rejected_starts_new_attempt(now: datetime):
+def test_apply_from_approval_decision_rejected_starts_new_attempt(now: datetime):
     """Rejecting starts a new attempt back in BUILDING."""
     task = TaskState(
         config_id="task-1",
@@ -200,7 +200,7 @@ def test_transition_from_approval_rejected_starts_new_attempt(now: datetime):
         ],
     )
 
-    result = transition_from_approval(task, approved=False, now=now)
+    result = apply_from_approval_decision(task, approved=False, now=now)
 
     assert result.success is True
     assert result.new_status == TaskStatus.BUILDING
@@ -212,7 +212,7 @@ def test_transition_from_approval_rejected_starts_new_attempt(now: datetime):
     assert task.attempts[1].started_at == now
 
 
-def test_transition_from_approval_rejected_at_max_attempts_fails(now: datetime):
+def test_apply_from_approval_decision_rejected_at_max_attempts_fails(now: datetime):
     """Rejecting at max attempts causes FAILED status."""
     task = TaskState(
         config_id="task-1",
@@ -228,7 +228,7 @@ def test_transition_from_approval_rejected_at_max_attempts_fails(now: datetime):
         ],
     )
 
-    result = transition_from_approval(task, approved=False, now=now)
+    result = apply_from_approval_decision(task, approved=False, now=now)
 
     assert result.success is True
     assert result.new_status == TaskStatus.FAILED
@@ -239,16 +239,16 @@ def test_transition_from_approval_rejected_at_max_attempts_fails(now: datetime):
     assert task.attempts[-1].outcome == "failed"
 
 
-def test_transition_from_approval_invalid_status(building_task: TaskState, now: datetime):
+def test_apply_from_approval_decision_invalid_status(building_task: TaskState, now: datetime):
     """Cannot complete approval if not in PENDING_USER_ACTION."""
-    result = transition_from_approval(building_task, approved=True, now=now)
+    result = apply_from_approval_decision(building_task, approved=True, now=now)
 
     assert result.success is False
     assert result.error == "Cannot complete approval from building"
     assert building_task.status == TaskStatus.BUILDING  # Unchanged
 
 
-def test_transition_from_approval_wrong_action_type(now: datetime):
+def test_apply_from_approval_decision_wrong_action_type(now: datetime):
     """Cannot complete approval if pending_action_type is not 'approval'."""
     task = TaskState(
         config_id="task-1",
@@ -260,7 +260,7 @@ def test_transition_from_approval_wrong_action_type(now: datetime):
         current_attempt=1,
     )
 
-    result = transition_from_approval(task, approved=True, now=now)
+    result = apply_from_approval_decision(task, approved=True, now=now)
 
     assert result.success is False
     assert result.error == "Not an approval action: clarification"
@@ -270,7 +270,7 @@ def test_transition_from_approval_wrong_action_type(now: datetime):
 # --- Edge Cases ---
 
 
-def test_transition_from_approval_rejected_with_no_attempts(now: datetime):
+def test_apply_from_approval_decision_rejected_with_no_attempts(now: datetime):
     """Rejecting with no attempts creates the first attempt."""
     task = TaskState(
         config_id="task-1",
@@ -282,7 +282,7 @@ def test_transition_from_approval_rejected_with_no_attempts(now: datetime):
         attempts=[],
     )
 
-    result = transition_from_approval(task, approved=False, now=now)
+    result = apply_from_approval_decision(task, approved=False, now=now)
 
     assert result.success is True
     assert result.new_status == TaskStatus.BUILDING
@@ -293,7 +293,7 @@ def test_transition_from_approval_rejected_with_no_attempts(now: datetime):
     assert task.attempts[0].started_at == now
 
 
-def test_transition_from_approval_approved_with_no_attempts(now: datetime):
+def test_apply_from_approval_decision_approved_with_no_attempts(now: datetime):
     """Approving with no attempts still completes successfully."""
     task = TaskState(
         config_id="task-1",
@@ -305,7 +305,7 @@ def test_transition_from_approval_approved_with_no_attempts(now: datetime):
         attempts=[],
     )
 
-    result = transition_from_approval(task, approved=True, now=now)
+    result = apply_from_approval_decision(task, approved=True, now=now)
 
     assert result.success is True
     assert result.new_status == TaskStatus.COMPLETED

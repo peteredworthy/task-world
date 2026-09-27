@@ -28,6 +28,7 @@ from orchestrator.workflow import (
     RunCreated,
     RunDeleted,
     RunStatusChanged,
+    RunStepAdvanced,
     RunStepBackward,
     StepCompleted,
     StepCreated,
@@ -1050,6 +1051,35 @@ async def test_run_step_backward_without_delta_leaves_transition_tracker_unchang
     run = await _get_run(populated_session, "r1")
     assert run.current_step_index == 1
     assert run.transition_tracker == {"counts": {"S-02->S-01": 1}}
+
+
+@pytest.mark.parametrize("direction", ["forward", "backward"])
+async def test_configured_progression_snapshot_is_idempotent_on_redelivery(
+    populated_session: AsyncSession, direction: str
+) -> None:
+    projector = RunStateProjector()
+    tracker = {"counts": {"source->target": 1}}
+    if direction == "forward":
+        event = RunStepAdvanced(
+            run_id="r1",
+            from_step_index=0,
+            to_step_index=2,
+            timestamp=NOW,
+            transition_tracker=tracker,
+        )
+    else:
+        event = RunStepBackward(
+            run_id="r1",
+            from_step_index=2,
+            to_step_index=0,
+            timestamp=NOW,
+            transition_tracker=tracker,
+        )
+    await projector.handle(event, populated_session)
+    await projector.handle(event, populated_session)
+    await populated_session.flush()
+    run = await _get_run(populated_session, "r1")
+    assert run.transition_tracker == tracker
 
 
 async def test_run_created_inserts_run_model(session: AsyncSession) -> None:

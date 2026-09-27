@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
@@ -13,16 +14,19 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.runners.executor import AgentRunnerExecutor
 from orchestrator.api.app import create_app
-from orchestrator.config import AgentRunnerType, GateType, RoutineSource, TaskStatus
-from orchestrator.db import SqliteEventStore, StepModel, init_db
+from orchestrator.config import AgentRunnerType, GateType, RoutineSource, RunStatus, TaskStatus
+from orchestrator.db import RunModel, SqliteEventStore, StepModel, init_db
 from orchestrator.workflow import (
+    ExecutorCallbacks,
     InMemorySignalTransport,
     InvalidTransitionError,
     RecordStepHumanApprovalCommand,
     StepHumanApprovalRecorded,
+    RunWorkflow,
     deserialize_event,
     handle_record_step_human_approval,
 )
+from orchestrator.workflow.service import WorkflowService
 from orchestrator.config.models import (
     GateConfig,
     RequirementConfig,
@@ -113,6 +117,103 @@ def routine_with_human_gate() -> RoutineConfig:
             ),
         ],
     )
+
+
+@pytest.mark.asyncio
+async def test_executor_rechecks_gate_after_concurrent_asgi_approval(tmp_path: Path) -> None:
+    application = create_app(
+        db_path=str(tmp_path / "gate-race.db"),
+        routine_dirs=[],
+    )
+    await init_db(application.state.engine)
+    transport = ASGITransport(app=cast(Any, application))
+    async with AsyncClient(transport=transport, base_url="http://test") as http:
+        routine = RoutineConfig(
+            id="gate-race",
+            name="Gate race",
+            steps=[
+                StepConfig(
+                    id="S-01",
+                    title="Approval step",
+                    gate=GateConfig(
+                        type=GateType.HUMAN_APPROVAL,
+                        require_comment=True,
+                    ),
+                    tasks=[TaskConfig(id="T-01", title="Task", task_context="work")],
+                )
+            ],
+        )
+        created = await http.post(
+            "/api/runs",
+            json={
+                "execution_mode": "legacy",
+                "repo_name": "gate-race",
+                "branch": "main",
+                "routine_embedded": routine.model_dump(mode="json"),
+                "agent_runner_type": "cli_subprocess",
+            },
+        )
+        run = created.json()
+        step_id = run["steps"][0]["id"]
+        async with application.state.session_factory() as start_session:
+            start_service = await application.state.service_factory(start_session)
+            await start_service.apply_start_run(run["id"])
+
+        scheduled = asyncio.Event()
+
+        class ApprovingBroadcaster:
+            approval_data: dict[str, Any] | None = None
+
+            async def emit_log_event(self, _event: object) -> None:
+                approved = await http.post(
+                    f"/api/runs/{run['id']}/steps/{step_id}/approve",
+                    json={"approved_by": "reviewer@example.com", "comment": "approved"},
+                )
+                assert approved.status_code == 200, approved.text
+                self.approval_data = approved.json()
+
+        executor = AgentRunnerExecutor(
+            session_factory=application.state.session_factory,
+            service_factory=application.state.service_factory,
+            spawn_agents=True,
+        )
+
+        async def execute_task(
+            _run: object,
+            _task: object,
+            service: WorkflowService,
+            *_args: object,
+            **_kwargs: object,
+        ) -> None:
+            scheduled.set()
+            await service.apply_pause_run(run["id"], reason="scheduled_after_approval")
+
+        broadcaster = ApprovingBroadcaster()
+        workflow = RunWorkflow(
+            run["id"],
+            AgentRunnerType.CLI_SUBPROCESS,
+            {},
+            callbacks=ExecutorCallbacks(
+                session_factory=application.state.session_factory,
+                create_service=application.state.service_factory,
+                heartbeat=lambda _run_id: None,
+                find_next_task=executor._find_next_task,
+                broadcaster=cast(Any, broadcaster),
+                prepare_codex_config=lambda _kind, config: (config, None),
+                execute_task=execute_task,
+                attempt_store=executor._attempt_store,
+            ),
+        )
+        await workflow._run_loop()
+
+        persisted = (await http.get(f"/api/runs/{run['id']}")).json()
+        assert scheduled.is_set()
+        assert persisted["pause_reason"] == "scheduled_after_approval"
+        assert broadcaster.approval_data is not None
+        assert broadcaster.approval_data["human_approval"]["approved_by"] == (
+            "reviewer@example.com"
+        )
+    await application.state.engine.dispose()
 
 
 @pytest.mark.asyncio
@@ -213,6 +314,163 @@ async def test_step_approval_rejects_unchanged_status_stale_step_evidence(
             for event in await stale_store.get_stream(run["id"])
             if event.event_type == "step_human_approval_recorded"
         ]
+
+
+@pytest.mark.asyncio
+async def test_step_approval_rejects_stale_pause_diagnostics(
+    app: FastAPI, client: AsyncClient, routine_with_human_gate: RoutineConfig
+) -> None:
+    created = await client.post(
+        "/api/runs",
+        json={
+            "execution_mode": "legacy",
+            "repo_name": "approval-pause-race",
+            "branch": "main",
+            "routine_embedded": routine_with_human_gate.model_dump(mode="json"),
+            "agent_runner_type": "cli_subprocess",
+        },
+    )
+    run = created.json()
+    step_id = run["steps"][0]["id"]
+    async with app.state.session_factory() as setup:
+        await setup.execute(
+            update(RunModel)
+            .where(RunModel.id == run["id"])
+            .values(
+                status=RunStatus.PAUSED.value,
+                pause_reason="awaiting_approval",
+                last_error="gate wait",
+            )
+        )
+        await setup.commit()
+
+    stale_loaded = asyncio.Event()
+    competitor_committed = asyncio.Event()
+    async with (
+        app.state.session_factory() as stale_session,
+        app.state.session_factory() as competitor,
+    ):
+        stale_store = SqliteEventStore(stale_session)
+
+        async def approve_stale_gate() -> None:
+            stale = await stale_session.get(RunModel, run["id"])
+            assert stale is not None and stale.pause_reason == "awaiting_approval"
+            stale_loaded.set()
+            await competitor_committed.wait()
+            with pytest.raises(InvalidTransitionError, match="stale run"):
+                await handle_record_step_human_approval(
+                    RecordStepHumanApprovalCommand(
+                        run_id=run["id"],
+                        step_id=step_id,
+                        approved_by="reviewer@example.com",
+                        approved_at=datetime.now(timezone.utc),
+                        comment="approve stale gate",
+                    ),
+                    stale_store,
+                    stale_session,
+                )
+
+        async def replace_pause_diagnostics() -> None:
+            await stale_loaded.wait()
+            await competitor.execute(
+                update(RunModel)
+                .where(RunModel.id == run["id"])
+                .values(pause_reason="manual_pause", last_error="operator hold")
+            )
+            await competitor.commit()
+            competitor_committed.set()
+
+        await asyncio.gather(approve_stale_gate(), replace_pause_diagnostics())
+
+
+@pytest.mark.asyncio
+async def test_approval_resume_signal_preserves_newer_manual_pause(
+    app: FastAPI,
+    client: AsyncClient,
+    drain: DrainFn,
+    routine_with_human_gate: RoutineConfig,
+) -> None:
+    created = await client.post(
+        "/api/runs",
+        json={
+            "execution_mode": "legacy",
+            "repo_name": "approval-conditional-resume",
+            "branch": "main",
+            "routine_embedded": routine_with_human_gate.model_dump(mode="json"),
+            "agent_runner_type": "cli_subprocess",
+        },
+    )
+    run = created.json()
+    step_id = run["steps"][0]["id"]
+    async with app.state.session_factory() as session:
+        await session.execute(
+            update(RunModel)
+            .where(RunModel.id == run["id"])
+            .values(status=RunStatus.PAUSED.value, pause_reason="awaiting_approval")
+        )
+        await session.commit()
+
+    approved = await client.post(
+        f"/api/runs/{run['id']}/steps/{step_id}/approve",
+        json={"approved_by": "reviewer@example.com", "comment": "approved"},
+    )
+    assert approved.status_code == 200, approved.text
+
+    async with app.state.session_factory() as competitor:
+        await competitor.execute(
+            update(RunModel)
+            .where(RunModel.id == run["id"])
+            .values(pause_reason="manual_pause", last_error="operator hold")
+        )
+        await competitor.commit()
+
+    await drain(run["id"])
+    persisted = (await client.get(f"/api/runs/{run['id']}")).json()
+    assert persisted["status"] == "paused"
+    assert persisted["pause_reason"] == "manual_pause"
+    assert persisted["last_error"] == "operator hold"
+
+
+@pytest.mark.asyncio
+async def test_gate_pause_survives_executor_exit_and_approval_resumes(
+    app: FastAPI,
+    client: AsyncClient,
+    drain: DrainFn,
+    routine_with_human_gate: RoutineConfig,
+) -> None:
+    created = await client.post(
+        "/api/runs",
+        json={
+            "execution_mode": "legacy",
+            "repo_name": "approval-runtime-exit",
+            "branch": "main",
+            "routine_embedded": routine_with_human_gate.model_dump(mode="json"),
+            "agent_runner_type": "cli_subprocess",
+        },
+    )
+    run = created.json()
+    step_id = run["steps"][0]["id"]
+    async with app.state.session_factory() as session:
+        await session.execute(
+            update(RunModel)
+            .where(RunModel.id == run["id"])
+            .values(status=RunStatus.PAUSED.value, pause_reason="awaiting_approval")
+        )
+        await session.commit()
+
+    approved = await client.post(
+        f"/api/runs/{run['id']}/steps/{step_id}/approve",
+        json={"approved_by": "reviewer@example.com", "comment": "continue"},
+    )
+    assert approved.status_code == 200, approved.text
+    before_drain = (await client.get(f"/api/runs/{run['id']}")).json()
+    assert before_drain["status"] == "paused"
+    assert before_drain["pause_reason"] == "awaiting_approval"
+
+    await drain(run["id"])
+    continued = (await client.get(f"/api/runs/{run['id']}")).json()
+    assert continued["status"] == "active"
+    assert continued["pause_reason"] is None
 
 
 @pytest.mark.asyncio

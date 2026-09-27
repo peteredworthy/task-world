@@ -31,6 +31,22 @@ See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for:
 - **CLI commands** - All orchestrator commands
 - **Tech stack** - Python/FastAPI backend, React/Vite frontend
 
+Legacy transition-condition I/O lives in
+`workflow/artifacts/conditions.py`; its observed facts feed the pure
+`workflow/engine/transitions.py:decide_transition_conditions` owner. Accepted
+repeat, forward-jump and backward-reset events carry replay facts. See
+`docs/reviews/centralize-transition-decisions-ownership.md` for current owners,
+physical-stop evidence, retained exceptions, and protected integration contracts.
+
+The completion contracts are: conditional progression persists the pure
+decision's exact tracker snapshot; manual skip returns one typed
+terminal/stay-paused/rearm disposition fenced by accepted progression identity;
+graph automatic clarification continuation is bound to canonical identified
+obligations; resume input readback requires an explicit operator-selected runner
+when replacement is necessary; and retired mutable `transition_*`/`check_*`
+adapters must not return to production. The transition-ownership checker is the
+permanent gate for these producer and writer boundaries.
+
 ## Working Directory Discipline
 
 **Always use `uv run` for Python commands.** Never use bare `python3` or `python` — they may not resolve the project's virtual environment or `pyproject.toml` correctly, especially in worktrees. Use `uv run python`, `uv run pytest`, etc.

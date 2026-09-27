@@ -25,7 +25,8 @@ from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.state.models import Run
 from orchestrator.workflow.service import WorkflowService
-from orchestrator.workflow import _create_repeat_step_copies, check_step_progression
+from orchestrator.workflow import _create_repeat_step_copies
+from tests.legacy_decision_helpers import apply_step_progression_decision
 
 
 @pytest.fixture
@@ -97,9 +98,11 @@ class TestRepeatForEmptyList:
         run.current_step_index = 1
         run.status = RunStatus.ACTIVE
 
-        # Call check_step_progression with empty list
+        # Call apply_step_progression_decision with empty list
         clock = type("Clock", (), {"now": lambda self: datetime.now(timezone.utc)})()
-        check_step_progression(run, routine_config=routine, clock=clock, run_config={"items": []})
+        apply_step_progression_decision(
+            run, routine_config=routine, clock=clock, run_config={"items": []}
+        )
 
         # Step should be marked as skipped
         step = run.steps[1]
@@ -116,7 +119,9 @@ class TestRepeatForEmptyList:
         run.status = RunStatus.ACTIVE
 
         clock = type("Clock", (), {"now": lambda self: datetime.now(timezone.utc)})()
-        check_step_progression(run, routine_config=routine, clock=clock, run_config={"items": []})
+        apply_step_progression_decision(
+            run, routine_config=routine, clock=clock, run_config={"items": []}
+        )
 
         # Current step index should have advanced
         assert run.current_step_index > 1
@@ -135,7 +140,7 @@ class TestRepeatForMissingVariable:
 
         clock = type("Clock", (), {"now": lambda self: datetime.now(timezone.utc)})()
         # Don't set items in config - it will be missing
-        check_step_progression(run, routine_config=routine, clock=clock, run_config={})
+        apply_step_progression_decision(run, routine_config=routine, clock=clock, run_config={})
 
         # Run should be paused with error
         assert run.status == RunStatus.PAUSED
@@ -153,7 +158,7 @@ class TestRepeatForMissingVariable:
         run.status = RunStatus.ACTIVE
 
         clock = type("Clock", (), {"now": lambda self: datetime.now(timezone.utc)})()
-        check_step_progression(run, routine_config=routine, clock=clock, run_config={})
+        apply_step_progression_decision(run, routine_config=routine, clock=clock, run_config={})
 
         # Error should mention the missing variable
         assert run.status == RunStatus.PAUSED
@@ -173,7 +178,7 @@ class TestRepeatForNonListValue:
 
         clock = type("Clock", (), {"now": lambda self: datetime.now(timezone.utc)})()
         # Set a non-list value
-        check_step_progression(
+        apply_step_progression_decision(
             run, routine_config=routine, clock=clock, run_config={"value": "not a list"}
         )
 
@@ -192,7 +197,7 @@ class TestRepeatForNonListValue:
 
         clock = type("Clock", (), {"now": lambda self: datetime.now(timezone.utc)})()
         # Set a dict value
-        check_step_progression(
+        apply_step_progression_decision(
             run, routine_config=routine, clock=clock, run_config={"config": {"key": "value"}}
         )
 
@@ -217,7 +222,7 @@ class TestRepeatForWithWhenCombo:
 
         clock = type("Clock", (), {"now": lambda self: datetime.now(timezone.utc)})()
         # Set up test data
-        check_step_progression(
+        apply_step_progression_decision(
             run,
             routine_config=routine,
             clock=clock,
@@ -240,7 +245,7 @@ class TestRepeatForWithWhenCombo:
         run.status = RunStatus.ACTIVE
 
         clock = type("Clock", (), {"now": lambda self: datetime.now(timezone.utc)})()
-        check_step_progression(
+        apply_step_progression_decision(
             run,
             routine_config=routine,
             clock=clock,

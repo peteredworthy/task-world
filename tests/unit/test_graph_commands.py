@@ -16,10 +16,15 @@ from orchestrator.graph import (
     EventEnvelope,
     FakeClock,
     GraphCommandContext,
+    GraphContinuationDecision,
+    GraphContinuationFacts,
+    GraphContinuationIdentity,
     PatchCommandContext,
     SequentialIdGenerator,
     apply_command as apply_graph_command,
     completion_decision_passed,
+    decide_graph_continuation_delivery,
+    decide_graph_continuation_request,
     edges_view,
     initial_projection,
     input_bindings_view,
@@ -42,6 +47,222 @@ from orchestrator.graph import (
     RecordDecisionCommand,
 )
 from tests.unit.graph_test_utils import canonical_event_payload
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize("reason", ["manual_pause", "manual_gate", "agent_execution_error"])
+def test_automatic_graph_continuation_rejects_unrelated_pause(reason: str) -> None:
+    decision = decide_graph_continuation_request(
+        GraphContinuationFacts(state="paused", pause_reason=reason, pause_position=41),
+        GraphContinuationIdentity(source="clarification_response", request_id="clarify-1"),
+    )
+
+    assert decision.disposition == "reject"
+
+
+@pytest.mark.graph_qualification
+def test_automatic_graph_continuation_binds_its_canonical_pause() -> None:
+    requested = decide_graph_continuation_request(
+        GraphContinuationFacts(
+            state="paused",
+            pause_reason="awaiting_user_input",
+            pause_position=41,
+            pause_clarification_request_id="clarify-1",
+        ),
+        GraphContinuationIdentity(source="clarification_response", request_id="clarify-1"),
+    )
+
+    assert requested.disposition == "apply_resume"
+    assert requested.expected_pause_position == 41
+    assert (
+        decide_graph_continuation_delivery(
+            GraphContinuationFacts(
+                state="paused",
+                pause_reason="manual_pause",
+                pause_position=42,
+                pause_clarification_request_id="clarify-1",
+            ),
+            requested,
+        ).disposition
+        == "reject"
+    )
+
+
+@pytest.mark.graph_qualification
+def test_fast_graph_clarification_response_requires_matching_pending_pause_identity() -> None:
+    identity = GraphContinuationIdentity(source="clarification_response", request_id="clarify-1")
+    accepted = decide_graph_continuation_request(
+        GraphContinuationFacts(
+            state="active",
+            pending_stop=True,
+            pending_clarification_pause_position=41,
+            pending_clarification_request_id="clarify-1",
+        ),
+        identity,
+    )
+    stale = decide_graph_continuation_request(
+        GraphContinuationFacts(
+            state="active",
+            pending_stop=True,
+            pending_clarification_pause_position=41,
+            pending_clarification_request_id="clarify-2",
+        ),
+        identity,
+    )
+
+    assert accepted.disposition == "apply_resume"
+    assert accepted.expected_pause_position == 41
+    assert stale.disposition == "reject"
+
+
+@pytest.mark.graph_qualification
+def test_duplicate_graph_continuation_rearms_without_second_resume_edge() -> None:
+    requested = GraphContinuationDecision(
+        disposition="apply_resume",
+        identity=GraphContinuationIdentity(
+            source="clarification_response",
+            request_id="clarify-1",
+            pause_position=41,
+            pause_obligation_id="signal:41",
+        ),
+        expected_pause_reason="awaiting_user_input",
+        expected_pause_position=41,
+    )
+
+    decision = decide_graph_continuation_delivery(
+        GraphContinuationFacts(
+            state="active",
+            pause_obligation_id="signal:41",
+            pause_edge_position=52,
+            pause_receipt_position=53,
+            pause_clarification_request_id="clarify-1",
+            accepted_resume_position=60,
+            resume_edge_position=61,
+            resume_receipt_position=62,
+            latest_lifecycle_position=61,
+            physical_owner=False,
+        ),
+        requested,
+    )
+
+    assert decision.disposition == "rearm_physical"
+
+
+@pytest.mark.graph_qualification
+def test_duplicate_graph_continuation_noops_when_physical_owner_exists() -> None:
+    requested = GraphContinuationDecision(
+        disposition="apply_resume",
+        identity=GraphContinuationIdentity(
+            source="clarification_response",
+            request_id="clarify-1",
+            pause_position=41,
+            pause_obligation_id="signal:41",
+        ),
+        expected_pause_reason="awaiting_user_input",
+        expected_pause_position=41,
+    )
+
+    decision = decide_graph_continuation_delivery(
+        GraphContinuationFacts(
+            state="active",
+            pause_obligation_id="signal:41",
+            pause_edge_position=52,
+            pause_receipt_position=53,
+            pause_clarification_request_id="clarify-1",
+            accepted_resume_position=60,
+            resume_edge_position=61,
+            resume_receipt_position=62,
+            latest_lifecycle_position=61,
+            physical_owner=True,
+        ),
+        requested,
+    )
+
+    assert decision.disposition == "noop"
+
+
+@pytest.mark.graph_qualification
+def test_automatic_clarification_cannot_retry_completed_graph_finalization() -> None:
+    requested = GraphContinuationDecision(
+        disposition="apply_resume",
+        identity=GraphContinuationIdentity(
+            source="clarification_response",
+            request_id="clarify-1",
+            pause_obligation_id="signal:41",
+        ),
+        expected_pause_reason="awaiting_user_input",
+        expected_pause_position=41,
+    )
+
+    decision = decide_graph_continuation_delivery(
+        GraphContinuationFacts(state="completed", finalization_receipt=False), requested
+    )
+
+    assert decision.disposition == "reject"
+    assert decision.reason == "graph is completed"
+
+
+@pytest.mark.graph_qualification
+def test_operator_continuation_retries_missing_completed_finalization_receipt() -> None:
+    requested = GraphContinuationDecision(
+        disposition="apply_resume",
+        identity=GraphContinuationIdentity(source="operator", request_id="operator-1"),
+    )
+
+    missing = decide_graph_continuation_delivery(
+        GraphContinuationFacts(state="completed", finalization_receipt=False),
+        requested,
+        operator_authorized=True,
+    )
+    present = decide_graph_continuation_delivery(
+        GraphContinuationFacts(state="completed", finalization_receipt=True),
+        requested,
+        operator_authorized=True,
+    )
+
+    assert missing.disposition == "retry_finalization"
+    assert present.disposition == "reject"
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"pause_obligation_id": "signal:42"},
+        {"pause_clarification_request_id": "clarify-2"},
+        {"accepted_resume_position": None},
+        {"resume_edge_position": None},
+        {"resume_receipt_position": None},
+        {"latest_lifecycle_position": 63},
+    ],
+)
+def test_active_graph_does_not_rearm_stale_clarification_continuation(
+    changed: dict[str, object],
+) -> None:
+    requested = GraphContinuationDecision(
+        disposition="apply_resume",
+        identity=GraphContinuationIdentity(
+            source="clarification_response",
+            request_id="clarify-1",
+            pause_position=41,
+            pause_obligation_id="signal:41",
+        ),
+        expected_pause_reason="awaiting_user_input",
+        expected_pause_position=41,
+    )
+    facts = GraphContinuationFacts(
+        state="active",
+        pause_obligation_id="signal:41",
+        pause_edge_position=52,
+        pause_receipt_position=53,
+        pause_clarification_request_id="clarify-1",
+        accepted_resume_position=60,
+        resume_edge_position=61,
+        resume_receipt_position=62,
+        latest_lifecycle_position=61,
+    ).model_copy(update=changed)
+
+    assert decide_graph_continuation_delivery(facts, requested).disposition == "reject"
 
 
 def node_state(projection: Any, node_id: str) -> str | None:

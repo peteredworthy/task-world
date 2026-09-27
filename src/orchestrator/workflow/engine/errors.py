@@ -19,6 +19,15 @@ class InvalidTransitionError(WorkflowError):
         super().__init__(f"Invalid transition: {from_status} -> {to_status}")
 
 
+class SupersededFanOutAttemptError(WorkflowError):
+    """A fan-out callback belongs to an attempt that is no longer current."""
+
+    def __init__(self, task_id: str, originating_attempt_id: str) -> None:
+        self.task_id = task_id
+        self.originating_attempt_id = originating_attempt_id
+        super().__init__(f"Fan-out child {task_id} attempt {originating_attempt_id} was superseded")
+
+
 class RetiredAgentRunnerError(WorkflowError):
     """Raised when a historical retired runner is selected for execution."""
 

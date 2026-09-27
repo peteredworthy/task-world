@@ -79,7 +79,12 @@ from orchestrator.graph.commands.boundary import (
     handle_witness_runner_completion,
 )
 from orchestrator.graph.commands.lifecycle import (
+    GraphContinuationDecision,
+    GraphContinuationFacts,
+    GraphContinuationIdentity,
     GraphLifecycleDecision,
+    decide_graph_continuation_delivery,
+    decide_graph_continuation_request,
     decide_graph_lifecycle,
     handle_accept_run,
     handle_cancel,
@@ -293,7 +298,12 @@ def apply_command(
 
 
 __all__ = [
+    "GraphContinuationDecision",
+    "GraphContinuationFacts",
+    "GraphContinuationIdentity",
     "GraphLifecycleDecision",
+    "decide_graph_continuation_delivery",
+    "decide_graph_continuation_request",
     "decide_graph_lifecycle",
     "Clock",
     "CommandInvocation",

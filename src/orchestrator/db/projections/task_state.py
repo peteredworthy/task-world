@@ -35,6 +35,7 @@ from orchestrator.workflow import (
     TaskCreated,
     TaskReverted,
     TaskStatusChanged,
+    StepRepeated,
     WorkflowEvent,
 )
 
@@ -115,6 +116,7 @@ class TaskStateProjector:
         {
             TaskCreated,
             TaskStatusChanged,
+            StepRepeated,
             ChecklistItemGraded,
             ChecklistItemUpdated,
             AutoVerifyCompleted,
@@ -139,6 +141,17 @@ class TaskStateProjector:
 
     async def handle(self, event: WorkflowEvent, session: AsyncSession) -> None:
         match event:
+            case StepRepeated():
+                await session.execute(
+                    text(
+                        "DELETE FROM attempts WHERE task_id IN "
+                        "(SELECT id FROM tasks WHERE step_id = :step_id)"
+                    ),
+                    {"step_id": event.step_id},
+                )
+                await session.execute(
+                    text("DELETE FROM tasks WHERE step_id = :step_id"), {"step_id": event.step_id}
+                )
             case TaskCreated():
                 complexity = event.complexity or "standard"
                 import json
@@ -189,6 +202,35 @@ class TaskStateProjector:
                     update(TaskModel).where(TaskModel.id == event.task_id).values(**values)
                 )
                 await _upsert_attempt_snapshots(session, event.task_id, event.attempt_snapshots)
+            case RunStepBackward() if event.reset_steps is not None:
+                for step in event.reset_steps:
+                    for task in step.tasks:
+                        if task.parent_task_id is not None:
+                            continue
+                        await session.execute(
+                            update(TaskModel)
+                            .where(
+                                TaskModel.id == task.id,
+                                TaskModel.step_id == step.id,
+                            )
+                            .values(
+                                status=task.status.value,
+                                current_attempt=task.current_attempt,
+                                pending_action_type=task.pending_action_type,
+                                pending_clarification_id=task.pending_clarification_id,
+                                checklist=[item.model_dump(mode="json") for item in task.checklist],
+                            )
+                        )
+                        await session.execute(
+                            delete(AttemptModel).where(
+                                AttemptModel.task_id == task.id,
+                            )
+                        )
+                        await _upsert_attempt_snapshots(
+                            session,
+                            task.id,
+                            [attempt.model_dump(mode="json") for attempt in task.attempts],
+                        )
             case RunStepBackward():
                 step_ids = (
                     select(StepModel.id)

@@ -498,12 +498,12 @@ def test_routine_rejects_malformed_semantic_artifact_json_schema() -> None:
 
 
 def test_auto_grade_blocked_when_no_verification() -> None:
-    """transition_after_verification blocks auto-grade when task has no verification."""
+    """apply_after_verification_decision blocks auto-grade when task has no verification."""
     from datetime import datetime, timezone
 
     from orchestrator.config import ChecklistStatus, Priority, TaskStatus
-    from orchestrator.state.models import ChecklistItem, TaskState
-    from orchestrator.workflow import transition_after_verification
+    from orchestrator.state.models import Attempt, ChecklistItem, TaskState
+    from tests.legacy_decision_helpers import apply_after_verification_decision
 
     task = TaskState(
         id="task-1",
@@ -521,7 +521,9 @@ def test_auto_grade_blocked_when_no_verification() -> None:
         ],
     )
     now = datetime(2025, 1, 15, 10, 0, 0, tzinfo=timezone.utc)
-    result = transition_after_verification(task, now)
+    task.current_attempt = 1
+    task.attempts = [Attempt(attempt_num=1, started_at=now)]
+    result = apply_after_verification_decision(task, now)
     assert result.success is False
     assert "no verification configured" in result.error
 

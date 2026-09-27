@@ -25,12 +25,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from orchestrator.api.app import create_app
 from orchestrator.config import AgentRunnerType, GateType, RoutineSource, RunStatus, TaskStatus
 from orchestrator.config.models import GateConfig, RoutineConfig, StepConfig, TaskConfig
-from orchestrator.db import init_db
+from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.db import RunRepository
 from orchestrator.db.access.mutations import save_run
 from orchestrator.runners.executor import AgentRunnerExecutor, NoTaskReason
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.workflow.service import WorkflowService
+from orchestrator.workflow import ExecutorCallbacks, RunWorkflow
+from orchestrator.workflow.legacy_policy import (
+    LegacyRuntimeObservation,
+    decide_legacy_runtime_observation,
+)
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "routines"
 
@@ -284,3 +289,377 @@ class TestExecutorLoopNeverLeavesActive:
 
         assert run_id not in executor._heartbeats
         assert not executor.is_running(run_id)
+
+    async def test_executor_exit_preserves_gate_pause_from_runtime_owner(
+        self,
+        app: FastAPI,
+        session_factory: async_sessionmaker[AsyncSession],
+    ) -> None:
+        run_id = await _create_active_run(
+            session_factory,
+            _minimal_routine(gate=GateConfig(type=GateType.HUMAN_APPROVAL)),
+        )
+        executor = AgentRunnerExecutor(
+            session_factory=session_factory,
+            service_factory=app.state.service_factory,
+            spawn_agents=True,
+        )
+        executor.spawn_for_run(run_id, AgentRunnerType.CLI_SUBPROCESS, {})
+        await _await_agent_loop(executor, run_id)
+
+        async with session_factory() as session:
+            run = await RunRepository(session).get(run_id)
+        owner = decide_legacy_runtime_observation(
+            run.model_copy(update={"pause_reason": "awaiting_approval"}),
+            LegacyRuntimeObservation.EXECUTOR_EXITED,
+        )
+
+        assert owner.no_op is True
+        assert run.status == RunStatus.PAUSED
+        assert run.pause_reason == owner.reason == "awaiting_approval"
+
+
+async def test_stale_active_executor_exit_preserves_newer_gate_pause(tmp_path: Path) -> None:
+    engine = create_engine(str(tmp_path / "executor-exit-race.db"))
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    run_id = await _create_active_run(factory, _minimal_routine())
+    observed_active = asyncio.Event()
+    allow_application = asyncio.Event()
+
+    async def create_delayed_service(session: AsyncSession) -> WorkflowService:
+        observed_active.set()
+        await allow_application.wait()
+        return WorkflowService(**_make_service_args(session))
+
+    workflow = RunWorkflow(
+        run_id,
+        callbacks=ExecutorCallbacks(
+            session_factory=factory,
+            create_service=create_delayed_service,
+        ),
+    )
+    applying = asyncio.create_task(workflow._apply_executor_exit())
+    await asyncio.wait_for(observed_active.wait(), timeout=2)
+
+    async with factory() as competitor_session:
+        competitor = WorkflowService(**_make_service_args(competitor_session))
+        await competitor.apply_pause_run(run_id, reason="awaiting_approval")
+    allow_application.set()
+    await asyncio.wait_for(applying, timeout=2)
+
+    async with factory() as verify_session:
+        persisted = await RunRepository(verify_session).get(run_id)
+    assert persisted.status == RunStatus.PAUSED
+    assert persisted.pause_reason == "awaiting_approval"
+    await engine.dispose()
+
+
+async def test_gate_broadcast_preserves_newer_manual_pause_diagnostics(tmp_path: Path) -> None:
+    """A manual pause accepted during gate broadcast wins guarded application."""
+    engine = create_engine(str(tmp_path / "manual-pause-gate-race.db"))
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    run_id = await _create_active_run(
+        factory,
+        _minimal_routine(gate=GateConfig(type=GateType.HUMAN_APPROVAL)),
+    )
+
+    class _PauseDuringApprovalBroadcast:
+        async def broadcast_event(self, event: object) -> None:
+            if getattr(event, "event_type", None) != "approval_requested":
+                return
+            async with factory() as competitor_session:
+                competitor = WorkflowService(**_make_service_args(competitor_session))
+                await competitor.apply_pause_run(
+                    run_id,
+                    reason="manual_pause",
+                    error_detail="operator hold",
+                )
+
+    async def create_service(session: AsyncSession) -> WorkflowService:
+        return WorkflowService(**_make_service_args(session))
+
+    executor = AgentRunnerExecutor(
+        session_factory=factory,
+        service_factory=create_service,
+        connection_manager=_PauseDuringApprovalBroadcast(),
+        spawn_agents=True,
+    )
+    executor.spawn_for_run(run_id, AgentRunnerType.CLI_SUBPROCESS, {})
+    await _await_agent_loop(executor, run_id)
+
+    async with factory() as verify_session:
+        persisted = await RunRepository(verify_session).get(run_id)
+    assert persisted.status == RunStatus.PAUSED
+    assert persisted.pause_reason == "manual_pause"
+    assert persisted.last_error == "operator hold"
+    await engine.dispose()
+
+
+async def test_queued_executor_start_preserves_newer_manual_pause(tmp_path: Path) -> None:
+    engine = create_engine(str(tmp_path / "queued-executor-start.db"))
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    run_id = await _create_active_run(factory, _minimal_routine())
+    startup_waiting = asyncio.Event()
+    release_startup = asyncio.Event()
+    service_calls = 0
+
+    async def create_service(session: AsyncSession) -> WorkflowService:
+        nonlocal service_calls
+        service_calls += 1
+        if service_calls == 1:
+            startup_waiting.set()
+            await release_startup.wait()
+        return WorkflowService(**_make_service_args(session))
+
+    async def monitor(_run_id: str, _runner: object) -> None:
+        await asyncio.Event().wait()
+
+    executor = AgentRunnerExecutor(
+        session_factory=factory,
+        service_factory=create_service,
+        spawn_agents=True,
+    )
+
+    async def execute_task(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("replacement manual pause must stop before task execution")
+
+    workflow = RunWorkflow(
+        run_id,
+        AgentRunnerType.CLI_SUBPROCESS,
+        {},
+        callbacks=ExecutorCallbacks(
+            session_factory=factory,
+            create_service=create_service,
+            monitor_agent_health=monitor,
+            heartbeat=lambda _run_id: None,
+            find_next_task=executor._find_next_task,
+            broadcaster=executor._broadcaster,
+            prepare_codex_config=executor._prepare_codex_config,
+            execute_task=execute_task,
+            attempt_store=executor._attempt_store,
+        ),
+    )
+    running = asyncio.create_task(workflow.run())
+    await asyncio.wait_for(startup_waiting.wait(), timeout=2)
+    async with factory() as competitor_session:
+        competitor = WorkflowService(**_make_service_args(competitor_session))
+        await competitor.apply_pause_run(
+            run_id,
+            reason="manual_pause",
+            error_detail="operator hold",
+        )
+    release_startup.set()
+    await asyncio.wait_for(running, timeout=2)
+
+    async with factory() as verify_session:
+        persisted = await RunRepository(verify_session).get(run_id)
+    assert persisted.status == RunStatus.PAUSED
+    assert persisted.pause_reason == "manual_pause"
+    assert persisted.last_error == "operator hold"
+    await engine.dispose()
+
+
+async def test_executor_entry_resume_preserves_replaced_pause_marker(tmp_path: Path) -> None:
+    """A stale executor_not_started observation cannot resume a replacement pause."""
+    engine = create_engine(str(tmp_path / "executor-entry-resume-race.db"))
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    run_id = await _create_active_run(factory, _minimal_routine())
+    resume_observed = asyncio.Event()
+    release_resume = asyncio.Event()
+
+    class _DelayedResumeService(WorkflowService):
+        async def apply_resume_run(
+            self,
+            run_id: str,
+            agent_runner_type: AgentRunnerType | None = None,
+            agent_runner_config: dict[str, object] | None = None,
+            resume_strategy: str | None = None,
+            expected_pause_reason: str | None = None,
+            expected_last_error: str | None = None,
+        ):
+            resume_observed.set()
+            await release_resume.wait()
+            return await super().apply_resume_run(
+                run_id,
+                agent_runner_type,
+                agent_runner_config,
+                resume_strategy,
+                expected_pause_reason,
+                expected_last_error,
+            )
+
+    async def create_service(session: AsyncSession) -> WorkflowService:
+        return _DelayedResumeService(**_make_service_args(session))
+
+    async def monitor(_run_id: str, _runner: object) -> None:
+        await asyncio.Event().wait()
+
+    executor = AgentRunnerExecutor(
+        session_factory=factory,
+        service_factory=create_service,
+        spawn_agents=True,
+    )
+
+    async def execute_task(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("replacement manual pause must stop before task execution")
+
+    workflow = RunWorkflow(
+        run_id,
+        AgentRunnerType.CLI_SUBPROCESS,
+        {},
+        callbacks=ExecutorCallbacks(
+            session_factory=factory,
+            create_service=create_service,
+            monitor_agent_health=monitor,
+            heartbeat=lambda _run_id: None,
+            find_next_task=executor._find_next_task,
+            broadcaster=executor._broadcaster,
+            prepare_codex_config=executor._prepare_codex_config,
+            execute_task=execute_task,
+            attempt_store=executor._attempt_store,
+        ),
+    )
+    running = asyncio.create_task(workflow.run())
+    await asyncio.wait_for(resume_observed.wait(), timeout=2)
+    async with factory() as competitor_session:
+        competitor = WorkflowService(**_make_service_args(competitor_session))
+        await competitor.apply_pause_run(
+            run_id,
+            reason="manual_pause",
+            error_detail="operator hold",
+        )
+    release_resume.set()
+    await asyncio.wait_for(running, timeout=2)
+
+    async with factory() as verify_session:
+        persisted = await RunRepository(verify_session).get(run_id)
+    assert persisted.status == RunStatus.PAUSED
+    assert persisted.pause_reason == "manual_pause"
+    assert persisted.last_error == "operator hold"
+    await engine.dispose()
+
+
+async def test_cancelled_executor_preserves_newer_manual_pause(tmp_path: Path) -> None:
+    engine = create_engine(str(tmp_path / "cancelled-executor-race.db"))
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    run_id = await _create_active_run(factory, _minimal_routine())
+    loop_entered = asyncio.Event()
+
+    async def create_service(session: AsyncSession) -> WorkflowService:
+        return WorkflowService(**_make_service_args(session))
+
+    async def monitor(_run_id: str, _runner: object) -> None:
+        await asyncio.Event().wait()
+
+    class _BlockingWorkflow(RunWorkflow):
+        async def _run_loop(self) -> None:
+            assert self._callbacks.session_factory is not None
+            assert self._callbacks.create_service is not None
+            async with self._callbacks.session_factory() as session:
+                service = await self._callbacks.create_service(session)
+                await service.apply_resume_run(self.run_id)
+            loop_entered.set()
+            await asyncio.Event().wait()
+
+    workflow = _BlockingWorkflow(
+        run_id,
+        AgentRunnerType.CLI_SUBPROCESS,
+        {},
+        callbacks=ExecutorCallbacks(
+            session_factory=factory,
+            create_service=create_service,
+            monitor_agent_health=monitor,
+        ),
+    )
+    running = asyncio.create_task(workflow.run())
+    await asyncio.wait_for(loop_entered.wait(), timeout=2)
+    async with factory() as competitor_session:
+        competitor = WorkflowService(**_make_service_args(competitor_session))
+        await competitor.apply_pause_run(
+            run_id,
+            reason="manual_pause",
+            error_detail="operator hold",
+        )
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+
+    async with factory() as verify_session:
+        persisted = await RunRepository(verify_session).get(run_id)
+    assert persisted.status == RunStatus.PAUSED
+    assert persisted.pause_reason == "manual_pause"
+    assert persisted.last_error == "operator hold"
+    await engine.dispose()
+
+
+async def test_cancelled_active_executor_applies_server_shutdown_pause(tmp_path: Path) -> None:
+    engine = create_engine(str(tmp_path / "cancelled-active-executor.db"))
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    run_id = await _create_active_run(factory, _minimal_routine())
+    loop_entered = asyncio.Event()
+
+    async def create_service(session: AsyncSession) -> WorkflowService:
+        return WorkflowService(**_make_service_args(session))
+
+    async def monitor(_run_id: str, _runner: object) -> None:
+        await asyncio.Event().wait()
+
+    class _BlockingWorkflow(RunWorkflow):
+        async def _run_loop(self) -> None:
+            assert self._callbacks.session_factory is not None
+            assert self._callbacks.create_service is not None
+            async with self._callbacks.session_factory() as session:
+                service = await self._callbacks.create_service(session)
+                await service.apply_resume_run(self.run_id)
+            loop_entered.set()
+            await asyncio.Event().wait()
+
+    workflow = _BlockingWorkflow(
+        run_id,
+        AgentRunnerType.CLI_SUBPROCESS,
+        {},
+        callbacks=ExecutorCallbacks(
+            session_factory=factory,
+            create_service=create_service,
+            monitor_agent_health=monitor,
+        ),
+    )
+    running = asyncio.create_task(workflow.run())
+    await asyncio.wait_for(loop_entered.wait(), timeout=2)
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+
+    async with factory() as verify_session:
+        persisted = await RunRepository(verify_session).get(run_id)
+    assert persisted.status == RunStatus.PAUSED
+    assert persisted.pause_reason == "server_shutdown"
+    await engine.dispose()
+
+
+async def test_active_executor_exit_applies_owner_pause(tmp_path: Path) -> None:
+    engine = create_engine(str(tmp_path / "executor-exit-active.db"))
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    run_id = await _create_active_run(factory, _minimal_routine())
+
+    async def create_service(session: AsyncSession) -> WorkflowService:
+        return WorkflowService(**_make_service_args(session))
+
+    workflow = RunWorkflow(
+        run_id,
+        callbacks=ExecutorCallbacks(session_factory=factory, create_service=create_service),
+    )
+    await workflow._apply_executor_exit()
+
+    async with factory() as verify_session:
+        persisted = await RunRepository(verify_session).get(run_id)
+    assert persisted.status == RunStatus.PAUSED
+    assert persisted.pause_reason == "executor_exited"
+    await engine.dispose()

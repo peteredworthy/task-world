@@ -198,6 +198,7 @@ async def apply_graph_pause_after_quiescence(
     *,
     reason: str = "graph_paused",
     error_detail: str | None = None,
+    lifecycle_obligation_id: str | None = None,
     journal_max_bytes: int = 64 * 1024 * 1024,
 ) -> None:
     """Apply both graph pause transitions after the signal consumer quiesces writers."""
@@ -224,7 +225,11 @@ async def apply_graph_pause_after_quiescence(
                 run_id,
                 position,
                 "pause",
-                {"trigger": reason, "error_detail": error_detail},
+                {
+                    "trigger": reason,
+                    "error_detail": error_detail,
+                    "lifecycle_obligation_id": lifecycle_obligation_id,
+                },
                 context=GraphCommandContext(
                     run_id=run_id,
                     current_graph_position=position,

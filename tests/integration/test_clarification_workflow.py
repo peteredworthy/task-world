@@ -32,6 +32,7 @@ from orchestrator.db import (
 from orchestrator.db.access.mutations import save_run
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow import (
+    InvalidTransitionError,
     RunStatusChanged,
     ClarificationAnswer,
     ClarificationConflictError,
@@ -308,10 +309,8 @@ async def test_pending_clarification_blocks_submit(
         ],
     )
 
-    result = await service.submit_for_verification("run-1", "task-1")
-
-    assert result.success is False
-    assert result.error == "Cannot verify from pending_user_action"
+    with pytest.raises(InvalidTransitionError, match="Cannot verify from pending_user_action"):
+        await service.submit_for_verification("run-1", "task-1")
 
     task = await service.get_task("run-1", "task-1")
     assert task.status == TaskStatus.PENDING_USER_ACTION

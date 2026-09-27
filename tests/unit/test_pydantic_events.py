@@ -46,6 +46,7 @@ from orchestrator.workflow import (
     RunCreated,
     RunDeleted,
     RunStatusChanged,
+    RunStepAdvanced,
     RunStepBackward,
     RunWorktreeCommitCompleted,
     RunWorktreeCommitFailed,
@@ -427,6 +428,32 @@ def test_run_step_backward_default_delta_none() -> None:
     )
     rt = _round_trip(event, RunStepBackward)
     assert rt.transition_tracker_delta is None
+
+
+def test_progression_accounting_snapshot_round_trip() -> None:
+    tracker = {"counts": {"source->target": 1}}
+    forward = _round_trip(
+        RunStepAdvanced(
+            run_id="run-1",
+            timestamp=NOW,
+            from_step_index=0,
+            to_step_index=2,
+            transition_tracker=tracker,
+        ),
+        RunStepAdvanced,
+    )
+    backward = _round_trip(
+        RunStepBackward(
+            run_id="run-1",
+            timestamp=NOW,
+            from_step_index=2,
+            to_step_index=0,
+            transition_tracker=tracker,
+        ),
+        RunStepBackward,
+    )
+    assert forward.transition_tracker == tracker
+    assert backward.transition_tracker == tracker
 
 
 # ---------------------------------------------------------------------------

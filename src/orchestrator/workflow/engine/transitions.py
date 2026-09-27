@@ -29,6 +29,8 @@ from orchestrator.workflow.engine.condition_evaluator import (
 from orchestrator.workflow.engine.errors import GateBlockedError
 from orchestrator.workflow.events import (
     RunStepBackward,
+    RunStepAdvanced,
+    StepRepeated,
     RunStatusChanged,
     StepCompleted,
     StepSkipped,
@@ -116,6 +118,11 @@ class TaskDecisionContext(BaseModel):
     script_exit_code: int | None = None
     script_output: str | None = None
     child_outcome: Literal["passed", "failed"] | None = None
+    duplicate_delivery: bool = False
+    preview: bool = False
+    fan_out_child_admission: bool = False
+    run_status: RunStatus | None = None
+    run_execution_mode: str | None = None
 
 
 class TaskDelegationMetadata(BaseModel):
@@ -171,6 +178,71 @@ class RunCompletionDecision(BaseModel):
 
     action: LegacyRunAction | None = None
     reason: str | None = None
+
+
+class FanOutExpansionFacts(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    execution_mode: str
+    run_status: RunStatus
+    parent_status: TaskStatus | None = None
+    parent_is_root: bool = False
+    step_matches: bool = False
+    has_routine: bool = False
+    has_fan_out_config: bool = False
+    has_worktree: bool = False
+    has_accepted_expansion: bool = False
+    existing_child_ids: tuple[str, ...] = ()
+    proposed_child_ids: tuple[str, ...] | None = None
+    colliding_child_ids: tuple[str, ...] = ()
+
+
+class FanOutExpansionDecision(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    accepted: bool
+    no_op: bool = False
+    reason: str | None = None
+    child_ids: tuple[str, ...] = ()
+
+
+def decide_fan_out_expansion(facts: FanOutExpansionFacts) -> FanOutExpansionDecision:
+    """Own admission, prerequisites, and duplicate semantics for fan-out expansion."""
+    if facts.execution_mode != "legacy":
+        return FanOutExpansionDecision(accepted=False, reason="fan-out expansion requires legacy")
+    if facts.run_status != RunStatus.ACTIVE:
+        return FanOutExpansionDecision(
+            accepted=False, reason="fan-out expansion requires active run"
+        )
+    if not facts.parent_is_root or not facts.step_matches or facts.parent_status is None:
+        return FanOutExpansionDecision(accepted=False, reason="invalid fan-out parent")
+    if not facts.has_routine or not facts.has_fan_out_config:
+        return FanOutExpansionDecision(accepted=False, reason="fan-out configuration is required")
+    if not facts.has_worktree:
+        return FanOutExpansionDecision(accepted=False, reason="fan-out worktree is required")
+    if facts.parent_status not in {
+        TaskStatus.PENDING,
+        TaskStatus.BUILDING,
+        TaskStatus.FAN_OUT_RUNNING,
+    }:
+        return FanOutExpansionDecision(accepted=False, reason="fan-out parent is not expandable")
+    if facts.has_accepted_expansion or facts.existing_child_ids:
+        return FanOutExpansionDecision(
+            accepted=True,
+            no_op=True,
+            child_ids=facts.existing_child_ids,
+        )
+    if facts.proposed_child_ids is not None:
+        if (
+            any(not child_id for child_id in facts.proposed_child_ids)
+            or len(facts.proposed_child_ids) != len(set(facts.proposed_child_ids))
+            or facts.colliding_child_ids
+        ):
+            return FanOutExpansionDecision(accepted=False, reason="invalid or duplicate children")
+    return FanOutExpansionDecision(
+        accepted=True,
+        child_ids=facts.proposed_child_ids or (),
+    )
 
 
 class ActionableTaskDecision(BaseModel):
@@ -444,7 +516,13 @@ def decide_step_rewind(
 
 
 def decide_run_completion(run: Run) -> RunCompletionDecision:
-    """Choose a semantic terminal intent from accepted task and step facts."""
+    """Choose one terminal intent from accepted task and step facts.
+
+    A skipped step may waive unfinished task obligations, but it cannot erase an
+    accepted failure on its root task. For a non-skipped step, failures from
+    either a root or fan-out child fail the run. Completion requires completed
+    root tasks; child completion is represented by the accepted parent result.
+    """
     if run.status != RunStatus.ACTIVE:
         return RunCompletionDecision(reason="run is not active")
     if not run.steps:
@@ -736,6 +814,112 @@ def decide_task_transition(
     """
     candidate = task.model_copy(deep=True)
     if (
+        action == TaskAction.SUBMIT_FOR_VERIFICATION
+        and candidate.status == TaskStatus.BUILDING
+        and not candidate.attempts
+    ):
+        reason = "Cannot verify a building task without an attempt"
+        return TaskTransitionDecision(
+            accepted=False,
+            action=action,
+            task=candidate,
+            result=TransitionResult(False, candidate.status, error=reason),
+            reason=reason,
+        )
+    if action == TaskAction.START_BUILDING and context.fan_out_child_admission:
+        if context.run_execution_mode != "legacy":
+            reason = "fan-out child start requires legacy execution"
+            return TaskTransitionDecision(
+                accepted=False,
+                action=action,
+                task=candidate,
+                result=TransitionResult(False, candidate.status, error=reason),
+                reason=reason,
+            )
+        if context.run_status != RunStatus.ACTIVE:
+            reason = "fan-out child start requires an active run"
+            return TaskTransitionDecision(
+                accepted=False,
+                action=action,
+                task=candidate,
+                result=TransitionResult(False, candidate.status, error=reason),
+                reason=reason,
+            )
+        if candidate.parent_task_id is None:
+            reason = "fan-out child role is required"
+            return TaskTransitionDecision(
+                accepted=False,
+                action=action,
+                task=candidate,
+                result=TransitionResult(False, candidate.status, error=reason),
+                reason=reason,
+            )
+        if candidate.status == TaskStatus.BUILDING and context.duplicate_delivery:
+            result = TransitionResult(success=True, new_status=candidate.status, no_op=True)
+            return TaskTransitionDecision(
+                accepted=True,
+                action=action,
+                task=candidate,
+                result=result,
+                no_op=True,
+            )
+        if candidate.status != TaskStatus.PENDING:
+            reason = "fan-out child start requires a pending child"
+            return TaskTransitionDecision(
+                accepted=False,
+                action=action,
+                task=candidate,
+                result=TransitionResult(False, candidate.status, error=reason),
+                reason=reason,
+            )
+    if (
+        action == TaskAction.SUBMIT_FOR_VERIFICATION
+        and candidate.status == TaskStatus.VERIFYING
+        and context.duplicate_delivery
+    ):
+        result = TransitionResult(success=True, new_status=candidate.status, no_op=True)
+        return TaskTransitionDecision(
+            accepted=True,
+            action=action,
+            task=candidate,
+            result=result,
+            no_op=True,
+        )
+    if action == TaskAction.COMPLETE_VERIFICATION and candidate.status in {
+        TaskStatus.COMPLETED,
+        TaskStatus.FAILED,
+    }:
+        if context.duplicate_delivery:
+            result = TransitionResult(
+                success=True,
+                new_status=candidate.status,
+                no_op=True,
+            )
+            return TaskTransitionDecision(
+                accepted=True,
+                action=action,
+                task=candidate,
+                result=result,
+                no_op=True,
+            )
+        reason = f"Cannot complete verification from {candidate.status.value}"
+        return TaskTransitionDecision(
+            accepted=False,
+            action=action,
+            task=candidate,
+            result=TransitionResult(False, candidate.status, error=reason),
+            reason=reason,
+        )
+    if action == TaskAction.COMPLETE_VERIFICATION and not candidate.attempts:
+        reason = "verification attempt evidence is required"
+        return TaskTransitionDecision(
+            accepted=False,
+            action=action,
+            task=candidate,
+            result=TransitionResult(False, candidate.status, error=reason),
+            reason=reason,
+        )
+    if (
         action
         in {
             TaskAction.START_BUILDING,
@@ -744,6 +928,7 @@ def decide_task_transition(
             TaskAction.REJECT,
             TaskAction.REVERT_PHASE_START,
         }
+        and not context.preview
         and context.new_attempt_id is None
     ):
         reason = "new attempt ID is required"
@@ -768,11 +953,43 @@ def decide_task_transition(
                     candidate, context.now, context.new_attempt_id
                 )
         elif action == TaskAction.SUBMIT_FOR_VERIFICATION:
-            result = _transition_to_verifying_copy(candidate)
+            if context.preview:
+                if candidate.status != TaskStatus.BUILDING:
+                    result = TransitionResult(
+                        success=False,
+                        new_status=candidate.status,
+                        error=f"Cannot verify from {candidate.status.value}",
+                    )
+                else:
+                    gate_result = evaluate_checklist_gate(candidate.checklist)
+                    if not gate_result.passed:
+                        raise GateBlockedError("checklist", gate_result.blocking_items)
+                    result = TransitionResult(
+                        success=True,
+                        new_status=candidate.status,
+                        gate_result=gate_result,
+                        no_op=True,
+                    )
+            else:
+                result = _transition_to_verifying_copy(candidate)
         elif action == TaskAction.COMPLETE_VERIFICATION:
-            result = _transition_after_verification_copy(
-                candidate, context.now, context.new_attempt_id
-            )
+            if context.preview:
+                if candidate.status != TaskStatus.VERIFYING:
+                    result = TransitionResult(
+                        success=False,
+                        new_status=candidate.status,
+                        error=f"Cannot complete verification from {candidate.status.value}",
+                    )
+                else:
+                    result = TransitionResult(
+                        success=True,
+                        new_status=candidate.status,
+                        no_op=True,
+                    )
+            else:
+                result = _transition_after_verification_copy(
+                    candidate, context.now, context.new_attempt_id
+                )
         elif action == TaskAction.RECOVER:
             if context.failure_reason is None:
                 return TaskTransitionDecision(
@@ -1283,87 +1500,6 @@ def _transition_force_accept_copy(candidate: TaskState, now: datetime) -> Transi
     return TransitionResult(success=True, new_status=TaskStatus.COMPLETED)
 
 
-def _apply_task_decision_to_legacy_object(
-    task: TaskState, action: TaskAction, context: TaskDecisionContext
-) -> TransitionResult:
-    """Adapt a pure decision for older in-memory callers of this module."""
-    decision = decide_task_transition(task, action, context)
-    if decision.blocking_items and action == TaskAction.SUBMIT_FOR_VERIFICATION:
-        raise GateBlockedError("checklist", list(decision.blocking_items))
-    if decision.accepted:
-        task.status = decision.task.status
-        task.current_attempt = decision.task.current_attempt
-        task.attempts = decision.task.attempts
-        task.checklist = decision.task.checklist
-        task.pending_action_type = decision.task.pending_action_type
-        task.pending_clarification_id = decision.task.pending_clarification_id
-    return decision.result
-
-
-def transition_to_building(task: TaskState, now: datetime) -> TransitionResult:
-    return _apply_task_decision_to_legacy_object(
-        task,
-        TaskAction.START_BUILDING,
-        TaskDecisionContext(now=now, new_attempt_id=generate_id()),
-    )
-
-
-def transition_to_verifying(task: TaskState) -> TransitionResult:
-    return _apply_task_decision_to_legacy_object(
-        task, TaskAction.SUBMIT_FOR_VERIFICATION, TaskDecisionContext(now=datetime.min)
-    )
-
-
-def transition_to_recovering(task: TaskState, failure_reason: str) -> TransitionResult:
-    return _apply_task_decision_to_legacy_object(
-        task,
-        TaskAction.RECOVER,
-        TaskDecisionContext(now=datetime.min, failure_reason=failure_reason),
-    )
-
-
-def transition_to_pending_clarification(task: TaskState, request_id: str) -> TransitionResult:
-    return _apply_task_decision_to_legacy_object(
-        task,
-        TaskAction.REQUEST_CLARIFICATION,
-        TaskDecisionContext(now=datetime.min, request_id=request_id),
-    )
-
-
-def transition_from_clarification(task: TaskState) -> TransitionResult:
-    return _apply_task_decision_to_legacy_object(
-        task, TaskAction.RESUME_CLARIFICATION, TaskDecisionContext(now=datetime.min)
-    )
-
-
-def transition_to_pending_approval(task: TaskState) -> TransitionResult:
-    return _apply_task_decision_to_legacy_object(
-        task, TaskAction.REQUEST_APPROVAL, TaskDecisionContext(now=datetime.min)
-    )
-
-
-def transition_from_approval(task: TaskState, approved: bool, now: datetime) -> TransitionResult:
-    return _apply_task_decision_to_legacy_object(
-        task,
-        TaskAction.APPROVE if approved else TaskAction.REJECT,
-        TaskDecisionContext(now=now, new_attempt_id=generate_id() if not approved else None),
-    )
-
-
-def transition_after_verification(task: TaskState, now: datetime) -> TransitionResult:
-    return _apply_task_decision_to_legacy_object(
-        task,
-        TaskAction.COMPLETE_VERIFICATION,
-        TaskDecisionContext(now=now, new_attempt_id=generate_id()),
-    )
-
-
-def transition_force_accept(task: TaskState, now: datetime) -> TransitionResult:
-    return _apply_task_decision_to_legacy_object(
-        task, TaskAction.FORCE_ACCEPT, TaskDecisionContext(now=now)
-    )
-
-
 # --- Step and Run completion (pure functions) ---
 
 _TERMINAL_TASK_STATUSES = {TaskStatus.COMPLETED, TaskStatus.FAILED}
@@ -1477,15 +1613,15 @@ def _apply_configured_transition(
     include_on_complete: bool = True,
     artifact_conditions: dict[str, bool] | None = None,
 ) -> bool:
-    target_step_id, message = evaluate_transition_conditions(
+    condition_decision = decide_transition_conditions(
         step_config,
         candidate_step,
         _step_checklist(candidate_step),
         candidate,
-        worktree_path,
         include_on_complete=include_on_complete,
         artifact_conditions=artifact_conditions,
     )
+    target_step_id, message = condition_decision.target_step_id, condition_decision.message
     if target_step_id is None:
         return False
 
@@ -1501,10 +1637,22 @@ def _apply_configured_transition(
         return True
 
     current_index = candidate.current_step_index
-    if target_index == current_index + 1:
-        return False
+    accepted_tracker = condition_decision.accepted_transition_tracker
+    if accepted_tracker is not None:
+        candidate.transition_tracker = TransitionTracker.model_validate(accepted_tracker)
     if target_index > current_index:
         candidate.current_step_index = target_index
+        if clock is not None and emitter is not None:
+            emitter.emit(
+                RunStepAdvanced(
+                    timestamp=clock.now(),
+                    run_id=candidate.id,
+                    from_step_index=current_index,
+                    to_step_index=target_index,
+                    reason=message or f"Transition condition advanced to {target_step_id}",
+                    transition_tracker=accepted_tracker,
+                )
+            )
         return True
 
     for index in range(target_index, current_index + 1):
@@ -1519,7 +1667,11 @@ def _apply_configured_transition(
                 from_step_index=current_index,
                 to_step_index=target_index,
                 reason=message or f"Transition condition returned to {target_step_id}",
-                transition_tracker_delta={f"{step_config.id}->{target_step_id}": 1},
+                transition_tracker=accepted_tracker,
+                reset_steps=tuple(
+                    step.model_copy(deep=True)
+                    for step in candidate.steps[target_index : current_index + 1]
+                ),
             )
         )
     return True
@@ -1558,9 +1710,6 @@ def _progress_step_copy(
 
     Returns True if any step was newly marked completed.
     """
-    downstream_emitter = emitter
-    buffered_emitter = _CollectingEmitter() if emitter is not None else None
-    emitter = buffered_emitter
     changed = False
     while candidate.current_step_index < len(candidate.steps):
         candidate_step = candidate.steps[candidate.current_step_index]
@@ -1619,7 +1768,18 @@ def _progress_step_copy(
                                 candidate.current_step_index : candidate.current_step_index + 1
                             ] = copies
 
-                            # Persist expanded steps to DB immediately via the caller's update
+                            # Persist exact identities and values; coordinators never save
+                            # the candidate snapshot as transition authority.
+                            if clock is not None and emitter is not None:
+                                emitter.emit(
+                                    StepRepeated(
+                                        timestamp=clock.now(),
+                                        run_id=candidate.id,
+                                        step_id=candidate_step.id,
+                                        step_index=candidate.current_step_index,
+                                        copies=tuple(copy.model_copy(deep=True) for copy in copies),
+                                    )
+                                )
                             changed = True
 
                             # Continue to next iteration to process the first copy
@@ -1792,199 +1952,11 @@ def _progress_step_copy(
                         break
                     continue
 
-        # Try to advance to next step
+        # Admit each destination once, after repeat expansion supplies item values.
         if candidate.current_step_index >= len(candidate.steps) - 1:
-            # We're on the last step - evaluate its condition if present and not yet evaluated
-            if not candidate_step.skipped and routine_config is not None:
-                step_config = _find_step_config(routine_config, candidate_step.config_id)
-                if step_config is not None and step_config.condition is not None:
-                    condition = step_config.condition
-                    if condition.when is not None:
-                        # Special case: manual gate
-                        if condition.when == "manual":
-                            _pause_for_progression(candidate, "manual_gate", None, clock, emitter)
-                            break
-
-                        # Evaluate the condition for the last step
-                        try:
-                            evaluator = ConditionEvaluator()
-                            variables = run_config or {}
-                            step_outcomes = _build_step_outcomes(candidate)
-                            result = evaluator.evaluate(condition.when, variables, step_outcomes)
-
-                            if result is False:
-                                # Skip the last step
-                                candidate_step.skipped = True
-                                candidate_step.skip_reason = (
-                                    f"Condition '{condition.when}' evaluated to false"
-                                )
-                                changed = True
-                                if clock is not None and emitter is not None:
-                                    emitter.emit(
-                                        StepSkipped(
-                                            timestamp=clock.now(),
-                                            run_id=candidate.id,
-                                            step_index=candidate.current_step_index,
-                                            step_id=candidate_step.id,
-                                            condition=condition.when,
-                                            skip_reason=candidate_step.skip_reason,
-                                        )
-                                    )
-                                # Advance past the last step so the while loop exits
-                                candidate.current_step_index += 1
-                                continue
-                            elif result is None:
-                                # Manual gate from evaluator
-                                _pause_for_progression(
-                                    candidate, "manual_gate", None, clock, emitter
-                                )
-                                break
-                            # result is True - proceed normally
-                        except ConditionEvalError as e:
-                            _pause_for_progression(
-                                candidate,
-                                "condition_eval_error",
-                                f"Condition evaluation error: {e.message}",
-                                clock,
-                                emitter,
-                            )
-                            break
-            # All steps done (no more steps to advance to)
             break
-        else:
-            # Not the last step - advance to the next step
-            candidate.current_step_index += 1
-            candidate_next_step = candidate.steps[candidate.current_step_index]
-
-            # Evaluate the next step's condition if we have routine config
-            if routine_config is not None:
-                step_config = _find_step_config(routine_config, candidate_next_step.config_id)
-
-                if step_config is not None and step_config.condition is not None:
-                    condition = step_config.condition
-
-                    # Evaluate condition.when if present
-                    if condition.when is not None:
-                        # Special case: manual gate
-                        if condition.when == "manual":
-                            # Pause the run for manual gate
-                            _pause_for_progression(candidate, "manual_gate", None, clock, emitter)
-                            break
-
-                        # Evaluate the condition expression
-                        try:
-                            evaluator = ConditionEvaluator()
-                            variables = run_config or {}
-                            step_outcomes = _build_step_outcomes(candidate)
-                            result = evaluator.evaluate(condition.when, variables, step_outcomes)
-
-                            if result is False:
-                                # Skip this step and continue to next
-                                candidate_next_step.skipped = True
-                                candidate_next_step.skip_reason = (
-                                    f"Condition '{condition.when}' evaluated to false"
-                                )
-                                # Mark as completed so the while loop can continue advancing
-                                candidate_next_step.completed = True
-                                changed = True
-                                if clock is not None and emitter is not None:
-                                    emitter.emit(
-                                        StepSkipped(
-                                            timestamp=clock.now(),
-                                            run_id=candidate.id,
-                                            step_index=candidate.current_step_index,
-                                            step_id=candidate_next_step.id,
-                                            condition=condition.when,
-                                            skip_reason=candidate_next_step.skip_reason,
-                                        )
-                                    )
-                                # Continue to evaluate next step in the while loop
-                                continue
-                            elif result is None:
-                                # Manual gate (None from evaluator)
-                                _pause_for_progression(
-                                    candidate, "manual_gate", None, clock, emitter
-                                )
-                                break
-                            # If result is True, proceed normally (don't skip)
-                        except ConditionEvalError as e:
-                            # Pause the run with error detail
-                            _pause_for_progression(
-                                candidate,
-                                "condition_eval_error",
-                                f"Condition evaluation error: {e.message}",
-                                clock,
-                                emitter,
-                            )
-                            break
-    if downstream_emitter is not None and buffered_emitter is not None:
-        completed_step_ids = {step.id for step in candidate.steps if step.completed}
-        for event in buffered_emitter.events:
-            if isinstance(event, StepCompleted) and event.step_id not in completed_step_ids:
-                continue
-            downstream_emitter.emit(event)
+        candidate.current_step_index += 1
     return changed
-
-
-def check_step_progression(
-    run: Run,
-    routine_config: RoutineConfig | None = None,
-    clock: Clock | None = None,
-    emitter: EventEmitter | None = None,
-    worktree_path: Path | None = None,
-    run_config: dict[str, Any] | None = None,
-) -> bool:
-    """Compatibility adapter for in-memory callers; product paths use the decision."""
-    artifact_conditions: dict[str, bool] = {}
-    if worktree_path is not None:
-        for condition, filename in (
-            ("has_unresolved_conflicts", "CONFLICTS.md"),
-            ("has_open_questions", "design-questions.md"),
-        ):
-            path = worktree_path / filename
-            artifact_conditions[condition] = path.exists() and "[ ]" in path.read_text()
-    now = clock.now() if clock is not None else datetime.min
-    decision = decide_step_progression(
-        run,
-        routine_config,
-        StepDecisionContext(
-            now=now,
-            identity_seed=generate_id(),
-            run_config=run_config,
-            artifact_conditions=artifact_conditions,
-        ),
-    )
-    run.steps = decision.run.steps
-    run.current_step_index = decision.run.current_step_index
-    run.transition_tracker = decision.run.transition_tracker
-    if emitter is not None:
-        for event in decision.events:
-            emitter.emit(event)
-    if decision.run_action is not None:
-        facts = LegacyRunFacts(
-            status=run.status,
-            pause_reason=run.pause_reason,
-            last_error=run.last_error,
-        )
-        run_decision = decide_legacy_run(
-            facts,
-            decision.run_action,
-            LegacyRunContext(
-                now=now,
-                reason=decision.run_reason,
-                error_detail=decision.run_error,
-                physical_stop_complete=True,
-            ),
-        )
-        if not run_decision.accepted:
-            raise ValueError(run_decision.reason or "legacy pause rejected")
-        if not run_decision.no_op:
-            if emitter is not None:
-                emitter.emit(legacy_run_event_from_decision(run.id, facts, run_decision, now))
-            run.status = run_decision.new_status or run.status
-            run.pause_reason = run_decision.pause_reason
-            run.last_error = run_decision.last_error
-    return decision.changed
 
 
 def _find_step_config(routine_config: RoutineConfig, step_config_id: str) -> StepConfig | None:
@@ -2213,27 +2185,6 @@ def _create_repeat_step_copies(
     return copies
 
 
-def check_run_completion(run: Run, now: datetime) -> RunStatus | None:
-    """Check if a run should auto-transition to COMPLETED or FAILED.
-
-    Returns the new RunStatus if a transition should occur, or None if
-    the run should remain in its current status.
-
-    Triggers on ACTIVE runs when either:
-    - All steps are completed (normal completion)
-    - A completed step contains a failed task (fail-fast)
-    """
-    decision = decide_run_completion(run)
-    if decision.action is None:
-        return None
-    new_status = (
-        RunStatus.FAILED if decision.action == LegacyRunAction.FAIL else RunStatus.COMPLETED
-    )
-    run.status = new_status
-    run.completed_at = now
-    return new_status
-
-
 # --- Backward Transitions ---
 
 
@@ -2241,7 +2192,6 @@ def evaluate_condition(
     condition: str,
     checklist: list[ChecklistItem],
     run: Run,
-    worktree_path: Path | None = None,
     artifact_conditions: dict[str, bool] | None = None,
 ) -> bool:
     """Evaluate a named condition.
@@ -2250,37 +2200,13 @@ def evaluate_condition(
         condition: The condition identifier to evaluate
         checklist: The checklist items for the current task
         run: The run state (for artifact checking)
-        worktree_path: Optional path to the worktree for artifact checks
+        artifact_conditions: File observations supplied by the coordinator
 
     Returns:
         True if the condition is met, False otherwise
     """
-    # Built-in conditions
-    if condition == "has_unresolved_conflicts":
-        if artifact_conditions is not None:
-            return artifact_conditions.get(condition, False)
-        # Check if CONFLICTS.md exists and has unresolved items
-        if worktree_path is None:
-            return False
-        conflicts_path = worktree_path / "CONFLICTS.md"
-        if not conflicts_path.exists():
-            return False
-        # Simple heuristic: file exists and contains "[ ]" (unresolved items)
-        content = conflicts_path.read_text()
-        return "[ ]" in content
-
-    if condition == "has_open_questions":
-        if artifact_conditions is not None:
-            return artifact_conditions.get(condition, False)
-        # Check if design-questions.md exists and has unanswered questions
-        if worktree_path is None:
-            return False
-        questions_path = worktree_path / "design-questions.md"
-        if not questions_path.exists():
-            return False
-        # Simple heuristic: file exists and contains "[ ]" (open questions)
-        content = questions_path.read_text()
-        return "[ ]" in content
+    if condition in {"has_unresolved_conflicts", "has_open_questions"}:
+        return (artifact_conditions or {}).get(condition, False)
 
     if condition == "checklist_incomplete":
         # Any CRITICAL items not done
@@ -2313,12 +2239,11 @@ def evaluate_condition(
     return False
 
 
-def evaluate_transition_conditions(
+def _evaluate_transition_conditions_copy(
     step_config: StepConfig,
     current_step: StepState,
     checklist: list[ChecklistItem],
     run: Run,
-    worktree_path: Path | None = None,
     *,
     include_on_complete: bool = True,
     artifact_conditions: dict[str, bool] | None = None,
@@ -2330,7 +2255,7 @@ def evaluate_transition_conditions(
         current_step: The current step state
         checklist: The checklist items for evaluation
         run: The run state
-        worktree_path: Optional path to the worktree
+        artifact_conditions: Explicit file observations
 
     Returns:
         A tuple of (target_step_id, message). Returns (None, None) if should proceed normally.
@@ -2351,7 +2276,7 @@ def evaluate_transition_conditions(
             continue  # Max iterations reached, skip this condition
 
         # Evaluate the condition
-        if evaluate_condition(cond.condition, checklist, run, worktree_path, artifact_conditions):
+        if evaluate_condition(cond.condition, checklist, run, artifact_conditions):
             # Record the transition
             run.transition_tracker.record_transition(step_config.id, cond.target)
             return cond.target, cond.message
@@ -2360,3 +2285,46 @@ def evaluate_transition_conditions(
     if include_on_complete:
         return step_config.transitions.on_complete, None
     return None, None
+
+
+class TransitionConditionDecision(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    target_step_id: str | None
+    message: str | None
+    transition_tracker: TransitionTracker | None
+    accepted_transition_tracker: dict[str, Any] | None = None
+
+
+def decide_transition_conditions(
+    step_config: StepConfig,
+    current_step: StepState,
+    checklist: list[ChecklistItem],
+    run: Run,
+    *,
+    include_on_complete: bool = True,
+    artifact_conditions: dict[str, bool] | None = None,
+) -> TransitionConditionDecision:
+    """Select a configured transition without mutating inputs or reading files."""
+    candidate = run.model_copy(deep=True)
+    target, message = _evaluate_transition_conditions_copy(
+        step_config,
+        current_step,
+        checklist,
+        candidate,
+        include_on_complete=include_on_complete,
+        artifact_conditions=artifact_conditions,
+    )
+    before_counts = run.transition_tracker.counts if run.transition_tracker is not None else {}
+    after_counts = (
+        candidate.transition_tracker.counts if candidate.transition_tracker is not None else {}
+    )
+    accepted_transition_tracker: dict[str, Any] | None = None
+    if after_counts != before_counts and candidate.transition_tracker is not None:
+        accepted_transition_tracker = candidate.transition_tracker.model_dump(mode="json")
+    return TransitionConditionDecision(
+        target_step_id=target,
+        message=message,
+        transition_tracker=candidate.transition_tracker,
+        accepted_transition_tracker=accepted_transition_tracker,
+    )

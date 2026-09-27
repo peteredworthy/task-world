@@ -76,6 +76,209 @@ GraphLifecycleAction = Literal[
     "recovery_no_successor",
 ]
 
+GraphContinuationDisposition = Literal[
+    "reject",
+    "apply_resume",
+    "rearm_physical",
+    "retry_finalization",
+    "noop",
+]
+
+CLARIFICATION_PAUSE_REASONS = frozenset(
+    {
+        "awaiting_user_input",
+        "awaiting_clarification",
+        "parent_awaiting_user_input",
+        "parent_awaiting_clarification",
+    }
+)
+
+
+class GraphContinuationIdentity(BaseModel):
+    """Stable identity joining a continuation to the pause it may discharge."""
+
+    model_config = ConfigDict(frozen=True)
+
+    source: Literal["clarification_response", "operator"]
+    request_id: str
+    pause_position: int | None = None
+    pause_obligation_id: str | None = None
+
+
+class GraphContinuationFacts(BaseModel):
+    """Canonical lifecycle and physical facts used by continuation policy."""
+
+    model_config = ConfigDict(frozen=True)
+
+    state: str | None
+    pause_reason: str | None = None
+    pause_error: str | None = None
+    pause_position: int | None = None
+    pause_obligation_id: str | None = None
+    pause_edge_position: int | None = None
+    pause_receipt_position: int | None = None
+    pause_clarification_request_id: str | None = None
+    accepted_resume_position: int | None = None
+    resume_edge_position: int | None = None
+    resume_receipt_position: int | None = None
+    latest_lifecycle_position: int | None = None
+    pending_clarification_pause_position: int | None = None
+    pending_clarification_request_id: str | None = None
+    pending_stop: bool = False
+    pending_activation: bool = False
+    physical_owner: bool = False
+    finalization_receipt: bool = False
+
+
+class GraphContinuationDecision(BaseModel):
+    """Pure continuation result consumed by request and delivery coordinators."""
+
+    model_config = ConfigDict(frozen=True)
+
+    disposition: GraphContinuationDisposition
+    identity: GraphContinuationIdentity
+    expected_pause_reason: str | None = None
+    expected_pause_position: int | None = None
+    reason: str | None = None
+
+
+def decide_graph_continuation_request(
+    facts: GraphContinuationFacts,
+    identity: GraphContinuationIdentity,
+    *,
+    operator_authorized: bool = False,
+) -> GraphContinuationDecision:
+    """Admit a continuation request from canonical graph evidence only."""
+    if identity.source == "operator":
+        lifecycle = decide_graph_lifecycle(
+            facts.state or "draft",
+            "resume",
+            actor_role="operator" if operator_authorized else None,
+        )
+        if lifecycle.target_state is None:
+            return GraphContinuationDecision(
+                disposition="reject", identity=identity, reason=lifecycle.rejection_reason
+            )
+        return GraphContinuationDecision(disposition="apply_resume", identity=identity)
+    if facts.pending_stop and facts.pending_clarification_pause_position is None:
+        return GraphContinuationDecision(
+            disposition="reject", identity=identity, reason="newer lifecycle stop is pending"
+        )
+    if (
+        facts.state == "paused"
+        and facts.pause_reason in CLARIFICATION_PAUSE_REASONS
+        and facts.pause_clarification_request_id == identity.request_id
+    ):
+        return GraphContinuationDecision(
+            disposition="apply_resume",
+            identity=identity.model_copy(
+                update={
+                    "pause_position": facts.pause_position,
+                    "pause_obligation_id": facts.pause_obligation_id,
+                }
+            ),
+            expected_pause_reason=facts.pause_reason,
+            expected_pause_position=facts.pause_position,
+        )
+    if (
+        facts.state in {"active", "pausing"}
+        and facts.pending_clarification_pause_position is not None
+        and facts.pending_clarification_request_id == identity.request_id
+    ):
+        return GraphContinuationDecision(
+            disposition="apply_resume",
+            identity=identity.model_copy(
+                update={
+                    "pause_position": facts.pending_clarification_pause_position,
+                    "pause_obligation_id": (f"signal:{facts.pending_clarification_pause_position}"),
+                }
+            ),
+            expected_pause_reason="awaiting_user_input",
+            expected_pause_position=facts.pending_clarification_pause_position,
+        )
+    return GraphContinuationDecision(
+        disposition="reject",
+        identity=identity,
+        reason="automatic continuation does not own the canonical graph pause",
+    )
+
+
+def decide_graph_continuation_delivery(
+    facts: GraphContinuationFacts,
+    requested: GraphContinuationDecision,
+    *,
+    operator_authorized: bool = False,
+) -> GraphContinuationDecision:
+    """Revalidate accepted continuation intent against freshly loaded evidence."""
+    if requested.disposition == "reject":
+        return requested
+    identity = requested.identity
+    if identity.source == "clarification_response":
+        if facts.pending_stop:
+            return requested.model_copy(
+                update={"disposition": "reject", "reason": "newer lifecycle stop is pending"}
+            )
+        if facts.state == "paused":
+            if (
+                facts.pause_reason != requested.expected_pause_reason
+                or facts.pause_position != requested.expected_pause_position
+                or facts.pause_obligation_id != identity.pause_obligation_id
+                or facts.pause_clarification_request_id != identity.request_id
+                or facts.pause_edge_position is None
+                or facts.pause_receipt_position is None
+            ):
+                return requested.model_copy(
+                    update={"disposition": "reject", "reason": "clarification pause changed"}
+                )
+            return requested.model_copy(update={"disposition": "apply_resume", "reason": None})
+        if facts.state in {"resuming", "active"}:
+            exact_applied_continuation = (
+                identity.pause_obligation_id is not None
+                and facts.pause_obligation_id == identity.pause_obligation_id
+                and facts.pause_clarification_request_id == identity.request_id
+                and facts.pause_edge_position is not None
+                and facts.pause_receipt_position is not None
+                and facts.accepted_resume_position is not None
+                and facts.resume_edge_position is not None
+                and facts.resume_receipt_position is not None
+                and facts.resume_edge_position == facts.latest_lifecycle_position
+            )
+            if not exact_applied_continuation:
+                return requested.model_copy(
+                    update={
+                        "disposition": "reject",
+                        "reason": "clarification continuation is not canonically applicable",
+                    }
+                )
+            return requested.model_copy(
+                update={
+                    "disposition": "noop" if facts.physical_owner else "rearm_physical",
+                    "reason": None,
+                }
+            )
+        return requested.model_copy(
+            update={"disposition": "reject", "reason": f"graph is {facts.state}"}
+        )
+    lifecycle = decide_graph_lifecycle(
+        facts.state or "draft",
+        "resume",
+        actor_role="operator" if operator_authorized else None,
+    )
+    if lifecycle.target_state is not None:
+        return requested.model_copy(update={"disposition": "apply_resume", "reason": None})
+    if facts.state in {"resuming", "active"}:
+        return requested.model_copy(
+            update={
+                "disposition": "noop" if facts.physical_owner else "rearm_physical",
+                "reason": None,
+            }
+        )
+    if facts.state == "completed" and not facts.finalization_receipt:
+        return requested.model_copy(update={"disposition": "retry_finalization", "reason": None})
+    return requested.model_copy(
+        update={"disposition": "reject", "reason": lifecycle.rejection_reason}
+    )
+
 
 class GraphLifecycleDecision(BaseModel):
     """Pure kernel decision; callers may emit facts only when a target exists."""
@@ -144,7 +347,7 @@ def _lifecycle_event(
     to_state: str,
     trigger: Any,
     error_detail: str | None = None,
-    evidence: dict[str, str] | None = None,
+    evidence: dict[str, Any] | None = None,
 ) -> EventEnvelope:
     return make_event(
         "run_lifecycle_changed",
@@ -272,6 +475,16 @@ def _apply_lifecycle_command(
             payload.error_detail
             if isinstance(payload, PauseCommand) and next_state == "paused"
             else None,
+            (
+                {"lifecycle_obligation_id": payload.lifecycle_obligation_id}
+                if isinstance(payload, PauseCommand) and payload.lifecycle_obligation_id
+                else {
+                    "continuation_request_id": payload.continuation_request_id,
+                    "continuation_pause_obligation_id": (payload.continuation_pause_obligation_id),
+                }
+                if isinstance(payload, ResumeCommand) and payload.continuation_request_id
+                else None
+            ),
         )
     )
     if command_type == "cancel":

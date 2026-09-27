@@ -14,7 +14,7 @@ import enum
 from pydantic import BaseModel, ConfigDict
 
 from orchestrator.config import RoutineConfig
-from orchestrator.config.enums import RunStatus, TaskStatus
+from orchestrator.config.enums import AgentRunnerType, RunStatus, TaskStatus
 from orchestrator.state import Run
 from orchestrator.workflow.events import FanOutChildrenReset, RunStatusChanged
 
@@ -54,6 +54,8 @@ class LegacyTaskRunAction(StrEnum):
     COMPLETE_RECOVERY_RETRY = "complete_recovery_retry"
     COMPLETE_RECOVERY_SKIP = "complete_recovery_skip"
     COMPLETE_RECOVERY_ABANDON = "complete_recovery_abandon"
+    COMPLETE_FAN_OUT_PARENT = "complete_fan_out_parent"
+    TRANSITION_BACKWARD = "transition_backward"
 
 
 class LegacyActivityDeliveryAction(StrEnum):
@@ -77,8 +79,16 @@ class LegacyResumeDeliveryDecision(BaseModel):
     reason: str | None = None
 
 
-def decide_legacy_resume_delivery(facts: LegacyRunFacts) -> LegacyResumeDeliveryDecision:
+def decide_legacy_resume_delivery(
+    facts: LegacyRunFacts, *, clarification_continuation: bool = False
+) -> LegacyResumeDeliveryDecision:
     """Separate lifecycle redelivery from the coordinator's physical rearming effect."""
+    if clarification_continuation:
+        continuation = decide_legacy_clarification_continuation(facts)
+        if not continuation.accepted:
+            return LegacyResumeDeliveryDecision(
+                apply_transition=False, rearm_workflow=False, reason=continuation.reason
+            )
     if facts.status == RunStatus.ACTIVE:
         if not facts.executable_runner:
             return LegacyResumeDeliveryDecision(
@@ -169,6 +179,11 @@ def decide_legacy_task_run_admission(
             RunStatus.PAUSED,
             RunStatus.FAILED,
         },
+        LegacyTaskRunAction.COMPLETE_FAN_OUT_PARENT: {
+            RunStatus.ACTIVE,
+            RunStatus.STOPPING,
+        },
+        LegacyTaskRunAction.TRANSITION_BACKWARD: {RunStatus.ACTIVE},
     }
     if status not in allowed[action]:
         return LegacyTaskRunDecision(
@@ -210,6 +225,7 @@ class LegacyRunDecision(BaseModel):
     last_error: str | None = None
     reason: str | None = None
     no_op: bool = False
+    cleanup_terminal_effect: bool = False
 
 
 class LegacyRunRequestAvailability(BaseModel):
@@ -236,6 +252,7 @@ class LegacyRuntimeObservation(str, enum.Enum):
     SERVER_SHUTDOWN = "server_shutdown"
     UNEXPECTED_ERROR = "unexpected_error"
     EXECUTOR_EXITED = "executor_exited"
+    EXECUTOR_STARTING = "executor_starting"
     EXECUTOR_ENTRY = "executor_entry"
 
 
@@ -251,6 +268,7 @@ class LegacyRuntimeDecision(BaseModel):
 
     action: LegacyRunAction
     reason: str | None = None
+    no_op: bool = False
 
     @property
     def kind(self) -> Literal["pause", "complete", "fail"]:
@@ -277,7 +295,14 @@ def decide_legacy_runtime_observation(
         LegacyRuntimeObservation.SERVER_SHUTDOWN: "server_shutdown",
         LegacyRuntimeObservation.UNEXPECTED_ERROR: "unexpected_error",
         LegacyRuntimeObservation.EXECUTOR_EXITED: "executor_exited",
+        LegacyRuntimeObservation.EXECUTOR_STARTING: "executor_not_started",
     }
+    if run.status != RunStatus.ACTIVE:
+        return LegacyRuntimeDecision(
+            action=LegacyRunAction.PAUSE,
+            reason=run.pause_reason,
+            no_op=True,
+        )
     if observation != LegacyNoTaskReason.ALL_COMPLETE:
         return LegacyRuntimeDecision(
             action=LegacyRunAction.PAUSE,
@@ -345,6 +370,8 @@ def legacy_run_event_from_decision(
     facts: LegacyRunFacts,
     decision: LegacyRunDecision,
     now: datetime,
+    *,
+    terminal_effect_id: str | None = None,
 ) -> RunStatusChanged:
     """Materialize an accepted lifecycle fact for the designated owners."""
     if not decision.accepted or decision.no_op or decision.new_status is None:
@@ -357,6 +384,7 @@ def legacy_run_event_from_decision(
         new_status=decision.new_status,
         pause_reason=decision.pause_reason,
         last_error=decision.last_error,
+        terminal_effect_id=terminal_effect_id,
     )
 
 
@@ -375,6 +403,7 @@ class ManualGateFacts(BaseModel):
     pause_reason: str | None
     current_step_index: int
     steps: tuple[LegacyStepFacts, ...]
+    executable_runner: bool = True
 
 
 class ManualGateDecision(BaseModel):
@@ -383,6 +412,72 @@ class ManualGateDecision(BaseModel):
     accepted: bool
     step_index: int | None = None
     reason: str | None = None
+
+
+class ManualSkipContinuationIdentity(BaseModel):
+    """Stable identity for one accepted manual-gate progression obligation."""
+
+    model_config = ConfigDict(frozen=True)
+
+    run_id: str
+    skipped_step_id: str
+    skipped_step_index: int
+    accepted_progression_id: str
+    expected_current_step_index: int
+
+
+class ManualSkipContinuationDecision(BaseModel):
+    """The sole post-skip continuation selected from accepted progression facts."""
+
+    model_config = ConfigDict(frozen=True)
+
+    disposition: Literal["terminal_resolution", "paused_manual_gate", "physical_rearm"]
+    identity: ManualSkipContinuationIdentity
+    terminal_action: LegacyRunAction | None = None
+
+
+class ManualSkipContinuationFacts(BaseModel):
+    """Current durable facts used to authorize delivery of a skip rearm."""
+
+    model_config = ConfigDict(frozen=True)
+
+    status: RunStatus
+    pause_reason: str | None
+    current_step_index: int
+    skipped_step_id: str | None
+    skipped_step_index: int | None
+    skipped_step_accepted: bool
+    accepted_progression_id: str | None
+    executable_runner: bool
+
+
+class ManualSkipDeliveryDecision(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    rearm: bool
+    reason: str
+
+
+def decide_manual_skip_continuation_delivery(
+    facts: ManualSkipContinuationFacts,
+    identity: ManualSkipContinuationIdentity,
+) -> ManualSkipDeliveryDecision:
+    """Rearm only the exact still-current ACTIVE result of an accepted skip."""
+    if facts.status != RunStatus.ACTIVE:
+        return ManualSkipDeliveryDecision(rearm=False, reason="run is no longer active")
+    if facts.pause_reason is not None:
+        return ManualSkipDeliveryDecision(rearm=False, reason="run has a newer pause")
+    if not facts.executable_runner:
+        return ManualSkipDeliveryDecision(rearm=False, reason="selected runner is not executable")
+    if (
+        facts.skipped_step_id != identity.skipped_step_id
+        or facts.skipped_step_index != identity.skipped_step_index
+        or not facts.skipped_step_accepted
+        or facts.current_step_index != identity.expected_current_step_index
+        or facts.accepted_progression_id != identity.accepted_progression_id
+    ):
+        return ManualSkipDeliveryDecision(rearm=False, reason="continuation identity is stale")
+    return ManualSkipDeliveryDecision(rearm=True, reason="accepted manual skip remains current")
 
 
 def manual_gate_facts_from_run(run: Run, routine_config: RoutineConfig | None) -> ManualGateFacts:
@@ -400,6 +495,9 @@ def manual_gate_facts_from_run(run: Run, routine_config: RoutineConfig | None) -
         status=run.status,
         pause_reason=run.pause_reason,
         current_step_index=run.current_step_index,
+        executable_runner=(
+            run.agent_runner_type is not None and run.agent_runner_type != AgentRunnerType.RETIRED
+        ),
         steps=tuple(
             LegacyStepFacts(
                 id=step.id,
@@ -417,6 +515,8 @@ def decide_manual_gate_skip(facts: ManualGateFacts, step_id: str) -> ManualGateD
         return ManualGateDecision(
             accepted=False, reason="Run must be paused at a manual gate to skip a step"
         )
+    if not facts.executable_runner:
+        return ManualGateDecision(accepted=False, reason="Selected agent runner is not executable")
     index = facts.current_step_index
     while index < len(facts.steps) and facts.steps[index].completed:
         index += 1
@@ -591,6 +691,22 @@ def decide_legacy_run(
     """Return one immutable decision without reading or mutating external state."""
     status = facts.status
     terminal = {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED}
+    requested_terminal_status = {
+        LegacyRunAction.COMPLETE: RunStatus.COMPLETED,
+        LegacyRunAction.FAIL: RunStatus.FAILED,
+        LegacyRunAction.CANCEL: RunStatus.CANCELLED,
+    }.get(action)
+    if requested_terminal_status is not None and status in terminal:
+        return LegacyRunDecision(
+            accepted=True,
+            no_op=True,
+            cleanup_terminal_effect=status == requested_terminal_status,
+            reason=(
+                "same terminal operation was already accepted"
+                if status == requested_terminal_status
+                else "competing terminal operation arrived after termination"
+            ),
+        )
     if (
         context.user_request
         and status == RunStatus.STOPPING
@@ -688,8 +804,6 @@ def decide_legacy_run(
             last_error=context.error_detail,
         )
     if action in {LegacyRunAction.CANCEL, LegacyRunAction.FAIL}:
-        if status in terminal:
-            return LegacyRunDecision(accepted=True, no_op=True, reason="already terminal")
         if status in {RunStatus.ACTIVE, RunStatus.PAUSED, RunStatus.STOPPING}:
             if not context.physical_stop_complete:
                 return LegacyRunDecision(accepted=False, reason="physical stop is incomplete")
@@ -773,3 +887,21 @@ def available_legacy_run_actions(
     ):
         return (*actions, "skip_manual_gate")
     return actions
+
+
+def decide_legacy_clarification_continuation(facts: LegacyRunFacts) -> LegacyRunDecision:
+    """Admit an answered clarification's ordered resume request.
+
+    ACTIVE/STOPPING are legal while its preceding PAUSE is still queued. This
+    request is not permission to activate: delivery rechecks pause ownership.
+    """
+    if facts.status == RunStatus.PAUSED and facts.pause_reason not in {
+        "awaiting_user_input",
+        "awaiting_clarification",
+        "parent_awaiting_user_input",
+        "parent_awaiting_clarification",
+    }:
+        return LegacyRunDecision(accepted=False, reason="clarification no longer owns the pause")
+    if facts.status not in {RunStatus.ACTIVE, RunStatus.STOPPING, RunStatus.PAUSED}:
+        return LegacyRunDecision(accepted=False, reason="clarification continuation is stale")
+    return LegacyRunDecision(accepted=True)

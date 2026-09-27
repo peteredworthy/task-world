@@ -122,6 +122,10 @@ export interface RunResponse {
   execution_mode: 'graph' | 'legacy';
   status: RunStatus | 'finalizing' | 'finalization_failed' | 'blocked';
   available_actions?: string[] | null;
+  action_availability?: Record<string, {
+    available: boolean;
+    required_inputs: Array<'agent_runner'>;
+  }>;
   pending_action_count?: number | null;
   pending_action_task_id?: string | null;
   pending_action_type?: 'clarification' | 'approval' | null;

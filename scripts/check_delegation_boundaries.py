@@ -17,7 +17,6 @@ To suppress a line, add:  # delegation-boundary: ignore
 from __future__ import annotations
 
 import ast
-import importlib.util
 import sys
 from pathlib import Path
 
@@ -30,35 +29,46 @@ FORBIDDEN_CHILD_PATH_FUNCTIONS = {
 
 RAW_OVERSIGHT_ALLOWED_SUFFIXES = {
     "src/orchestrator/workflow/delegation/coordinator.py",
-    "src/orchestrator/workflow/oversight.py",
-    "src/orchestrator/workflow/oversight_facts.py",
-    "src/orchestrator/workflow/oversight_projection.py",
-    "src/orchestrator/workflow/parent_oversight.py",
 }
 
 
 def load_coordination_keys() -> frozenset[str]:
-    """Load workflow-owned coordination fact keys without importing workflow package APIs."""
+    """Read the literal key set from its current workflow delegation owner."""
     project_root = Path(__file__).resolve().parent.parent
     if not (project_root / "pyproject.toml").exists():
         raise RuntimeError("Could not resolve project root from script location")
-    facts_path = project_root / "src/orchestrator/workflow/oversight_facts.py"
-    spec = importlib.util.spec_from_file_location("_orchestrator_oversight_facts", facts_path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"Could not load oversight facts from {facts_path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return frozenset(module.COORDINATION_OVERSIGHT_FACT_KEYS)
+    owner_path = project_root / "src/orchestrator/workflow/delegation/coordinator.py"
+    tree = ast.parse(owner_path.read_text(), filename=str(owner_path))
+    for statement in tree.body:
+        if not isinstance(statement, ast.AnnAssign):
+            continue
+        if not isinstance(statement.target, ast.Name):
+            continue
+        if statement.target.id != "DELEGATION_OVERSIGHT_FACT_KEYS":
+            continue
+        value = statement.value
+        if not isinstance(value, ast.Call) or not isinstance(value.func, ast.Name):
+            break
+        if value.func.id != "frozenset" or len(value.args) != 1:
+            break
+        literal = value.args[0]
+        if not isinstance(literal, ast.Set):
+            break
+        keys = {
+            element.value
+            for element in literal.elts
+            if isinstance(element, ast.Constant) and isinstance(element.value, str)
+        }
+        if len(keys) != len(literal.elts):
+            break
+        return frozenset(keys)
+    raise RuntimeError(f"Could not load delegation coordination keys from {owner_path}")
 
 
 COORDINATION_KEYS = load_coordination_keys()
 
 DELEGATION_KEY_ASSIGNMENT_ALLOWED_SUFFIXES = {
-    "src/orchestrator/db/access/repositories.py",
-    "src/orchestrator/workflow/oversight.py",
-    "src/orchestrator/workflow/oversight_facts.py",
-    "src/orchestrator/workflow/oversight_projection.py",
-    "src/orchestrator/workflow/parent_oversight.py",
+    "src/orchestrator/workflow/delegation/coordinator.py",
 }
 
 
@@ -120,17 +130,12 @@ def dict_literal_coordination_keys(node: ast.AST) -> set[str]:
 
 
 def is_allowed_coordination_assignment(rel: str) -> bool:
-    return (
-        rel.startswith("src/orchestrator/workflow/delegation/")
-        or rel in DELEGATION_KEY_ASSIGNMENT_ALLOWED_SUFFIXES
-    )
+    return rel in DELEGATION_KEY_ASSIGNMENT_ALLOWED_SUFFIXES
 
 
 def is_allowed_oversight_assignment(rel: str) -> bool:
     return (
-        rel.startswith("src/orchestrator/workflow/delegation/")
-        or rel in RAW_OVERSIGHT_ALLOWED_SUFFIXES
-        or rel in DELEGATION_KEY_ASSIGNMENT_ALLOWED_SUFFIXES
+        rel in RAW_OVERSIGHT_ALLOWED_SUFFIXES or rel in DELEGATION_KEY_ASSIGNMENT_ALLOWED_SUFFIXES
     )
 
 

@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orchestrator.config.enums import ChecklistStatus, TaskStatus
+from orchestrator.config.enums import ChecklistStatus, RunStatus, TaskStatus
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.db import SqliteEventStore, StoredEvent
 from orchestrator.db import AttemptModel, EventV2Model, RunModel, StepModel, TaskModel
@@ -57,6 +57,7 @@ from orchestrator.workflow import (
     LegacyRunAction,
     StartFanOutParentCommand,
     UpdateRunWorktreeCommand,
+    WorkflowService,
     build_create_run_command,
     handle_create_fan_out_children,
     handle_create_run,
@@ -268,6 +269,8 @@ async def _create_base_run_step_task(
     await _create_step(harness.session)
     await _create_task(harness, status=task_status)
     if execution_mode == "legacy":
+        run = await _get_run(harness.session)
+        run.worktree_path = "/tmp/project"
         await harness.session.execute(
             text("UPDATE tasks SET checklist = :checklist WHERE id = :task_id"),
             {
@@ -1265,6 +1268,78 @@ async def test_complete_run_rejects_completed_step_with_pending_task(
         )
 
 
+async def test_complete_run_rejects_skipped_completed_step_with_failed_task(
+    harness: CommandHarness,
+) -> None:
+    """Persisted completion application uses the step owner's failure evidence."""
+    await _create_base_run_step_task(
+        harness,
+        task_status=TaskStatus.FAILED,
+        execution_mode="legacy",
+    )
+    await _start_legacy_run(harness)
+    await harness.session.execute(
+        text("UPDATE steps SET completed = 1, skipped = 1 WHERE id = 'step-1'")
+    )
+
+    with pytest.raises(InvalidTransitionError, match="unfinished steps remain"):
+        await handle_legacy_run_action(
+            ApplyLegacyRunAction(
+                run_id="run-1",
+                action=LegacyRunAction.COMPLETE,
+                timestamp=NOW,
+            ),
+            harness.store,
+            harness.session,
+        )
+
+    assert (await _get_run(harness.session)).status == "active"
+
+
+async def test_service_complete_run_rejects_skipped_completed_step_with_failed_task(
+    harness: CommandHarness,
+) -> None:
+    await _create_base_run_step_task(
+        harness,
+        task_status=TaskStatus.FAILED,
+        execution_mode="legacy",
+    )
+    await _start_legacy_run(harness)
+    await harness.session.execute(
+        text("UPDATE steps SET completed = 1, skipped = 1 WHERE id = 'step-1'")
+    )
+    await harness.session.commit()
+
+    with pytest.raises(InvalidTransitionError, match="unfinished steps remain"):
+        await WorkflowService(harness.session).apply_complete_run("run-1")
+
+    assert (await _get_run(harness.session)).status == "active"
+
+
+async def test_complete_run_accepts_owner_verified_completion(
+    harness: CommandHarness,
+) -> None:
+    await _create_base_run_step_task(
+        harness,
+        task_status=TaskStatus.COMPLETED,
+        execution_mode="legacy",
+    )
+    await _start_legacy_run(harness)
+    await harness.session.execute(text("UPDATE steps SET completed = 1 WHERE id = 'step-1'"))
+
+    await _run_handler(
+        harness,
+        handle_legacy_run_action,
+        ApplyLegacyRunAction(
+            run_id="run-1",
+            action=LegacyRunAction.COMPLETE,
+            timestamp=NOW,
+        ),
+    )
+
+    assert (await _get_run(harness.session)).status == "completed"
+
+
 async def test_record_clarification_request_emits_event_and_projects_pending_state(
     harness: CommandHarness,
 ) -> None:
@@ -1845,7 +1920,7 @@ async def test_create_fan_out_children_emits_event_and_projects_children_and_par
     assert child.checklist == [{"id": "R2", "text": "child"}]
 
 
-async def test_create_fan_out_children_rejects_second_child_set(
+async def test_create_fan_out_children_treats_second_child_set_as_owned_noop(
     harness: CommandHarness,
 ) -> None:
     await _create_base_run_step_task(harness, execution_mode="legacy")
@@ -1863,16 +1938,63 @@ async def test_create_fan_out_children_rejects_second_child_set(
     )
     await _run_handler(harness, handle_create_fan_out_children, first)
     before = len(await _stored_events(harness.session))
-    with pytest.raises(InvalidTransitionError):
-        await handle_create_fan_out_children(
-            first.model_copy(
-                update={"children": [{"id": "child-2", "config_id": "child-2", "title": "Child 2"}]}
-            ),
-            harness.store,
-            harness.session,
-        )
+    emitted = await handle_create_fan_out_children(
+        first.model_copy(
+            update={"children": [{"id": "child-2", "config_id": "child-2", "title": "Child 2"}]}
+        ),
+        harness.store,
+        harness.session,
+    )
+    assert emitted == []
     assert len(await _stored_events(harness.session)) == before
     assert await harness.session.get(TaskModel, "child-2") is None
+
+
+async def test_create_fan_out_children_uses_owner_for_invalid_run_admission(
+    harness: CommandHarness,
+) -> None:
+    await _create_base_run_step_task(harness, execution_mode="legacy")
+    await _set_fan_out_routine(harness)
+    await harness.session.execute(
+        text("UPDATE runs SET status = :status WHERE id = :run_id"),
+        {"status": RunStatus.PAUSED.value, "run_id": "run-1"},
+    )
+    command = CreateFanOutChildrenCommand(
+        run_id="run-1",
+        step_id="step-1",
+        parent_task_id="task-1",
+        children=[{"id": "child-1", "config_id": "child-1", "title": "Child 1"}],
+    )
+
+    with pytest.raises(InvalidTransitionError, match="fan-out expansion requires active run"):
+        await handle_create_fan_out_children(command, harness.store, harness.session)
+
+    assert await harness.session.get(TaskModel, "child-1") is None
+
+
+async def test_create_fan_out_children_replays_accepted_empty_expansion_as_noop(
+    harness: CommandHarness,
+) -> None:
+    await _create_base_run_step_task(harness, execution_mode="legacy")
+    await _set_fan_out_routine(harness)
+    await _start_legacy_run(harness)
+    empty = CreateFanOutChildrenCommand(
+        run_id="run-1", step_id="step-1", parent_task_id="task-1", children=[]
+    )
+    await _run_handler(harness, handle_create_fan_out_children, empty)
+    before = len(await _stored_events(harness.session))
+
+    emitted = await handle_create_fan_out_children(
+        empty.model_copy(
+            update={"children": [{"id": "late-child", "config_id": "child", "title": "Late"}]}
+        ),
+        harness.store,
+        harness.session,
+    )
+
+    assert emitted == []
+    assert len(await _stored_events(harness.session)) == before
+    assert await harness.session.get(TaskModel, "late-child") is None
 
 
 def test_fan_out_children_command_rejects_caller_selected_parent_status() -> None:

@@ -142,10 +142,12 @@ class StartCommand(TriggerCommand):
 
 class PauseCommand(TriggerCommand):
     error_detail: str | None = None
+    lifecycle_obligation_id: str | None = None
 
 
 class ResumeCommand(TriggerCommand):
-    pass
+    continuation_request_id: str | None = None
+    continuation_pause_obligation_id: str | None = None
 
 
 class CancelCommand(TriggerCommand):

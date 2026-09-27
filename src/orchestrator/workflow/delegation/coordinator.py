@@ -24,6 +24,16 @@ from orchestrator.workflow.delegation.models import (
 )
 
 
+DELEGATION_OVERSIGHT_FACT_KEYS: frozenset[str] = frozenset(
+    {
+        "delegated_work",
+        "delegation_decisions",
+        "delegation_results",
+        "delegation_review_states",
+    }
+)
+
+
 class DelegationRecord(BaseModel):
     """JSON-safe audit record for a delegated-work command or result."""
 

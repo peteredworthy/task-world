@@ -22,6 +22,7 @@ from orchestrator.workflow.events import (
     RunWorktreeResetRequested,
     RunWorktreeUpdated,
     StepCreated,
+    StepRepeated,
     TaskAttemptCreated,
     TaskCreated,
     TaskStatusChanged,
@@ -223,9 +224,19 @@ def _snapshot_attempt_needs_update(
     )
 
 
-def expand_run_snapshot_for_projection(event: RunCreated) -> "list[WorkflowEvent]":
-    """Translate a legacy run snapshot into canonical child projection events."""
-    snapshot = event.run_snapshot
+def expand_run_snapshot_for_projection(event: RunCreated | StepRepeated) -> "list[WorkflowEvent]":
+    """Materialize accepted creation/repeat snapshots as child projection facts."""
+    snapshot = (
+        {
+            "id": event.run_id,
+            "steps": [
+                {**step.model_dump(mode="json"), "order_index": event.step_index + index}
+                for index, step in enumerate(event.copies)
+            ],
+        }
+        if isinstance(event, StepRepeated)
+        else event.run_snapshot
+    )
     if not snapshot:
         return []
 

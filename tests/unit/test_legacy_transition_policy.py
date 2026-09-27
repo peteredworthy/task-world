@@ -12,20 +12,75 @@ from orchestrator.workflow.legacy_policy import (
     LegacyRunContext,
     LegacyRunFacts,
     LegacyRecoveryObservation,
+    LegacyRuntimeObservation,
     LegacyStepFacts,
     ManualGateFacts,
+    ManualSkipContinuationFacts,
+    ManualSkipContinuationIdentity,
     available_legacy_run_actions,
     decide_legacy_run,
     decide_legacy_recovery_consequence,
+    decide_legacy_runtime_observation,
     decide_legacy_run_request,
     decide_legacy_run_request_availability,
     decide_legacy_activity_delivery,
     decide_legacy_executor_entry,
     decide_manual_gate_skip,
+    decide_manual_skip_continuation_delivery,
 )
 
 
 NOW = datetime(2026, 9, 25, tzinfo=timezone.utc)
+
+
+def test_manual_skip_delivery_requires_the_same_active_progression() -> None:
+    identity = ManualSkipContinuationIdentity(
+        run_id="run",
+        skipped_step_id="gate",
+        skipped_step_index=1,
+        accepted_progression_id="accepted-batch",
+        expected_current_step_index=2,
+    )
+    current = ManualSkipContinuationFacts(
+        status=RunStatus.ACTIVE,
+        pause_reason=None,
+        current_step_index=2,
+        skipped_step_id="gate",
+        skipped_step_index=1,
+        skipped_step_accepted=True,
+        accepted_progression_id="accepted-batch",
+        executable_runner=True,
+    )
+    assert decide_manual_skip_continuation_delivery(current, identity).rearm
+    assert not decide_manual_skip_continuation_delivery(
+        current.model_copy(update={"status": RunStatus.PAUSED, "pause_reason": "manual_pause"}),
+        identity,
+    ).rearm
+    assert not decide_manual_skip_continuation_delivery(
+        current.model_copy(update={"current_step_index": 1}), identity
+    ).rearm
+    assert not decide_manual_skip_continuation_delivery(
+        current.model_copy(update={"accepted_progression_id": "older-batch"}), identity
+    ).rearm
+
+
+def test_executor_exit_owner_preserves_non_active_pause_diagnostics() -> None:
+    paused = Run(
+        id="run-gate",
+        execution_mode="legacy",
+        repo_name="project",
+        status=RunStatus.PAUSED,
+        pause_reason="awaiting_approval",
+        routine_source=RoutineSource.LOCAL,
+        steps=[],
+        created_at=NOW,
+        updated_at=NOW,
+    )
+
+    decision = decide_legacy_runtime_observation(paused, LegacyRuntimeObservation.EXECUTOR_EXITED)
+
+    assert decision.no_op is True
+    assert decision.reason == "awaiting_approval"
 
 
 @pytest.mark.parametrize(
@@ -58,6 +113,33 @@ def test_run_transition_table(
     assert first.new_status == target
     assert decide_legacy_run(facts, action, context) == first
     assert facts.model_dump() == before
+
+
+@pytest.mark.parametrize(
+    ("status", "action", "cleanup"),
+    [
+        (RunStatus.COMPLETED, LegacyRunAction.COMPLETE, True),
+        (RunStatus.FAILED, LegacyRunAction.FAIL, True),
+        (RunStatus.CANCELLED, LegacyRunAction.CANCEL, True),
+        (RunStatus.COMPLETED, LegacyRunAction.FAIL, False),
+        (RunStatus.FAILED, LegacyRunAction.CANCEL, False),
+        (RunStatus.CANCELLED, LegacyRunAction.COMPLETE, False),
+    ],
+)
+def test_terminal_delivery_policy_owns_same_operation_cleanup_and_competing_noop(
+    status: RunStatus,
+    action: LegacyRunAction,
+    cleanup: bool,
+) -> None:
+    decision = decide_legacy_run(
+        LegacyRunFacts(status=status),
+        action,
+        LegacyRunContext(now=NOW, physical_stop_complete=True),
+    )
+
+    assert decision.accepted
+    assert decision.no_op
+    assert decision.cleanup_terminal_effect is cleanup
 
 
 def test_available_actions_share_run_policy() -> None:

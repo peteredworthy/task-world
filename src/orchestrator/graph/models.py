@@ -1021,6 +1021,9 @@ class RunLifecycleChangedPayload(StrictEventPayload):
     recovery_reason: str | None = None
     reason: str | None = None
     error_detail: str | None = None
+    lifecycle_obligation_id: str | None = None
+    continuation_request_id: str | None = None
+    continuation_pause_obligation_id: str | None = None
 
 
 class CommandRejectedPayload(StrictEventPayload):

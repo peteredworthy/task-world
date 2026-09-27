@@ -1,6 +1,7 @@
 """Reusable delegated-work coordination primitives."""
 
 from orchestrator.workflow.delegation.coordinator import (
+    DELEGATION_OVERSIGHT_FACT_KEYS,
     DelegationRecord,
     DelegationResultRecord,
     DelegationReviewStateRecord,
@@ -27,6 +28,7 @@ from orchestrator.workflow.delegation.fan_out import (
 )
 
 __all__ = [
+    "DELEGATION_OVERSIGHT_FACT_KEYS",
     "DelegateCommand",
     "DelegateCommandKind",
     "DelegateResultEnvelope",

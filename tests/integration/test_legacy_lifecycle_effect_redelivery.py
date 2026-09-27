@@ -2,16 +2,24 @@
 
 import asyncio
 from datetime import UTC, datetime
+import json
 from pathlib import Path
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.config import AgentRunnerType, RoutineSource, RunStatus, TaskStatus
 from orchestrator.config.models import EnvFileSpec
-from orchestrator.db import create_engine, create_session_factory, init_db
+from orchestrator.db import (
+    SqliteEventStore,
+    commit_with_event_outbox,
+    create_engine,
+    create_session_factory,
+    init_db,
+)
 from orchestrator.envfiles import EnvFileLifecycle, EnvFileStore
 from orchestrator.state.models import Run, StepState, TaskState
-from orchestrator.workflow import InvalidTransitionError, WorkflowService
+from orchestrator.workflow import InvalidTransitionError, SignalEnqueued, WorkflowService
 
 
 class _PausedRunEnd(EnvFileLifecycle):
@@ -39,6 +47,33 @@ class _PausedRunEnd(EnvFileLifecycle):
         )
         self.entered.set()
         await self.release.wait()
+
+
+class _FailOnceCommit:
+    """Real commit collaborator with one deterministic pre-commit failure."""
+
+    def __init__(self) -> None:
+        self.fail_next = False
+
+    async def __call__(self, session: AsyncSession) -> None:
+        if self.fail_next:
+            self.fail_next = False
+            raise RuntimeError("injected event-outbox commit failure")
+        await commit_with_event_outbox(session)
+
+
+class _FailOnceFinalizeLifecycle(EnvFileLifecycle):
+    """Lifecycle collaborator that exposes retryable post-commit cleanup."""
+
+    def __init__(self, store: EnvFileStore) -> None:
+        super().__init__(store)
+        self.fail_next_finalize = False
+
+    def finalize_terminal_effect(self, run_id: str, terminal_effect_id: str) -> None:
+        if self.fail_next_finalize:
+            self.fail_next_finalize = False
+            raise RuntimeError("injected terminal reservation cleanup failure")
+        super().finalize_terminal_effect(run_id, terminal_effect_id)
 
 
 @pytest.mark.asyncio
@@ -175,6 +210,143 @@ async def test_retry_after_run_end_snapshot_does_not_duplicate_it(tmp_path: Path
 
 
 @pytest.mark.asyncio
+async def test_terminal_retry_reuses_intent_across_restart_and_intervening_signal(
+    tmp_path: Path,
+) -> None:
+    engine = create_engine(str(tmp_path / "runs.db"))
+    await init_db(engine)
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / ".env").write_text("TOKEN=source\n")
+    worktree = tmp_path / "worktree"
+    worktree.mkdir()
+    store = EnvFileStore(tmp_path / "env-store")
+    factory = create_session_factory(engine)
+    async with factory() as session:
+        service = WorkflowService(session, env_lifecycle=EnvFileLifecycle(store))
+        await service.create_run(_run(worktree, source, complete_ready=True))
+        await service.apply_start_run("run-effects")
+        (worktree / ".env").write_text("TOKEN=first-operation\n")
+        store.canonical_dir("proj-effects").parent.mkdir(parents=True)
+        store.canonical_dir("proj-effects").write_text("blocking file")
+        with pytest.raises(FileExistsError):
+            await service.apply_complete_run("run-effects")
+        first_manifest = store.load_manifest("run-effects")
+        first_terminal = first_manifest.snapshots[-1]
+        assert first_manifest.pending_terminal_effect_id == first_terminal.terminal_effect_id
+
+    async with factory() as intervening_session:
+        await SqliteEventStore(intervening_session).append(
+            SignalEnqueued(run_id="run-effects", signal_type="pause", payload={})
+        )
+        await commit_with_event_outbox(intervening_session)
+
+    restarted_store = EnvFileStore(tmp_path / "env-store")
+    restarted_store.canonical_dir("proj-effects").unlink()
+    (worktree / ".env").write_text("TOKEN=changed-after-failure\n")
+    async with factory() as restarted_session:
+        result = await WorkflowService(
+            restarted_session,
+            env_lifecycle=EnvFileLifecycle(restarted_store),
+        ).apply_complete_run("run-effects")
+
+    assert result.status == RunStatus.COMPLETED
+    final_manifest = restarted_store.load_manifest("run-effects")
+    assert final_manifest.snapshots[-1] == first_terminal
+    assert len(final_manifest.snapshots) == 2
+    assert (restarted_store.canonical_dir("proj-effects") / ".env").read_text() == (
+        "TOKEN=first-operation\n"
+    )
+    async with factory() as verify_session:
+        terminal_events = [
+            json.loads(event.payload)
+            for event in await SqliteEventStore(verify_session).get_stream("run-effects")
+            if event.event_type == "run_status_changed"
+            and json.loads(event.payload).get("new_status") == RunStatus.COMPLETED.value
+        ]
+    assert terminal_events[0]["terminal_effect_id"] == first_terminal.terminal_effect_id
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_terminal_commit_failure_preserves_effect_for_exact_redelivery(
+    tmp_path: Path,
+) -> None:
+    engine = create_engine(str(tmp_path / "runs.db"))
+    await init_db(engine)
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / ".env").write_text("TOKEN=source\n")
+    worktree = tmp_path / "worktree"
+    worktree.mkdir()
+    store = EnvFileStore(tmp_path / "env-store")
+    lifecycle = _FailOnceFinalizeLifecycle(store)
+    commit = _FailOnceCommit()
+    factory = create_session_factory(engine)
+
+    async with factory() as session:
+        service = WorkflowService(
+            session,
+            env_lifecycle=lifecycle,
+            event_outbox_commit=commit,
+        )
+        await service.create_run(_run(worktree, source, complete_ready=True))
+        await service.apply_start_run("run-effects")
+        (worktree / ".env").write_text("TOKEN=committed-effect\n")
+        commit.fail_next = True
+        with pytest.raises(RuntimeError, match="injected event-outbox commit failure"):
+            await service.apply_complete_run("run-effects")
+
+        failed_manifest = store.load_manifest("run-effects")
+        failed_terminal = failed_manifest.snapshots[-1]
+        assert failed_terminal.terminal_effect_id is not None
+        assert failed_manifest.pending_terminal_effect_id == failed_terminal.terminal_effect_id
+        assert (store.canonical_dir("proj-effects") / ".env").read_text() == (
+            "TOKEN=committed-effect\n"
+        )
+        assert (await service.get_run("run-effects")).status == RunStatus.ACTIVE
+
+        (worktree / ".env").write_text("TOKEN=must-not-recapture\n")
+        lifecycle.fail_next_finalize = True
+        with pytest.raises(RuntimeError, match="terminal reservation cleanup failure"):
+            await service.apply_complete_run("run-effects")
+        assert (await service.get_run("run-effects")).status == RunStatus.COMPLETED
+        assert store.load_manifest("run-effects").pending_terminal_effect_id == (
+            failed_terminal.terminal_effect_id
+        )
+
+        result = await service.apply_complete_run("run-effects")
+        assert result.status == RunStatus.COMPLETED
+
+        lifecycle.fail_next_finalize = True
+        competing = await service.apply_fail_run("run-effects", "late competing delivery")
+        assert competing.status == RunStatus.COMPLETED
+        with pytest.raises(RuntimeError, match="terminal reservation cleanup failure"):
+            await service.apply_complete_run("run-effects")
+        assert (await service.apply_complete_run("run-effects")).status == RunStatus.COMPLETED
+
+        final_manifest = store.load_manifest("run-effects")
+        assert final_manifest.snapshots == failed_manifest.snapshots
+        assert final_manifest.snapshots[-1].terminal_effect_id == failed_terminal.terminal_effect_id
+        assert final_manifest.pending_terminal_effect_id is None
+        assert final_manifest.pending_terminal_effect_episode_key is None
+        assert (store.canonical_dir("proj-effects") / ".env").read_text() == (
+            "TOKEN=committed-effect\n"
+        )
+
+    async with factory() as verify_session:
+        terminal_events = [
+            json.loads(event.payload)
+            for event in await SqliteEventStore(verify_session).get_stream("run-effects")
+            if event.event_type == "run_status_changed"
+            and json.loads(event.payload).get("new_status") == RunStatus.COMPLETED.value
+        ]
+    assert len(terminal_events) == 1
+    assert terminal_events[0]["terminal_effect_id"] == failed_terminal.terminal_effect_id
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_competing_terminal_action_cannot_repeat_effects(tmp_path: Path) -> None:
     engine = create_engine(str(tmp_path / "runs.db"))
     await init_db(engine)
@@ -252,6 +424,68 @@ async def test_recovered_force_accept_promotes_new_terminal_episode_snapshot(
         ]
         assert len(terminal_points) == 2
         assert terminal_points[0].terminal_effect_id != terminal_points[1].terminal_effect_id
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_recovery_discards_uncommitted_terminal_intent_after_restart(
+    tmp_path: Path,
+) -> None:
+    engine = create_engine(str(tmp_path / "runs.db"))
+    await init_db(engine)
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / ".env").write_text("VALUE=source\n")
+    worktree = tmp_path / "worktree"
+    worktree.mkdir()
+    store = EnvFileStore(tmp_path / "env-store")
+    factory = create_session_factory(engine)
+
+    async with factory() as session:
+        service = WorkflowService(session, env_lifecycle=EnvFileLifecycle(store))
+        run = _run(worktree, source)
+        run.steps = [
+            StepState(
+                id="step-effects",
+                config_id="S-01",
+                tasks=[TaskState(id="task-effects", config_id="T-01")],
+            )
+        ]
+        await service.create_run(run)
+        await service.apply_start_run(run.id)
+        await service.start_task(run.id, "task-effects")
+        (worktree / ".env").write_text("VALUE=obsolete\n")
+        store.canonical_dir(run.repo_name).parent.mkdir(parents=True)
+        store.canonical_dir(run.repo_name).write_text("blocking file")
+        with pytest.raises(FileExistsError):
+            await service.force_accept_task(run.id, "task-effects", "operator")
+        obsolete = store.load_manifest(run.id).snapshots[-1]
+        assert obsolete.terminal_effect_id is not None
+
+    restarted_store = EnvFileStore(tmp_path / "env-store")
+    restarted_store.canonical_dir("proj-effects").unlink()
+    async with factory() as restarted_session:
+        restarted = WorkflowService(
+            restarted_session,
+            env_lifecycle=EnvFileLifecycle(restarted_store),
+        )
+        await restarted.apply_stop_run("run-effects")
+        await restarted.apply_pause_run("run-effects", reason="recover obsolete effect")
+        await restarted.recover_run("run-effects", "task-effects", reset_branch=False)
+        await restarted.apply_resume_run("run-effects")
+        (worktree / ".env").write_text("VALUE=repaired\n")
+        await restarted.force_accept_task("run-effects", "task-effects", "operator")
+
+    terminal_points = [
+        point
+        for point in restarted_store.load_manifest("run-effects").snapshots
+        if point.terminal_effect_id is not None
+    ]
+    assert len(terminal_points) == 2
+    assert terminal_points[0].terminal_effect_id != terminal_points[1].terminal_effect_id
+    assert (restarted_store.canonical_dir("proj-effects") / ".env").read_text() == (
+        "VALUE=repaired\n"
+    )
     await engine.dispose()
 
 

@@ -353,6 +353,7 @@ task-world/
 │       │   ├── clarifications.py # Clarification workflow handling
 │       │   └── summary_cache.py # Cached run summaries for activity feed
 │       ├── artifacts/         # Artifact tracking (absorbed from artifacts/)
+│       │   ├── conditions.py  # Async artifact observations for pure transition decisions
 │       │   ├── models.py      # Artifact data models
 │       │   └── registry.py    # Registry for generated files
 │       ├── engine/            # Pure state machine (no I/O)
@@ -833,6 +834,12 @@ have their own policy boundary. A queued signal records a request, accepted
 events record a decision, projections show its applied facts, and runner
 quiescence or accepted-tree receipts establish physical completion. The graph
 workflow row is historical compatibility data and cannot authorize graph work.
+`workflow/artifacts/conditions.py` observes configured artifact conditions asynchronously.
+The pure `decide_transition_conditions` owner consumes those facts and returns a copied
+tracker/result; replay applies accepted repeat/jump/reset payloads without reading files.
+The [transition ownership inventory](reviews/centralize-transition-decisions-ownership.md)
+defines the completed P/M/G/O/A contracts; the integration handoff is historical setup evidence.
+
 See the [field inventory, producer map, coordination invariants, and transition
 table](reviews/centralize-transition-decisions-ownership.md) for the exact
 contracts. `scripts/check_transition_ownership_boundaries.py` enforces
@@ -841,6 +848,22 @@ route-owned gate eligibility, monitor-owned lifecycle legality, and
 caller-inferred step completion. Resume action readback can advertise a flow
 that still requires explicit runner selection; request acceptance and signal
 application validate that selected runner and configuration again.
+
+Conditional progression persists the exact tracker snapshot returned by its
+pure owner. Manual skip returns a typed terminal/stay-paused/rearm disposition
+with a durable progression identity. Graph clarification continuation remains a
+graph-kernel decision bound to identified PAUSE/RESUME obligations. The retired
+mutable `transition_*` and `check_*` adapters are not public APIs; scenario tests
+that need mutable fixtures adapt public pure decisions only under `tests/`.
+
+Legacy `physical_stop_complete` is evidence, not transition authority. Applied
+PAUSE/CANCEL uses the between-runner-invocation signal boundary; synchronous
+task/progression completion has no live runner owned by the decision call; and
+the in-memory engine owns no external resource. Request availability may model
+an initiable flow, but application rechecks physical safety. Graph lifecycle
+instead requires identified quiescence/finalization receipts. Terminal effect
+redelivery uses the target's durable operation identity; the donor terminal
+ordinal design was intentionally not adopted.
 
 ### Events
 
@@ -854,7 +877,9 @@ Events record every observable state change. All event types inherit from `Workf
 | `TaskStatusChanged` | Task transitions between PENDING / BUILDING / VERIFYING / COMPLETED / FAILED; carries `start_commit` and `end_commit` |
 | `StepCompleted` | All tasks in a step reach a terminal state |
 | `StepSkipped` | Step skipped due to a condition |
-| `RunStepBackward` | Run transitions to an earlier step |
+| `RunStepBackward` | Accepted backward destination and optional exact reset steps; old payloads retain historical replay behavior |
+| `RunStepAdvanced` | Accepted explicit forward destination, including nonadjacent jumps |
+| `StepRepeated` | Accepted expanded step/task identities and values for mechanical repeat replay |
 | `ChecklistGateEvaluated` | Checklist gate evaluated with pass/fail and blocking items |
 | `GradesEvaluated` | Grade thresholds evaluated with per-requirement `GradeDetail` list |
 | `AutoVerifyCompleted` | Auto-verify commands finished |

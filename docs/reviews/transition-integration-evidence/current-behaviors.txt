@@ -1,0 +1,7 @@
+{"source": "/Users/peter/.codex/worktrees/transition-ownership-completion/task-world/src/orchestrator/__init__.py"}
+{"case": "repeat", "result": {"steps": 2, "original_task_start": 409, "status": "active"}}
+{"case": "forward", "result": {"status": "active", "index": 2, "task_statuses": [["completed"], ["pending"], ["pending"]], "events": ["step_created", "step_created", "step_created", "step_completed", "run_step_advanced"]}}
+{"case": "artifact_backward", "result": {"status": "active", "index": 0, "task_statuses": [["pending"], ["pending"]], "events": ["step_created", "step_created", "step_completed", "run_step_backward"]}}
+{"case": "clarification_intervention", "result": {"status": "paused", "pause_reason": "manual_pause", "last_error": "operator intervened"}}
+{"case": "approval_intervention", "result": {"status": "active", "pause_reason": null, "last_error": null}}
+{"case": "manual_skip", "result": {"status": "active", "signals": ["run_start"]}}

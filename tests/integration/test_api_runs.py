@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from orchestrator.api import ResumeRunRequest
 from orchestrator.config import AgentRunnerType, RunStatus
 from orchestrator.db import RunRepository
 from orchestrator.db import SqliteEventStore
@@ -26,6 +27,11 @@ from tests.integration.conftest import cleanup_runs_for_repo
 from tests.integration.signal_helpers import DrainFn
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "routines"
+RESUME_PAYLOAD = json.loads(
+    (Path(__file__).parent.parent / "fixtures" / "transition_resume_payload.json").read_text(
+        encoding="utf-8"
+    )
+)
 
 
 class NoopRunnerExecutor:
@@ -605,6 +611,36 @@ async def test_resume_retired_run_without_replacement_returns_clear_conflict(
     assert response.json()["error"] == "retired_agent_runner"
 
 
+async def test_resume_run_without_selected_runner_requires_operator_input(
+    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any], repo_name: str
+) -> None:
+    client, _, _, _, app = _shared_app_fixture
+    created = await _create_run(client, repo_name)
+    run_id = created["id"]
+
+    async with app.state.session_factory() as session:
+        repository = RunRepository(session)
+        run = await repository.get(run_id)
+        run.status = RunStatus.PAUSED
+        run.agent_runner_type = None
+        await save_run(repository.session, run)
+        await session.commit()
+
+    readback = await client.get(f"/api/runs/{run_id}")
+    rejected = await client.post(f"/api/runs/{run_id}/resume")
+
+    assert readback.json()["action_availability"]["resume"] == {
+        "available": True,
+        "required_inputs": ["agent_runner"],
+    }
+    assert rejected.status_code == 409
+    assert rejected.json() == {
+        "error": "invalid_transition",
+        "from_status": "no selected runner",
+        "to_status": "start or resume",
+    }
+
+
 async def test_resume_retired_run_with_active_replacement_clears_sdk_config(
     _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any], repo_name: str
 ) -> None:
@@ -621,19 +657,24 @@ async def test_resume_retired_run_with_active_replacement_clears_sdk_config(
         await save_run(repository.session, run)
         await session.commit()
 
-    requested_config = {"command": "codex", "model": "replacement-model"}
+    assert (
+        ResumeRunRequest.model_validate(RESUME_PAYLOAD).model_dump(exclude_none=True, mode="json")
+        == RESUME_PAYLOAD
+    )
+    requested_config = RESUME_PAYLOAD["agent_runner_config"]
     before = await client.get(f"/api/runs/{run_id}")
     missing = await client.post(f"/api/runs/{run_id}/resume")
     response = await client.post(
         f"/api/runs/{run_id}/resume",
-        json={
-            "agent_runner_type": "cli_subprocess",
-            "agent_runner_config": requested_config,
-        },
+        json=RESUME_PAYLOAD,
     )
 
     assert before.status_code == 200
     assert "resume" in before.json()["available_actions"]
+    assert before.json()["action_availability"]["resume"] == {
+        "available": True,
+        "required_inputs": ["agent_runner"],
+    }
     assert missing.status_code == 409
     assert missing.json()["error"] == "retired_agent_runner"
     assert response.status_code == 202
