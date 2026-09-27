@@ -226,6 +226,7 @@ class SignalConsumer:
         graph_lifecycle_view_reader: Callable[[str], Awaitable[GraphRunLifecycleView]]
         | None = None,
         workflow_preparer: Callable[[str, dict[str, Any] | None], Awaitable[bool]] | None = None,
+        graph_resume_preposition_barrier: Callable[[str, int], Awaitable[None]] | None = None,
         graph_resume_acceptance_barrier: Callable[[str, int], Awaitable[None]] | None = None,
         projector: RunLifecycleProjector | None = None,
         journal_max_bytes: int = 64 * 1024 * 1024,
@@ -249,6 +250,7 @@ class SignalConsumer:
         self._graph_owner_checker = graph_owner_checker
         self._graph_lifecycle_view_reader = graph_lifecycle_view_reader
         self._workflow_preparer = workflow_preparer
+        self._graph_resume_preposition_barrier = graph_resume_preposition_barrier
         self._graph_resume_acceptance_barrier = graph_resume_acceptance_barrier
         if projector is None:
             from orchestrator.db import RunLifecycleProjector
@@ -1798,7 +1800,13 @@ class SignalConsumer:
                 )
                 if retry_disposition.disposition != "apply_resume":
                     return retry_disposition.disposition
-            position = await controller.current_position(run_id)
+                position = retry_facts.observed_graph_position
+                if position is None:
+                    return "reject"
+            else:
+                position = await controller.current_position(run_id)
+            if self._graph_resume_preposition_barrier is not None:
+                await self._graph_resume_preposition_barrier(run_id, position)
             if self._graph_resume_acceptance_barrier is not None:
                 await self._graph_resume_acceptance_barrier(run_id, position)
             try:

@@ -250,3 +250,44 @@ Observed correction-5 evidence:
 
 Task G remains `implemented-unproven` until the fresh independent verifier
 reruns this exact correction-5 contract.
+
+## Correction-6 pre-position race proof
+
+Status: implemented-unproven pending fresh verifier review. Builder and verifier
+received the same contract for this pass.
+
+The continuation evidence query now returns the graph position observed while
+loading the canonical projection. Clarification delivery uses that position as
+the optimistic command precondition; it never refreshes position independently
+after deciding that older evidence authorizes a resume. Every stale-position
+retry reloads the exact request identity, pause obligation, canonical lifecycle
+state, pending STOP evidence, and its matching graph position before attempting
+the command again. Operator resumes retain their existing current-position path.
+
+`test_graph_clarification_resume_does_not_borrow_newer_position_for_stale_evidence`
+adds the deterministic counterexample. A real SQLite `AsyncSession` establishes
+the scheduling barrier after the continuation facts are read and immediately
+before command position selection. A competing actual `GraphController` applies
+resume followed by an identified `manual_pause`. The stale clarification command
+must conflict at its older position; the retry must reject the now-manual pause.
+The test asserts final `paused/manual_pause`, no clarification RESUME edge, no
+driver invocation, and no blocked lifecycle obligation. Existing before-
+preparation, during-preparation, post-position retry, fast-answer, restart/
+redelivery, pending-cancel, failed-reopen, and finalization cases remain in the
+focused/qualification selections.
+
+Builder evidence recorded so far:
+
+- Clarification continuation product file: `7 passed`.
+- Focused graph policy, product continuation, and graph driver suite:
+  `294 passed`, `33 deselected`.
+- Durable continuation probe: `before paused manual_pause`, `queued False`,
+  `after paused manual_pause`.
+- Focused Ruff and Pyright passed; `git diff --check` passed.
+- Graph qualification passed: projection timing `8 passed`; remaining
+  qualification set `61 passed`, zero skips (sandbox cache warnings only).
+- Signal-routing, graph-projection-boundary, and transition-ownership-boundary
+  architecture checks passed.
+
+This row must not be marked validated until the fresh verifier reruns the
+identical contract.

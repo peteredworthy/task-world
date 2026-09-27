@@ -111,6 +111,7 @@ class GraphContinuationFacts(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     state: str | None
+    observed_graph_position: int | None = None
     pause_reason: str | None = None
     pause_error: str | None = None
     pause_position: int | None = None

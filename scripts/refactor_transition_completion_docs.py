@@ -85,6 +85,19 @@ REPLACEMENTS: dict[str, tuple[tuple[str, str], ...]] = {
     ),
 }
 
+COUNTED_REPLACEMENTS: dict[str, tuple[tuple[str, str, int], ...]] = {
+    "docs/reviews/centralize-transition-decisions-ledger.md": (
+        ("7,629", "7,630", 4),
+        ("8+60", "8+61", 6),
+        ("8 timing + 60", "8 timing + 61", 1),
+    ),
+    "docs/reviews/transition-integration-evidence/README.md": (
+        ("7,629", "7,630", 2),
+        ("8+60", "8+61", 1),
+        ("8 timing + 60", "8 timing + 61", 1),
+    ),
+}
+
 
 def main() -> None:
     for relative, replacements in REPLACEMENTS.items():
@@ -99,6 +112,24 @@ def main() -> None:
                 continue
             else:
                 raise RuntimeError(f"unexpected anchor count {count} in {relative}: {before!r}")
+        if updated != original:
+            path.write_text(updated)
+            print(relative)
+    for relative, replacements in COUNTED_REPLACEMENTS.items():
+        path = ROOT / relative
+        original = path.read_text()
+        updated = original
+        for before, after, expected_count in replacements:
+            count = updated.count(before)
+            if count == expected_count:
+                updated = updated.replace(before, after)
+            elif count == 0 and updated.count(after) >= expected_count:
+                continue
+            else:
+                raise RuntimeError(
+                    f"unexpected counted anchor {count} in {relative}; "
+                    f"expected {expected_count}: {before!r}"
+                )
         if updated != original:
             path.write_text(updated)
             print(relative)

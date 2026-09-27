@@ -296,7 +296,7 @@ async def read_graph_continuation_facts(
 
     store = GraphEventStore(session)
     await store.ensure_runtime_projection_checkpoint(run_id)
-    projection, _, _ = await store.load_projection_with_tail(run_id)
+    projection, _, observed_graph_position = await store.load_projection_with_tail(run_id)
     pause_row = (
         await session.execute(
             select(
@@ -455,6 +455,7 @@ async def read_graph_continuation_facts(
     )
     return GraphContinuationFacts(
         state=run_state(projection),
+        observed_graph_position=observed_graph_position,
         pause_position=pause_obligation[1] if pause_obligation is not None else None,
         pause_obligation_id=pause_row[3] if pause_row is not None else None,
         pause_edge_position=pause_row[0] if pause_row is not None else None,

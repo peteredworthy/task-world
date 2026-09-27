@@ -50,9 +50,10 @@ correction validation are recorded below; the next fresh review remains pending.
 - The 21 selected intended recovery/submission, auto-verification, fan-out, executor, approval and effect safety tests: 21 passed, 125 deselected, independently repeated.
 - Pyright after integration: 0 errors, 0 warnings.
 - First full gate: 12 failed, 7551 passed, 5 skipped. After the diagnosed fixture-contract corrections and successful isolated recheck, the full gate rerun passed; exact results below.
-- Final task-V gate: 7,629 passed/5 skipped; graph qualification 8 timing + 60 other cases; UI 504.
+- Final task-V gate: 7,630 passed/5 skipped; graph qualification 8 timing + 61 other cases; UI 504.
 - Final slow gate: 578 passed/1 skipped.
 - Late Astra-triggered graph-race and terminal early-return corrections passed independent focused 49, paired 89, UI 49, terminal 54 and graph 32 case sets.
+- The subsequent pre-position correction passed independent continuation 7, graph superset 367, product 60 and graph qualification 8+61; graph probe and static checks pass.
 - All listed production probes, deterministic lifecycle, static checks, architecture checks and the delegation boundary pass.
 
 Focused commands:
@@ -117,9 +118,11 @@ independent review.
 Current final-source results:
 
 - exact source revision: **pending**
-- `make test`: **7,629 passed, 5 skipped; graph qualification 8+60; UI 504**
+- implementation commit `a94803a91`: **superseded by the current uncommitted pre-position correction**
+- `make test`: **7,630 passed, 5 skipped; graph qualification 8+61; UI 504**
 - `make test-slow`: **578 passed, 1 skipped**
 - late correction validation: **focused 49; paired 89; UI 49; terminal 54; graph 32**
+- pre-position correction validation: **continuation 7; graph superset 367; product 60; qualification 8+61; probe/static passed**
 - Ruff, Pyright, module imports, graph projection, graph lifecycle, signal routing, transition ownership, delegation boundaries and diff checks: **passed**
 - behavior, terminal, forward-tracker, safety and graph-continuation probes plus deterministic lifecycle: **passed**
 - normal commit hooks: **pending**

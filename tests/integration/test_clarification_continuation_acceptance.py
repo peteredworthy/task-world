@@ -555,10 +555,15 @@ async def _assert_graph_clarification_resume_preserves_newer_operator_pause(
     pause_position = 41
     pause_obligation_id = f"signal:{pause_position}"
     prepared: list[str] = []
+    driver_invocations: list[str] = []
+    preposition_positions: list[int] = []
     acceptance_positions: list[int] = []
 
     async def make_service(session: AsyncSession) -> WorkflowService:
         return WorkflowService(session)
+
+    async def graph_runner(target_run_id: str) -> None:
+        driver_invocations.append(target_run_id)
 
     async def operator_pause() -> None:
         for _ in range(2):
@@ -603,6 +608,17 @@ async def _assert_graph_clarification_resume_preserves_newer_operator_pause(
         if len(acceptance_positions) == 1:
             await operator_pause()
 
+    async def preposition_barrier(target_run_id: str, observed_position: int) -> None:
+        """Intervene after evidence read but before command position selection."""
+        assert target_run_id == run_id
+        preposition_positions.append(observed_position)
+        if len(preposition_positions) == 1:
+            async with factory() as barrier_session:
+                # A real AsyncSession transaction establishes the deterministic
+                # scheduling boundary before the competing controller writes.
+                await barrier_session.execute(select(EventV2Model.position).limit(1))
+            await operator_pause()
+
     try:
         async with factory() as session:
             await acceptor.accept(
@@ -644,7 +660,11 @@ async def _assert_graph_clarification_resume_preserves_newer_operator_pause(
         consumer = SignalConsumer(
             factory,
             make_service,
+            graph_runner=graph_runner,
             workflow_preparer=prepare,
+            graph_resume_preposition_barrier=(
+                preposition_barrier if intervention == "preposition" else None
+            ),
             graph_resume_acceptance_barrier=(
                 acceptance_barrier if intervention == "acceptance" else None
             ),
@@ -677,12 +697,15 @@ async def _assert_graph_clarification_resume_preserves_newer_operator_pause(
         assert view.status == "paused"
         assert view.pause_reason == "manual_pause"
         assert prepared == ([] if intervention == "before" else [run_id])
+        assert len(preposition_positions) == (1 if intervention == "preposition" else 0)
         assert len(acceptance_positions) == (1 if intervention == "acceptance" else 0)
+        assert driver_invocations == []
         assert not any(
             json.loads(event.payload)["payload"].get("continuation_request_id") == request_id
             for event in graph_events
         )
         serialized = [json.loads(event.payload) for event in obligations]
+        assert not any(item.get("status") == "blocked" for item in serialized)
         assert any(
             item.get("obligation_id") == pause_obligation_id and item.get("status") == "applied"
             for item in serialized
@@ -714,3 +737,12 @@ async def test_graph_clarification_resume_revalidates_after_stale_position_retry
 ) -> None:
     """A manual pause after the last facts read wins the optimistic retry race."""
     await _assert_graph_clarification_resume_preserves_newer_operator_pause(tmp_path, "acceptance")
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_graph_clarification_resume_does_not_borrow_newer_position_for_stale_evidence(
+    tmp_path: Path,
+) -> None:
+    """Facts and expected graph position remain one optimistic observation."""
+    await _assert_graph_clarification_resume_preserves_newer_operator_pause(tmp_path, "preposition")
