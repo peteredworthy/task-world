@@ -103,8 +103,8 @@ class RecordingWorkflowService:
         self._record("get_run", run_id)
         return self.run
 
-    async def reserve_legacy_resume_redelivery(self, run_id: str) -> ServiceRun:
-        self._record("reserve_legacy_resume_redelivery", run_id)
+    async def reserve_legacy_resume_rearm(self, run_id: str) -> ServiceRun:
+        self._record("reserve_legacy_resume_rearm", run_id)
         return self.run
 
 

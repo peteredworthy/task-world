@@ -1636,7 +1636,7 @@ class SignalConsumer:
                 delivery.reason,
             )
             if delivery.rearm_workflow and run_id not in self._active_workflows:
-                current_run = await service.reserve_legacy_resume_redelivery(run_id)
+                current_run = await service.reserve_legacy_resume_rearm(run_id)
                 fresh_delivery = decide_legacy_resume_delivery(
                     LegacyRunFacts(
                         status=RunStatus(self._status_value(current_run.status)),
@@ -1696,6 +1696,21 @@ class SignalConsumer:
                 "SignalConsumer: conditional RESUME for %s was not applied",
                 run_id,
             )
+            return
+
+        run = await service.reserve_legacy_resume_rearm(run_id)
+        fresh_delivery = decide_legacy_resume_delivery(
+            LegacyRunFacts(
+                status=RunStatus(self._status_value(run.status)),
+                pause_reason=run.pause_reason,
+                last_error=run.last_error,
+                executable_runner=(
+                    run.agent_runner_type is not None and run.agent_runner_type != _AT.RETIRED
+                ),
+            ),
+            clarification_continuation=clarification_continuation,
+        )
+        if fresh_delivery.apply_transition or not fresh_delivery.rearm_workflow:
             return
 
         workflow = RunWorkflow(
