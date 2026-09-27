@@ -396,6 +396,77 @@ async def test_stale_resume_revert_preserves_competing_recovery_attempt(tmp_path
 
 
 @pytest.mark.asyncio
+async def test_stale_resume_revert_preserves_newer_operator_pause(tmp_path: Path) -> None:
+    repo_path = tmp_path / "repo"
+    initial_commit = _init_repo(repo_path)
+    (repo_path / "tracked.txt").write_text("later\n")
+    _git(repo_path, "add", "tracked.txt")
+    _git(repo_path, "commit", "-m", "later")
+
+    engine = create_engine(tmp_path / "resume-operator-race.db")
+    await init_db(engine)
+    session_factory = create_session_factory(engine)
+    try:
+        async with session_factory() as stale_session, session_factory() as operator_session:
+            operator = WorkflowService(operator_session)
+            run = create_run_from_routine(
+                routine=_routine(), repo_name="resume-operator-race", source_branch="main"
+            )
+            run.execution_mode = "legacy"
+            run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
+            run.worktree_path = str(repo_path)
+            task = run.steps[0].tasks[0]
+            task.status = TaskStatus.BUILDING
+            task.current_attempt = 1
+            task.attempts.append(
+                Attempt(
+                    attempt_num=1,
+                    started_at=datetime.now(timezone.utc),
+                    start_commit=initial_commit,
+                )
+            )
+            await operator.create_run(run)
+            await operator_session.commit()
+            await operator.apply_start_run(run.id)
+            await operator_session.commit()
+            await operator.apply_pause_run(run.id, reason="test_pause")
+            await operator_session.commit()
+
+            class OperatorPauseAfterReset(WorktreeMutationCoordinator):
+                fired = False
+
+                async def run(
+                    self, path: str | Path, operation: Callable[[], Awaitable[Any]]
+                ) -> Any:
+                    result = await super().run(path, operation)
+                    if not self.fired:
+                        self.fired = True
+                        await operator.apply_pause_run(
+                            run.id,
+                            reason="manual_pause",
+                            error_detail="operator intervened",
+                        )
+                    return result
+
+            stale = WorkflowService(stale_session, worktree_mutations=OperatorPauseAfterReset())
+            resumed = await stale.apply_resume_run(
+                run.id,
+                resume_strategy="revert",
+                expected_pause_reason="test_pause",
+            )
+            persisted = await operator.get_run(run.id)
+            assert resumed.status == RunStatus.PAUSED
+            assert persisted.status == RunStatus.PAUSED
+            assert persisted.pause_reason == "manual_pause"
+            assert persisted.last_error == "operator intervened"
+            assert persisted.steps[0].tasks[0].current_attempt == 1
+            assert _git(repo_path, "rev-parse", "HEAD") == initial_commit
+            assert "task_reverted" not in await _event_types(operator_session, run.id)
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_apply_submission_records_commit_events_before_task_transition(
     tmp_path: Path,
 ) -> None:

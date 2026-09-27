@@ -1459,6 +1459,7 @@ class WorkflowService:
         # The physical reset commits while awaiting Git I/O; fence its logical
         # consequence with exact task evidence and a new writer reservation.
         if resume_strategy == "revert":
+            revert_run_evidence = (run.status, run.pause_reason, run.last_error)
             revert_evidence = tuple(
                 (
                     task.id,
@@ -1499,7 +1500,11 @@ class WorkflowService:
                             for candidate in candidate_step.tasks
                             if candidate.status in (TaskStatus.BUILDING, TaskStatus.VERIFYING)
                         )
-                        if fresh_evidence != revert_evidence:
+                        if (
+                            fresh_evidence != revert_evidence
+                            or (fresh.status, fresh.pause_reason, fresh.last_error)
+                            != revert_run_evidence
+                        ):
                             await commit_with_event_outbox(self._session)
                             return fresh
                         run = fresh
