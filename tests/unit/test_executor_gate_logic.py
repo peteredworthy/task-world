@@ -25,7 +25,7 @@ from orchestrator.runners.executor import AgentRunnerExecutor, NoTaskReason
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.state.models import HumanApproval
 from orchestrator.state.session import SessionStateManager
-from orchestrator.workflow import InvalidTransitionError, WorkflowEngine
+from orchestrator.workflow import InvalidTransitionError, WorkflowEngine, decide_actionable_task
 
 
 def _make_executor() -> AgentRunnerExecutor:
@@ -88,6 +88,30 @@ class TestExecutorGateLogic:
 
         # Verify the gate helper directly
         assert executor._is_step_gate_satisfied(run, run.steps[0]) is False
+
+    def test_gate_decision_identifies_gate_after_skipped_step(self) -> None:
+        run = _make_run_with_human_gate("skipped-before-gate")
+        routine = RoutineConfig.model_validate(run.routine_embedded)
+        skipped_config = StepConfig(
+            id="S-00",
+            title="Skipped",
+            tasks=[TaskConfig(id="T-00", title="Skipped", task_context="skip")],
+        )
+        routine.steps.insert(0, skipped_config)
+        run = create_run_from_routine(
+            routine=routine,
+            repo_name="test-project",
+            source_branch="main",
+            routine_source=RoutineSource.EMBEDDED,
+        )
+        run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
+        run.steps[0].completed = True
+        run.steps[0].skipped = True
+
+        decision = decide_actionable_task(run)
+
+        assert decision.reason == "blocked_by_gate"
+        assert decision.step_id == run.steps[1].id
 
     def test_direct_task_start_cannot_bypass_human_approval_gate(self) -> None:
         run = _make_run_with_human_gate("direct-start-gate")

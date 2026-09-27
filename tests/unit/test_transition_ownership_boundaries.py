@@ -17,6 +17,15 @@ from scripts.check_transition_ownership_boundaries import check_transition_owner
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def test_force_accept_caller_applies_policy_run_action_without_status_branch() -> None:
+    source = (ROOT / "src/orchestrator/workflow/engine/engine.py").read_text()
+    start = source.index("    def force_accept(")
+    end = source.index("\n    def ", start + 5)
+    body = source[start:end]
+    assert "decision.run_action" in body
+    assert "run.status == RunStatus.FAILED" not in body
+
+
 @pytest.mark.parametrize(
     ("relative", "source", "expected"),
     [

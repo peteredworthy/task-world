@@ -2,8 +2,14 @@
 
 from datetime import datetime
 
-from orchestrator.config import TaskStatus
+from orchestrator.config import RunStatus, TaskStatus
 from orchestrator.state.models import Attempt, TaskState
+from orchestrator.workflow import (
+    LegacyRunAction,
+    TaskAction,
+    TaskDecisionContext,
+    decide_task_transition,
+)
 from tests.legacy_decision_helpers import apply_force_accept_decision, apply_to_recovering_decision
 
 NOW = datetime(2026, 1, 1, 12, 0, 0)
@@ -60,6 +66,28 @@ class TestTransitionToRecovering:
 
 
 class TestTransitionForceAccept:
+    def test_policy_owns_failed_run_reopen_consequence(self) -> None:
+        task = make_task(TaskStatus.FAILED)
+
+        decision = decide_task_transition(
+            task,
+            TaskAction.FORCE_ACCEPT,
+            TaskDecisionContext(now=NOW, run_status=RunStatus.FAILED),
+        )
+
+        assert decision.run_action == LegacyRunAction.REOPEN_AFTER_FORCE_ACCEPT
+
+    def test_policy_rejects_force_accept_of_nonfailed_task_in_failed_run(self) -> None:
+        decision = decide_task_transition(
+            make_task(TaskStatus.BUILDING),
+            TaskAction.FORCE_ACCEPT,
+            TaskDecisionContext(now=NOW, run_status=RunStatus.FAILED),
+        )
+
+        assert decision.accepted is False
+        assert decision.run_action is None
+        assert decision.task.status == TaskStatus.BUILDING
+
     def test_valid_from_failed(self) -> None:
         task = make_task(TaskStatus.FAILED)
         result = apply_force_accept_decision(task, NOW)

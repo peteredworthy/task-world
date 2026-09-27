@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import subprocess
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import select
@@ -31,7 +33,12 @@ from orchestrator.db import (
 from orchestrator.git import WorktreeCommitError, WorktreeResetError, reset_worktree_changes
 from orchestrator.runners import AgentRunnerExecutor
 from orchestrator.state import Attempt, create_run_from_routine
-from orchestrator.workflow import LocalAutoVerifyRunner, PersistentEventEmitter, WorkflowService
+from orchestrator.workflow import (
+    LocalAutoVerifyRunner,
+    PersistentEventEmitter,
+    WorkflowService,
+    WorktreeMutationCoordinator,
+)
 
 pytestmark = pytest.mark.slow
 
@@ -320,6 +327,72 @@ async def test_resume_revert_records_reset_before_task_reverted(
         )
 
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_stale_resume_revert_preserves_competing_recovery_attempt(tmp_path: Path) -> None:
+    repo_path = tmp_path / "repo"
+    initial_commit = _init_repo(repo_path)
+    (repo_path / "tracked.txt").write_text("later\n")
+    _git(repo_path, "add", "tracked.txt")
+    _git(repo_path, "commit", "-m", "later")
+
+    engine = create_engine(tmp_path / "resume-recovery-race.db")
+    await init_db(engine)
+    session_factory = create_session_factory(engine)
+    try:
+        async with session_factory() as stale_session, session_factory() as competing_session:
+            competing = WorkflowService(competing_session)
+            run = create_run_from_routine(
+                routine=_routine(), repo_name="resume-recovery-race", source_branch="main"
+            )
+            run.execution_mode = "legacy"
+            run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
+            run.worktree_path = str(repo_path)
+            task = run.steps[0].tasks[0]
+            task.status = TaskStatus.BUILDING
+            task.current_attempt = 1
+            task.attempts.append(
+                Attempt(
+                    attempt_num=1,
+                    started_at=datetime.now(timezone.utc),
+                    start_commit=initial_commit,
+                )
+            )
+            await competing.create_run(run)
+            await competing_session.commit()
+            await competing.apply_start_run(run.id)
+            await competing_session.commit()
+            await competing.apply_pause_run(run.id, reason="test_pause")
+            await competing_session.commit()
+
+            class CompetingRecoveryAfterReset(WorktreeMutationCoordinator):
+                fired = False
+
+                async def run(
+                    self, path: str | Path, operation: Callable[[], Awaitable[Any]]
+                ) -> Any:
+                    result = await super().run(path, operation)
+                    if not self.fired:
+                        self.fired = True
+                        await competing.recover_run(
+                            run.id, task.id, additional_attempts=1, reset_branch=False
+                        )
+                    return result
+
+            stale = WorkflowService(stale_session, worktree_mutations=CompetingRecoveryAfterReset())
+            resumed = await stale.apply_resume_run(run.id, resume_strategy="revert")
+            persisted = await competing.get_run(run.id)
+            assert resumed.status == RunStatus.PAUSED
+            assert persisted.status == RunStatus.PAUSED
+            assert persisted.pause_reason == "recovered"
+            assert persisted.steps[0].tasks[0].current_attempt == 2
+            assert len(persisted.steps[0].tasks[0].attempts) == 2
+            events = await _event_types(competing_session, run.id)
+            assert "task_reverted" in events  # competing recovery's attempt 2
+            assert events.count("task_reverted") == 1
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.asyncio

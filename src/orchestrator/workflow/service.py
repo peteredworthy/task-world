@@ -1456,8 +1456,20 @@ class WorkflowService:
                 resume_decision.reason or RunStatus.ACTIVE.value,
             )
 
-        # Apply revert strategy if requested
+        # The physical reset commits while awaiting Git I/O; fence its logical
+        # consequence with exact task evidence and a new writer reservation.
         if resume_strategy == "revert":
+            revert_evidence = tuple(
+                (
+                    task.id,
+                    task.status,
+                    task.current_attempt,
+                    task.attempts[-1].id if task.attempts else None,
+                )
+                for step in run.steps
+                for task in step.tasks
+                if task.status in (TaskStatus.BUILDING, TaskStatus.VERIFYING)
+            )
             for step in run.steps:
                 for task in step.tasks:
                     if task.status in (TaskStatus.BUILDING, TaskStatus.VERIFYING):
@@ -1475,6 +1487,22 @@ class WorkflowService:
                                 branch_name=f"orchestrator/run-{run.id}",
                                 reason="resume_revert_phase_start",
                             )
+                        fresh = await self._reserve_and_reload_legacy_run(run_id)
+                        fresh_evidence = tuple(
+                            (
+                                candidate.id,
+                                candidate.status,
+                                candidate.current_attempt,
+                                candidate.attempts[-1].id if candidate.attempts else None,
+                            )
+                            for candidate_step in fresh.steps
+                            for candidate in candidate_step.tasks
+                            if candidate.status in (TaskStatus.BUILDING, TaskStatus.VERIFYING)
+                        )
+                        if fresh_evidence != revert_evidence:
+                            await commit_with_event_outbox(self._session)
+                            return fresh
+                        run = fresh
                         reverted_at = self._clock.now()
                         events = await handle_record_task_reverted(
                             RecordTaskRevertedCommand(

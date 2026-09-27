@@ -37,6 +37,7 @@ from orchestrator.workflow.signals.signals import (
     WorkflowSignal,
 )
 from orchestrator.workflow.agent.summary_cache import SummaryCache
+from orchestrator.workflow.engine import decide_actionable_task
 from orchestrator.workflow.legacy_policy import (
     LegacyNoTaskReason,
     LegacyRuntimeDecision,
@@ -424,20 +425,8 @@ class RunWorkflow:
 
                 if no_task_reason is not None:
                     if no_task_reason == NoTaskReason.BLOCKED_BY_GATE:
-                        blocked_step = None
-                        for step in run.steps:
-                            for task in step.tasks:
-                                if task.status in (
-                                    TaskStatus.PENDING,
-                                    TaskStatus.BUILDING,
-                                    TaskStatus.VERIFYING,
-                                ):
-                                    blocked_step = step
-                                    break
-                            if blocked_step is not None:
-                                break
-
-                        step_id = blocked_step.id if blocked_step else ""
+                        selection = decide_actionable_task(run)
+                        step_id = selection.step_id or ""
                         logger.info(
                             f"Run {run_id}: blocked by human_approval gate "
                             f"on step {step_id}, pausing until approval"

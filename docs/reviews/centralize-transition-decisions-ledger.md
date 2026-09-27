@@ -1,8 +1,19 @@
 # Centralize transition decisions: requirements ledger
 
+## Reopened feedback correction — 2026-09-27
+
+Independent review reproduced four gaps in stale revert evidence, executor-crash diagnostics, approval targeting, and force-accept ownership. The corrections passed independent verification with real Git/SQLite and runtime probes. The corrected tree passed the full default gate (Python 7,640/5 skipped, graph qualification 8+63, UI 504) and slow gate (579/1 skipped). Normal commit hooks and a fresh Astra Medium full-spec review remain pending. Prior completion claims are superseded.
+
+| Rows | Correction evidence | Status | Remaining proof |
+|---|---|---|---|
+| F1 | Revert captures exact task/attempt evidence and, after the event-sourced Git reset boundary, reserves the writer and reloads authoritative SQLite state before accepting `TaskReverted`; competing recovery returns the fresh state. A real Git/SQLite interleaving leaves attempt 2 authoritative, with no stale attempt 3. | validated | None for this correction. |
+| F5,F6 | Emergency executor crash pause uses non-refreshing pause semantics. The actual `_emergency_pause` handler observed stale ACTIVE while an operator committed `manual_pause / operator intervened`; final SQLite state retained the operator diagnostics. | validated | None for this correction. |
+| F4,F5 | The actionable-task owner returns the exact blocking gate step identity. A real `RunWorkflow`/executor run with a skipped prior step emitted `ApprovalRequested` for the blocking gate step and paused for approval. | validated | None for this correction. |
+| F4,F7 | `decide_task_transition` returns the failed-run reopen action for an accepted failed-task override and rejects a nonfailed task in a failed run before mutation. The engine only applies the returned decision; policy, API and structural tests pass. | validated | None for this correction. |
+
 ## Current completion status — 2026-09-26
 
-**This section supersedes every older status and completion claim below.** The
+**Superseded by the reopened feedback correction above.** The
 checkout is `codex/transition-completion` at checkpoint `603619991` plus the
 original dirty follow-up and the selective merge described in
 [the historical implementer handoff](transition-completion-handoff.md). Bounded

@@ -159,6 +159,65 @@ async def _mutate_run_for_reason(
         await session.commit()
 
 
+@pytest.mark.asyncio
+async def test_stale_executor_crash_does_not_replace_operator_pause(tmp_path: Path) -> None:
+    engine = create_engine(str(tmp_path / "stale-crash-pause.db"))
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    run_id = await _create_active_run(factory, _minimal_routine())
+
+    async with factory() as stale_session:
+        stale = WorkflowService(**_make_service_args(stale_session))
+        assert (await stale.get_run(run_id)).status == RunStatus.ACTIVE
+        async with factory() as operator_session:
+            operator = WorkflowService(**_make_service_args(operator_session))
+            await operator.apply_pause_run(
+                run_id, reason="manual_pause", error_detail="operator intervened"
+            )
+        await stale.apply_pause_run(run_id, reason="executor_crash", refresh_existing=False)
+
+    async with factory() as verify_session:
+        persisted = await RunRepository(verify_session).get(run_id)
+    assert persisted.status == RunStatus.PAUSED
+    assert persisted.pause_reason == "manual_pause"
+    assert persisted.last_error == "operator intervened"
+    await engine.dispose()
+
+
+async def test_emergency_crash_handler_preserves_newer_operator_diagnostics(
+    tmp_path: Path,
+) -> None:
+    engine = create_engine(str(tmp_path / "emergency-crash-race.db"))
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    run_id = await _create_active_run(factory, _minimal_routine())
+
+    class PauseOperatorAfterCrashObservation(WorkflowService):
+        async def get_run(self, observed_run_id: str):
+            observed = await super().get_run(observed_run_id)
+            async with factory() as operator_session:
+                operator = WorkflowService(**_make_service_args(operator_session))
+                await operator.apply_pause_run(
+                    observed_run_id,
+                    reason="manual_pause",
+                    error_detail="operator intervened",
+                )
+            return observed
+
+    async def create_stale_service(session: AsyncSession) -> WorkflowService:
+        return PauseOperatorAfterCrashObservation(**_make_service_args(session))
+
+    executor = AgentRunnerExecutor(session_factory=factory, service_factory=create_stale_service)
+    await executor._emergency_pause(run_id, "executor died")
+
+    async with factory() as session:
+        persisted = await RunRepository(session).get(run_id)
+        assert persisted.status == RunStatus.PAUSED
+        assert persisted.pause_reason == "manual_pause"
+        assert persisted.last_error == "operator intervened"
+    await engine.dispose()
+
+
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -394,6 +453,66 @@ async def test_gate_broadcast_preserves_newer_manual_pause_diagnostics(tmp_path:
     assert persisted.status == RunStatus.PAUSED
     assert persisted.pause_reason == "manual_pause"
     assert persisted.last_error == "operator hold"
+    await engine.dispose()
+
+
+async def test_approval_request_targets_gate_after_skipped_step(tmp_path: Path) -> None:
+    engine = create_engine(str(tmp_path / "skipped-before-gate.db"))
+    await init_db(engine)
+    factory = create_session_factory(engine)
+    routine = RoutineConfig(
+        id="skipped-before-gate",
+        name="Skipped before gate",
+        steps=[
+            StepConfig(
+                id="S-01",
+                title="Skipped",
+                tasks=[TaskConfig(id="T-01", title="Skipped task", task_context="skip")],
+            ),
+            StepConfig(
+                id="S-02",
+                title="Approval",
+                gate=GateConfig(type=GateType.HUMAN_APPROVAL),
+                tasks=[TaskConfig(id="T-02", title="Approval task", task_context="approve")],
+            ),
+        ],
+    )
+    run_id = await _create_active_run(factory, routine)
+    blocking_step_id = ""
+    async with factory() as session:
+        repo = RunRepository(session)
+        run = await repo.get(run_id)
+        blocking_step_id = run.steps[1].id
+        run.steps[0].skipped = True
+        run.current_step_index = 1
+        await save_run(session, run)
+        await session.commit()
+
+    class CaptureApproval:
+        step_ids: list[str] = []
+
+        async def broadcast_event(self, event: object) -> None:
+            if getattr(event, "event_type", None) == "approval_requested":
+                self.step_ids.append(getattr(event, "step_id"))
+
+    capture = CaptureApproval()
+
+    async def create_service(session: AsyncSession) -> WorkflowService:
+        return WorkflowService(**_make_service_args(session))
+
+    executor = AgentRunnerExecutor(
+        session_factory=factory,
+        service_factory=create_service,
+        connection_manager=capture,
+        spawn_agents=True,
+    )
+    executor.spawn_for_run(run_id, AgentRunnerType.CLI_SUBPROCESS, {})
+    await _await_agent_loop(executor, run_id)
+
+    assert capture.step_ids == [blocking_step_id]
+    async with factory() as session:
+        persisted = await RunRepository(session).get(run_id)
+        assert persisted.pause_reason == "awaiting_approval"
     await engine.dispose()
 
 

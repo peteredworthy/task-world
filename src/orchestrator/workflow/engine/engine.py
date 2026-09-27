@@ -532,13 +532,12 @@ class WorkflowEngine:
         """
         run = self._state.get_run(run_id)
         task = self._state.get_task(run_id, task_id)
-        old_status = task.status
         before_task = task
 
         decision = decide_task_transition(
             task,
             TaskAction.FORCE_ACCEPT,
-            TaskDecisionContext(now=self._clock.now()),
+            TaskDecisionContext(now=self._clock.now(), run_status=run.status),
         )
         result = decision.result
         if not result.success:
@@ -555,14 +554,9 @@ class WorkflowEngine:
             except Exception:
                 pass
 
-        # A failed run may reopen only after accepting an override of a failed task.
-        if run.status == RunStatus.FAILED:
-            if old_status != TaskStatus.FAILED:
-                raise InvalidTransitionError(old_status.value, "force accept failed run")
+        if decision.run_action is not None:
             run = self._apply_legacy_run_action(
-                run_id,
-                LegacyRunAction.REOPEN_AFTER_FORCE_ACCEPT,
-                force_accepted_failed_task=True,
+                run_id, decision.run_action, force_accepted_failed_task=True
             )
 
         progression = decide_step_progression(

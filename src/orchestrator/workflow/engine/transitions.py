@@ -147,6 +147,7 @@ class TaskTransitionDecision(BaseModel):
     blocking_items: tuple[str, ...] = ()
     no_op: bool = False
     delegation_metadata: TaskDelegationMetadata | None = None
+    run_action: LegacyRunAction | None = None
 
 
 class StepDecisionContext(BaseModel):
@@ -252,6 +253,7 @@ class ActionableTaskDecision(BaseModel):
 
     accepted: bool
     task_id: str | None = None
+    step_id: str | None = None
     reason: (
         Literal[
             "all_complete",
@@ -307,6 +309,7 @@ def decide_actionable_task(
             return ActionableTaskDecision(
                 accepted=False,
                 reason="blocked_by_gate",
+                step_id=step.id,
                 detail=gate.blocking_items[0] if gate.blocking_items else gate.message,
             )
 
@@ -1035,6 +1038,15 @@ def decide_task_transition(
         elif action in {TaskAction.FAN_OUT_CHILD_SUCCEEDED, TaskAction.FAN_OUT_CHILD_FAILED}:
             result = _finish_fan_out_child_copy(candidate, action, context)
         elif action == TaskAction.FORCE_ACCEPT:
+            if context.run_status == RunStatus.FAILED and task.status != TaskStatus.FAILED:
+                return TaskTransitionDecision(
+                    accepted=False,
+                    task=candidate,
+                    result=TransitionResult(
+                        False, task.status, error="force accept failed run requires failed task"
+                    ),
+                    reason="force accept failed run requires failed task",
+                )
             result = _transition_force_accept_copy(candidate, context.now)
         else:
             return TaskTransitionDecision(
@@ -1060,6 +1072,14 @@ def decide_task_transition(
         result=result,
         reason=result.error if not result.success else None,
         no_op=result.no_op,
+        run_action=(
+            LegacyRunAction.REOPEN_AFTER_FORCE_ACCEPT
+            if action == TaskAction.FORCE_ACCEPT
+            and result.success
+            and context.run_status == RunStatus.FAILED
+            and task.status == TaskStatus.FAILED
+            else None
+        ),
         delegation_metadata=(
             _fan_out_delegation_decision(candidate, result)
             if result.success and action in {TaskAction.FAN_OUT_COMPLETE, TaskAction.FAN_OUT_VERIFY}

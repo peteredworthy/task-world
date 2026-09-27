@@ -2000,7 +2000,9 @@ class AgentRunnerExecutor:
                 service = await self._create_service(session)
                 run = await service.get_run(run_id)
                 if run.status == RunStatus.ACTIVE:
-                    await service.apply_pause_run(run_id, reason="executor_crash")
+                    await service.apply_pause_run(
+                        run_id, reason="executor_crash", refresh_existing=False
+                    )
                     await session.commit()
                     logger.info(f"Run {run_id}: emergency-paused after executor crash")
         except Exception:
