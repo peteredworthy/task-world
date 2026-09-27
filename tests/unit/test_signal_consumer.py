@@ -63,6 +63,7 @@ class RecordingWorkflowService:
         agent_runner_type: Any = None,
         agent_runner_config: dict[str, Any] | None = None,
         resume_strategy: str | None = None,
+        resume_signal_position: int | None = None,
     ) -> ServiceRun:
         self._record(
             "apply_resume_run",
@@ -70,6 +71,7 @@ class RecordingWorkflowService:
             agent_runner_type=agent_runner_type,
             agent_runner_config=agent_runner_config,
             resume_strategy=resume_strategy,
+            resume_signal_position=resume_signal_position,
         )
         self.run.status = "active"
         return self.run
@@ -398,7 +400,7 @@ async def test_run_start_and_resume_register_workflows(session_factory) -> None:
     preparer = RecordingPreparer()
     consumer = _consumer(session_factory, service, preparer)
     await _insert_signal_event(session_factory, "run-start", WorkflowSignal.RUN_START)
-    await _insert_signal_event(
+    resume_position = await _insert_signal_event(
         session_factory,
         "run-resume",
         WorkflowSignal.RESUME,
@@ -420,6 +422,7 @@ async def test_run_start_and_resume_register_workflows(session_factory) -> None:
                 "agent_runner_type": None,
                 "agent_runner_config": None,
                 "resume_strategy": "reset_worktree",
+                "resume_signal_position": resume_position,
             },
         )
     ]
@@ -744,6 +747,7 @@ async def test_stale_activity_signal_for_paused_run_does_not_block_resume(
                 "agent_runner_type": None,
                 "agent_runner_config": None,
                 "resume_strategy": "continue",
+                "resume_signal_position": pos_resume,
             },
         )
     ]

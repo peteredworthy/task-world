@@ -1341,6 +1341,7 @@ class WorkflowService:
             await self._get_signal_queue().enqueue(run_id, WorkflowSignal.RESUME, payload or None)
             await commit_with_event_outbox(self._session)
             return run
+        run = await self._reserve_and_reload_legacy_run(run_id)
         ensure_executable_agent_runner(run.agent_runner_type, agent_runner_type)
         if expected_pause_reason is not None and (
             run.pause_reason != expected_pause_reason or run.last_error != expected_last_error
@@ -1363,6 +1364,7 @@ class WorkflowService:
         if expected_pause_reason is not None:
             payload["expected_pause_reason"] = expected_pause_reason
             payload["expected_last_error"] = expected_last_error
+        payload["expected_pause_position"] = await self._latest_legacy_status_position(run_id)
         await queue.enqueue(run_id, WorkflowSignal.RESUME, payload or None)
         await commit_with_event_outbox(self._session)
         return run
@@ -1417,6 +1419,8 @@ class WorkflowService:
         resume_strategy: str | None = None,
         expected_pause_reason: str | None = None,
         expected_last_error: str | None = None,
+        expected_pause_position: int | None = None,
+        resume_signal_position: int | None = None,
         clarification_continuation: bool = False,
     ) -> Run:
         """Resume a run (PAUSED -> ACTIVE).
@@ -1436,6 +1440,17 @@ class WorkflowService:
         if _is_graph_run(run):
             raise InvalidTransitionError("graph lifecycle", RunStatus.ACTIVE.value)
         run = await self._reserve_and_reload_legacy_run(run_id)
+        current_pause_position = await self._latest_legacy_status_position(run_id)
+        if expected_pause_position is not None and (
+            current_pause_position != expected_pause_position
+        ):
+            return run
+        if (
+            resume_signal_position is not None
+            and current_pause_position is not None
+            and current_pause_position > resume_signal_position
+        ):
+            return run
         if (
             clarification_continuation
             and not decide_legacy_clarification_continuation(self._legacy_run_facts(run)).accepted

@@ -1665,6 +1665,9 @@ class SignalConsumer:
                 expected_pause_reason=payload["expected_pause_reason"],
                 expected_last_error=payload.get("expected_last_error"),
             )
+        if payload is not None and isinstance(payload.get("expected_pause_position"), int):
+            conditional_resume["expected_pause_position"] = payload["expected_pause_position"]
+        conditional_resume["resume_signal_position"] = signal_position
         run = await service.apply_resume_run(
             run_id,
             agent_runner_type=agent_runner_type,
