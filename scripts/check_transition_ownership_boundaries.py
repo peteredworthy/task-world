@@ -171,14 +171,6 @@ EVENT_OWNERS: dict[str, dict[str, frozenset[str]]] = {
         "handle_reset_fan_out_children": frozenset({"FanOutChildrenReset"}),
         "handle_retry_fan_out_child": frozenset({"StepIndexRewound", "FanOutChildRetried"}),
     },
-    "src/orchestrator/workflow/commands/clarifications.py": {
-        "handle_record_clarification_request": frozenset({"ClarificationRequested"}),
-        "handle_record_clarification_response": frozenset({"ClarificationResponded"}),
-        "handle_record_approval_decision": frozenset({"ApprovalDecision"}),
-    },
-    "src/orchestrator/workflow/service.py": {
-        "force_accept_task": frozenset({"ApprovalDecision"}),
-    },
     "src/orchestrator/workflow/signals/runtime.py": {
         "_run_loop": frozenset({"ApprovalRequested"}),
     },

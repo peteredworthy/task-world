@@ -87,10 +87,6 @@ from orchestrator.workflow.commands.status_mutations import (
     StartFanOutParentCommand,
     handle_start_fan_out_parent,
 )
-from orchestrator.workflow.commands.clarifications import (
-    RecordApprovalDecisionCommand,
-    handle_record_approval_decision,
-)
 from orchestrator.workflow.worktree_mutations import WorktreeMutationCoordinator
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.state.session import SessionStateManager
@@ -125,7 +121,6 @@ from orchestrator.workflow import (
 from orchestrator.workflow import (
     AgentChangedEvent,
     AttemptUpdated,
-    ApprovalDecision,
     AutoVerifyCompleted,
     BufferingEmitter,
     ChildCompleted,
@@ -4713,159 +4708,6 @@ class WorkflowService:
             ),
             None,
         )
-
-    # --- Human interaction methods ---
-
-    async def approve_task(
-        self,
-        run_id: str,
-        task_id: str,
-        approved_by: str,
-        comment: str | None = None,
-    ) -> TransitionResult:
-        """Approve a task awaiting human approval.
-
-        Transitions task to COMPLETED.
-        Emits ApprovalDecision event.
-        """
-        run = await self._repo.get(run_id)
-        step = self._find_step_for_task(run, task_id)
-
-        now = self._clock.now()
-        events = await handle_record_approval_decision(
-            RecordApprovalDecisionCommand(
-                run_id=run_id,
-                task_id=task_id,
-                step_id=step.id,
-                approved=True,
-                comment=comment,
-                decided_by=approved_by,
-                decided_at=now,
-            ),
-            self._store_v2,
-            self._session,
-        )
-        self._event_emitter.notify_persisted(events[0])
-
-        await commit_with_event_outbox(self._session)
-
-        assert isinstance(events[0].new_status, TaskStatus)
-        return TransitionResult(success=True, new_status=events[0].new_status)
-
-    async def reject_task(
-        self,
-        run_id: str,
-        task_id: str,
-        rejected_by: str,
-        reason: str | None = None,
-    ) -> TransitionResult:
-        """Reject a task awaiting human approval.
-
-        Transitions task back to BUILDING for revision.
-        Emits ApprovalDecision event.
-        """
-        run = await self._repo.get(run_id)
-        step = self._find_step_for_task(run, task_id)
-
-        now = self._clock.now()
-        events = await handle_record_approval_decision(
-            RecordApprovalDecisionCommand(
-                run_id=run_id,
-                task_id=task_id,
-                step_id=step.id,
-                approved=False,
-                comment=reason,
-                decided_by=rejected_by,
-                decided_at=now,
-                new_attempt_id=str(uuid4()),
-            ),
-            self._store_v2,
-            self._session,
-        )
-        self._event_emitter.notify_persisted(events[0])
-
-        await commit_with_event_outbox(self._session)
-
-        assert isinstance(events[0].new_status, TaskStatus)
-        return TransitionResult(success=True, new_status=events[0].new_status)
-
-    async def force_accept_task(
-        self,
-        run_id: str,
-        task_id: str,
-        accepted_by: str,
-        comment: str | None = None,
-    ) -> TransitionResult:
-        """Override verification failure and force-complete a task.
-
-        Works from FAILED, BUILDING, or VERIFYING states.
-        Bypasses grade evaluation and marks the task COMPLETED.
-        Handles step/run completion cascade via the engine.
-        Emits ApprovalDecision event with override flag in comment.
-        """
-        run = await self._reserve_and_reload_task_action(run_id, LegacyTaskRunAction.FORCE_ACCEPT)
-        task = self._find_task(run, task_id)
-        step = self._find_step_for_task(run, task_id)
-        old_status = task.status
-        old_run_status = run.status
-
-        engine, state, buffer = self._build_engine(run)
-        result = engine.force_accept(
-            run_id,
-            task_id,
-            artifact_conditions=await observe_step_artifact_conditions(run.worktree_path),
-        )
-        if not result.success:
-            raise InvalidTransitionError(old_status.value, result.new_status.value)
-
-        updated_run = state.get_run(run_id)
-        await self._resolve_run_completion_transition(
-            updated_run,
-            state,
-            buffer,
-            old_status=old_run_status,
-        )
-        updated_run = state.get_run(run_id)
-        await self._persist(state, run_id, buffer, commit=False)
-
-        override_comment = f"[force-accepted by {accepted_by}]"
-        if comment:
-            override_comment += f" {comment}"
-        await self._event_emitter.emit(
-            ApprovalDecision(
-                timestamp=self._clock.now(),
-                run_id=run_id,
-                event_type="approval_decision",
-                task_id=task_id,
-                step_id=step.id,
-                approved=True,
-                comment=override_comment,
-                decided_by=accepted_by,
-            )
-        )
-
-        try:
-            if (
-                self._env_lifecycle is not None
-                and updated_run.worktree_path
-                and updated_run.env_file_specs
-            ):
-                await self._env_lifecycle.on_task_end(
-                    run_id=run_id,
-                    task_id=task_id,
-                    worktree_path=Path(updated_run.worktree_path),
-                )
-            terminal_effect_id = None
-            if updated_run.status in (RunStatus.COMPLETED, RunStatus.FAILED):
-                terminal_effect_id = await self._finish_legacy_run_effects(
-                    updated_run, success=updated_run.status == RunStatus.COMPLETED
-                )
-            await self._commit_and_finalize_terminal_effect(updated_run.id, terminal_effect_id)
-        except BaseException:
-            await self._session.rollback()
-            raise
-
-        return result
 
     # --- Recovery methods ---
 

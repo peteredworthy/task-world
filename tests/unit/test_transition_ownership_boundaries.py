@@ -91,11 +91,6 @@ def test_force_accept_caller_applies_policy_run_action_without_status_branch() -
             "unauthorized-graph-lifecycle-producer",
         ),
         (
-            "src/orchestrator/workflow/commands/clarifications.py",
-            "class RecordClarificationResponseCommand(BaseModel):\n    new_status: TaskStatus\n",
-            "public-generic-status-setter",
-        ),
-        (
             "src/orchestrator/workflow/commands/attempt_and_fanout.py",
             "class UpdateLatestAttemptCommand(BaseModel):\n"
             "    new_task_status: TaskStatus | None = None\n",

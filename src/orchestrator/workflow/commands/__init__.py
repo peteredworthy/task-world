@@ -6,14 +6,6 @@ from orchestrator.workflow.commands.checklist import (
     handle_set_checklist_grade,
     handle_update_checklist_item,
 )
-from orchestrator.workflow.commands.clarifications import (
-    RecordApprovalDecisionCommand,
-    RecordClarificationRequestCommand,
-    RecordClarificationResponseCommand,
-    handle_record_approval_decision,
-    handle_record_clarification_request,
-    handle_record_clarification_response,
-)
 from orchestrator.workflow.commands.attempt_and_fanout import (
     CreateFanOutChildrenCommand,
     CreateTaskAttemptCommand,
@@ -99,13 +91,10 @@ __all__ = [
     "InitialAttemptForRunCreate",
     "InitialStepForRunCreate",
     "InitialTaskForRunCreate",
-    "RecordApprovalDecisionCommand",
     "RecordStepHumanApprovalCommand",
     "StepApprovalDecision",
     "StepApprovalFacts",
     "decide_step_human_approval",
-    "RecordClarificationRequestCommand",
-    "RecordClarificationResponseCommand",
     "RecordTaskRevertedCommand",
     "RequestRunWorktreeCommitCommand",
     "RequestRunWorktreeCreationCommand",
@@ -129,9 +118,6 @@ __all__ = [
     "handle_fail_run_worktree_commit",
     "handle_fail_run_worktree_creation",
     "handle_fail_run_worktree_reset",
-    "handle_record_clarification_request",
-    "handle_record_clarification_response",
-    "handle_record_approval_decision",
     "handle_record_step_human_approval",
     "handle_record_task_reverted",
     "handle_request_run_worktree_commit",

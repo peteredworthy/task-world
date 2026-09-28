@@ -991,3 +991,17 @@ helper, its final full gate passed 6,991 Python tests with five skips, 71 graph
 qualification cases, and 504 UI tests. Pyright reported zero errors; Ruff
 and formatting passed. The final standalone qualifier passed eight projection
 timing and 63 joined cases.
+
+Wave 6i starts at `d6c4fea0d`. The zero-production-caller legacy
+`WorkflowService.approve_task`, `reject_task`, and `force_accept_task`
+methods were deleted, followed by the now-unreferenced 275-line
+`workflow/commands/clarifications.py` command module. Its barrel exports
+and transition-checker allow-list entries were removed. Historical event
+models remain because event readback still needs their types. No whole test
+file was deleted; one synthetic checker case aimed at the deleted command
+file was removed as legacy-only. Focused checker and graph API tests passed
+536 cases. The production legacy importer count fell 18 → 17; the manual
+import-linter count remains 33 indirect barrel paths. The full gate passed
+6,990 Python tests with five skips, 71 graph qualification cases, and 504 UI
+tests. Pyright reported zero errors; Ruff and formatting passed. The standalone
+qualifier passed eight projection timing and 63 joined cases.
