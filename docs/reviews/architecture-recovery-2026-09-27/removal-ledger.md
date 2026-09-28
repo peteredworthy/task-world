@@ -58,7 +58,8 @@ graph-derived data through the existing API response.
 | 4b (merge readiness and worker) | `3f597c1e` | `a6dfd1c0` | 32 → 30 | 0 | 0 (1 new graph lease case) | `make test`, standalone qualification, Pyright, Ruff, boundaries and pre-commit passed |
 | 4c (legacy startup recovery) | `a6dfd1c0` | `2f9b4997` | 30 → 30 | 5 cases in one retained file | 0 | `make test`, standalone qualification, Pyright, Ruff, boundaries and pre-commit passed |
 | 4d (unused monitor recovery and shims) | `2f9b4997` | `2cd0a766` | 30 → 30 | 3 cases in two retained files | 0 | `make test`, standalone qualification, Pyright, Ruff, boundaries and pre-commit passed |
-| 4e (graph conflict job) | `61e5ad3e` | pending | 30 → 29 | 0 | 0 (3 new API cases) | `make test`, standalone qualification, Pyright, Ruff, and UI checks passed; commit pending |
+| 4e (graph conflict job) | `61e5ad3e` | `b41c33da` | 30 → 29 | 0 | 0 (3 new API cases) | `make test`, standalone qualification, Pyright, Ruff, UI, and pre-commit passed |
+| 4f (graph worktree preparation) | `b41c33da` | pending | 29 → 29 | 0 | 2 test files | `make test`, Pyright and Ruff passed; standalone qualifier and commit pending |
 
 ## Wave 1: shared modules moved
 
@@ -698,3 +699,20 @@ tests. The standalone qualifier passed all 71 cases. Pyright reported zero
 errors; Ruff, formatting, and UI lint/typecheck passed. The manual importer
 report fell 30 → 29 because review no longer imports the legacy executor.
 The manual import-linter contract still reports 57 indirect barrel paths.
+
+Wave 4f extracts graph start/resume worktree preparation from
+`AgentRunnerExecutor` into `GraphWorktreePreparer`. The new owner retains
+stale-base refusal and the operator override, creates the run worktree through
+`WorktreeManager`, and records the existing worktree events through the service.
+Git operations run off the API event loop. The graph signal consumer now uses
+this preparer, while the old helper remains for legacy-only tests until the
+executor deletion wave. The pure seed policy test was moved to the graph
+runtime API, and the four real-Git seed tests now exercise graph runs. The
+graph sequential product path passed with the new preparer.
+Cancelled Git/file operations are joined before another owner can use the
+worktree. The full gate passed 7,446 Python tests with five skips, 71 graph
+qualification cases, and 504 UI tests. Pyright reported zero errors and Ruff
+passed. The production legacy importer count remained 29 because the app
+still constructs the legacy executor for legacy-only tests; removing that
+wiring is the next wave. The standalone graph qualification also passed:
+eight projection timing cases and 63 joined cases.

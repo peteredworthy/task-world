@@ -2,7 +2,7 @@
 
 `decide_seed_action` maps a `SeedStaleness` classification (produced by
 `orchestrator.git.seed.classify_seed_staleness`) to a worktree-seeding policy
-decision, independent of any executor/service/git I/O. This covers the P0 fix
+decision, independent of graph runtime/service/git I/O. This covers the P0 fix
 for stale-base run creation (docs/dynamic-graph/dynamic-graph-implementation-review.html).
 """
 
@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from orchestrator.git import SeedStaleness
-from orchestrator.runners.executor import SeedAction, decide_seed_action
+from orchestrator.graph_runtime import SeedAction, decide_seed_action
 
 
 class TestDecideSeedAction:

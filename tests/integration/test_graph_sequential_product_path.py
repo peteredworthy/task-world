@@ -29,7 +29,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
 from orchestrator.api import create_app
-from orchestrator.api.deps import make_service_factory, make_workflow_preparer
+from orchestrator.api.deps import make_service_factory
 from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.config import AgentRunnerType, RoutineSource, load_routine_from_path
 from orchestrator.db import (
@@ -1426,7 +1426,7 @@ async def _make_joined_harness(
         graph_execution_quiescer=process_registry.quiesce_run,
         graph_safe_effect_drainer=driver.quiesce_run,
         graph_owner_checker=process_registry.has_run_owners,
-        workflow_preparer=make_workflow_preparer(app.state.runner_executor),
+        workflow_preparer=app.state.graph_worktree_preparer.prepare,
         poll_interval=100.0,
         liveness_clock=(
             _FastForwardLivenessClock()
@@ -1526,7 +1526,7 @@ async def test_api_start_serializes_two_bounded_horizons_with_durable_signals(
         app.state.session_factory,
         create_service,
         graph_runner=run_graph,
-        workflow_preparer=make_workflow_preparer(app.state.runner_executor),
+        workflow_preparer=app.state.graph_worktree_preparer.prepare,
         poll_interval=100.0,
     )
     transport = ASGITransport(app=app)  # type: ignore[arg-type]
@@ -2605,7 +2605,7 @@ async def test_server_restart_recovers_before_redispatch_without_duplicate_recor
             graph_execution_quiescer=new_registry.quiesce_run,
             graph_safe_effect_drainer=new_driver.quiesce_run,
             graph_owner_checker=new_registry.has_run_owners,
-            workflow_preparer=make_workflow_preparer(harness.app.state.runner_executor),
+            workflow_preparer=harness.app.state.graph_worktree_preparer.prepare,
             poll_interval=100.0,
         )
         resumed = await harness.client.post(f"/api/runs/{run_id}/resume", json={})

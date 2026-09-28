@@ -289,7 +289,6 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
     from orchestrator.db import RunRepository
     from orchestrator.api.deps import (
         make_service_factory,
-        make_workflow_preparer,
         make_workflow_runner,
     )
 
@@ -340,6 +339,14 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
         artifact_gc=app.state.artifact_gc,
     )
     app.state.service_factory = service_factory
+    from orchestrator.graph_runtime import GraphWorktreePreparer
+
+    app.state.graph_worktree_preparer = GraphWorktreePreparer(
+        session_factory,
+        service_factory,
+        app.state.global_config,
+        allow_missing_repository=app.state.graph_worktree_allow_missing_repository,
+    )
 
     # Inject factory into executor so it uses the same service construction path
     # as the signal consumer and request handlers.
@@ -415,7 +422,7 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
         graph_execution_quiescer=graph_process_registry.quiesce_run,
         graph_safe_effect_drainer=graph_runner.quiesce_run,
         graph_owner_checker=graph_process_registry.has_run_owners,
-        workflow_preparer=make_workflow_preparer(getattr(app.state, "runner_executor", None)),
+        workflow_preparer=app.state.graph_worktree_preparer.prepare,
         journal_max_bytes=app.state.global_config.journal.max_bytes,
     )
     app.state.signal_consumer = signal_consumer
@@ -647,6 +654,7 @@ def _install_state(
             spawn_agents = False
         else:
             spawn_agents = db_path != ":memory:"
+    app.state.graph_worktree_allow_missing_repository = not spawn_agents
 
     # Note: runner_monitor will be set in lifespan if available, but AgentRunnerExecutor
     # can lazy-initialize it if needed. This avoids circular dependencies.
@@ -658,6 +666,14 @@ def _install_state(
         connection_manager=app.state.connection_manager,
         service_factory=app.state.service_factory,
         spawn_agents=spawn_agents,
+    )
+    from orchestrator.graph_runtime import GraphWorktreePreparer
+
+    app.state.graph_worktree_preparer = GraphWorktreePreparer(
+        app.state.session_factory,
+        app.state.service_factory,
+        global_cfg,
+        allow_missing_repository=not spawn_agents,
     )
 
     if worker_separate:

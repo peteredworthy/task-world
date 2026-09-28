@@ -268,6 +268,7 @@ task-world/
 	│   ├── graph_runtime/         # Effectful graph runtime bridge
 	│   │   ├── clarifications.py # Graph clarification events, answers, and readback
 	│   │   ├── conflict_resolution.py # Durable auxiliary runner jobs for paused back-merge conflicts
+	│   │   ├── worktree_preparation.py # Graph start/resume worktree seeding and stale-base policy
 	│   │   ├── check_execution.py # Disposable check workspace, dependencies, output, and cleanup
 	│   │   ├── completion.py      # Completion witness, staged-payload, finalization, and recovery owner
 	│   │   ├── controller.py      # Applies graph commands and appends events/outbox rows
@@ -1371,6 +1372,7 @@ Both Codex Server agent variants (`codex_server.py` and `codex_server_remote.py`
 | Test examples | `tests/unit/*.py`, `tests/integration/*.py` |
 | Review API routes | `src/orchestrator/api/routers/review.py` |
 | Paused graph conflict jobs | `src/orchestrator/graph_runtime/conflict_resolution.py` |
+| Graph worktree preparation | `src/orchestrator/graph_runtime/worktree_preparation.py` |
 | Review schemas | `src/orchestrator/api/schemas/review.py` |
 | Git diff/prune/conflict ops | `src/orchestrator/git/diff/diff_ops.py`, `git/ops/prune_ops.py`, `git/ops/conflict_ops.py` |
 | Review diff domain models | `src/orchestrator/git/diff/models.py` |

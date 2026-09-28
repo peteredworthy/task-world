@@ -802,7 +802,7 @@ async def test_graph_resume_continue_recovers_missing_git_checkout_before_dispat
             observed.append(Path(run.worktree_path))
 
     async def prepare(_run_id: str, _payload: dict[str, object] | None) -> bool:
-        return await app.state.runner_executor.prepare_worktree(run_id)
+        return await app.state.graph_worktree_preparer.prepare(run_id)
 
     consumer = SignalConsumer(
         sessions,

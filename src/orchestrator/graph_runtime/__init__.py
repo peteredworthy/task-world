@@ -1,6 +1,11 @@
 """Effectful runtime adapters for the pure execution graph kernel."""
 
 from orchestrator.graph_runtime.controller import GraphCommandResult, GraphController
+from orchestrator.graph_runtime.worktree_preparation import (
+    GraphWorktreePreparer,
+    SeedAction,
+    decide_seed_action,
+)
 from orchestrator.graph_runtime.conflict_resolution import (
     ConflictResolutionJob,
     ConflictResolutionUnavailableError,
@@ -253,6 +258,9 @@ from orchestrator.graph_runtime.runner_recovery import (
 )
 
 __all__ = [
+    "GraphWorktreePreparer",
+    "SeedAction",
+    "decide_seed_action",
     "ConflictResolutionJob",
     "ConflictResolutionUnavailableError",
     "GraphConflictResolutionJobs",
