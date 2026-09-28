@@ -83,13 +83,6 @@ from orchestrator.config.enums import (
 from orchestrator.config import resolve_execution_mode
 from orchestrator.config.global_config import GlobalConfig
 from orchestrator.config.models import RoutineConfig
-from orchestrator.workflow import (
-    LegacyRunAction,
-    LegacyRunFacts,
-    available_legacy_run_actions,
-    decide_legacy_run_request_availability,
-    manual_gate_facts_from_run,
-)
 from orchestrator.db import EventV2Model, create_wired_event_store_v2
 from orchestrator.db import SqliteEventStore
 from orchestrator.graph import (
@@ -549,54 +542,24 @@ def _run_to_response(
             # worktree_path is not relative to cwd, use as-is
             worktree_relative_path = run.worktree_path
 
-    legacy_facts = LegacyRunFacts(
-        status=run.status,
-        pause_reason=run.pause_reason,
-        last_error=run.last_error,
-        executable_runner=(
-            run.agent_runner_type is not None and run.agent_runner_type != AgentRunnerType.RETIRED
-        ),
-        all_steps_complete=all(step.completed for step in run.steps),
-    )
-    available_actions = (
-        list(graph_lifecycle.available_actions)
-        if graph_lifecycle
-        else list(
-            available_legacy_run_actions(
-                legacy_facts, manual_gate_facts_from_run(run, routine_config)
-            )
-        )
-    )
-    if graph_lifecycle:
-        action_availability = {
-            action: RunActionAvailability(
-                available=True,
-                required_inputs=(
-                    ["agent_runner"]
-                    if action == "resume"
-                    and (
-                        run.agent_runner_type is None
-                        or run.agent_runner_type == AgentRunnerType.RETIRED
-                    )
-                    and graph_lifecycle.status not in {"finalizing", "finalization_failed"}
-                    else []
-                ),
-            )
-            for action in available_actions
-        }
-    else:
-        action_availability: dict[str, RunActionAvailability] = {}
-        for action in available_actions:
-            required_inputs: list[Literal["agent_runner"]] = []
-            if action != "skip_manual_gate":
-                availability = decide_legacy_run_request_availability(
-                    legacy_facts, LegacyRunAction(action)
+    available_actions = list(graph_lifecycle.available_actions) if graph_lifecycle else []
+    action_availability = {
+        action: RunActionAvailability(
+            available=True,
+            required_inputs=(
+                ["agent_runner"]
+                if action == "resume"
+                and (
+                    run.agent_runner_type is None
+                    or run.agent_runner_type == AgentRunnerType.RETIRED
                 )
-                required_inputs = list(availability.required_inputs)
-            action_availability[action] = RunActionAvailability(
-                available=True,
-                required_inputs=required_inputs,
-            )
+                and graph_lifecycle is not None
+                and graph_lifecycle.status not in {"finalizing", "finalization_failed"}
+                else []
+            ),
+        )
+        for action in available_actions
+    }
 
     return RunResponse(
         id=run.id,

@@ -911,3 +911,18 @@ six failed, five skipped). After porting them, the full gate passed 6,990
 Python tests with five skips, 71 graph qualification cases, and 504 UI tests.
 Pyright reported zero errors; Ruff and formatting passed. The standalone
 qualifier passed eight projection timing and 63 joined cases.
+
+The Wave 6c2 commit is `ab8804be1`; all hooks passed.
+
+Wave 6d starts at `ab8804be1`. The run API response presenter no longer
+imports `workflow.legacy_policy` to calculate actions for historical legacy
+runs. It reports no available actions for those retired runs, while graph
+actions and required runner input still come from the graph lifecycle view.
+No module or test file was deleted. One real API readback case was added for
+the historical response, and the graph lifecycle API case passed unchanged.
+
+The production legacy importer count fell 21 → 20. The manual import-linter
+count remains 33 indirect barrel paths. The full gate passed 6,991 Python
+tests with five skips, 71 graph qualification cases, and 504 UI tests.
+Pyright reported zero errors; Ruff and formatting passed.
+The standalone qualifier passed eight projection timing and 63 joined cases.

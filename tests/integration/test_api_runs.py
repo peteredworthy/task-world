@@ -84,6 +84,14 @@ async def test_create_run(client: AsyncClient, repo_name: str) -> None:
     assert len(data["steps"][0]["tasks"]) == 1
 
 
+async def test_historical_legacy_run_has_no_available_actions(
+    client: AsyncClient, repo_name: str
+) -> None:
+    data = await _create_run(client, repo_name)
+    assert data["available_actions"] == []
+    assert data["action_availability"] == {}
+
+
 async def test_manual_gate_skip_route_is_removed(client: AsyncClient, repo_name: str) -> None:
     run = await _create_run(client, repo_name, execution_mode="graph")
     step_id = run["steps"][0]["id"]
