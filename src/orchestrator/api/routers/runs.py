@@ -29,7 +29,6 @@ from orchestrator.api.deps import (
     get_event_emitter,
     get_event_store_v2,
     get_global_config,
-    get_run_repository,
     get_routine_dirs,
     get_session,
     get_session_factory,
@@ -72,11 +71,6 @@ from orchestrator.api.schemas.runs import (
     get_agent_runner_display_name,
     get_agent_runner_icon,
 )
-from orchestrator.api.schemas.steps import (
-    HumanApprovalRequest,
-    HumanApprovalResponse,
-    StepResponse,
-)
 from orchestrator.api.presenters import (
     compute_run_metrics,
     graph_step_summaries,
@@ -101,7 +95,7 @@ from orchestrator.workflow import (
     decide_legacy_run_request_availability,
     manual_gate_facts_from_run,
 )
-from orchestrator.db import EventV2Model, RunRepository, create_wired_event_store_v2
+from orchestrator.db import EventV2Model, create_wired_event_store_v2
 from orchestrator.db import SqliteEventStore
 from orchestrator.graph import (
     EventEnvelope,
@@ -126,14 +120,12 @@ from orchestrator.graph_runtime.store import GRAPH_AGGREGATE_PREFIX, graph_aggre
 from orchestrator.db import commit_with_event_outbox
 from orchestrator.config import RoutineNotFoundError, discover_routines
 from orchestrator.state.factory import create_run_from_routine
-from orchestrator.state.errors import RunNotFoundError, StepNotFoundError, TaskNotFoundError
+from orchestrator.state.errors import RunNotFoundError, TaskNotFoundError
 from orchestrator.state.models import Run
 from orchestrator.workflow import (
     InvalidTransitionError,
     PersistentEventEmitter,
-    RecordStepHumanApprovalCommand,
     RunMergeBackCompleted,
-    handle_record_step_human_approval,
 )
 from orchestrator.runners import (
     get_graph_capable_agent_runner_types,
@@ -1604,86 +1596,6 @@ async def stream_activity(
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",  # Disable nginx buffering
         },
-    )
-
-
-@router.post("/{run_id}/steps/{step_id}/approve", response_model=StepResponse)
-async def approve_step(
-    run_id: str,
-    step_id: str,
-    approval: HumanApprovalRequest,
-    repository: Annotated[RunRepository, Depends(get_run_repository)],
-    session: Annotated[AsyncSession, Depends(get_session)],
-    event_store: Annotated[SqliteEventStore, Depends(get_event_store_v2)],
-    executor: Annotated[AgentRunnerExecutor, Depends(get_runner_executor)],
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
-) -> StepResponse:
-    """Human approval for a step gate.
-
-    Records the approval and re-evaluates the step gate. If the gate now passes,
-    the run can proceed to the next step. For managed agents, re-spawns the
-    agent loop so execution continues.
-    """
-    # Preserve resource lookup semantics; the command owns all approval legality.
-    run = await repository.get(run_id)
-    if not any(candidate.id == step_id for candidate in run.steps):
-        raise StepNotFoundError(step_id)
-    approved_at = datetime.now(timezone.utc)
-    try:
-        approval_result = await handle_record_step_human_approval(
-            RecordStepHumanApprovalCommand(
-                run_id=run_id,
-                step_id=step_id,
-                approved_by=approval.approved_by,
-                approved_at=approved_at,
-                comment=approval.comment,
-            ),
-            event_store,
-            session,
-        )
-    except InvalidTransitionError as error:
-        raise HTTPException(status_code=409, detail=error.to_status) from error
-    await commit_with_event_outbox(session)
-
-    # Apply the continuation chosen by the approval owner.
-    if approval_result.resume_run:
-        run = await service.resume_run(
-            run_id,
-            expected_pause_reason=approval_result.expected_pause_reason,
-            expected_last_error=approval_result.expected_last_error,
-        )
-        await commit_with_event_outbox(session)
-        logger.info(f"API: Auto-resumed run {run_id} after step approval")
-    else:
-        run = await repository.get(run_id)
-
-    step = next((candidate for candidate in run.steps if candidate.id == step_id), None)
-    if step is None:
-        raise StepNotFoundError(step_id)
-
-    if (
-        run.status == RunStatus.ACTIVE
-        and run.agent_runner_type is not None
-        and not executor.is_running(run_id)
-    ):
-        spawned = executor.spawn_for_run(run_id, run.agent_runner_type, run.agent_runner_config)
-        if spawned:
-            logger.info(
-                f"API: Re-spawned {run.agent_runner_type.value} agent after step approval for run {run_id}"
-            )
-
-    approval_response = HumanApprovalResponse(
-        approved_by=approval.approved_by,
-        approved_at=approved_at,
-        comment=approval.comment,
-    )
-
-    return StepResponse(
-        id=step.id,
-        config_id=step.config_id,
-        title=step.title,
-        completed=step.completed,
-        human_approval=approval_response,
     )
 
 

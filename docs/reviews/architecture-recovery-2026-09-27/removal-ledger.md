@@ -44,7 +44,8 @@ graph-derived data through the existing API response.
 | 3a (MCP) | `cd9a2c6e` | `686153fd` | 41 → 39 | 46 tests in 5 files, plus 1 test in a retained file | 1 file (3 tests) | `make test`, separate qualification, Pyright, Ruff and boundaries passed |
 | 3b (routines) | `686153fd` | `db434a42` | 39 → 39 | 12 tests in 1 file, plus 2 tests in retained files | 0 | `make test`, standalone qualification, Pyright and Ruff passed |
 | 3c (CLI start) | `db434a42` | `65c1d4e4` | 39 → 39 | 0 | 1 test | `make test`, standalone qualification, Pyright and Ruff passed |
-| 3d (task prompt) | `65c1d4e4` | pending | 39 → 35 | 7 tests in 1 file, 22 in retained files | 0 (1 new route check) | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
+| 3d (task prompt) | `65c1d4e4` | `504382a1` | 39 → 35 | 7 tests in 1 file, 22 in retained files | 0 (1 new route check) | `make test`, standalone qualification, Pyright and Ruff passed |
+| 3e (step approval) | `504382a1` | pending | 35 → 34 | 11 tests in 2 retained files | 1 route test | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
 
 ## Wave 1: shared modules moved
 
@@ -293,6 +294,28 @@ passed 7,578 Python tests with five skips, 71 graph qualification cases, and
 dependency count fell 39 → 35; import-linter remained at 57 indirect
 violations. Pyright reported zero errors; Ruff passed. The standalone
 `make test-graph-qualification` passed all 71 cases. No modules were moved.
+The wave commit is `504382a15`.
+
+## Wave 3e: legacy step approval route
+
+Starting commit: `504382a15`. The legacy `POST
+/api/runs/{run_id}/steps/{step_id}/approve` route was removed. CLI `runs
+approve` still handles graph human gates through `/graph/decisions`; its
+legacy pending-action, clarification, and step-approval branch was deleted.
+The retained API test creates a legacy run, calls the removed route, observes
+404, and verifies that no approval event was recorded. The graph CLI tests and
+remaining direct gate-command/executor tests passed in the 12-test focused
+run. No production module was moved or deleted.
+
+Eleven tests were deleted from retained files as legacy-only behaviour: ten
+route tests in `tests/integration/test_api_human_approval.py` and one CLI
+legacy-approval test in `tests/integration/test_cli_approve.py`. One former
+route test was ported to the 404/no-event proof. No graph test was deleted.
+The default count fell from 7,578 to 7,567 passed (five skips unchanged);
+graph qualification stayed at 71 and UI at 504. Importers fell 35 → 34,
+while the manual import-linter contract stayed at 57 indirect violations.
+Pyright reported zero errors and Ruff passed. The full `make test` gate passed.
+The standalone graph qualification gate passed all 71 cases.
 
 Wave 8 has an instruction conflict requiring an owner choice: `AGENTS.md`
 forbids migration frameworks, while the removal prompt requires an Alembic

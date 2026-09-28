@@ -1201,7 +1201,6 @@ The 15+ callback parameters have been consolidated into an `ExecutorCallbacks` d
 | GET | `/api/runs/{id}/branch-status` | Branch ahead/behind status |
 | POST | `/api/runs/{id}/back-merge` | Pull source branch into run |
 | POST | `/api/runs/{id}/merge-back` | Merge run branch into source |
-| POST | `/api/runs/{id}/steps/{step_id}/approve` | Approve a step gate |
 
 The topology, final-blocker, and region routes share one archival publication
 position. Graph appends mark that generation dirty; background maintenance
