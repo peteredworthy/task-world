@@ -1020,3 +1020,14 @@ remains 33 indirect barrel paths. The full gate passed 6,990 Python tests
 with five skips, 71 graph qualification cases, and 504 UI tests. Pyright
 reported zero errors; Ruff and formatting passed. The standalone qualifier
 passed eight projection timing and 63 joined cases.
+
+Wave 6k starts at `b3c451d89`. The zero-caller legacy recovery completion
+methods `complete_recovery_retry`, `complete_recovery_skip`, and
+`complete_recovery_abandon` were deleted from `WorkflowService` (251 lines).
+`trigger_recovery` remains because legacy submit and verification paths still
+call it. No test file or test case was deleted. Sixteen focused workflow and
+recovery tests passed. The production legacy importer count remains 16 → 16;
+the manual import-linter count remains 33 indirect barrel paths. The full gate
+passed 6,990 Python tests with five skips, 71 graph qualification cases, and
+504 UI tests. Pyright reported zero errors and Ruff passed.
+The standalone qualifier passed eight projection timing and 63 joined cases.
