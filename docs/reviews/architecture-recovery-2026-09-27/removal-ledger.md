@@ -42,7 +42,8 @@ graph-derived data through the existing API response.
 | 2b | `042a4a3b` | `91f391cd` | 41 → 41 | 0 | 0 | All required gates and 3 slow driver cases passed; pre-commit passed |
 | 2c | `91f391cd` | `cd9a2c6e` | 41 → 41 | 0 | 2 | `make test`, separate graph qualification, Pyright, Ruff and boundaries passed |
 | 3a (MCP) | `cd9a2c6e` | `686153fd` | 41 → 39 | 46 tests in 5 files, plus 1 test in a retained file | 1 file (3 tests) | `make test`, separate qualification, Pyright, Ruff and boundaries passed |
-| 3b (routines) | `686153fd` | pending | 39 → 39 | 12 tests in 1 file, plus 2 tests in retained files | 0 | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
+| 3b (routines) | `686153fd` | `db434a42` | 39 → 39 | 12 tests in 1 file, plus 2 tests in retained files | 0 | `make test`, standalone qualification, Pyright and Ruff passed |
+| 3c (CLI start) | `db434a42` | pending | 39 → 39 | 0 | 1 test | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
 
 ## Wave 1: shared modules moved
 
@@ -246,6 +247,23 @@ parallel joined qualification fixture timed out at the 180-second test limit.
 That exact fixture passed alone in 81 seconds, and an unchanged full `make
 test` rerun passed 7,606 Python, 71 graph qualification, and 504 UI tests.
 The separate `make test-graph-qualification` also passed all 71 cases.
+The wave commit is `db434a42c`.
+
+## Wave 3c: CLI graph start only
+
+Starting commit: `db434a42c`. CLI `runs start` now enqueues a graph start
+signal through `GraphRunLifecycleService`; it no longer calls the synchronous
+legacy `WorkflowService.apply_start_run`. During the transition, a retained
+legacy draft run is rejected with a clear CLI error. `AGENTS.md` no longer
+documents the retired direct-start exception. The legacy CLI start test was
+ported to assert graph runner selection, draft readback before signal
+application, and rejection of a repeated start request. Its 18-test CLI file
+passed focused. No test file or module was deleted or moved. The importer count
+and manual import-linter violations stayed 39 and 57. The default suite stayed
+7,606 passed/5 skipped; graph qualification stayed 71 passed and UI stayed
+504 passed. Pyright reported zero errors and Ruff passed. The first standalone
+qualification attempt hit the same joined-case 180-second timeout observed in
+Wave 3b; the unchanged retry passed all 71 cases in about 100 seconds.
 
 Wave 8 has an instruction conflict requiring an owner choice: `AGENTS.md`
 forbids migration frameworks, while the removal prompt requires an Alembic

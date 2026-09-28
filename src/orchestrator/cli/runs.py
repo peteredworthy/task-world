@@ -26,7 +26,6 @@ from orchestrator.config import discover_routines
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.graph import validate_graph_routine
 from orchestrator.graph_runtime import GraphRunLifecycleService, read_graph_lifecycle_view
-from orchestrator.workflow.locks import InMemoryLockManager
 from orchestrator.workflow.service import WorkflowService
 
 from orchestrator.cli.approve import approve_command
@@ -295,21 +294,11 @@ def start_run(ctx: click.Context, run_id: str) -> None:
         async with session_factory() as session:
             try:
                 current_run = await RunRepository(session).get(run_id)
-                # Legacy retains the synchronous local-operator start path. A
-                # graph start is a durable signal consumed by graph policy.
-                run = (
-                    await GraphRunLifecycleService(session).start_run(run_id)
-                    if current_run.execution_mode == "graph"
-                    else await WorkflowService(
-                        session=session, lock_manager=InMemoryLockManager()
-                    ).apply_start_run(run_id=run_id)
-                )
+                if current_run.execution_mode != "graph":
+                    raise click.ClickException("Legacy run start is retired")
+                run = await GraphRunLifecycleService(session).start_run(run_id)
                 await session.commit()
-                status_value = (
-                    (await read_graph_lifecycle_view(session, run_id)).status
-                    if current_run.execution_mode == "graph"
-                    else run.status.value
-                )
+                status_value = (await read_graph_lifecycle_view(session, run_id)).status
 
             except Exception as e:
                 click.echo(f"Error: {e}", err=True)
@@ -328,10 +317,7 @@ def start_run(ctx: click.Context, run_id: str) -> None:
             agent_str = (
                 f" with agent {run.agent_runner_type.value}" if run.agent_runner_type else ""
             )
-            click.echo(
-                f"{'Start requested for' if current_run.execution_mode == 'graph' else 'Started'} "
-                f"run {run.id}{agent_str}"
-            )
+            click.echo(f"Start requested for run {run.id}{agent_str}")
 
     asyncio.run(_start())
 

@@ -490,7 +490,7 @@ In-memory state (sets, dicts, locks) must not be shared between the HTTP request
 `RunWorkflow` and `AgentRunnerExecutor` must not access `app.state` or `request.app.state`. All dependencies (session factory, lock manager, connection manager, etc.) are injected via their constructors. This makes these components testable without a running ASGI app.
 
 **Rule 4 — All lifecycle transitions go through the signal queue.**
-`start`, `pause`, `resume`, and `cancel` transitions must be enacted by enqueuing a signal via `SignalQueue` / `DbSignalTransport`. `WorkflowService` must not directly mutate run status for lifecycle transitions. The signal consumer is the sole writer of lifecycle state in the DB. Documented exception: CLI `runs start` applies the start transition directly (`WorkflowService.apply_start_run`) as a local-operator compatibility path; the REST API is the contract the UI binds to (202 = accepted, not applied).
+`start`, `pause`, `resume`, and `cancel` transitions must be enacted by enqueuing a signal via `SignalQueue` / `EventSignalTransport`. `WorkflowService` must not directly mutate run status for lifecycle transitions. The signal consumer is the sole writer of lifecycle state in the DB. CLI `runs start` also enqueues a graph start signal; the REST API is the contract the UI binds to (202 = accepted, not applied).
 
 ## Routine Authoring
 

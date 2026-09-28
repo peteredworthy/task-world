@@ -423,15 +423,16 @@ def test_runs_create_explicit_legacy_opt_in(runner: CliRunner) -> None:
         assert result.exit_code == 0, result.output
         data = json.loads(result.output)
         assert data["execution_mode"] == "legacy"
+        start = runner.invoke(cli, ["--db", "test.db", "runs", "start", data["id"]])
+        assert start.exit_code != 0
+        assert "Legacy run start is retired" in start.output
 
 
-def test_cli_legacy_start_uses_runner_prerequisite_and_guarded_policy(
-    runner: CliRunner,
-) -> None:
+def test_cli_graph_start_enqueues_signal_and_keeps_draft_readback(runner: CliRunner) -> None:
     with runner.isolated_filesystem():
         routines_dir = Path("routines")
         routines_dir.mkdir()
-        _write_minimal_routine(routines_dir, "cli-legacy-start-policy")
+        _write_minimal_routine(routines_dir, "cli-graph-start")
 
         unselected = runner.invoke(
             cli,
@@ -441,13 +442,11 @@ def test_cli_legacy_start_uses_runner_prerequisite_and_guarded_policy(
                 "--json",
                 "runs",
                 "create",
-                "cli-legacy-start-policy",
+                "cli-graph-start",
                 "--repo",
                 "some-repo",
                 "--branch",
                 "main",
-                "--execution-mode",
-                "legacy",
             ],
         )
         assert unselected.exit_code == 0, unselected.output
@@ -464,13 +463,11 @@ def test_cli_legacy_start_uses_runner_prerequisite_and_guarded_policy(
                 "--json",
                 "runs",
                 "create",
-                "cli-legacy-start-policy",
+                "cli-graph-start",
                 "--repo",
                 "some-repo",
                 "--branch",
                 "main",
-                "--execution-mode",
-                "legacy",
                 "--agent-runner",
                 "cli_subprocess",
             ],
@@ -479,7 +476,7 @@ def test_cli_legacy_start_uses_runner_prerequisite_and_guarded_policy(
         selected_id = json.loads(selected.output)["id"]
         started = runner.invoke(cli, ["--db", "test.db", "--json", "runs", "start", selected_id])
         assert started.exit_code == 0, started.output
-        assert json.loads(started.output)["status"] == "active"
+        assert json.loads(started.output)["status"] == "draft"
         repeated = runner.invoke(cli, ["--db", "test.db", "runs", "start", selected_id])
         assert repeated.exit_code != 0
 
@@ -494,7 +491,7 @@ def test_cli_legacy_start_uses_runner_prerequisite_and_guarded_policy(
             finally:
                 await engine.dispose()
 
-        assert asyncio.run(readback()) == (RunStatus.DRAFT, RunStatus.ACTIVE)
+        assert asyncio.run(readback()) == (RunStatus.DRAFT, RunStatus.DRAFT)
 
 
 def test_cli_created_graph_run_can_start_through_api(runner: CliRunner) -> None:
