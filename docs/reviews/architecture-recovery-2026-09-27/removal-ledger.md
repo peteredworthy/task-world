@@ -862,3 +862,25 @@ removed after classification. The final full gate passed 7,209 Python cases
 with five skips, 71 graph qualification cases, and 504 UI tests. Pyright
 reported zero errors; Ruff, formatting, and API import smoke passed. The
 standalone graph qualifier passed eight projection timing and 63 joined cases.
+
+The Wave 6b commit is `5b34022eb`; all hooks passed.
+
+Wave 6c1 starts at `5b34022eb`. It removes 16 legacy-only test files before
+the task-projection writer is retired. Their categories are legacy task
+submission and verification (`test_check_and_apply_methods.py`,
+`test_auto_verify_workflow.py`, `test_step_auto_verify.py`,
+`test_auto_verify_timing.py`, `test_mock_agent_workflow.py`); legacy lifecycle,
+completion, and restart (`test_legacy_lifecycle_effect_redelivery.py`,
+`test_stopping_state.py`, `test_completion_integration.py`,
+`test_full_persistence.py`); legacy fan-out and recovery
+(`test_parity_fan_out.py`, `test_parity_recovery.py`,
+`test_legacy_progression_persistence.py`); legacy task approval,
+clarification, and event replay (`test_approval_workflow.py`,
+`test_clarification_workflow.py`, `test_event_sourced_workflow.py`,
+`test_clarification_ws_events.py`). Graph lifecycle, finalization, activity,
+and broadcast tests remain. No production module changed, so the legacy
+importer count stays 22 → 22 and the manual import-linter count stays 37.
+The full Python suite passed 7,064 cases with five skips, down from 7,209
+passed and five skipped. The full gate also passed 71 graph qualification
+cases and 504 UI tests. Pyright, Ruff, and formatting passed. The standalone
+qualifier passed eight projection timing and 63 joined cases.
