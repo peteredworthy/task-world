@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from orchestrator.db import SqliteEventStore
-    from orchestrator.db import RunLifecycleProjector
 
 
 class WorkflowSignal(enum.Enum):
@@ -116,14 +115,6 @@ class InMemorySignalTransport(SignalTransport):
         return [s for s in self._queue if s.run_id == run_id and s.handled_at is None]
 
 
-class SignalForInactiveRunError(Exception):
-    """Raised when a signal is enqueued for a run in a terminal state."""
-
-    def __init__(self, run_id: str) -> None:
-        super().__init__(f"Run {run_id!r} is in a terminal state and cannot receive signals")
-        self.run_id = run_id
-
-
 class EventSignalTransport(SignalTransport):
     """Event-sourced signal transport backed by the events_v2 table.
 
@@ -132,43 +123,8 @@ class EventSignalTransport(SignalTransport):
     consumed.
     """
 
-    def __init__(
-        self,
-        event_store: SqliteEventStore,
-        projector: RunLifecycleProjector,
-        *,
-        projector_preloaded: bool = False,
-    ) -> None:
+    def __init__(self, event_store: SqliteEventStore) -> None:
         self._store = event_store
-        self._projector = projector
-        self._projector_rebuilt = projector_preloaded
-
-    async def _ensure_projector_rebuilt(self) -> None:
-        """Hydrate the lifecycle projector from existing run status events."""
-        if self._projector_rebuilt:
-            return
-
-        from sqlalchemy import select
-
-        from orchestrator.db import EventV2Model
-        from orchestrator.workflow import deserialize_event
-        from orchestrator.workflow import RunStatusChanged
-
-        session = self._store._session  # pyright: ignore[reportPrivateUsage]
-        result = await session.execute(
-            select(EventV2Model)
-            .where(EventV2Model.event_type == "run_status_changed")
-            .order_by(EventV2Model.position)
-        )
-
-        events: list[RunStatusChanged] = []
-        for row in result.scalars():
-            event = deserialize_event(row.event_type, row.payload)
-            if isinstance(event, RunStatusChanged):
-                events.append(event)
-
-        await self._projector.rebuild(events, session)
-        self._projector_rebuilt = True
 
     async def enqueue(
         self,
@@ -176,18 +132,6 @@ class EventSignalTransport(SignalTransport):
         signal_type: WorkflowSignal,
         payload: dict[str, Any] | None = None,
     ) -> PendingSignal:
-        await self._ensure_projector_rebuilt()
-        # RESUME is exempt from the terminal-state guard: graph-mode runs may
-        # be reopened from FAILED by an operator (WorkflowService.resume_run
-        # validates who may resume what BEFORE enqueueing; legacy failed runs
-        # are still rejected there with InvalidTransitionError).
-        if signal_type is not WorkflowSignal.RESUME and self._projector.is_terminal(run_id):
-            from orchestrator.db import RunRepository
-
-            run = await RunRepository(self._store.session).get(run_id)
-            if run.execution_mode != "graph":
-                raise SignalForInactiveRunError(run_id)
-
         from orchestrator.workflow import SignalEnqueued
 
         now = datetime.now(timezone.utc)

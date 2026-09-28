@@ -23,7 +23,6 @@ from orchestrator.api import (
 from orchestrator.config import AgentRunnerType, RunStatus
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import (
-    RunLifecycleProjector,
     EventV2Model,
     GraphArchivalViewCheckpointModel,
     GraphEventSummaryModel,
@@ -533,9 +532,7 @@ async def test_graph_pending_clarification_ignores_legacy_step_pointer(
         run.current_step_index = 99
         await request_graph_clarification(
             session,
-            SignalQueue(
-                EventSignalTransport(create_wired_event_store_v2(session), RunLifecycleProjector())
-            ),
+            SignalQueue(EventSignalTransport(create_wired_event_store_v2(session))),
             run_id=run_id,
             node_id="worker-step-1-task-1",
             task_id=task_id,

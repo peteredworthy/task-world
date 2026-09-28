@@ -148,7 +148,6 @@ def rebuild_projections_cmd(ctx: click.Context, db_path_override: Path | None) -
             ProjectionCheckpointModel,
             ProjectionRegistry,
             RunModel,
-            RunLifecycleProjector,
             RunStateProjector,
             SqliteEventStore,
             TaskModel,
@@ -184,7 +183,6 @@ def rebuild_projections_cmd(ctx: click.Context, db_path_override: Path | None) -
                         pass
 
                 registry = ProjectionRegistry()
-                registry.register(RunLifecycleProjector())
                 registry.register(RunStateProjector())
                 registry.register(TaskStateProjector())
 

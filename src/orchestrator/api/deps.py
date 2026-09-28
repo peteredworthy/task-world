@@ -19,7 +19,6 @@ from orchestrator.config.enums import RoutineSource
 from orchestrator.config.global_config import GlobalConfig
 from orchestrator.db import (
     RunRepository,
-    RunLifecycleProjector,
     SqliteEventStore,
     create_wired_event_store_v2,
 )
@@ -104,8 +103,7 @@ async def get_signal_transport(
         session,
         journal_max_bytes=request.app.state.global_config.journal.max_bytes,
     )
-    projector = RunLifecycleProjector()
-    return EventSignalTransport(store, projector)
+    return EventSignalTransport(store)
 
 
 async def get_graph_run_lifecycle_service(
@@ -388,9 +386,7 @@ def make_service_factory(
 
             emitter.add_listener(_on_event)
 
-        transport: SignalTransport = signal_transport_override or EventSignalTransport(
-            store_v2, RunLifecycleProjector()
-        )
+        transport: SignalTransport = signal_transport_override or EventSignalTransport(store_v2)
 
         return WorkflowService(
             session=session,

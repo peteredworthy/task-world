@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.config import AgentRunnerType
 from orchestrator.db import (
-    RunLifecycleProjector,
     RunModel,
     RunRepository,
     create_wired_event_store_v2,
@@ -41,7 +40,7 @@ class GraphRunLifecycleService:
         self._signals = SignalQueue(
             signal_transport
             if signal_transport is not None
-            else EventSignalTransport(create_wired_event_store_v2(session), RunLifecycleProjector())
+            else EventSignalTransport(create_wired_event_store_v2(session))
         )
 
     async def get_run(self, run_id: str) -> Run:

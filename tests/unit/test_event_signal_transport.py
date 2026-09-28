@@ -4,22 +4,18 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncGenerator
-from datetime import datetime, timezone
 
 import pytest
 import pytest_asyncio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from orchestrator.config.enums import RunStatus
 from orchestrator.db import Base
 from orchestrator.db import SqliteEventStore
-from orchestrator.db import EventV2Model, RunModel
-from orchestrator.db import RunLifecycleProjector
-from orchestrator.workflow import RunStatusChanged, SignalProcessed
+from orchestrator.db import EventV2Model
+from orchestrator.workflow import SignalProcessed
 from orchestrator.workflow import (
     EventSignalTransport,
-    SignalForInactiveRunError,
     WorkflowSignal,
 )
 
@@ -35,32 +31,8 @@ async def session() -> AsyncGenerator[AsyncSession, None]:
     await engine.dispose()
 
 
-def _transport(
-    session: AsyncSession, projector: RunLifecycleProjector | None = None
-) -> EventSignalTransport:
-    return EventSignalTransport(
-        SqliteEventStore(session),
-        projector or RunLifecycleProjector(),
-        projector_preloaded=projector is not None,
-    )
-
-
-async def _append_status_changed(
-    session: AsyncSession,
-    run_id: str,
-    new_status: RunStatus,
-) -> None:
-    store = SqliteEventStore(session)
-    await store.append(
-        [
-            RunStatusChanged(
-                run_id=run_id,
-                event_type="run_status_changed",
-                old_status=RunStatus.DRAFT,
-                new_status=new_status,
-            )
-        ]
-    )
+def _transport(session: AsyncSession) -> EventSignalTransport:
+    return EventSignalTransport(SqliteEventStore(session))
 
 
 async def _enqueued_rows(session: AsyncSession, run_id: str) -> list[EventV2Model]:
@@ -96,21 +68,6 @@ async def _event_types(session: AsyncSession, run_id: str) -> list[str]:
     return list(result.scalars())
 
 
-async def _insert_legacy_run(session: AsyncSession, run_id: str, status: str) -> None:
-    now = datetime.now(timezone.utc)
-    session.add(
-        RunModel(
-            id=run_id,
-            repo_name="test-repo",
-            status=status,
-            execution_mode="legacy",
-            created_at=now,
-            updated_at=now,
-        )
-    )
-    await session.flush()
-
-
 # ---------------------------------------------------------------------------
 # enqueue()
 # ---------------------------------------------------------------------------
@@ -139,58 +96,6 @@ async def test_enqueue_returns_pending_signal_with_position_as_id(session: Async
     assert signal.run_id == "run-1"
     assert signal.signal_type == WorkflowSignal.CANCEL
     assert signal.payload is None
-
-
-@pytest.mark.asyncio
-async def test_enqueue_raises_for_terminal_run(session: AsyncSession) -> None:
-    await _insert_legacy_run(session, "run-done", "completed")
-    projector = RunLifecycleProjector()
-    projector._terminal.add("run-done")
-    transport = _transport(session, projector)
-
-    with pytest.raises(SignalForInactiveRunError) as exc_info:
-        await transport.enqueue("run-done", WorkflowSignal.PAUSE)
-
-    assert exc_info.value.run_id == "run-done"
-
-
-@pytest.mark.asyncio
-async def test_fresh_transport_replays_terminal_run_before_enqueue(
-    session: AsyncSession,
-) -> None:
-    await _insert_legacy_run(session, "run-done", "completed")
-    await _append_status_changed(session, "run-done", RunStatus.ACTIVE)
-    await _append_status_changed(session, "run-done", RunStatus.COMPLETED)
-    transport = _transport(session)
-
-    with pytest.raises(SignalForInactiveRunError) as exc_info:
-        await transport.enqueue("run-done", WorkflowSignal.PAUSE)
-
-    assert exc_info.value.run_id == "run-done"
-
-
-@pytest.mark.asyncio
-async def test_enqueue_non_terminal_run_succeeds(session: AsyncSession) -> None:
-    projector = RunLifecycleProjector()
-    projector._active.add("run-active")
-    transport = _transport(session, projector)
-
-    signal = await transport.enqueue("run-active", WorkflowSignal.PAUSE)
-    assert signal.run_id == "run-active"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("status", [RunStatus.ACTIVE, RunStatus.PAUSED])
-async def test_fresh_transport_replays_signalable_run_before_enqueue(
-    session: AsyncSession,
-    status: RunStatus,
-) -> None:
-    await _append_status_changed(session, "run-open", status)
-    transport = _transport(session)
-
-    signal = await transport.enqueue("run-open", WorkflowSignal.PAUSE)
-
-    assert signal.run_id == "run-open"
 
 
 @pytest.mark.asyncio

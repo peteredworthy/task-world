@@ -105,7 +105,6 @@ if TYPE_CHECKING:
     )
     from orchestrator.db.projections import (
         ProjectionRegistry,
-        RunLifecycleProjector,
         RunStateProjector,
         TaskStateProjector,
         merge_token_usage_by_model,
@@ -199,10 +198,6 @@ def __getattr__(name: str):
         from orchestrator.db.projections import TaskStateProjector
 
         return TaskStateProjector
-    elif name == "RunLifecycleProjector":
-        from orchestrator.db.projections import RunLifecycleProjector
-
-        return RunLifecycleProjector
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -267,7 +262,6 @@ __all__ = [
     "RetryWithBackoff",
     "is_retriable_sqlite_write_conflict",
     "ProjectionRegistry",
-    "RunLifecycleProjector",
     "RunStateProjector",
     "TaskStateProjector",
     "update_latest_attempt",

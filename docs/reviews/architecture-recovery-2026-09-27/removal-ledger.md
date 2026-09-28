@@ -802,3 +802,24 @@ graph qualification cases and 504 UI tests. Pyright reported zero errors;
 Ruff and formatting passed. The standalone qualifier passed eight projection
 timing and 63 joined cases. The shared signal transport and graph consumer
 remain; there is no new owner decision needed for this wave.
+
+The Wave 5 commit is `ccf8ffb9b`; all hooks passed.
+
+Wave 6a starts at `ccf8ffb9b`. It removes the legacy
+`RunLifecycleProjector` and its terminal-state guard from
+`EventSignalTransport`. The transport now only persists signal intent. Graph
+start, pause, cancel, and resume still check the canonical lifecycle view
+before enqueueing. The projector was removed from wired event stores, startup
+bootstrap, CLI rebuild, and journal restore. Its unit test file was deleted
+(legacy lifecycle projection). Four terminal/active projector transport cases
+and one mixed projection-rebuild case were removed; the real graph API test
+now proves completed runs reject pause and cancel with HTTP 409. The other
+signal transport and projection tests remain.
+
+The production legacy importer count fell 24 → 23 and the manual import-linter
+contract fell 41 → 37 indirect barrel paths. The focused signal, projection,
+and graph lifecycle suite passed 64 cases before the new API assertions; the
+new API assertion passed separately. The full gate passed 7,258 Python tests
+with five skips, 71 graph qualification cases, and 504 UI tests. Pyright
+reported zero errors; Ruff, formatting, and API import smoke passed. The
+standalone graph qualifier passed eight projection timing and 63 joined cases.

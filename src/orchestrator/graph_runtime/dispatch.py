@@ -27,7 +27,6 @@ from orchestrator.config import (
 )
 from orchestrator.db import (
     EventV2Model,
-    RunLifecycleProjector,
     SqliteEventStore,
     create_engine,
     create_session_factory,
@@ -3717,9 +3716,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         request_id = f"graph-request-{question_id.removeprefix('graph-question-')}"
 
         async def persist_clarification(session: AsyncSession) -> Any:
-            queue = SignalQueue(
-                EventSignalTransport(SqliteEventStore(session), RunLifecycleProjector())
-            )
+            queue = SignalQueue(EventSignalTransport(SqliteEventStore(session)))
             return await request_graph_clarification(
                 session,
                 queue,

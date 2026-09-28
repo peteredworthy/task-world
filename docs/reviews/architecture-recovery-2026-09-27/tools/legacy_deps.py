@@ -28,7 +28,6 @@ LEGACY_PREFIXES = (
     "orchestrator.api.mcp.server",
     "orchestrator.api.mcp.tools",
     "orchestrator.api.mcp.clarification_tools",
-    "orchestrator.db.projections.run_lifecycle",
     "orchestrator.db.projections.task_state",
     "orchestrator.state.session",
 )

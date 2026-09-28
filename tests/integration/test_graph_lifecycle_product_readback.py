@@ -163,11 +163,15 @@ async def test_graph_run_api_steps_follow_graph_completion_without_legacy_rows(
     app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         detail = await client.get(f"/api/runs/{run_id}")
+        rejected_pause = await client.post(f"/api/runs/{run_id}/pause")
+        rejected_cancel = await client.post(f"/api/runs/{run_id}/cancel")
     assert detail.status_code == 200, detail.text
     payload = detail.json()
     assert payload["status"] == "completed"
     assert payload["steps"][0]["completed"] is True
     assert payload["steps"][0]["tasks"][0]["status"] == "completed"
+    assert rejected_pause.status_code == 409
+    assert rejected_cancel.status_code == 409
     await app.state.engine.dispose()
 
 

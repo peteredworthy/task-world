@@ -17,7 +17,6 @@ from pathlib import Path
 
 from orchestrator.db import (
     ProjectionRegistry,
-    RunLifecycleProjector,
     RunStateProjector,
     TaskStateProjector,
     bootstrap_from_jsonl,
@@ -35,7 +34,6 @@ def build_projection_registry() -> ProjectionRegistry:
     registry = ProjectionRegistry()
     registry.register(RunStateProjector())
     registry.register(TaskStateProjector())
-    registry.register(RunLifecycleProjector())
     return registry
 
 

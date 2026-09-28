@@ -656,10 +656,7 @@ class WorkflowService:
         """Return a SignalQueue backed by the injected transport or EventSignalTransport."""
         if self._signal_transport is not None:
             return SignalQueue(self._signal_transport)
-        from orchestrator.db import RunLifecycleProjector
-
-        projector = RunLifecycleProjector()
-        transport = EventSignalTransport(self._store_v2, projector)
+        transport = EventSignalTransport(self._store_v2)
         return SignalQueue(transport)
 
     async def _accept_legacy_run_action(

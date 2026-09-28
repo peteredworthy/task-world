@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.db import SqliteEventStore
 from orchestrator.db import EventV2Model
-from orchestrator.db import RunLifecycleProjector
 from orchestrator.workflow import (
     EventSignalTransport,
     WorkflowSignal,
@@ -42,14 +41,8 @@ async def session(session_factory) -> AsyncGenerator[AsyncSession, None]:
         yield s
 
 
-def _transport(
-    session: AsyncSession, projector: RunLifecycleProjector | None = None
-) -> EventSignalTransport:
-    return EventSignalTransport(
-        SqliteEventStore(session),
-        projector or RunLifecycleProjector(),
-        projector_preloaded=projector is not None,
-    )
+def _transport(session: AsyncSession) -> EventSignalTransport:
+    return EventSignalTransport(SqliteEventStore(session))
 
 
 async def _enqueued_count(session: AsyncSession, run_id: str) -> int:

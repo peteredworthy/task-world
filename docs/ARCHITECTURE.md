@@ -199,8 +199,7 @@ task-world/
 │   │   ├── projections/       # Read-model projections rebuilt from events_v2
 │   │   │   ├── registry.py    # ProjectionRegistry: fan-out + rebuild_all
 │   │   │   ├── run_state.py   # RunStateProjector → runs projection table
-│   │   │   ├── task_state.py  # TaskStateProjector → tasks projection table
-│   │   │   └── run_lifecycle.py # RunLifecycleProjector → active-run tracking
+│   │   │   └── task_state.py  # TaskStateProjector → tasks projection table
 │   │   ├── bootstrap.py       # JSONL bootstrap: seeds events_v2 on empty-DB startup
 │   │   ├── recovery/          # Backup utilities
 │   │   │   └── backup.py      # DB backup / restore helpers
@@ -920,8 +919,7 @@ SqliteEventStore.append()           ← writes to events_v2 table (primary store
         ↓
 ProjectionRegistry                  ← fan-out to registered projectors
   ├── RunStateProjector             → updates runs read-model table
-  ├── TaskStateProjector            → updates tasks read-model table
-  └── RunLifecycleProjector         → tracks active-run lifecycle state
+  └── TaskStateProjector            → updates tasks read-model table
         ↓
 JsonlOutboxObserver                 ← appends to .orchestrator/state/history.jsonl
         ↓
@@ -1038,7 +1036,8 @@ live in their respective runner packages behind the runners facade.
 
 ### ~~TD-03: Process-Local Active-Run Registry~~ — RESOLVED
 
-`RunLifecycleProjector` now tracks active-run state in the `events_v2` projection layer. Active-run state is derived from `RunStatusChanged` events and survives server restarts through the projection rebuild path.
+Graph lifecycle readback derives state from canonical graph events. The
+process-local active-run registry and retired lifecycle projector were removed.
 
 ---
 

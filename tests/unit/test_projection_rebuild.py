@@ -15,7 +15,6 @@ from orchestrator.db import ProjectionCheckpointModel, RunModel
 from orchestrator.db import SqliteEventStore
 from orchestrator.db import (
     ProjectionRegistry,
-    RunLifecycleProjector,
     RunStateProjector,
     TaskStateProjector,
 )
@@ -81,24 +80,6 @@ async def test_rebuild_all_restores_run_status(session: AsyncSession) -> None:
     row = result.fetchone()
     assert row is not None
     assert row[0] == "active"
-
-
-async def test_rebuild_all_restores_run_lifecycle_projector(session: AsyncSession) -> None:
-    projector = RunLifecycleProjector()
-    events: list[WorkflowEvent] = [
-        _status_changed("active-run", RunStatus.ACTIVE),
-        _status_changed("paused-run", RunStatus.PAUSED),
-        _status_changed("done-run", RunStatus.COMPLETED),
-    ]
-
-    registry = ProjectionRegistry()
-    registry.register(projector)
-
-    await registry.rebuild_all(events, session)
-
-    assert projector.is_active("active-run")
-    assert projector.is_active("paused-run")
-    assert projector.is_terminal("done-run")
 
 
 async def test_rebuild_resets_checkpoint_to_zero(session: AsyncSession) -> None:
