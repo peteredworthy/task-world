@@ -1045,3 +1045,19 @@ in 80.52 seconds. The unchanged full gate rerun passed 6,990 Python tests
 with five skips, 71 graph qualification cases, and 504 UI tests. Pyright
 reported zero errors and Ruff passed.
 The standalone qualifier passed eight projection timing and 63 joined cases.
+
+Wave 6m starts at `2a712a77d`. The legacy submit, step auto-verify,
+verification, and recovery-trigger methods were deleted from `WorkflowService`,
+along with their unused imports and working-path helper. The test-only signal
+drain helper no longer dispatches retired activity signals. The six slow cases
+in `tests/unit/test_worktree_commit_events.py` were classified as legacy-only
+and the file was deleted: each drives `WorkflowService.submit_for_verification`
+and its legacy attempt/worktree auto-commit contract. Graph worktree ownership,
+accepted-tree finalization, and cancellation have separate retained integration
+coverage in `test_graph_run_driver.py`, `test_graph_file_state_boundary.py`, and
+`test_graph_runner_recovery_dispatch.py`. Thirty-four focused API, signal,
+lifecycle, and recovery cases passed. The production legacy importer count fell
+16 → 15; the manual import-linter count remains 33 indirect barrel paths. The
+full gate passed 6,990 Python tests with five skips, 71 graph qualification
+cases, and 504 UI tests. Pyright reported zero errors and Ruff passed.
+The standalone qualifier passed eight projection timing and 63 joined cases.

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI
 
-from orchestrator.workflow import GateBlockedError, LocalAutoVerifyRunner
+from orchestrator.workflow import LocalAutoVerifyRunner
 from orchestrator.workflow import InMemorySignalTransport
 from orchestrator.workflow.service import WorkflowService
 from orchestrator.workflow import SignalQueue, WorkflowSignal
@@ -27,8 +27,7 @@ async def drain_signals(
     """Process all pending signals for a run.
 
     Handles lifecycle signals (RUN_START, PAUSE, RESUME, CANCEL) via
-    ``service._apply_*`` methods and activity signals (ACTIVITY_COMPLETED,
-    ACTIVITY_VERIFIED) via the corresponding service methods.
+    ``service._apply_*`` methods.
 
     This replaces the old RunWorkflow.on_signal() drain path so that all
     signal types — including Phase 3 lifecycle signals — are processed.
@@ -92,19 +91,6 @@ async def drain_signals(
             cancel_reason: str | None = (signal.payload or {}).get("reason")
             await service.apply_cancel_run(run_id, reason=cancel_reason)
 
-        elif signal.signal_type == WorkflowSignal.ACTIVITY_COMPLETED:
-            task_id: str | None = (signal.payload or {}).get("task_id")
-            if task_id:
-                try:
-                    await service.submit_for_verification(run_id, task_id)
-                except GateBlockedError:
-                    await service.apply_pause_run(run_id, reason="gate_blocked")
-
-        elif signal.signal_type == WorkflowSignal.ACTIVITY_VERIFIED:
-            task_id = (signal.payload or {}).get("task_id")
-            if task_id:
-                await service.complete_verification(run_id, task_id)
-
 
 # Type alias for the drain callable used in tests
 DrainFn = Callable[[str], Coroutine[Any, Any, None]]
@@ -117,8 +103,7 @@ def make_drain_fn(app: FastAPI, transport: InMemorySignalTransport) -> DrainFn:
     for each drain call, so it always sees committed state from previous API
     calls through the ASGI transport.
 
-    Handles all signal types including Phase 3 lifecycle signals (RUN_START,
-    PAUSE, RESUME, CANCEL) as well as activity signals.
+    Handles Phase 3 lifecycle signals (RUN_START, PAUSE, RESUME, CANCEL).
 
     A ``LocalAutoVerifyRunner`` is included for legacy signal tests that still
     exercise auto-verify commands during drain.
