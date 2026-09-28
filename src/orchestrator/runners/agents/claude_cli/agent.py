@@ -67,7 +67,6 @@ from orchestrator.config.enums import AgentRunnerType
 from orchestrator.state import ActionLog
 
 if TYPE_CHECKING:
-    from orchestrator.runners.runtime.monitor import AgentRunnerMonitor
     from orchestrator.runners.parsers.base import StreamParser
 
 logger = logging.getLogger(__name__)
@@ -189,8 +188,6 @@ class CLIAgent:
         time_provider: TimeProvider | None = None,
         poll_interval: float = 5.0,
         parser: StreamParser | None = None,
-        runner_monitor: AgentRunnerMonitor | None = None,
-        run_id: str | None = None,
         bare: bool = False,
         subprocess_factory: Callable[..., Awaitable[asyncio.subprocess.Process]] | None = None,
         max_commit_fix_attempts: int = 2,
@@ -232,8 +229,6 @@ class CLIAgent:
         # PID so a restarted server can stop one that outlived it.
         self._on_agent_metadata: AgentMetadataCallback | None = None
         self._parser = parser
-        self._runner_monitor = runner_monitor
-        self._run_id = run_id
         self._bare = bare
         # Injectable so execute() is testable without a real subprocess (no mocks).
         self._subprocess_factory = subprocess_factory or asyncio.create_subprocess_exec
@@ -552,27 +547,6 @@ class CLIAgent:
 
         return args
 
-    async def _notify_agent_died(
-        self,
-        context: ExecutionContext,
-        *,
-        exit_code: int | None,
-        reason: str,
-    ) -> None:
-        if self._runner_monitor is None or self._run_id is None:
-            return
-        try:
-            await self._runner_monitor.on_agent_died(
-                run_id=self._run_id,
-                agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
-                exit_code=exit_code,
-                reason=reason,
-                pause_run=False,
-                task_id=context.task_id,
-            )
-        except Exception as exc:
-            logger.warning("Failed to notify monitor of agent death: %s", exc)
-
     async def _read_main_output(
         self,
         context: ExecutionContext,
@@ -603,11 +577,6 @@ class CLIAgent:
                     process.terminate()
                     if batch_buffer and on_output:
                         await on_output(batch_buffer)
-                    await self._notify_agent_died(
-                        context,
-                        exit_code=None,
-                        reason=f"agent_stuck_killed_after_{nudger.nudge_count}_nudges",
-                    )
                     raise AgentExecutionError(
                         "cli_subprocess",
                         f"Agent stuck after {nudger.nudge_count} nudges, killed",
@@ -813,19 +782,6 @@ class CLIAgent:
             )
             success = self._process.returncode == 0 or owned_terminal_stop
 
-            # If process exited with non-zero code (failure), log death event
-            # (don't pause — let error propagate to _run_loop)
-            if not success:
-                await self._notify_agent_died(
-                    context,
-                    exit_code=self._process.returncode,
-                    reason=(
-                        "terminal_answer_stop_timeout"
-                        if self._terminal_answer_stop_timed_out
-                        else "agent_exit_failure"
-                    ),
-                )
-
             # Finalize parser to get structured action log
             action_log, final_output_lines = self._finalize_action_output(context, output_lines)
 
@@ -925,20 +881,6 @@ class CLIAgent:
         except GateBlockedError:  # re-raise for executor retry path
             raise  # Let executor handle as revision, not a crash
         except Exception as exc:
-            # Log agent death event (don't pause — let error propagate to _run_loop)
-            if self._process and self._runner_monitor and self._run_id:
-                try:
-                    exit_code = self._process.returncode
-                    await self._runner_monitor.on_agent_died(
-                        run_id=self._run_id,
-                        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
-                        exit_code=exit_code,
-                        reason="agent_execution_error",
-                        pause_run=False,
-                        task_id=context.task_id,
-                    )
-                except Exception as e:
-                    logger.warning(f"Failed to notify monitor of agent execution error: {e}")
             raise AgentExecutionError("cli_subprocess", str(exc)) from exc
         finally:
             # Ensure the subprocess is terminated so it doesn't become an orphan

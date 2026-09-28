@@ -285,7 +285,6 @@ async def run_graph_archival_maintenance(app: FastAPI) -> None:
 @asynccontextmanager
 async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
     """Application lifespan: create tables on startup, dispose engine on shutdown."""
-    from orchestrator.runners import AgentRunnerMonitor
     from orchestrator.db import RunRepository
     from orchestrator.api.deps import (
         make_service_factory,
@@ -352,17 +351,6 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
 
     async with session_factory() as _seed_session:
         await seed_default_agents(_seed_session)
-    global_config = app.state.global_config
-
-    # Create runner_monitor instance with session_factory (no bound session).
-    # Pass the shared lock_manager so on_agent_died can release orphaned locks.
-    runner_monitor = AgentRunnerMonitor(
-        session_factory,
-        global_config,
-        lock_manager=getattr(app.state, "lock_manager", None),
-    )
-    app.state.runner_monitor = runner_monitor
-
     # Clean up orphaned env file snapshots
     if hasattr(app.state, "envfile_store"):
         try:

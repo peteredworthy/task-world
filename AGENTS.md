@@ -488,8 +488,8 @@ check enforces their absence.
 **Rule 2 — No process-local shared state that crosses the API/executor boundary.**
 In-memory state (sets, dicts, locks) must not be shared between the HTTP request handlers and the executor/consumer. Dependencies are passed via constructor injection or FastAPI `Depends`. Never read another component's internal `_` fields from a different component.
 
-**Rule 3 — No `app.state` access from RunWorkflow or AgentRunnerExecutor.**
-`RunWorkflow` and `AgentRunnerExecutor` must not access `app.state` or `request.app.state`. All dependencies (session factory, lock manager, connection manager, etc.) are injected via their constructors. This makes these components testable without a running ASGI app.
+**Rule 3 — No `app.state` access from SignalConsumer or graph execution.**
+`SignalConsumer` and graph execution components must not access `app.state` or `request.app.state`. All dependencies (session factory, lock manager, connection manager, etc.) are injected via their constructors. This makes these components testable without a running ASGI app.
 
 **Rule 4 — All lifecycle transitions go through the signal queue.**
 `start`, `pause`, `resume`, and `cancel` transitions must be enacted by enqueuing a signal via `SignalQueue` / `EventSignalTransport`. `WorkflowService` must not directly mutate run status for lifecycle transitions. The signal consumer is the sole writer of lifecycle state in the DB. CLI `runs start` also enqueues a graph start signal; the REST API is the contract the UI binds to (202 = accepted, not applied).

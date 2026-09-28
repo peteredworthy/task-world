@@ -756,3 +756,17 @@ five skips, 71 graph qualification cases, and 504 UI tests. The retained
 retired-route test passed separately before the full gate. Pyright and Ruff
 passed. The standalone graph qualification passed its eight projection
 timing and 63 joined cases.
+
+The Wave 4h commit is `f1d421eb7`; all hooks passed.
+
+Wave 4i removes the legacy `AgentRunnerMonitor` and its app and CLI-runner
+wiring. The CLI runner's graph failure path still raises its typed execution
+error for graph driver supervision, and its subprocess cleanup remains. Two
+monitor test files were deleted (legacy executor/lifecycle behavior). No
+shared test was deleted or ported. The real CLI runner and graph process
+ownership focused suite passed 55 cases. The dependency count fell 28 → 26;
+the manual import-linter measurement remained 53 indirect paths. Pyright and
+Ruff passed, as did API import smoke. The full gate passed 7,328 Python tests
+with five skips, 71 graph qualification cases, and 504 UI tests.
+The standalone graph qualification passed eight projection timing and 63
+joined cases.

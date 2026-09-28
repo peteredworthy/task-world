@@ -14,17 +14,14 @@ from orchestrator.runners.agents.codex.parser import CodexStreamParser
 from orchestrator.runners.errors import AgentNotAvailableError
 
 if TYPE_CHECKING:
-    from orchestrator.runners.runtime.monitor import AgentRunnerMonitor
     from orchestrator.config.global_config import GlobalConfig
 
 
 def create_cli_agent(
     agent_runner_config: dict[str, Any],
     *,
-    run_id: str | None = None,
     phase: str = "building",
     nudger_config: NudgerConfig | None = None,
-    runner_monitor: AgentRunnerMonitor | None = None,
     global_config: GlobalConfig | None = None,
     **kwargs: Any,
 ) -> CLIAgent:
@@ -35,11 +32,9 @@ def create_cli_agent(
 
     Args:
         agent_runner_config: Configuration dict from the run (command, model, etc.).
-        run_id: Optional run ID for monitor integration.
         phase: ``"building"`` or ``"verifying"``.
         nudger_config: Pre-built nudger config.  When ``None``, falls back to
             ``global_config.nudger.to_agent_runner_config()`` if available.
-        runner_monitor: Optional agent monitor instance.
         global_config: Optional global config for nudger defaults.
         **kwargs: Ignored (for forward compatibility).
 
@@ -88,8 +83,6 @@ def create_cli_agent(
         nudger_config=nudger_config,
         poll_interval=poll_interval,
         parser=parser,
-        runner_monitor=runner_monitor,
-        run_id=run_id,
         phase=phase,
         bare=bare,
     )

@@ -324,8 +324,7 @@ task-world/
 │   │   │   ├── service.py     # AgentService CRUD + seed_default_agents()
 │   │   │   ├── resolution.py  # Cascading agent resolution (task→step→routine→default)
 │   │   │   └── errors.py
-│   │   ├── runtime/           # Runtime health: monitor, nudger, quota, repetition detection
-│   │   │   ├── monitor.py     # Dead runner detection/recovery
+│   │   ├── runtime/           # Runner nudger, quota, repetition detection
 │   │   │   ├── nudger.py      # Stuck runner nudging (timeout, nudge, kill)
 │   │   │   ├── quota.py       # Agent quota tracking and enforcement
 │   │   │   └── repetition_detector.py # Detects agent stuck in output loops

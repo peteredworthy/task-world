@@ -235,7 +235,6 @@ from orchestrator.runners.detection.profile_resolution import resolve_model_for_
 from orchestrator.runners.runtime import (
     ActionBudget,
     ActionBudgetConfig,
-    AgentRunnerMonitor,
     FakeQuotaFetcher,
     HttpQuotaFetcher,
     NudgeAction,
@@ -497,7 +496,6 @@ __all__ = [
     # Runtime
     "ActionBudget",
     "ActionBudgetConfig",
-    "AgentRunnerMonitor",
     "FakeQuotaFetcher",
     "HttpQuotaFetcher",
     "NudgeAction",
