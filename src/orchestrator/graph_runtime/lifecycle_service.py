@@ -1,6 +1,7 @@
 """Graph run lifecycle requests and readback at the signal boundary."""
 
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, Protocol
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,8 +25,10 @@ from orchestrator.graph_runtime.lifecycle_view import (
 )
 from orchestrator.state import Run
 from orchestrator.workflow import (
+    AgentChangedEvent,
     EventSignalTransport,
     InvalidTransitionError,
+    PersistentEventEmitter,
     SignalQueue,
     SignalTransport,
     WorkflowSignal,
@@ -33,18 +36,33 @@ from orchestrator.workflow import (
 )
 
 
+class _Clock(Protocol):
+    def now(self) -> datetime: ...
+
+
+class _SystemClock:
+    def now(self) -> datetime:
+        return datetime.now(UTC)
+
+
 class GraphRunLifecycleService:
     """Enqueue graph lifecycle signals and return the pre-application run row."""
 
     def __init__(
-        self, session: AsyncSession, signal_transport: SignalTransport | None = None
+        self,
+        session: AsyncSession,
+        signal_transport: SignalTransport | None = None,
+        *,
+        clock: _Clock | None = None,
+        event_emitter: PersistentEventEmitter | None = None,
     ) -> None:
         self._session = session
         self._runs = RunRepository(session)
+        store = create_wired_event_store_v2(session)
+        self._clock = clock or _SystemClock()
+        self._event_emitter = event_emitter or PersistentEventEmitter(store)
         self._signals = SignalQueue(
-            signal_transport
-            if signal_transport is not None
-            else EventSignalTransport(create_wired_event_store_v2(session))
+            signal_transport if signal_transport is not None else EventSignalTransport(store)
         )
 
     async def get_run(self, run_id: str) -> Run:
@@ -133,6 +151,43 @@ class GraphRunLifecycleService:
         await self._signals.enqueue(run_id, WorkflowSignal.RESUME, payload or None)
         await commit_with_event_outbox(self._session)
         return run
+
+    async def apply_graph_runner_selection(
+        self,
+        run_id: str,
+        *,
+        agent_runner_type: AgentRunnerType | None,
+        agent_runner_config: dict[str, object] | None,
+    ) -> Run:
+        """Persist runner metadata before graph resume acceptance and driver arming."""
+        run = await self.get_run(run_id)
+        if run.execution_mode != "graph":
+            raise InvalidTransitionError("legacy lifecycle", "graph runner selection")
+        ensure_executable_agent_runner(run.agent_runner_type, agent_runner_type)
+        old_type = run.agent_runner_type
+        old_config = run.agent_runner_config or {}
+        new_type = agent_runner_type if agent_runner_type is not None else old_type
+        new_config = (
+            agent_runner_config
+            if agent_runner_config is not None
+            else {}
+            if old_type == AgentRunnerType.RETIRED
+            else old_config
+        )
+        if new_type is not None and (new_type != old_type or new_config != old_config):
+            await self._event_emitter.emit(
+                AgentChangedEvent(
+                    timestamp=self._clock.now(),
+                    run_id=run_id,
+                    old_agent=old_type or AgentRunnerType.CLI_SUBPROCESS,
+                    new_agent=new_type,
+                    old_agent_runner_config=old_config,
+                    new_agent_runner_config=new_config,
+                    reason="user_changed_on_graph_resume",
+                )
+            )
+            await commit_with_event_outbox(self._session)
+        return await self.get_run(run_id)
 
     async def has_pending_clarification_lifecycle(self, run_id: str) -> bool:
         if await read_pending_graph_clarifications(self._session, run_id):

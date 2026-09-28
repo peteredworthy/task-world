@@ -287,6 +287,7 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
     """Application lifespan: create tables on startup, dispose engine on shutdown."""
     from orchestrator.db import RunRepository
     from orchestrator.api.deps import (
+        make_graph_lifecycle_service_factory,
         make_service_factory,
     )
 
@@ -394,6 +395,9 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
     signal_consumer = SignalConsumer(
         session_factory=session_factory,
         create_service=service_factory,
+        create_graph_lifecycle_service=make_graph_lifecycle_service_factory(
+            connection_manager=app.state.connection_manager
+        ),
         graph_runner=graph_runner,
         graph_execution_quiescence_preparer=graph_process_registry.prepare_run_quiescence,
         graph_execution_quiescer=graph_process_registry.quiesce_run,

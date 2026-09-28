@@ -44,6 +44,7 @@ from orchestrator.graph_runtime import (
 from orchestrator.runners import AgentRunner
 from orchestrator.workflow import (
     InvalidTransitionError,
+    PersistentEventEmitter,
     RunWorktreeCommitFailed,
     RunWorktreeCommitCompleted,
     SignalConsumer,
@@ -166,6 +167,48 @@ async def test_legacy_workflow_service_rejects_graph_pause_cancel_and_resume(
         view = await read_graph_lifecycle_view(session, run_id)
     assert view.status == "paused"
     assert "resume" in view.available_actions
+
+
+@pytest.mark.asyncio
+async def test_graph_runner_selection_emits_once_through_graph_lifecycle_service(
+    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = graph_file_db
+    repo = tmp_path / "graph-runner-selection-boundary"
+    _init_repo(repo)
+    run_id = "graph-runner-selection-boundary"
+    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
+
+    async with sessions() as session:
+        emitter = PersistentEventEmitter(create_wired_event_store_v2(session))
+        notified: list[str] = []
+        emitter.add_listener(lambda event: notified.append(event.event_type))
+        graph_service = GraphRunLifecycleService(session, event_emitter=emitter)
+        selected = await graph_service.apply_graph_runner_selection(
+            run_id,
+            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+            agent_runner_config={"command": "codex"},
+        )
+        repeated = await graph_service.apply_graph_runner_selection(
+            run_id,
+            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+            agent_runner_config={"command": "codex"},
+        )
+        events = list(
+            await session.scalars(
+                select(EventV2Model).where(
+                    EventV2Model.aggregate_id == run_id,
+                    EventV2Model.event_type == "agent_changed",
+                )
+            )
+        )
+
+    assert selected.agent_runner_type == AgentRunnerType.CLI_SUBPROCESS
+    assert selected.agent_runner_config == {"command": "codex"}
+    assert repeated.agent_runner_config == selected.agent_runner_config
+    assert len(events) == 1
+    assert notified == ["agent_changed"]
 
 
 @pytest.mark.asyncio

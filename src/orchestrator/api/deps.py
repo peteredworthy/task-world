@@ -396,6 +396,29 @@ def make_service_factory(
     return _create
 
 
+def make_graph_lifecycle_service_factory(
+    *, connection_manager: ConnectionManager | None = None
+) -> Callable[[AsyncSession], Awaitable[GraphRunLifecycleService]]:
+    """Create graph lifecycle services with the consumer's event broadcast listener."""
+
+    async def _create(session: AsyncSession) -> GraphRunLifecycleService:
+        emitter = PersistentEventEmitter(create_wired_event_store_v2(session))
+        if connection_manager is not None:
+            manager = connection_manager
+
+            def _on_event(event: WorkflowEvent) -> None:
+                try:
+                    loop = asyncio.get_running_loop()
+                    loop.create_task(manager.broadcast_event(event))
+                except RuntimeError:
+                    pass
+
+            emitter.add_listener(_on_event)
+        return GraphRunLifecycleService(session, event_emitter=emitter)
+
+    return _create
+
+
 class GraphRunnerCallbacks:
     """Injected graph driver plus its ownership-safe lifecycle drain boundary."""
 

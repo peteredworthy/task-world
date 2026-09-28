@@ -1348,7 +1348,8 @@ class SignalConsumer:
                 )
                 return
         if agent_runner_type is not None or agent_runner_config is not None:
-            await service.apply_graph_runner_selection(
+            graph_service = await self._create_graph_lifecycle_service(session)
+            await graph_service.apply_graph_runner_selection(
                 run_id,
                 agent_runner_type=agent_runner_type,
                 agent_runner_config=agent_runner_config,

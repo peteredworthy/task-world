@@ -901,48 +901,6 @@ class WorkflowService:
         await commit_with_event_outbox(self._session)
         return run
 
-    async def apply_graph_runner_selection(
-        self,
-        run_id: str,
-        *,
-        agent_runner_type: AgentRunnerType | None,
-        agent_runner_config: dict[str, object] | None,
-    ) -> Run:
-        """Persist graph runner metadata without applying a workflow lifecycle transition.
-
-        The signal consumer calls this before graph resume acceptance or driver
-        arming. Replayed signals compare against the projected metadata, making
-        duplicate delivery harmless.
-        """
-        run = await self._repo.get(run_id)
-        if not _is_graph_run(run):
-            raise InvalidTransitionError("legacy lifecycle", "graph runner selection")
-        ensure_executable_agent_runner(run.agent_runner_type, agent_runner_type)
-        old_type = run.agent_runner_type
-        old_config = run.agent_runner_config or {}
-        new_type = agent_runner_type if agent_runner_type is not None else old_type
-        new_config = (
-            agent_runner_config
-            if agent_runner_config is not None
-            else {}
-            if old_type == AgentRunnerType.RETIRED
-            else old_config
-        )
-        if new_type is not None and (new_type != old_type or new_config != old_config):
-            event = AgentChangedEvent(
-                timestamp=self._clock.now(),
-                run_id=run_id,
-                old_agent=old_type or AgentRunnerType.CLI_SUBPROCESS,
-                new_agent=new_type,
-                old_agent_runner_config=old_config,
-                new_agent_runner_config=new_config,
-                reason="user_changed_on_graph_resume",
-            )
-            await self._store_v2.append([event])
-            self._event_emitter.notify_persisted(event)
-            await commit_with_event_outbox(self._session)
-        return await self._repo.get(run_id)
-
     async def apply_resume_run(
         self,
         run_id: str,

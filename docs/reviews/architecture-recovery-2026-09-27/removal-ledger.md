@@ -1268,3 +1268,21 @@ remains 8 → 8 and manual import-linter violations remain 25. The full gate
 passed 6,789 Python tests with five skips, 71 graph qualification cases, and
 502 UI tests. Pyright reported zero errors, Ruff passed, and the standalone
 qualifier passed eight projection timing and 63 joined cases.
+
+Wave 6ab starts at `2bb0c420b`. The graph runner-selection event writer moved
+from `WorkflowService.apply_graph_runner_selection` to
+`GraphRunLifecycleService`. The signal consumer now calls the graph service
+before resume acceptance and driver arming. The app's graph-service factory
+attaches the existing WebSocket event broadcast listener to preserve the
+`agent_changed` notification. A test-first integration case failed before
+the new graph method existed; it now verifies the persisted runner metadata,
+one event, one notification, and duplicate no-op behavior. No test file or
+case was deleted or ported. Three focused runner-selection and resume cases
+passed. The production legacy importer count remains 8 → 8 and the manual
+import-linter violation count remains 25. The first full gate passed 6,790
+Python tests with five skips, then the parallel graph qualifier timed out in
+the shared joined fixture and four separate cases. Those four cases passed
+in isolation, and the unchanged standalone qualifier passed all 71 cases.
+The full gate rerun passed 6,790 Python tests with five skips, 71 graph
+qualification cases, and 502 UI tests. Pyright reported zero errors and Ruff
+passed.
