@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from collections.abc import Awaitable, Callable
@@ -65,11 +64,8 @@ from orchestrator.workflow import (
 )
 from orchestrator.workflow.artifacts import observe_step_artifact_conditions
 from orchestrator.workflow.worktree_mutations import WorktreeMutationCoordinator
-from orchestrator.state.models import Run, StepState, TaskState
+from orchestrator.state.models import Run, TaskState
 from orchestrator.state.session import SessionStateManager
-from orchestrator.state.errors import (
-    TaskNotFoundError,
-)
 from orchestrator.workflow.engine import Clock, WorkflowEngine, decide_actionable_task
 from orchestrator.workflow.errors import (
     InvalidTransitionError,
@@ -89,15 +85,12 @@ from orchestrator.workflow import (
     AutoVerifyCompleted,
     BufferingEmitter,
     RunStatusChanged,
-    TaskReverted,
     TaskStatusChanged,
     WorkflowEvent,
 )
 from orchestrator.workflow.locks import LockManager
 from orchestrator.workflow.engine.transitions import (
-    RecoverToTaskContext,
     StepDecisionContext,
-    decide_recover_to_task,
     decide_run_completion,
     decide_step_progression,
 )
@@ -111,7 +104,6 @@ from orchestrator.workflow.legacy_policy import (
     decide_legacy_run_request,
     decide_legacy_clarification_continuation,
     decide_legacy_runtime_observation,
-    decide_legacy_task_run_admission,
     legacy_run_event_from_decision,
 )
 from orchestrator.workflow.commands.task_run_admission import reserve_legacy_task_run
@@ -132,16 +124,6 @@ from orchestrator.git import (
 )
 from orchestrator.git.worktree import WorktreeManager
 from orchestrator.envfiles.lifecycle import EnvFileLifecycle
-
-
-@dataclass
-class RecoveryResult:
-    """Result of a legacy run recovery operation."""
-
-    run_id: str
-    status: str
-    pause_reason: str | None = None
-    current_step_index: int | None = None
 
 
 class RunLifecycleReadback(BaseModel):
@@ -1723,198 +1705,6 @@ class WorkflowService:
         await commit_with_event_outbox(self._session)
         return result.head_after
 
-    async def recover_run(
-        self,
-        run_id: str,
-        target_task_id: str,
-        additional_attempts: int = 1,
-        agent_runner_type: AgentRunnerType | None = None,
-        agent_runner_config: dict[str, object] | None = None,
-        preserve_checklist: bool = False,
-        guidance: str | None = None,
-        reset_branch: bool = True,
-    ) -> RecoveryResult:
-        """Recover a run by rewinding to a target task and pausing.
-
-        Allowed when the run is FAILED or PAUSED. A common scenario for PAUSED:
-        a task fails, the run continues to the next task in the step, and the
-        user pauses the run to jump back to the failed task instead of waiting
-        for the full step to complete.
-
-        Recovery semantics:
-        - FAILED or PAUSED runs can be recovered (other statuses -> 409 conflict)
-        - Target task is moved to BUILDING with an extra attempt budget
-        - Downstream tasks are reset to PENDING with cleared attempts
-        - Downstream checklist items are reset to OPEN by default
-        - Run is transitioned to PAUSED with pause_reason="recovered"
-        """
-        run = await self._reserve_and_reload_task_action(
-            run_id, LegacyTaskRunAction.TRIGGER_RECOVERY
-        )
-        if _is_graph_run(run):
-            raise InvalidTransitionError("graph lifecycle", "legacy task recovery")
-
-        if additional_attempts < 0:
-            raise ValueError("additional_attempts must be >= 0")
-
-        now = self._clock.now()
-        recovery_context = RecoverToTaskContext(
-            now=now,
-            new_attempt_id=str(uuid4()),
-            additional_attempts=additional_attempts,
-            guidance=guidance,
-            preserve_checklist=preserve_checklist,
-        )
-        recovery_decision = decide_recover_to_task(
-            run,
-            target_task_id,
-            recovery_context,
-        )
-        if not recovery_decision.accepted or recovery_decision.target_step_index is None:
-            if recovery_decision.reason == "target task was not found":
-                raise TaskNotFoundError(run_id, target_task_id)
-            raise InvalidTransitionError(run.status.value, recovery_decision.reason or "recover")
-
-        # Restore worktree to the commit before the target task's first attempt,
-        # so the branch is in the same state as when the task was first queued.
-        # When reset_branch=False the branch is left as-is ("carry on" mode).
-        if reset_branch and run.worktree_path:
-            target_ref = recovery_decision.restore_commit or run.source_branch
-            if target_ref is not None:
-                await self._run_event_sourced_worktree_reset(
-                    run_id=run_id,
-                    worktree_path=run.worktree_path,
-                    reset_type="checkout_ref",
-                    target_ref=target_ref,
-                    branch_name=f"orchestrator/run-{run.id}",
-                    reason="recovery_reset_branch",
-                )
-                # The reset receipt commits independently so Git ownership is
-                # never held by an open database transaction. Reacquire the
-                # writer and recompute from current task/attempt/step facts;
-                # another recovery may have been accepted after that commit.
-                run = await self._reserve_and_reload_task_action(
-                    run_id, LegacyTaskRunAction.TRIGGER_RECOVERY
-                )
-                recovery_decision = decide_recover_to_task(run, target_task_id, recovery_context)
-                if not recovery_decision.accepted or recovery_decision.target_step_index is None:
-                    if recovery_decision.reason == "target task was not found":
-                        raise TaskNotFoundError(run_id, target_task_id)
-                    raise InvalidTransitionError(
-                        run.status.value, recovery_decision.reason or "recover"
-                    )
-
-        recovered = recovery_decision.run
-        target_task = self._find_task(recovered, target_task_id)
-        active_attempt = target_task.attempts[-1]
-        active_attempt.agent_runner_type = run.agent_runner_type
-        active_attempt.agent_model = run.agent_runner_config.get("model")
-        active_attempt.agent_settings = self._sanitize_agent_runner_config(run.agent_runner_config)
-        events_to_emit: list[WorkflowEvent] = [
-            event.model_copy(update={"task_snapshot": target_task.model_dump(mode="json")})
-            if isinstance(event, TaskReverted) and event.task_id == target_task_id
-            else event
-            for event in recovery_decision.events
-        ]
-
-        old_agent = run.agent_runner_type
-        old_agent_runner_config = run.agent_runner_config or {}
-        new_agent = agent_runner_type if agent_runner_type is not None else old_agent
-        new_agent_runner_config = (
-            agent_runner_config if agent_runner_config is not None else old_agent_runner_config
-        )
-        if agent_runner_type is not None:
-            recovered.agent_runner_type = agent_runner_type
-        if agent_runner_config is not None:
-            recovered.agent_runner_config = agent_runner_config
-
-        if (
-            old_agent != new_agent or old_agent_runner_config != new_agent_runner_config
-        ) and new_agent is not None:
-            events_to_emit.append(
-                AgentChangedEvent(
-                    timestamp=now,
-                    run_id=run_id,
-                    event_type="agent_changed",
-                    old_agent=old_agent or AgentRunnerType.CLI_SUBPROCESS,
-                    new_agent=new_agent,
-                    old_agent_runner_config=old_agent_runner_config,
-                    new_agent_runner_config=new_agent_runner_config,
-                    reason="user_changed_on_recovery",
-                )
-            )
-
-        status_facts = LegacyRunFacts(
-            status=run.status,
-            pause_reason=run.pause_reason,
-            last_error=run.last_error,
-            executable_runner=(
-                recovered.agent_runner_type is not None
-                and recovered.agent_runner_type != AgentRunnerType.RETIRED
-            ),
-            all_steps_complete=False,
-        )
-        status_decision = decide_legacy_run(
-            status_facts,
-            LegacyRunAction.RECOVER_TO_TASK,
-            LegacyRunContext(now=now, recovery_target_valid=True),
-        )
-        if not status_decision.accepted:
-            raise InvalidTransitionError(run.status.value, status_decision.reason or "recover")
-        events_to_emit.append(
-            legacy_run_event_from_decision(run_id, status_facts, status_decision, now)
-        )
-        recovered = recovered.model_copy(
-            update={
-                "status": status_decision.new_status,
-                "pause_reason": status_decision.pause_reason,
-                "last_error": status_decision.last_error,
-                "completed_at": None,
-                "updated_at": now,
-            }
-        )
-
-        reserved = await self._session.execute(
-            update(RunModel)
-            .where(
-                RunModel.id == run_id,
-                RunModel.execution_mode == "legacy",
-                RunModel.status == run.status.value,
-                RunModel.current_step_index == run.current_step_index,
-            )
-            .values(status=run.status.value)
-        )
-        if cast(CursorResult[Any], reserved).rowcount != 1:
-            raise InvalidTransitionError("stale recovery", "recover to task")
-        await self._store_v2.append(events_to_emit)
-        self._event_emitter.notify_persisted_batch(events_to_emit)
-        await commit_with_event_outbox(self._session)
-
-        return RecoveryResult(
-            run_id=recovered.id,
-            status=recovered.status.value,
-            pause_reason=recovered.pause_reason,
-            current_step_index=recovered.current_step_index,
-        )
-
-    def _checkout_on_branch(self, worktree_path: str, run_id: str, commit_sha: str) -> bool:
-        """Move the run's branch to a commit without detaching HEAD."""
-        import logging
-
-        branch_name = f"orchestrator/run-{run_id}"
-        try:
-            reset_worktree_to_ref(
-                worktree_path,
-                branch_name=branch_name,
-                target_ref=commit_sha,
-            )
-        except WorktreeResetError as exc:
-            logging.getLogger(__name__).warning(
-                f"Failed to checkout -B {branch_name} {commit_sha} in {worktree_path}: {exc}"
-            )
-            return False
-        return True
-
     async def transition_backward(
         self, run_id: str, target_step_index: int, reason: str | None = None
     ) -> Run:
@@ -2384,38 +2174,6 @@ class WorkflowService:
 
     # --- Helper methods ---
 
-    def _find_task(self, run: Run, task_id: str) -> TaskState:
-        """Find a task in a run by task_id.
-
-        Raises:
-            TaskNotFoundError: If task is not found in the run.
-        """
-        for step in run.steps:
-            for task in step.tasks:
-                if task.id == task_id:
-                    return task
-        raise TaskNotFoundError(run.id, task_id)
-
-    def _find_step_for_task(self, run: Run, task_id: str) -> "StepState":
-        """Find the step containing a task.
-
-        Raises:
-            TaskNotFoundError: If task is not found in the run.
-        """
-        for step in run.steps:
-            for task in step.tasks:
-                if task.id == task_id:
-                    return step
-        raise TaskNotFoundError(run.id, task_id)
-
-    @staticmethod
-    def _require_task_action_admission(run: Run, action: LegacyTaskRunAction) -> None:
-        if run.execution_mode != "legacy":
-            raise InvalidTransitionError("graph lifecycle", action.value)
-        decision = decide_legacy_task_run_admission(run.status, action)
-        if not decision.accepted:
-            raise InvalidTransitionError(run.status.value, decision.reason or action.value)
-
     async def _reserve_and_reload_task_action(
         self, run_id: str, action: LegacyTaskRunAction
     ) -> Run:
@@ -2436,14 +2194,6 @@ class WorkflowService:
         self._session.expire_all()
         return await self._repo.get(run_id)
 
-    async def reserve_legacy_resume_rearm(self, run_id: str) -> Run:
-        """Hold the legacy writer while the consumer decides physical rearming."""
-        return await self._reserve_and_reload_legacy_run(run_id)
-
-    async def reserve_legacy_manual_skip_rearm(self, run_id: str) -> Run:
-        """Hold the writer while checking the accepted manual-skip progression."""
-        return await self._reserve_and_reload_legacy_run(run_id)
-
     async def _latest_legacy_status_position(self, run_id: str) -> int | None:
         """Identify the accepted lifecycle episode, including same-value repeats."""
         return next(
@@ -2454,20 +2204,3 @@ class WorkflowService:
             ),
             None,
         )
-
-    # --- Recovery methods ---
-
-    def _find_task_config_for_task(self, run: Run, task: TaskState) -> TaskConfig | None:
-        """Find the TaskConfig for a task from the run's routine_embedded.
-
-        Args:
-            run: The run containing the routine configuration.
-            task: The task state to find config for.
-
-        Returns:
-            The TaskConfig, or None if not found.
-        """
-        if run.routine_embedded is None:
-            return None
-        routine_config = RoutineConfig.model_validate(run.routine_embedded)
-        return find_task_config(routine_config, task.config_id)

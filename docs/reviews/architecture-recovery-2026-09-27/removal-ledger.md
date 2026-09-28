@@ -1073,3 +1073,17 @@ import-linter count remains 33 indirect barrel paths. The full gate passed
 6,990 Python tests with five skips, 71 graph qualification cases, and 504 UI
 tests. Pyright reported zero errors and Ruff passed.
 The standalone qualifier passed eight projection timing and 63 joined cases.
+
+Wave 6o starts at `6f3805bd7`. The zero-production-caller legacy
+`WorkflowService.recover_run` path, its private branch checkout and task lookup
+helpers, zero-caller legacy rearm wrappers, and `RecoveryResult` type were
+deleted. The two `test_workflow_recovery_statuses.py` cases were classified as
+legacy-only because they invoke only the retired task recovery method; the
+file was deleted. Graph recovery behavior remains covered by the retained
+`test_graph_runner_recovery_dispatch.py` suite. Sixteen focused workflow,
+backward-route, and graph recovery cases passed. The production legacy
+importer count remains 10 → 10; the manual import-linter count remains 33
+indirect barrel paths. The full gate passed 6,988 Python tests with five
+skips, 71 graph qualification cases, and 504 UI tests. Pyright reported zero
+errors and Ruff passed.
+The standalone qualifier passed eight projection timing and 63 joined cases.
