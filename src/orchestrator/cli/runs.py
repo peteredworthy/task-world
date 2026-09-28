@@ -25,7 +25,7 @@ from orchestrator.db import RunRepository
 from orchestrator.config import discover_routines
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.graph import validate_graph_routine
-from orchestrator.graph_runtime import read_graph_lifecycle_view
+from orchestrator.graph_runtime import GraphRunLifecycleService, read_graph_lifecycle_view
 from orchestrator.workflow.locks import InMemoryLockManager
 from orchestrator.workflow.service import WorkflowService
 
@@ -293,21 +293,16 @@ def start_run(ctx: click.Context, run_id: str) -> None:
         session_factory = create_session_factory(engine)
 
         async with session_factory() as session:
-            lock_manager = InMemoryLockManager()
-
-            service = WorkflowService(
-                session=session,
-                lock_manager=lock_manager,
-            )
-
             try:
-                current_run = await service.get_run(run_id)
+                current_run = await RunRepository(session).get(run_id)
                 # Legacy retains the synchronous local-operator start path. A
                 # graph start is a durable signal consumed by graph policy.
                 run = (
-                    await service.start_run(run_id)
+                    await GraphRunLifecycleService(session).start_run(run_id)
                     if current_run.execution_mode == "graph"
-                    else await service.apply_start_run(run_id=run_id)
+                    else await WorkflowService(
+                        session=session, lock_manager=InMemoryLockManager()
+                    ).apply_start_run(run_id=run_id)
                 )
                 await session.commit()
                 status_value = (

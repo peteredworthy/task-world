@@ -35,6 +35,7 @@ from orchestrator.graph_runtime import (
     GraphDispatchContext,
     GraphDispatchExecutor,
     GraphEventStore,
+    GraphRunLifecycleService,
     graph_aggregate_id,
     read_graph_continuation_facts,
     read_graph_lifecycle_view,
@@ -112,6 +113,27 @@ async def test_accepted_graph_start_hides_duplicate_start_action_until_applied(
     async with sessions() as session:
         with pytest.raises(InvalidTransitionError):
             await WorkflowService(session).start_run(run_id)
+
+
+@pytest.mark.asyncio
+async def test_graph_lifecycle_service_preserves_accepted_start_readback(
+    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = graph_file_db
+    repo = tmp_path / "graph-lifecycle-service"
+    _init_repo(repo)
+    run_id = "graph-lifecycle-service"
+    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
+
+    async with sessions() as session:
+        graph_service = GraphRunLifecycleService(session)
+        accepted = await graph_service.start_run(run_id)
+        view = await graph_service.lifecycle_view(run_id)
+        assert accepted.status == RunStatus.DRAFT
+        assert view.status == "draft"
+        assert view.pending_activation is True
+        assert view.available_actions == ()
 
 
 async def _assert_graph_resume_selection(

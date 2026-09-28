@@ -25,6 +25,7 @@ from orchestrator.api.deps import (
     get_reliable_plan_qualifier,
     get_runner_executor,
     get_graph_store,
+    get_graph_run_lifecycle_service,
     get_event_emitter,
     get_event_store_v2,
     get_global_config,
@@ -108,6 +109,7 @@ from orchestrator.graph import (
     validate_graph_routine,
 )
 from orchestrator.graph_runtime import (
+    GraphRunLifecycleService,
     GraphRunLifecycleView,
     read_graph_lifecycle_view,
     consume_reliable_plan_qualification,
@@ -929,6 +931,7 @@ async def get_run_evidence(
 @router.get("", response_model=RunListResponse)
 async def list_runs(
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     session: Annotated[AsyncSession, Depends(get_session)],
     config: Annotated[GlobalConfig, Depends(get_global_config)],
     repo_name: str | None = Query(default=None),
@@ -974,7 +977,9 @@ async def list_runs(
                 else None
             ),
             graph_pending_actions=(
-                await service.get_pending_actions(run.id) if run.execution_mode == "graph" else None
+                await graph_service.get_pending_actions(run.id)
+                if run.execution_mode == "graph"
+                else None
             ),
         )
         for run in runs
@@ -997,12 +1002,12 @@ async def get_run_trace(
 @router.get("/{run_id}", response_model=RunResponse)
 async def get_run(
     run_id: str,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     graph_store: Annotated[Any, Depends(get_graph_store)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> RunResponse:
     """Get a run by ID."""
-    run = await service.get_run(run_id)
+    run = await graph_service.get_run(run_id)
     graph_position = await graph_store.current_position(run_id)
     graph_lifecycle = (
         await read_graph_lifecycle_view(session, run_id) if run.execution_mode == "graph" else None
@@ -1012,7 +1017,9 @@ async def get_run(
         is_graph_backed=graph_position > 0,
         graph_lifecycle=graph_lifecycle,
         graph_pending_actions=(
-            await service.get_pending_actions(run_id) if run.execution_mode == "graph" else None
+            await graph_service.get_pending_actions(run_id)
+            if run.execution_mode == "graph"
+            else None
         ),
     )
 
@@ -1068,13 +1075,14 @@ async def _pending_control_signal_facts(
 async def get_run_evidence_digest(
     run_id: str,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     graph_store: Annotated[Any, Depends(get_graph_store)],
     session: Annotated[AsyncSession, Depends(get_session)],
     max_nodes: int = Query(default=3, ge=1, le=10),
     include_node_evidence: bool = Query(default=True),
 ) -> RunEvidenceDigestResponse:
     """Return a bounded digest for benchmarking and run-detail readback."""
-    run = await service.get_run(run_id)
+    run = await graph_service.get_run(run_id)
     # This endpoint is deliberately a read-model consumer: never read or
     # decode a checkpoint, and never replay a run's event history here.
     graph_position = await graph_store.current_position(run_id)
@@ -1095,7 +1103,11 @@ async def get_run_evidence_digest(
         evidence_by_node = bounded_evidence.events_by_node
         associated_lease_ids_by_node = bounded_evidence.lease_ids_by_node
         partial_evidence_node_ids = bounded_evidence.truncated_node_ids
-    pending_actions = await service.get_pending_actions(run_id)
+    pending_actions = (
+        await graph_service.get_pending_actions(run_id)
+        if run.execution_mode == "graph"
+        else await service.get_pending_actions(run_id)
+    )
     pending_signal_limit = 20
     pending_signals, pending_signals_truncated = await _pending_control_signal_facts(
         session, run_id, limit=pending_signal_limit
@@ -1158,6 +1170,7 @@ async def get_run_evidence_digest(
 async def start_run(
     run_id: str,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> RunResponse:
     """Start a run (DRAFT -> ACTIVE).
@@ -1166,7 +1179,12 @@ async def start_run(
     The signal consumer will apply the DRAFT→ACTIVE transition asynchronously.
     """
     logger.info(f"API: Enqueueing RUN_START for run {run_id}")
-    run = await service.start_run(run_id)
+    current_run = await graph_service.get_run(run_id)
+    run = (
+        await graph_service.start_run(run_id)
+        if current_run.execution_mode == "graph"
+        else await service.start_run(run_id)
+    )
     view = (
         await read_graph_lifecycle_view(session, run_id) if run.execution_mode == "graph" else None
     )
@@ -1177,6 +1195,7 @@ async def start_run(
 async def cancel_run(
     run_id: str,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     executor: Annotated[AgentRunnerExecutor, Depends(get_runner_executor)],
     graph_store: Annotated[Any, Depends(get_graph_store)],
     session: Annotated[AsyncSession, Depends(get_session)],
@@ -1185,9 +1204,9 @@ async def cancel_run(
 
     Enqueues a CANCEL signal and returns 202 Accepted.
     """
-    run = await service.get_run(run_id)
+    run = await graph_service.get_run(run_id)
     if getattr(run, "execution_mode", "legacy") == "graph":
-        run = await service.cancel_run(run_id)
+        run = await graph_service.cancel_run(run_id)
         graph_position = await graph_store.current_position(run_id)
         view = await read_graph_lifecycle_view(session, run_id)
         return _run_to_response(run, is_graph_backed=graph_position > 0, graph_lifecycle=view)
@@ -1207,6 +1226,7 @@ async def cancel_run(
 async def pause_run(
     run_id: str,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     executor: Annotated[AgentRunnerExecutor, Depends(get_runner_executor)],
     session: Annotated[AsyncSession, Depends(get_session)],
     request: PauseRunRequest | None = None,
@@ -1215,11 +1235,11 @@ async def pause_run(
 
     Enqueues a PAUSE signal and returns 202 Accepted.
     """
-    run = await service.get_run(run_id)
+    run = await graph_service.get_run(run_id)
     reason = request.reason if request is not None else "manual_pause"
     error_detail = request.error_detail if request is not None else None
     if run.execution_mode == "graph":
-        run = await service.pause_run(run_id, reason=reason, error_detail=error_detail)
+        run = await graph_service.pause_run(run_id, reason=reason, error_detail=error_detail)
         view = await read_graph_lifecycle_view(session, run_id)
         return _run_to_response(
             run, is_graph_backed=view.run_state is not None, graph_lifecycle=view
@@ -1247,6 +1267,7 @@ async def _cancel_active_child_executors(
 async def resume_run(
     run_id: str,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     session: Annotated[AsyncSession, Depends(get_session)],
     request: ResumeRunRequest | None = None,
 ) -> RunResponse:
@@ -1255,7 +1276,7 @@ async def resume_run(
     Enqueues a RESUME signal and returns 202 Accepted.
     Returns 409 if the run is in STOPPING state.
     """
-    current_run = await service.get_run(run_id)
+    current_run = await graph_service.get_run(run_id)
 
     agent_runner_type = request.agent_runner_type if request else None
     agent_runner_config = request.agent_runner_config if request else None
@@ -1266,7 +1287,8 @@ async def resume_run(
             detail="Graph resume supports only the continue strategy; reset_worktree is a legacy operation",
         )
 
-    run = await service.resume_run(
+    lifecycle_service = graph_service if current_run.execution_mode == "graph" else service
+    run = await lifecycle_service.resume_run(
         run_id,
         agent_runner_type=agent_runner_type,
         agent_runner_config=agent_runner_config,

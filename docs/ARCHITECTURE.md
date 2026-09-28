@@ -276,6 +276,7 @@ task-world/
 │   │   ├── dispatch.py        # Outbox-to-runner/controller execution bridge
 │   │   ├── lifecycle_acceptance.py # Identified graph signal obligations and applied/blocked receipts
 │   │   ├── lifecycle_view.py # Graph product status from canonical facts and receipts
+│   │   ├── lifecycle_service.py # Graph lifecycle signal requests and run readback
 │   │   ├── prompts.py         # Bounded prompt packets and explicit artifact excerpts
 │   │   ├── rejection_evidence.py # Private bounded rejected-plan capture and isolated replay
 │   │   ├── outbox.py          # Durable side-effect outbox mapping/dispatcher
@@ -600,6 +601,9 @@ boundary as a pre-commit hook.
 
 Graph lifecycle REST requests enqueue a durable signal and return `202 Accepted`.
 That response establishes requested intent, not an applied transition.
+`GraphRunLifecycleService` owns graph start, pause, cancel, resume, and run
+readback for the REST API, CLI, and graph driver. It uses the injected signal
+transport for API requests and the durable event transport for local callers.
 `SignalConsumer` selects graph mode before applying lifecycle policy. The graph
 acceptor appends `GraphLifecycleObligationAccepted` and `SignalProcessed` in one
 database transaction owned by the consumer. The lower-level acceptor does not

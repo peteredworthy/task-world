@@ -2,6 +2,8 @@
 
 from typing import TYPE_CHECKING, Any
 
+from orchestrator.workflow.runner_selection import ensure_executable_agent_runner
+
 from orchestrator.workflow.artifacts import Artifact, ArtifactRegistry
 from orchestrator.workflow.engine import (
     Clock,
@@ -324,6 +326,7 @@ from orchestrator.workflow.merge_readiness import (
 )
 
 __all__ = [
+    "ensure_executable_agent_runner",
     "DELEGATION_OVERSIGHT_FACT_KEYS",
     "LegacyRunAction",
     "decide_legacy_run_request",

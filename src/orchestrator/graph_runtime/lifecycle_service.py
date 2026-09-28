@@ -1,0 +1,149 @@
+"""Graph run lifecycle requests and readback at the signal boundary."""
+
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from orchestrator.config import AgentRunnerType
+from orchestrator.db import (
+    RunLifecycleProjector,
+    RunRepository,
+    create_wired_event_store_v2,
+    commit_with_event_outbox,
+)
+from orchestrator.graph_runtime.clarifications import read_pending_graph_clarifications
+from orchestrator.graph_runtime.lifecycle_view import (
+    GraphRunLifecycleView,
+    read_graph_lifecycle_view,
+)
+from orchestrator.state import Run
+from orchestrator.workflow import (
+    EventSignalTransport,
+    InvalidTransitionError,
+    SignalQueue,
+    SignalTransport,
+    WorkflowSignal,
+    ensure_executable_agent_runner,
+)
+
+
+class GraphRunLifecycleService:
+    """Enqueue graph lifecycle signals and return the pre-application run row."""
+
+    def __init__(
+        self, session: AsyncSession, signal_transport: SignalTransport | None = None
+    ) -> None:
+        self._session = session
+        self._runs = RunRepository(session)
+        self._signals = SignalQueue(
+            signal_transport
+            if signal_transport is not None
+            else EventSignalTransport(create_wired_event_store_v2(session), RunLifecycleProjector())
+        )
+
+    async def get_run(self, run_id: str) -> Run:
+        return await self._runs.get(run_id)
+
+    async def lifecycle_view(self, run_id: str) -> GraphRunLifecycleView:
+        return await read_graph_lifecycle_view(self._session, run_id)
+
+    async def start_run(self, run_id: str) -> Run:
+        run = await self.get_run(run_id)
+        view = await self.lifecycle_view(run_id)
+        if "start" not in view.available_actions:
+            raise InvalidTransitionError(view.status, "start")
+        ensure_executable_agent_runner(run.agent_runner_type)
+        await self._signals.enqueue(run_id, WorkflowSignal.RUN_START)
+        await commit_with_event_outbox(self._session)
+        return run
+
+    async def pause_run(
+        self, run_id: str, reason: str = "manual_pause", error_detail: str | None = None
+    ) -> Run:
+        run = await self.get_run(run_id)
+        view = await self.lifecycle_view(run_id)
+        if "pause" not in view.available_actions:
+            raise InvalidTransitionError(view.status, "paused")
+        payload: dict[str, Any] = {"reason": reason}
+        if error_detail:
+            payload["error_detail"] = error_detail
+        await self._signals.enqueue(run_id, WorkflowSignal.PAUSE, payload)
+        await commit_with_event_outbox(self._session)
+        return run
+
+    async def cancel_run(self, run_id: str, reason: str | None = None) -> Run:
+        run = await self.get_run(run_id)
+        view = await self.lifecycle_view(run_id)
+        if view.status == "cancelled":
+            return run
+        if "cancel" not in view.available_actions:
+            raise InvalidTransitionError(view.status, "cancelled")
+        await self._signals.enqueue(
+            run_id, WorkflowSignal.CANCEL, {"reason": reason} if reason else None
+        )
+        await commit_with_event_outbox(self._session)
+        return run
+
+    async def resume_run(
+        self,
+        run_id: str,
+        *,
+        agent_runner_type: AgentRunnerType | None = None,
+        agent_runner_config: dict[str, object] | None = None,
+        resume_strategy: str | None = None,
+        operator_request_id: str | None = None,
+    ) -> Run:
+        run = await self.get_run(run_id)
+        view = await self.lifecycle_view(run_id)
+        if resume_strategy not in {None, "continue"}:
+            raise InvalidTransitionError(
+                view.status, "graph resume supports only continue strategy"
+            )
+        if "resume" not in view.available_actions:
+            raise InvalidTransitionError(view.status, "resume")
+        if view.run_state == "failed" and not operator_request_id:
+            raise InvalidTransitionError(view.status, "operator resume requires request identity")
+        ensure_executable_agent_runner(run.agent_runner_type, agent_runner_type)
+        payload: dict[str, Any] = {}
+        if agent_runner_type is not None:
+            payload["agent_runner_type"] = agent_runner_type.value
+        if agent_runner_config is not None:
+            payload["agent_runner_config"] = agent_runner_config
+        if resume_strategy is not None:
+            payload["resume_strategy"] = resume_strategy
+        if operator_request_id is not None:
+            payload["operator_request_id"] = operator_request_id
+        await self._signals.enqueue(run_id, WorkflowSignal.RESUME, payload or None)
+        await commit_with_event_outbox(self._session)
+        return run
+
+    async def has_pending_clarification_lifecycle(self, run_id: str) -> bool:
+        if await read_pending_graph_clarifications(self._session, run_id):
+            return True
+        signals = await self._signals.pending(run_id)
+        return any(
+            signal.signal_type == WorkflowSignal.PAUSE
+            and (signal.payload or {}).get("reason") == "awaiting_user_input"
+            for signal in signals
+        )
+
+    async def get_pending_actions(self, run_id: str) -> list[dict[str, Any]]:
+        """Read graph clarification actions in the existing API response shape."""
+        return [
+            {
+                "task_id": item.task_id,
+                "step_id": item.step_id or item.task_id,
+                "action_type": "clarification",
+                "is_gate_approval": False,
+                "clarification_request": {
+                    "id": item.request_id,
+                    "run_id": run_id,
+                    "task_id": item.task_id,
+                    "attempt_num": item.attempt_num,
+                    "questions": [question.model_dump(mode="json") for question in item.questions],
+                    "created_at": item.requested_at,
+                    "responded_at": None,
+                },
+            }
+            for item in await read_pending_graph_clarifications(self._session, run_id)
+        ]

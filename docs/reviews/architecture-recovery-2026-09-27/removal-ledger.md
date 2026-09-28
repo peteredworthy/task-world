@@ -38,7 +38,8 @@ graph-derived data through the existing API response.
 |---|---|---|---|---|---|---|
 | 0 | `a4134972` | `79d086e2` | 65 → 65 | 0 | 0 | Passed; pre-commit hooks passed |
 | 1 | `79d086e2` | `eb2500d3` | 65 → 48 | 0 | 0 | `make test`, Pyright, Ruff, boundary checker and pre-commit passed |
-| 2a | `eb2500d3` | pending | 48 → 41 | 0 | 2 | `make test`, Pyright, Ruff, graph qualification, and boundary checks passed |
+| 2a | `eb2500d3` | `042a4a3b` | 48 → 41 | 0 | 2 | `make test`, Pyright, Ruff, graph qualification, and boundary checks passed |
+| 2b | `042a4a3b` | pending | 41 → 41 | 0 | 0 | All required gates passed; 3 slow driver cases passed |
 
 ## Wave 1: shared modules moved
 
@@ -118,7 +119,32 @@ its focused rerun. A subsequent `make test` passed 7,663 Python tests with
 5 skips, 71 graph qualification tests, and 504 UI tests. A separate
 `make test-graph-qualification` passed all 71 cases. Pyright reported 0
 errors; Ruff lint, transition ownership, and graph projection boundaries
-passed. The wave commit is pending.
+passed. The Wave 2a commit is `042a4a3b2`.
+
+## Wave 2b: graph-owned lifecycle entry points
+
+Starting commit: `042a4a3b2`.
+
+The new `GraphRunLifecycleService` enqueues the same durable start, pause,
+cancel, and resume signals and reads the graph lifecycle view. The API injects
+its configured signal transport, preserving test and production transport
+selection. Graph API routes, CLI start, driver pause and shutdown, and graph
+clarification pending-action readback now use the graph service. The driver no
+longer invokes `WorkflowService` for run readback or lifecycle requests. The
+shared runner admission check moved out of the legacy service. The API still
+returns `202` before signal application and uses the graph lifecycle view for
+status and action availability.
+
+A test-first graph-service acceptance case failed on import before the new
+service existed, then passed with draft-row and pending-activation readback.
+Focused lifecycle, start-routing, run API, and evidence-digest integration
+tests passed (116). Pyright reported zero errors; Ruff and graph lifecycle
+boundary checks passed. The dependency inventory remains 41 and the manual
+import-linter contract reports 57 indirect violations through package barrels;
+no test was deleted or ported. The default Python suite passed 7,664 tests
+with 5 skips; graph qualification passed 71 tests and UI passed 504 tests.
+Three selected slow driver tests covering stale compatibility rows, crash
+pause, and invalid budget pause passed. The wave commit is pending.
 
 Wave 8 has an instruction conflict requiring an owner choice: `AGENTS.md`
 forbids migration frameworks, while the removal prompt requires an Alembic

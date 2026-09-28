@@ -31,6 +31,7 @@ from orchestrator.workflow import (
     WorkflowEvent,
 )
 from orchestrator.workflow.service import WorkflowService
+from orchestrator.graph_runtime import GraphRunLifecycleService
 from orchestrator.envfiles.store import EnvFileStore
 from orchestrator.envfiles.lifecycle import EnvFileLifecycle
 from orchestrator.git import TestRunner
@@ -105,6 +106,13 @@ async def get_signal_transport(
     )
     projector = RunLifecycleProjector()
     return EventSignalTransport(store, projector)
+
+
+async def get_graph_run_lifecycle_service(
+    session: Annotated[AsyncSession, Depends(get_session)],
+    signal_transport: Annotated[SignalTransport, Depends(get_signal_transport)],
+) -> GraphRunLifecycleService:
+    return GraphRunLifecycleService(session, signal_transport)
 
 
 async def get_run_repository(

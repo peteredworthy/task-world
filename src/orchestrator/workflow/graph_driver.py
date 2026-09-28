@@ -6,7 +6,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import Any, Protocol
 
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -41,6 +41,7 @@ from orchestrator.graph_runtime import (
     GraphProcessRegistry,
     GraphEventStore,
     GraphExecutionBudget,
+    GraphRunLifecycleService,
     GraphReadModelUnavailable,
     MANAGED_LEASE_TTL_SECONDS,
     OutboxDispatcher,
@@ -51,7 +52,6 @@ from orchestrator.graph_runtime import (
     reconcile_graph,
     reconcile_runtime,
     require_reliable_plan_qualification_for_run,
-    read_graph_lifecycle_view,
     seed_run,
     verified_reliable_plan_seed_config,
 )
@@ -61,9 +61,6 @@ from orchestrator.runners import (
 )
 from orchestrator.workflow.errors import RunFinalizationError
 from orchestrator.workflow.graph_finalization import GraphRunFinalizer
-
-if TYPE_CHECKING:
-    from orchestrator.workflow.service import WorkflowService
 
 logger = logging.getLogger(__name__)
 
@@ -261,7 +258,7 @@ async def apply_graph_pause_after_quiescence(
 
 async def apply_graph_server_shutdown_pause(
     session_factory: async_sessionmaker[AsyncSession],
-    create_service: Callable[[AsyncSession], Awaitable["WorkflowService"]],
+    create_service: Callable[[AsyncSession], Awaitable[Any]],
     run_id: str,
     *,
     journal_max_bytes: int = 64 * 1024 * 1024,
@@ -354,8 +351,8 @@ async def apply_graph_server_shutdown_pause(
         )
 
     async with session_factory() as session:
-        service = await create_service(session)
-        state = await read_graph_lifecycle_view(session, run_id)
+        service = GraphRunLifecycleService(session)
+        state = await service.lifecycle_view(run_id)
         if "pause" in state.available_actions:
             await service.pause_run(run_id, reason="server_shutdown")
             logger.info("Graph shutdown: stop requested for run %s", run_id)
@@ -476,7 +473,7 @@ class GraphRunDriver:
     def __init__(
         self,
         session_factory: async_sessionmaker[AsyncSession],
-        create_service: Callable[[AsyncSession], Awaitable["WorkflowService"]],
+        create_service: Callable[[AsyncSession], Awaitable[Any]],
         *,
         clock: Clock | None = None,
         id_gen: IdGenerator | None = None,
@@ -494,7 +491,6 @@ class GraphRunDriver:
         journal_max_bytes: int = 64 * 1024 * 1024,
     ) -> None:
         self._session_factory = session_factory
-        self._create_service = create_service
         self._clock = clock or SystemClock()
         self._id_gen = id_gen or UuidIdGenerator()
         self._runtime_builder = runtime_builder or build_graph_runtime
@@ -1307,8 +1303,7 @@ class GraphRunDriver:
 
     async def _get_run(self, run_id: str) -> Any:
         async with self._session_factory() as session:
-            service = await self._create_service(session)
-            return await service.get_run(run_id)
+            return await GraphRunLifecycleService(session).get_run(run_id)
 
     async def _ensure_finalization_receipt(self, run_id: str) -> None:
         await GraphRunFinalizer(self._session_factory).ensure_receipt(run_id)
@@ -1320,16 +1315,16 @@ class GraphRunDriver:
         error_detail: str | None = None,
     ) -> None:
         async with self._session_factory() as session:
-            service = await self._create_service(session)
-            view = await read_graph_lifecycle_view(session, run_id)
+            service = GraphRunLifecycleService(session)
+            view = await service.lifecycle_view(run_id)
             if "pause" in view.available_actions:
                 await service.pause_run(run_id, reason=reason, error_detail=error_detail)
 
     async def _record_writer_quiescence_failure(self, run_id: str, detail: str) -> None:
         """Leave failed restart fencing visible as a durable stop intent."""
         async with self._session_factory() as session:
-            service = await self._create_service(session)
-            view = await read_graph_lifecycle_view(session, run_id)
+            service = GraphRunLifecycleService(session)
+            view = await service.lifecycle_view(run_id)
             if "pause" in view.available_actions:
                 await service.pause_run(
                     run_id,
@@ -1339,8 +1334,9 @@ class GraphRunDriver:
 
     async def _has_pending_clarification_lifecycle(self, run_id: str) -> bool:
         async with self._session_factory() as session:
-            service = await self._create_service(session)
-            return await service.has_pending_clarification_lifecycle(run_id)
+            return await GraphRunLifecycleService(session).has_pending_clarification_lifecycle(
+                run_id
+            )
 
 
 async def _renew_running_leases_near_expiry(
