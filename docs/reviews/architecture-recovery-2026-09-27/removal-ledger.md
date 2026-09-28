@@ -926,3 +926,16 @@ count remains 33 indirect barrel paths. The full gate passed 6,991 Python
 tests with five skips, 71 graph qualification cases, and 504 UI tests.
 Pyright reported zero errors; Ruff and formatting passed.
 The standalone qualifier passed eight projection timing and 63 joined cases.
+
+Wave 6e starts at `4ae0623e8`. API request and background service factories
+no longer inject the legacy `LocalAutoVerifyRunner`. The graph review test
+job reads routine commands and runs them through its separate `TestRunner`.
+No production module or test file was deleted. All 12 slow review test-runner
+API cases were ported from legacy start-signal fixtures to graph runs with a
+real checkout path; they passed through the same POST/GET review routes.
+The adjacent default API suite passed 60 cases. The production legacy
+importer count fell 20 → 19, and the manual import-linter count remains 33
+indirect barrel paths. The full gate passed 6,991 Python tests with five
+skips, 71 graph qualification cases, and 504 UI tests. Pyright reported zero
+errors; Ruff and formatting passed. The standalone qualifier passed eight
+projection timing and 63 joined cases.

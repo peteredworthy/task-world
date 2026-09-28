@@ -22,7 +22,6 @@ from orchestrator.db import (
     SqliteEventStore,
     create_wired_event_store_v2,
 )
-from orchestrator.workflow import LocalAutoVerifyRunner
 from orchestrator.workflow import PersistentEventEmitter
 from orchestrator.workflow import (
     EventSignalTransport,
@@ -193,7 +192,6 @@ async def get_workflow_service(
         session=session,
         repo=repo,
         event_emitter=emitter,
-        auto_verify_runner=LocalAutoVerifyRunner(),
         lock_manager=lock_manager,
         global_config=global_config,
         env_lifecycle=env_lifecycle,
@@ -392,7 +390,6 @@ def make_service_factory(
             session=session,
             repo=repo,
             event_emitter=emitter,
-            auto_verify_runner=LocalAutoVerifyRunner(),
             lock_manager=lock_manager,
             signal_transport=transport,
             global_config=global_config,

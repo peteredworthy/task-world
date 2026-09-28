@@ -120,8 +120,8 @@ def make_drain_fn(app: FastAPI, transport: InMemorySignalTransport) -> DrainFn:
     Handles all signal types including Phase 3 lifecycle signals (RUN_START,
     PAUSE, RESUME, CANCEL) as well as activity signals.
 
-    A ``LocalAutoVerifyRunner`` is always included so that auto-verify commands
-    execute during drain (matching the production deps.py wiring).
+    A ``LocalAutoVerifyRunner`` is included for legacy signal tests that still
+    exercise auto-verify commands during drain.
     """
 
     async def _drain(run_id: str) -> None:

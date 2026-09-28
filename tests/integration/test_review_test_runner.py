@@ -2,7 +2,7 @@
 
 import shutil
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -13,21 +13,20 @@ from orchestrator.api.app import create_app
 from orchestrator.config import RoutineSource
 from orchestrator.config.global_config import GlobalConfig, PathsConfig
 from orchestrator.db import init_db
-from orchestrator.workflow import InMemorySignalTransport
+from orchestrator.workflow import WorkflowService
 from tests.integration.conftest import cleanup_runs_for_repo
-from tests.integration.signal_helpers import DrainFn
-from tests.integration.signal_helpers import make_drain_fn
 
 pytestmark = pytest.mark.slow
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "routines"
+PrepareFn = Callable[[str], Awaitable[None]]
 
 
 @pytest.fixture
 async def client_with_auto_verify(
     tmp_path: Path,
     _base_repo: Path,
-) -> AsyncGenerator[tuple[AsyncClient, Path, Any, DrainFn], None]:
+) -> AsyncGenerator[tuple[AsyncClient, Path, Any, PrepareFn], None]:
     """Function-scoped app so background test-run callbacks cannot poison sibling tests."""
     repos_dir = tmp_path / "repos"
     worktrees_dir = tmp_path / "worktrees"
@@ -42,35 +41,37 @@ async def client_with_auto_verify(
             worktrees_dir=str(worktrees_dir),
         )
     )
-    signal_transport = InMemorySignalTransport()
     app = create_app(
         db_path=":memory:",
         routine_dirs=[(FIXTURES, RoutineSource.LOCAL)],
         global_config=global_config,
     )
-    app.state.signal_transport = signal_transport
     await init_db(app.state.engine)
-    drain = make_drain_fn(app, signal_transport)
+
+    async def prepare(run_id: str) -> None:
+        async with app.state.session_factory() as session:
+            await WorkflowService(session).set_worktree_path(run_id, str(git_repo))
+
     transport = ASGITransport(app=app)  # type: ignore[arg-type]
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        yield client, git_repo, app, drain
+        yield client, git_repo, app, prepare
         for test_run_id in list(app.state.test_runner._tasks):  # pyright: ignore[reportPrivateUsage]
             await app.state.test_runner.wait_for_test_run(test_run_id)
         await cleanup_runs_for_repo(client, git_repo.name)
     await app.state.engine.dispose()
 
 
-async def _create_and_start_run(
+async def _create_run_with_worktree(
     client: AsyncClient,
     project_path: Path,
-    drain: DrainFn,
+    prepare: PrepareFn,
     routine_id: str = "auto-verify-routine",
 ) -> dict[str, Any]:
-    """Helper: create and start a run for the given routine."""
+    """Create a graph run with a real checkout for the review job."""
     resp = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "routine_id": routine_id,
             "agent_runner_type": "cli_subprocess",
             "repo_name": project_path.name,
@@ -80,11 +81,8 @@ async def _create_and_start_run(
     assert resp.status_code == 201, resp.text
     run_id = resp.json()["id"]
 
-    resp = await client.post(f"/api/runs/{run_id}/start")
-    assert resp.status_code == 202, resp.text
-    await drain(run_id)
+    await prepare(run_id)
     data = (await client.get(f"/api/runs/{run_id}")).json()
-    assert data["status"] == "active"
     assert data["worktree_path"] is not None
     return data
 
@@ -96,11 +94,11 @@ async def _create_and_start_run(
 
 class TestStartTestRun:
     async def test_start_test_run_returns_id(
-        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, DrainFn]
+        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, PrepareFn]
     ) -> None:
         """POST /review/test returns a test_run_id and 'running' status."""
-        client, repo, _app, drain = client_with_auto_verify
-        run_data = await _create_and_start_run(client, repo, drain)
+        client, repo, _app, prepare = client_with_auto_verify
+        run_data = await _create_run_with_worktree(client, repo, prepare)
         run_id = run_data["id"]
 
         resp = await client.post(f"/api/runs/{run_id}/review/test", json={})
@@ -112,11 +110,13 @@ class TestStartTestRun:
         assert data["status"] == "running"
 
     async def test_no_auto_verify_returns_422(
-        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, DrainFn]
+        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, PrepareFn]
     ) -> None:
         """422 when the routine has no auto_verify commands configured."""
-        client, repo, _app, drain = client_with_auto_verify
-        run_data = await _create_and_start_run(client, repo, drain, routine_id="simple-routine")
+        client, repo, _app, prepare = client_with_auto_verify
+        run_data = await _create_run_with_worktree(
+            client, repo, prepare, routine_id="simple-routine"
+        )
         run_id = run_data["id"]
 
         resp = await client.post(f"/api/runs/{run_id}/review/test", json={})
@@ -124,22 +124,22 @@ class TestStartTestRun:
         assert "auto_verify" in resp.json()["detail"].lower()
 
     async def test_run_not_found_returns_404(
-        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, DrainFn]
+        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, PrepareFn]
     ) -> None:
-        client, _repo, _app, _drain = client_with_auto_verify
+        client, _repo, _app, _prepare = client_with_auto_verify
         resp = await client.post("/api/runs/nonexistent-run/review/test", json={})
         assert resp.status_code == 404
 
     async def test_run_without_worktree_returns_409(
-        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, DrainFn]
+        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, PrepareFn]
     ) -> None:
         """409 when the run has no active worktree."""
-        client, repo, _app, _drain = client_with_auto_verify
-        # Create run but don't start it (so no worktree)
+        client, repo, _app, _prepare = client_with_auto_verify
+        # Create the run without preparing a checkout.
         resp = await client.post(
             "/api/runs",
             json={
-                "execution_mode": "legacy",
+                "execution_mode": "graph",
                 "routine_id": "auto-verify-routine",
                 "agent_runner_type": "cli_subprocess",
                 "repo_name": repo.name,
@@ -153,11 +153,11 @@ class TestStartTestRun:
         assert resp.status_code == 409
 
     async def test_concurrent_test_run_returns_409(
-        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, DrainFn]
+        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, PrepareFn]
     ) -> None:
         """409 when a test run is already in progress for this run."""
-        client, repo, app, drain = client_with_auto_verify
-        run_data = await _create_and_start_run(client, repo, drain)
+        client, repo, app, prepare = client_with_auto_verify
+        run_data = await _create_run_with_worktree(client, repo, prepare)
         run_id = run_data["id"]
 
         from datetime import datetime, timezone
@@ -186,11 +186,11 @@ class TestStartTestRun:
 
 class TestGetTestRun:
     async def test_get_test_run_returns_running_status(
-        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, DrainFn]
+        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, PrepareFn]
     ) -> None:
         """GET immediately after POST returns 'running' or completed status."""
-        client, repo, app, drain = client_with_auto_verify
-        run_data = await _create_and_start_run(client, repo, drain)
+        client, repo, app, prepare = client_with_auto_verify
+        run_data = await _create_run_with_worktree(client, repo, prepare)
         run_id = run_data["id"]
 
         post_resp = await client.post(f"/api/runs/{run_id}/review/test", json={})
@@ -205,11 +205,11 @@ class TestGetTestRun:
         await app.state.test_runner.wait_for_test_run(test_run_id)
 
     async def test_test_run_completes_with_results(
-        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, DrainFn]
+        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, PrepareFn]
     ) -> None:
         """After completion, GET returns final status with log_output."""
-        client, repo, app, drain = client_with_auto_verify
-        run_data = await _create_and_start_run(client, repo, drain)
+        client, repo, app, prepare = client_with_auto_verify
+        run_data = await _create_run_with_worktree(client, repo, prepare)
         run_id = run_data["id"]
 
         post_resp = await client.post(f"/api/runs/{run_id}/review/test", json={})
@@ -226,11 +226,11 @@ class TestGetTestRun:
         assert data["log_output"] != "" or data["status"] == "error"
 
     async def test_test_run_captures_output(
-        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, DrainFn]
+        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, PrepareFn]
     ) -> None:
         """log_output contains actual stdout from the test command."""
-        client, repo, app, drain = client_with_auto_verify
-        run_data = await _create_and_start_run(client, repo, drain)
+        client, repo, app, prepare = client_with_auto_verify
+        run_data = await _create_run_with_worktree(client, repo, prepare)
         run_id = run_data["id"]
 
         post_resp = await client.post(f"/api/runs/{run_id}/review/test", json={})
@@ -246,7 +246,7 @@ class TestGetTestRun:
         assert "tests passed" in data["log_output"]
 
     async def test_test_run_resolves_run_config_placeholders(
-        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, DrainFn]
+        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, PrepareFn]
     ) -> None:
         """auto_verify commands with {{key}} placeholders resolve against run.config.
 
@@ -254,11 +254,11 @@ class TestGetTestRun:
         raw routine auto_verify commands straight to TestRunner, so a
         `{{marker}}` placeholder ran literally instead of being substituted.
         """
-        client, repo, app, drain = client_with_auto_verify
+        client, repo, app, prepare = client_with_auto_verify
         resp = await client.post(
             "/api/runs",
             json={
-                "execution_mode": "legacy",
+                "execution_mode": "graph",
                 "routine_id": "auto-verify-placeholder-routine",
                 "agent_runner_type": "cli_subprocess",
                 "repo_name": repo.name,
@@ -268,9 +268,7 @@ class TestGetTestRun:
         )
         assert resp.status_code == 201, resp.text
         run_id = resp.json()["id"]
-        resp = await client.post(f"/api/runs/{run_id}/start")
-        assert resp.status_code == 202, resp.text
-        await drain(run_id)
+        await prepare(run_id)
 
         post_resp = await client.post(f"/api/runs/{run_id}/review/test", json={})
         assert post_resp.status_code == 202
@@ -285,16 +283,16 @@ class TestGetTestRun:
         assert "{{marker}}" not in data["log_output"]
 
     async def test_test_run_reports_failure(
-        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, DrainFn]
+        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, PrepareFn]
     ) -> None:
         """A command that exits non-zero produces 'failed' status."""
-        client, repo, app, drain = client_with_auto_verify
+        client, repo, app, prepare = client_with_auto_verify
 
         from orchestrator.git import TestRunner
 
         test_runner: TestRunner = app.state.test_runner
 
-        run_data = await _create_and_start_run(client, repo, drain)
+        run_data = await _create_run_with_worktree(client, repo, prepare)
         run_id = run_data["id"]
         worktree_path = run_data["worktree_path"]
 
@@ -313,22 +311,22 @@ class TestGetTestRun:
         assert data["status"] == "failed"
 
     async def test_test_run_not_found_returns_404(
-        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, DrainFn]
+        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, PrepareFn]
     ) -> None:
         """GET with unknown test_run_id returns 404."""
-        client, repo, _app, drain = client_with_auto_verify
-        run_data = await _create_and_start_run(client, repo, drain)
+        client, repo, _app, prepare = client_with_auto_verify
+        run_data = await _create_run_with_worktree(client, repo, prepare)
         run_id = run_data["id"]
 
         resp = await client.get(f"/api/runs/{run_id}/review/test/nonexistent-id")
         assert resp.status_code == 404
 
     async def test_test_run_schema_fields(
-        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, DrainFn]
+        self, client_with_auto_verify: tuple[AsyncClient, Path, Any, PrepareFn]
     ) -> None:
         """TestRunResult response contains all required schema fields."""
-        client, repo, app, drain = client_with_auto_verify
-        run_data = await _create_and_start_run(client, repo, drain)
+        client, repo, app, prepare = client_with_auto_verify
+        run_data = await _create_run_with_worktree(client, repo, prepare)
         run_id = run_data["id"]
 
         post_resp = await client.post(f"/api/runs/{run_id}/review/test", json={})
