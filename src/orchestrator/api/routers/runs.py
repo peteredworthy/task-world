@@ -102,6 +102,7 @@ from orchestrator.graph import (
     validate_graph_routine,
 )
 from orchestrator.graph_runtime import (
+    GraphConflictResolutionJobs,
     GraphEventStore,
     GraphRunLifecycleService,
     GraphRunLifecycleView,
@@ -1255,6 +1256,7 @@ async def resume_run(
     run_id: str,
     graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     session: Annotated[AsyncSession, Depends(get_session)],
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
     request: ResumeRunRequest | None = None,
 ) -> RunResponse:
     """Resume a run (PAUSED -> ACTIVE), optionally changing the agent.
@@ -1265,6 +1267,8 @@ async def resume_run(
     current_run = await graph_service.get_run(run_id)
     if current_run.execution_mode != "graph":
         raise HTTPException(status_code=409, detail="Resume requires a graph run")
+    if await GraphConflictResolutionJobs(session_factory).has_active(run_id):
+        raise HTTPException(status_code=409, detail="Conflict-resolution agent owns this worktree")
 
     agent_runner_type = request.agent_runner_type if request else None
     agent_runner_config = request.agent_runner_config if request else None
@@ -1604,6 +1608,7 @@ async def back_merge_endpoint(
     run_id: str,
     graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     session: Annotated[AsyncSession, Depends(get_session)],
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
 ) -> BackMergeResponse:
     """Pull source branch changes into run branch.
 
@@ -1611,6 +1616,8 @@ async def back_merge_endpoint(
     """
     from orchestrator.git import BackMergeResult, back_merge
 
+    if await GraphConflictResolutionJobs(session_factory).has_active(run_id):
+        raise HTTPException(status_code=409, detail="Conflict-resolution agent owns this worktree")
     run = await graph_service.get_run(run_id)
     if run.execution_mode != "graph":
         raise HTTPException(status_code=409, detail="Back-merge requires a graph run")
@@ -1657,6 +1664,7 @@ async def merge_back_endpoint(
     config: Annotated[GlobalConfig, Depends(get_global_config)],
     graph_store: Annotated[GraphEventStore, Depends(get_graph_store)],
     test_runner: Annotated[TestRunner, Depends(get_test_runner)],
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
     session: Annotated[AsyncSession, Depends(get_session)],
     emitter: Annotated[PersistentEventEmitter, Depends(get_event_emitter)],
     request: MergeBackRequest | None = None,
@@ -1704,7 +1712,9 @@ async def merge_back_endpoint(
 
     # Pre-flight readiness check — only hard-block on "fail" gates.
     # "pending" gates (e.g. no test run recorded) are warnings, not blockers.
-    readiness = await compute_readiness(run, repo_path, test_runner, graph_store)
+    readiness = await compute_readiness(
+        run, repo_path, test_runner, graph_store, GraphConflictResolutionJobs(session_factory)
+    )
     failed_gates = [g for g in readiness.gates if g.status == "fail"]
     if failed_gates:
         raise HTTPException(

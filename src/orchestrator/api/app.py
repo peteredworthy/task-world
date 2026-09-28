@@ -385,10 +385,17 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
 
     # Start signal consumer — must start before any signals can be enqueued (R3).
     from orchestrator.api.deps import make_graph_runner
-    from orchestrator.graph_runtime import RunnerOwnedProcessRegistry
+    from orchestrator.graph_runtime import (
+        GraphConflictResolutionJobs,
+        RunnerOwnedProcessRegistry,
+    )
     from orchestrator.workflow import SignalConsumer
 
     graph_process_registry = RunnerOwnedProcessRegistry()
+    graph_conflict_jobs = GraphConflictResolutionJobs(
+        session_factory, process_registry=graph_process_registry
+    )
+    await graph_conflict_jobs.start()
     graph_runner = make_graph_runner(
         session_factory,
         service_factory,
@@ -458,6 +465,8 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
             await graph_archival_maintenance_task
         except _asyncio.CancelledError:
             pass
+
+    await graph_conflict_jobs.stop()
 
     # Stop signal consumer
     await signal_consumer.stop()

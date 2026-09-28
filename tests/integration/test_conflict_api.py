@@ -18,6 +18,7 @@ lookup). The worktree spawn (create + start + drain) dominates each test's
 cost, so facets of the same response are asserted together in one test.
 """
 
+import asyncio
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,14 @@ from httpx import AsyncClient
 from tests.integration.git_helpers import _commit_file, _git
 from tests.integration.graph_merge_setup import create_paused_graph_run
 from tests.integration.signal_helpers import DrainFn
+from orchestrator.graph_runtime import GraphConflictResolutionJobs
+from orchestrator.runners import (
+    AgentRunnerInfo,
+    ExecutionContext,
+    ExecutionResult,
+    RunnerRuntimeObservationCapability,
+)
+from orchestrator.config.enums import AgentRunnerType
 
 pytestmark = pytest.mark.slow
 
@@ -78,6 +87,133 @@ async def _setup_conflict(
     assert back_merge_resp.json()["status"] == "conflicts"
 
     return run_id, worktree_path
+
+
+class ScriptedConflictRunner:
+    """A real-file runner for the review job's API acceptance path."""
+
+    def __init__(self, *, resolve: bool = True, stage_markers: bool = False) -> None:
+        self._resolve = resolve
+        self._stage_markers = stage_markers
+
+    @property
+    def info(self) -> AgentRunnerInfo:
+        return AgentRunnerInfo(
+            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
+            name="scripted conflict resolver",
+            runtime_observation=RunnerRuntimeObservationCapability(
+                mode="non_process_owning", reason="Runs in this test process"
+            ),
+        )
+
+    async def execute(
+        self, context: ExecutionContext, _on_checklist_update: Any, _on_submit: Any, **_kwargs: Any
+    ) -> ExecutionResult:
+        worktree = Path(context.working_dir)
+        if self._resolve:
+            (worktree / "conflict.py").write_text("x = 'resolved'\n")
+            await asyncio.to_thread(_git, ["add", "conflict.py"], worktree)
+        elif self._stage_markers:
+            await asyncio.to_thread(_git, ["add", "conflict.py"], worktree)
+        return ExecutionResult(success=True)
+
+    async def cancel(self) -> None:
+        return None
+
+    def get_quota(self, _fetcher: Any = None) -> None:
+        return None
+
+
+async def test_agent_conflict_job_resolves_paused_graph_worktree(
+    client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
+) -> None:
+    """The review action queues graph-owned work and reports its final result."""
+    client, repo, drain, app = client_repo_app
+    run_id, worktree = await _setup_conflict(client, repo, drain, app)
+    route = f"/api/runs/{run_id}/review/conflicts/agent-resolve"
+    response = await client.post(route, json={"agent_runner_type": "cli_subprocess"})
+    assert response.status_code == 202
+    job_id = response.json()["job_id"]
+    assert response.json()["status"] == "pending"
+    assert (
+        await client.post(route, json={"agent_runner_type": "cli_subprocess"})
+    ).status_code == 409
+    assert (await client.get(route)).json()["job_id"] == job_id
+    readiness = await client.get(f"/api/runs/{run_id}/review/merge-readiness")
+    gates = {gate["name"]: gate["status"] for gate in readiness.json()["gates"]}
+    assert gates["no_active_jobs"] == "fail"
+    assert (
+        await client.post(
+            f"/api/runs/{run_id}/review/conflicts/conflict.py/resolve",
+            json={"resolutions": [{"block_index": 0, "choice": "ours"}]},
+        )
+    ).status_code == 409
+    assert (await client.post(f"/api/runs/{run_id}/resume", json={})).status_code == 409
+
+    jobs = GraphConflictResolutionJobs(
+        app.state.session_factory,
+        runner_factory=lambda _type, _config, _run: ScriptedConflictRunner(),
+    )
+    assert await jobs.has_active(run_id)
+    task = await jobs.dispatch_one()
+    assert task is not None
+    await task
+
+    detail = await client.get(f"{route}/{job_id}")
+    assert detail.status_code == 200
+    assert detail.json()["status"] == "completed"
+    assert not await jobs.has_active(run_id)
+    assert (await client.get(f"/api/runs/{run_id}/review/conflicts")).json() == []
+    assert (worktree / "conflict.py").read_text() == "x = 'resolved'\n"
+    readiness = await client.get(f"/api/runs/{run_id}/review/merge-readiness")
+    gates = {gate["name"]: gate["status"] for gate in readiness.json()["gates"]}
+    assert gates["no_active_jobs"] == "pass"
+
+
+async def test_agent_conflict_job_does_not_claim_success_with_unmerged_paths(
+    client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
+) -> None:
+    client, repo, drain, app = client_repo_app
+    run_id, _worktree = await _setup_conflict(client, repo, drain, app)
+    route = f"/api/runs/{run_id}/review/conflicts/agent-resolve"
+    response = await client.post(route, json={"agent_runner_type": "cli_subprocess"})
+    assert response.status_code == 202
+    jobs = GraphConflictResolutionJobs(
+        app.state.session_factory,
+        runner_factory=lambda _type, _config, _run: ScriptedConflictRunner(resolve=False),
+    )
+    task = await jobs.dispatch_one()
+    assert task is not None
+    await task
+    result = (await client.get(f"{route}/{response.json()['job_id']}")).json()
+    assert result["status"] == "failed"
+    assert "unresolved merge conflicts" in result["error"]
+    assert not await jobs.has_active(run_id)
+    assert (
+        await client.post(route, json={"agent_runner_type": "cli_subprocess"})
+    ).status_code == 202
+
+
+async def test_agent_conflict_job_rejects_staged_conflict_markers(
+    client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
+) -> None:
+    client, repo, drain, app = client_repo_app
+    run_id, _worktree = await _setup_conflict(client, repo, drain, app)
+    route = f"/api/runs/{run_id}/review/conflicts/agent-resolve"
+    response = await client.post(route, json={"agent_runner_type": "cli_subprocess"})
+    assert response.status_code == 202
+    jobs = GraphConflictResolutionJobs(
+        app.state.session_factory,
+        runner_factory=lambda _type, _config, _run: ScriptedConflictRunner(
+            resolve=False, stage_markers=True
+        ),
+    )
+    task = await jobs.dispatch_one()
+    assert task is not None
+    await task
+    result = (await client.get(f"{route}/{response.json()['job_id']}")).json()
+    assert result["status"] == "failed"
+    assert "staged files with conflict markers" in result["error"]
 
 
 # ---------------------------------------------------------------------------

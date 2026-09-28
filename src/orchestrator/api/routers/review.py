@@ -10,13 +10,11 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from orchestrator.runners.executor import AgentRunnerExecutor
 from orchestrator.api.deps import (
     get_connection_manager,
     get_event_emitter,
     get_graph_store,
     get_global_config,
-    get_runner_executor,
     get_session,
     get_session_factory,
     get_test_runner,
@@ -42,8 +40,6 @@ from orchestrator.api.schemas.review import (
     TestRunResult as TestRunResultSchema,
     TestSummary as TestSummarySchema,
 )
-from orchestrator.config.enums import AgentRunnerType
-from orchestrator.workflow import RetiredAgentRunnerError
 from orchestrator.config.global_config import GlobalConfig
 from orchestrator.config.models import RoutineConfig
 from orchestrator.config.template_vars import resolve_plain_variables
@@ -69,10 +65,13 @@ from orchestrator.git import (
     revert_back_merge,
     revert_file,
 )
-from orchestrator.graph_runtime import GraphEventStore
+from orchestrator.graph_runtime import (
+    ConflictResolutionUnavailableError,
+    GraphConflictResolutionJobs,
+    GraphEventStore,
+)
 from orchestrator.state.models import Run
 from orchestrator.workflow import (
-    AgentFixStarted,
     BackMergeReverted,
     ConflictResolved,
     evaluate_merge_readiness_gates,
@@ -761,63 +760,42 @@ async def get_conflicts(
 # ---------------------------------------------------------------------------
 
 
-@router.post("/{run_id}/review/conflicts/agent-resolve")
+@router.post("/{run_id}/review/conflicts/agent-resolve", status_code=202)
 async def agent_resolve_conflicts(
     run_id: str,
     body: AgentResolveConflictsRequest,
-    session: Annotated[AsyncSession, Depends(get_session)],
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
-    emitter: Annotated[PersistentEventEmitter, Depends(get_event_emitter)],
-    executor: Annotated[AgentRunnerExecutor, Depends(get_runner_executor)],
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
 ) -> dict[str, str]:
-    """Dispatch the run's agent to resolve merge conflicts."""
-    run = await service.get_run(run_id)
-    worktree_path = _require_worktree(run.worktree_path)
-
-    conflict_file_paths = await get_conflict_files(worktree_path)
-    if not conflict_file_paths:
-        raise HTTPException(status_code=409, detail="No merge conflicts to resolve")
-
-    # Resolve agent runner type and config from body or run defaults.
-    # The request schema has already fenced explicit selections to active types.
-    agent_runner_type = body.agent_runner_type
-    agent_runner_config_override: dict[str, Any] | None = body.agent_runner_config
-
-    if agent_runner_type is None:
-        agent_runner_type = run.agent_runner_type
-        if agent_runner_type == AgentRunnerType.RETIRED:
-            raise RetiredAgentRunnerError(agent_runner_type.value)
-        agent_runner_config = run.agent_runner_config or {}
-    else:
-        agent_runner_config = (
-            agent_runner_config_override
-            if agent_runner_config_override is not None
-            else {}
-            if run.agent_runner_type == AgentRunnerType.RETIRED
-            else run.agent_runner_config or {}
+    """Queue one durable auxiliary graph job while the run remains paused."""
+    try:
+        job = await GraphConflictResolutionJobs(session_factory).request(
+            run_id, body.agent_runner_type, body.agent_runner_config
         )
+    except ConflictResolutionUnavailableError as exc:
+        status = 404 if str(exc) == "Run not found" else 409
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+    return {"job_id": job.job_id, "status": job.status}
 
-    job_id = str(uuid.uuid4())
 
-    # Dispatch the agent in the background
-    if agent_runner_type is None or not executor.spawn_for_run(
-        run.id, agent_runner_type, agent_runner_config
-    ):
-        raise HTTPException(status_code=409, detail="Unable to dispatch conflict-resolution agent")
+@router.get("/{run_id}/review/conflicts/agent-resolve")
+async def get_latest_agent_resolve_conflicts_job(
+    run_id: str,
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
+) -> dict[str, Any] | None:
+    job = await GraphConflictResolutionJobs(session_factory).latest(run_id)
+    return job.model_dump(mode="json") if job is not None else None
 
-    await _emit_committed(
-        emitter,
-        session,
-        AgentFixStarted(
-            timestamp=datetime.now(timezone.utc),
-            run_id=run_id,
-            event_type="agent_fix_started",
-            job_id=job_id,
-            agent_runner_type=agent_runner_type.value if agent_runner_type else "",
-        ),
-    )
 
-    return {"job_id": job_id, "status": "dispatched"}
+@router.get("/{run_id}/review/conflicts/agent-resolve/{job_id}")
+async def get_agent_resolve_conflicts_job(
+    run_id: str,
+    job_id: str,
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
+) -> dict[str, Any]:
+    job = await GraphConflictResolutionJobs(session_factory).get(run_id, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Conflict-resolution job not found")
+    return job.model_dump(mode="json")
 
 
 # ---------------------------------------------------------------------------
@@ -836,6 +814,7 @@ async def resolve_conflict_endpoint(
     session: Annotated[AsyncSession, Depends(get_session)],
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
     emitter: Annotated[PersistentEventEmitter, Depends(get_event_emitter)],
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
 ) -> ConflictResolutionResponse:
     """Apply per-block resolutions for a conflict file.
 
@@ -843,6 +822,8 @@ async def resolve_conflict_endpoint(
     or 'manual' (with manual_content required for the manual choice).
     The file is written with conflict markers removed and staged with git add.
     """
+    if await GraphConflictResolutionJobs(session_factory).has_active(run_id):
+        raise HTTPException(status_code=409, detail="Conflict-resolution agent owns this worktree")
     run = await service.get_run(run_id)
     worktree_path = _require_worktree(run.worktree_path)
 
@@ -918,6 +899,7 @@ async def compute_readiness(
     repo_path: Path,
     test_runner: TestRunner,
     graph_store: GraphEventStore,
+    conflict_jobs: GraphConflictResolutionJobs | None = None,
 ) -> MergeReadiness:
     """Evaluate all four merge readiness gates and return aggregate result.
 
@@ -956,7 +938,9 @@ async def compute_readiness(
     tests_running = test_runner.is_running(run.id)
     last_result = None if tests_running else test_runner.get_last_result_for_run(run.id)
     graph_digest = await graph_store.read_evidence_digest_read_model(run.id, max_nodes=1)
-    agent_running = graph_digest.active_lease_count > 0
+    agent_running = graph_digest.active_lease_count > 0 or (
+        conflict_jobs is not None and await conflict_jobs.has_active(run.id)
+    )
 
     return evaluate_merge_readiness_gates(
         source_branch_configured=bool(run.source_branch),
@@ -983,6 +967,7 @@ async def get_merge_readiness(
     config: Annotated[GlobalConfig, Depends(get_global_config)],
     test_runner: Annotated[TestRunner, Depends(get_test_runner)],
     graph_store: Annotated[GraphEventStore, Depends(get_graph_store)],
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
 ) -> MergeReadiness:
     """Return merge readiness by evaluating all four gates.
 
@@ -994,7 +979,9 @@ async def get_merge_readiness(
     """
     run = await service.get_run(run_id)
     repo_path = config.paths.get_repos_path() / run.repo_name
-    return await compute_readiness(run, repo_path, test_runner, graph_store)
+    return await compute_readiness(
+        run, repo_path, test_runner, graph_store, GraphConflictResolutionJobs(session_factory)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1008,12 +995,15 @@ async def revert_back_merge_endpoint(
     session: Annotated[AsyncSession, Depends(get_session)],
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
     emitter: Annotated[PersistentEventEmitter, Depends(get_event_emitter)],
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
 ) -> dict[str, str]:
     """Revert the last back merge commit.
 
     The HEAD commit must be a merge commit created by a previous back-merge
     operation. Returns the SHA of the revert commit and the new HEAD.
     """
+    if await GraphConflictResolutionJobs(session_factory).has_active(run_id):
+        raise HTTPException(status_code=409, detail="Conflict-resolution agent owns this worktree")
     run = await service.get_run(run_id)
     worktree_path = _require_worktree(run.worktree_path)
 

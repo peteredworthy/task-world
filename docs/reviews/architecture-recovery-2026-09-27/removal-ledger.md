@@ -2,7 +2,7 @@
 
 This ledger tracks the deletion waves specified in `LEGACY_REMOVAL_PROMPT.md`.
 All work is on branch `legacy-removal` in `worktrees/legacy-removal`. The live
-`orchestrator.db` and run worktrees are outside this work.
+`orchestrator.db` and run worktrees have not yet been modified.
 
 ## Baseline and Wave 0
 
@@ -58,6 +58,7 @@ graph-derived data through the existing API response.
 | 4b (merge readiness and worker) | `3f597c1e` | `a6dfd1c0` | 32 → 30 | 0 | 0 (1 new graph lease case) | `make test`, standalone qualification, Pyright, Ruff, boundaries and pre-commit passed |
 | 4c (legacy startup recovery) | `a6dfd1c0` | `2f9b4997` | 30 → 30 | 5 cases in one retained file | 0 | `make test`, standalone qualification, Pyright, Ruff, boundaries and pre-commit passed |
 | 4d (unused monitor recovery and shims) | `2f9b4997` | `2cd0a766` | 30 → 30 | 3 cases in two retained files | 0 | `make test`, standalone qualification, Pyright, Ruff, boundaries and pre-commit passed |
+| 4e (graph conflict job) | `61e5ad3e` | pending | 30 → 29 | 0 | 0 (3 new API cases) | `make test`, standalone qualification, Pyright, Ruff, and UI checks passed; commit pending |
 
 ## Wave 1: shared modules moved
 
@@ -664,19 +665,36 @@ and import-linter's 57-path measurement completed. The process-ownership test
 edit is a synchronization fix to a retained graph qualification case.
 The Wave 4d commit is `2cd0a7661`; all hooks passed.
 
-### Current stop condition and owner decision
+### Owner decisions and Wave 4e
 
-`POST /api/runs/{run_id}/review/conflicts/agent-resolve` is still offered by
-the review UI. The route calls `AgentRunnerExecutor.spawn_for_run`, which
-delegates to the legacy `RunWorkflow` task loop; graph runs have no legacy task
-rows. Deleting this route would remove an action visible in the current UI.
-Building a graph-native conflict-resolution job would add behavior beyond
-the deletion plan. The owner was asked to choose between removing the UI
-action and route or building a graph-native job. No answer has arrived yet.
-The executor, its signal runtime, and dependent core cannot be deleted safely
-until this decision is resolved.
+The owner selected a graph-native conflict-resolution job for the review
+action. Back-merge conflicts arise while a graph run is paused, when DAG node
+scheduling is deliberately disabled. `graph_runtime/conflict_resolution.py`
+therefore owns a durable auxiliary job tied to the graph run. The review POST
+queues it; a runtime poller dispatches the selected runner into the run
+worktree with process ownership and readback. One active job per run is enforced
+by a unique database column. Restart recovery stops an identified surviving
+runner; an unidentifiable host runner leaves the worktree reserved for manual
+recovery. Success requires no unmerged paths and no staged conflict markers.
+The UI shows pending, running, failed, and recovery-needed states. Readiness,
+manual resolution, back-merge, and resume guard the active job. This new job
+does not use `AgentRunnerExecutor` or `RunWorkflow` and does not advance the
+paused graph lifecycle.
 
-Wave 8 also has an instruction conflict: this prompt requires an Alembic
-migration, while `AGENTS.md` explicitly forbids migration frameworks and
-revision files. The owner was asked which instruction governs that schema
-wave. No live database migration or data-deletion script has been run.
+The owner also directed that Wave 8 use the repository's direct ORM/schema
+approach, without Alembic or a migration. The owner authorized stopping the
+service and modifying the live database. A backup remains required before any
+live DB change. No live database has been modified yet.
+
+Wave 4e acceptance used an actual paused graph run and Git back-merge conflict.
+The review API returned 202 and one pending job; duplicate enqueue, manual
+resolution, and resume returned 409 while that job owned the worktree. A
+scripted runner staged a resolved file, and the API reported `completed` with
+zero conflict files. Separate cases proved that an agent returning success
+with unmerged paths or staged conflict markers reports `failed`. All 26
+retained conflict/readiness integration cases passed. The full gate passed
+7,446 Python tests with five skips, 71 graph qualification cases, and 504 UI
+tests. The standalone qualifier passed all 71 cases. Pyright reported zero
+errors; Ruff, formatting, and UI lint/typecheck passed. The manual importer
+report fell 30 → 29 because review no longer imports the legacy executor.
+The manual import-linter contract still reports 57 indirect barrel paths.

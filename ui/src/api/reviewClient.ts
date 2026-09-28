@@ -4,7 +4,7 @@
  */
 
 import { fetchApi } from './client';
-import type { AgentJobResponse, BackMergeResponse, CommitEntry, ConflictFile, BlockResolution, ConflictResolutionResponse, RevertBackMergeResponse, DiffFileEntry, DiffResponse, FinalMergeBackResponse, MergeReadiness, PruneSelection, PrunePreviewResponse, PruneApplyResponse, TestRunResponse, TestRunResult } from '../types/review';
+import type { AgentJobResponse, ConflictResolutionJob, BackMergeResponse, CommitEntry, ConflictFile, BlockResolution, ConflictResolutionResponse, RevertBackMergeResponse, DiffFileEntry, DiffResponse, FinalMergeBackResponse, MergeReadiness, PruneSelection, PrunePreviewResponse, PruneApplyResponse, TestRunResponse, TestRunResult } from '../types/review';
 
 export async function getDiffFiles(
   runId: string,
@@ -107,6 +107,12 @@ export async function agentResolveConflicts(
     method: 'POST',
     body: JSON.stringify({ agent_runner_type: agentType }),
   });
+}
+
+export async function getLatestConflictResolutionJob(
+  runId: string,
+): Promise<ConflictResolutionJob | null> {
+  return fetchApi<ConflictResolutionJob | null>(`/api/runs/${runId}/review/conflicts/agent-resolve`);
 }
 
 export async function revertBackMerge(runId: string): Promise<RevertBackMergeResponse> {

@@ -111,6 +111,31 @@ class RunModel(Base):
     )
 
 
+class GraphConflictResolutionJobModel(Base):
+    """Durable auxiliary runner job for a paused graph run's merge conflicts."""
+
+    __tablename__ = "graph_conflict_resolution_jobs"
+    __table_args__ = (Index("idx_graph_conflict_jobs_status", "status", "created_at"),)
+
+    job_id: Mapped[str] = mapped_column(String, primary_key=True)
+    run_id: Mapped[str] = mapped_column(
+        String, ForeignKey("runs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # SQLite permits multiple NULLs in a unique column. Clearing this on a
+    # terminal result makes admission of a later job atomic across requests.
+    active_run_id: Mapped[str | None] = mapped_column(String, unique=True)
+    status: Mapped[str] = mapped_column(String, nullable=False)
+    runner_type: Mapped[str] = mapped_column(String, nullable=False)
+    runner_config: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    conflict_files: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    runner_runtime_mode: Mapped[str | None] = mapped_column(String)
+    runner_process_identity: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
 class StepModel(Base):
     __tablename__ = "steps"
 

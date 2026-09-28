@@ -1394,6 +1394,12 @@ class SignalConsumer:
         if getattr(current_run, "execution_mode", "legacy") == "graph":
             if resume_strategy not in {None, "continue"}:
                 raise GraphLifecycleQuiescenceError("graph resume supports only continue strategy")
+            from orchestrator.graph_runtime import GraphConflictResolutionJobs
+
+            if await GraphConflictResolutionJobs(self._session_factory).has_active(run_id):
+                raise GraphLifecycleQuiescenceError(
+                    "conflict-resolution job owns the paused graph worktree"
+                )
             clarification_continuation = (payload or {}).get("source") == "clarification_response"
             requested_continuation = None
             if clarification_continuation:

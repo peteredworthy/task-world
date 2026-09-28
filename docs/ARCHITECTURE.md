@@ -148,7 +148,7 @@ task-world/
 │   │   │   ├── config.py      # GET /api/config
 │   │   │   ├── clarifications.py
 │   │   │   ├── envfiles.py
-│   │   │   ├── review.py      # Review & merge workbench (13 endpoints)
+│   │   │   ├── review.py      # Review & merge workbench, including graph conflict jobs
 │   │   │   └── graph.py       # Graph projections and authorized artifact reads
 │   │   ├── presenters/         # API-owned bounded response presenters, including graph_steps.py
 │   │   │   ├── graph.py, health_patch.py, evidence_digest.py, node_evidence.py
@@ -267,6 +267,7 @@ task-world/
 │   │
 	│   ├── graph_runtime/         # Effectful graph runtime bridge
 	│   │   ├── clarifications.py # Graph clarification events, answers, and readback
+	│   │   ├── conflict_resolution.py # Durable auxiliary runner jobs for paused back-merge conflicts
 	│   │   ├── check_execution.py # Disposable check workspace, dependencies, output, and cleanup
 	│   │   ├── completion.py      # Completion witness, staged-payload, finalization, and recovery owner
 	│   │   ├── controller.py      # Applies graph commands and appends events/outbox rows
@@ -1233,7 +1234,9 @@ retryable 409 so the complete three-view read can restart from a new anchor.
 | POST | `/api/runs/{id}/review/test` | Start async test run; returns test_run_id (202) |
 | GET | `/api/runs/{id}/review/test/{test_run_id}` | Poll test status and results |
 | GET | `/api/runs/{id}/review/conflicts` | List conflict files with structured blocks |
-| POST | `/api/runs/{id}/review/conflicts/agent-resolve` | Dispatch agent to resolve conflicts |
+| POST | `/api/runs/{id}/review/conflicts/agent-resolve` | Queue a graph-runtime conflict-resolution job (202) |
+| GET | `/api/runs/{id}/review/conflicts/agent-resolve` | Read the latest conflict-resolution job |
+| GET | `/api/runs/{id}/review/conflicts/agent-resolve/{job_id}` | Read a conflict-resolution job by ID |
 | POST | `/api/runs/{id}/review/conflicts/{file_path}/resolve` | Apply per-block resolutions for a file |
 | GET | `/api/runs/{id}/review/merge-readiness` | Evaluate 4 merge gates (clean_merge, no_unresolved_conflicts, tests_pass, no_active_jobs) |
 | POST | `/api/runs/{id}/review/revert-back-merge` | Revert last back-merge commit (HEAD must be merge commit) |
@@ -1367,6 +1370,7 @@ Both Codex Server agent variants (`codex_server.py` and `codex_server_remote.py`
 | Frontend entry | `ui/src/App.tsx`, `ui/src/pages/*.tsx` |
 | Test examples | `tests/unit/*.py`, `tests/integration/*.py` |
 | Review API routes | `src/orchestrator/api/routers/review.py` |
+| Paused graph conflict jobs | `src/orchestrator/graph_runtime/conflict_resolution.py` |
 | Review schemas | `src/orchestrator/api/schemas/review.py` |
 | Git diff/prune/conflict ops | `src/orchestrator/git/diff/diff_ops.py`, `git/ops/prune_ops.py`, `git/ops/conflict_ops.py` |
 | Review diff domain models | `src/orchestrator/git/diff/models.py` |

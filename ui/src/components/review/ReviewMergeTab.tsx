@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { BranchStatusSection } from './BranchStatusSection';
 import { FileListSection } from './FileListSection';
 import { DiffPanel } from './DiffPanel';
@@ -20,7 +21,7 @@ import { MergeConfirmModal } from './MergeConfirmModal';
 import { TaskRangeSelectorBar, type SharedDiffSelection } from './TaskRangeSelectorBar';
 import { PanelErrorBoundary } from '../PanelErrorBoundary';
 import { useRun } from '../../hooks/useApi';
-import { useBranchStatus, useConflicts, useDiffFiles, useRunTests } from '../../hooks/useReview';
+import { useBranchStatus, useConflicts, useDiffFiles, useRunTests, useLatestConflictResolutionJob } from '../../hooks/useReview';
 import { useReviewMerge } from '../../context/useReviewMerge';
 import { useReviewKeyboardShortcuts } from '../../hooks/useReviewKeyboardShortcuts';
 import type { DiffFileEntry } from '../../types/review';
@@ -88,6 +89,7 @@ function CollapsibleSection({
 // ── Main content ──────────────────────────────────────────────────────────────
 
 function ReviewMergeTabContent({ runId, worktreePath }: ReviewMergeTabProps) {
+  const queryClient = useQueryClient();
   const [sharedDiffSelection, setSharedDiffSelection] = useState<SharedDiffSelection>({
     scope: 'aggregate',
     summary: 'All work',
@@ -145,6 +147,15 @@ function ReviewMergeTabContent({ runId, worktreePath }: ReviewMergeTabProps) {
   const [conflictResolverOpen, setConflictResolverOpen] = useState(false);
   const [conflictResolverInitialIndex, setConflictResolverInitialIndex] = useState(0);
   const { data: conflictFiles } = useConflicts(runId);
+  const { data: conflictJob } = useLatestConflictResolutionJob(runId);
+
+  useEffect(() => {
+    if (conflictJob?.status === 'completed' || conflictJob?.status === 'failed') {
+      void queryClient.invalidateQueries({ queryKey: ['conflicts', runId] });
+      void queryClient.invalidateQueries({ queryKey: ['mergeReadiness', runId] });
+      void queryClient.invalidateQueries({ queryKey: ['diffFiles', runId] });
+    }
+  }, [conflictJob?.status, queryClient, runId]);
 
   // Agent resolve conflicts state
   const [showAgentResolveModal, setShowAgentResolveModal] = useState(false);
@@ -273,10 +284,21 @@ function ReviewMergeTabContent({ runId, worktreePath }: ReviewMergeTabProps) {
           </svg>
         </button>
 
+        {conflictJob?.status === 'running' || conflictJob?.status === 'pending' ? (
+          <span role="status" className="text-xs text-amber-400">
+            Agent resolving merge conflicts…
+          </span>
+        ) : null}
+        {conflictJob?.status === 'failed' || conflictJob?.status === 'recovery_needed' ? (
+          <span role="alert" className="text-xs text-red-400">
+            Conflict resolution needs attention: {conflictJob.error}
+          </span>
+        ) : null}
         {unresolvedConflictCount > 0 && run && (
           <button
             type="button"
             onClick={() => setShowAgentResolveModal(true)}
+            disabled={conflictJob?.status === 'pending' || conflictJob?.status === 'running' || conflictJob?.status === 'recovery_needed'}
             className="rounded border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-400 hover:bg-amber-500/20 transition-colors"
             title="Use agent to resolve conflicts"
           >

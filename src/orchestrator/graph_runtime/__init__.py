@@ -1,6 +1,11 @@
 """Effectful runtime adapters for the pure execution graph kernel."""
 
 from orchestrator.graph_runtime.controller import GraphCommandResult, GraphController
+from orchestrator.graph_runtime.conflict_resolution import (
+    ConflictResolutionJob,
+    ConflictResolutionUnavailableError,
+    GraphConflictResolutionJobs,
+)
 from orchestrator.graph_runtime.lifecycle_service import GraphRunLifecycleService
 from orchestrator.graph_runtime.clarifications import (
     answer_graph_clarification,
@@ -248,6 +253,9 @@ from orchestrator.graph_runtime.runner_recovery import (
 )
 
 __all__ = [
+    "ConflictResolutionJob",
+    "ConflictResolutionUnavailableError",
+    "GraphConflictResolutionJobs",
     "GraphRunLifecycleService",
     "answer_graph_clarification",
     "read_graph_clarifications",

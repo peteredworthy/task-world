@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getDiffFiles, getTaskDiffFiles, getCommits, getDiff, prunePreview, pruneApply, revertFile, runTests, getTestResult, agentFixTests, getConflicts, resolveConflict, agentResolveConflicts, revertBackMerge, triggerBackMerge, getMergeReadiness, finalMergeBack } from '../api/reviewClient';
+import { getDiffFiles, getTaskDiffFiles, getCommits, getDiff, prunePreview, pruneApply, revertFile, runTests, getTestResult, agentFixTests, getConflicts, resolveConflict, agentResolveConflicts, getLatestConflictResolutionJob, revertBackMerge, triggerBackMerge, getMergeReadiness, finalMergeBack } from '../api/reviewClient';
 import { api } from '../api/client';
 import type { DiffFileEntry, CommitEntry, BranchStatusResponse } from '../types';
 import type { PruneSelection, TestRunResult, BlockResolution, FinalMergeBackResponse, MergeReadiness } from '../types/review';
@@ -155,10 +155,22 @@ export function useAgentResolveConflicts(runId: string) {
     mutationFn: ({ agentType }: { agentType?: string } = {}) =>
       agentResolveConflicts(runId, agentType),
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['conflictResolutionJob', runId] });
       void queryClient.invalidateQueries({ queryKey: ['conflicts', runId] });
       void queryClient.invalidateQueries({ queryKey: ['diffFiles', runId] });
       void queryClient.invalidateQueries({ queryKey: ['mergeReadiness', runId] });
     },
+  });
+}
+
+export function useLatestConflictResolutionJob(runId: string) {
+  return useQuery({
+    queryKey: ['conflictResolutionJob', runId],
+    queryFn: () => getLatestConflictResolutionJob(runId),
+    refetchInterval: (query) =>
+      query.state.data?.status === 'pending' || query.state.data?.status === 'running'
+        ? 2_000
+        : false,
   });
 }
 

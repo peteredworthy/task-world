@@ -83,6 +83,13 @@ export interface AgentJobResponse {
   status: string;
 }
 
+export interface ConflictResolutionJob extends AgentJobResponse {
+  run_id: string;
+  runner_type: string;
+  conflict_files: string[];
+  error: string | null;
+}
+
 export interface ConflictBlock {
   index: number;
   ours_content: string;
