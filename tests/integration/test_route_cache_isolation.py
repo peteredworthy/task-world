@@ -111,7 +111,7 @@ async def test_state_objects_are_not_shared_between_apps() -> None:
         assert app_a.state.graph_mcp_registry is not app_b.state.graph_mcp_registry
         assert app_a.state.lock_manager is not app_b.state.lock_manager
         assert app_a.state.connection_manager is not app_b.state.connection_manager
-        assert app_a.state.runner_executor is not app_b.state.runner_executor
+        assert app_a.state.graph_worktree_preparer is not app_b.state.graph_worktree_preparer
     finally:
         await app_a.state.engine.dispose()
         await app_b.state.engine.dispose()

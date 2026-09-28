@@ -125,7 +125,6 @@ def make_drain_fn(app: FastAPI, transport: InMemorySignalTransport) -> DrainFn:
     """
 
     async def _drain(run_id: str) -> None:
-        executor = getattr(app.state, "runner_executor", None)
         async with app.state.session_factory() as session:
             service_factory = getattr(app.state, "service_factory", None)
             if service_factory is not None:
@@ -136,6 +135,6 @@ def make_drain_fn(app: FastAPI, transport: InMemorySignalTransport) -> DrainFn:
                     auto_verify_runner=LocalAutoVerifyRunner(),
                     signal_transport=transport,
                 )
-            await drain_signals(run_id, transport, session, service, executor=executor)
+            await drain_signals(run_id, transport, session, service)
 
     return _drain

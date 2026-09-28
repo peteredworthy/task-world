@@ -716,3 +716,19 @@ passed. The production legacy importer count remained 29 because the app
 still constructs the legacy executor for legacy-only tests; removing that
 wiring is the next wave. The standalone graph qualification also passed:
 eight projection timing cases and 63 joined cases.
+
+The Wave 4f commit is `83f499900`; all hooks passed.
+
+Wave 4g removes the API's legacy executor construction, shutdown, and signal
+runner callback, plus its dependency helpers. Graph signal delivery uses the
+graph worktree preparer from Wave 4f. Three shared review and branch-status
+API assertions were ported from executor-created legacy runs to real graph
+worktrees; all three passed through their HTTP endpoints. The per-app state
+isolation test now checks graph worktree preparers. No test file was deleted.
+The production legacy importer count fell 29 → 28. The executor module remains
+temporarily for direct legacy-only tests; the signal consumer's legacy branch
+also remains until Wave 5. The full gate passed 7,446 Python tests with five
+skips, 71 graph qualification cases, and 504 UI tests. Pyright and Ruff passed.
+The manual import-linter contract still reports 57 indirect barrel paths.
+The standalone graph qualification passed its eight projection timing and 63
+joined cases.

@@ -289,7 +289,6 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
     from orchestrator.db import RunRepository
     from orchestrator.api.deps import (
         make_service_factory,
-        make_workflow_runner,
     )
 
     await init_db(app.state.engine)
@@ -347,11 +346,6 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
         app.state.global_config,
         allow_missing_repository=app.state.graph_worktree_allow_missing_repository,
     )
-
-    # Inject factory into executor so it uses the same service construction path
-    # as the signal consumer and request handlers.
-    if hasattr(app.state, "runner_executor"):
-        app.state.runner_executor.set_service_factory(service_factory)
 
     # Seed factory-default agents (Planner, Builder, Verifier) if not present
     from orchestrator.runners import seed_default_agents
@@ -416,7 +410,6 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
     signal_consumer = SignalConsumer(
         session_factory=session_factory,
         create_service=service_factory,
-        workflow_runner=make_workflow_runner(getattr(app.state, "runner_executor", None)),
         graph_runner=graph_runner,
         graph_execution_quiescence_preparer=graph_process_registry.prepare_run_quiescence,
         graph_execution_quiescer=graph_process_registry.quiesce_run,
@@ -477,26 +470,6 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
 
     # Stop signal consumer
     await signal_consumer.stop()
-
-    # Cancel all running agent background tasks before disposing the engine.
-    # Without this, background sessions try to rollback on a closed connection
-    # causing "OperationalError: no active connection" during shutdown.
-    if hasattr(app.state, "runner_executor"):
-        from asyncio import Task as _AsyncTask
-
-        from orchestrator.runners.executor import AgentRunnerExecutor
-
-        executor: AgentRunnerExecutor = app.state.runner_executor
-        pending_tasks: list[_AsyncTask[Any]] = []
-        for run_id in list(executor._running_tasks):  # pyright: ignore[reportPrivateUsage]
-            task = executor._running_tasks.pop(run_id, None)  # pyright: ignore[reportPrivateUsage]
-            if task and not task.done():
-                task.cancel()
-                pending_tasks.append(task)
-        if pending_tasks:
-            import asyncio
-
-            await asyncio.gather(*pending_tasks, return_exceptions=True)
 
     await app.state.engine.dispose()
 
@@ -640,33 +613,10 @@ def _install_state(
         artifact_gc=app.state.artifact_gc,
     )
 
-    # Agent executor for spawning managed agents (created here so it's available
-    # in tests that don't run the lifespan).
-    # When WORKER_SEPARATE=true the executor runs in a separate worker process;
-    # the API only enqueues signals via the DB and does NOT spawn agents itself.
-    from orchestrator.runners.executor import AgentRunnerExecutor
-
-    worker_separate = os.environ.get("WORKER_SEPARATE", "").lower() in ("1", "true", "yes")
-
-    # Disable agent spawning for in-memory SQLite (tests), unless explicitly enabled
+    # In-memory tests without a repository can exercise graph lifecycle wiring.
     if spawn_agents is None:
-        if worker_separate:
-            spawn_agents = False
-        else:
-            spawn_agents = db_path != ":memory:"
+        spawn_agents = db_path != ":memory:"
     app.state.graph_worktree_allow_missing_repository = not spawn_agents
-
-    # Note: runner_monitor will be set in lifespan if available, but AgentRunnerExecutor
-    # can lazy-initialize it if needed. This avoids circular dependencies.
-    app.state.runner_executor = AgentRunnerExecutor(
-        session_factory=app.state.session_factory,
-        global_config=global_cfg,
-        lock_manager=app.state.lock_manager,
-        runner_monitor=getattr(app.state, "runner_monitor", None),
-        connection_manager=app.state.connection_manager,
-        service_factory=app.state.service_factory,
-        spawn_agents=spawn_agents,
-    )
     from orchestrator.graph_runtime import GraphWorktreePreparer
 
     app.state.graph_worktree_preparer = GraphWorktreePreparer(
@@ -675,11 +625,6 @@ def _install_state(
         global_cfg,
         allow_missing_repository=not spawn_agents,
     )
-
-    if worker_separate:
-        logger.info(
-            "WORKER_SEPARATE=true: API will not spawn agents — executor runs in worker process"
-        )
 
 
 # Compiled API route objects, keyed by the auth config they were built against.
@@ -782,8 +727,9 @@ def create_app(
             Falls back to global config ``routines.dirs``.
         auth_disabled: Whether to disable authentication. Defaults to True.
         jwt_secret: JWT signing secret. Auto-generated if empty when auth is enabled.
-        spawn_agents: Whether to spawn managed agents when runs start. Defaults to
-            True for production, False when using in-memory SQLite (tests).
+        spawn_agents: Test compatibility switch for allowing graph worktree
+            preparation without a repository. Defaults to False for in-memory
+            SQLite and True for file-backed databases.
         global_config: Optional pre-built global configuration. Falls back to
             loading from ``~/.orchestrator/config.yaml``.
         artifact_project_root: Main project checkout that owns graph artifacts.

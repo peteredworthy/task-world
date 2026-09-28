@@ -25,32 +25,6 @@ from tests.integration.signal_helpers import DrainFn
 # tests/integration/conftest.py. See that module for isolation guarantees.
 
 
-async def _create_and_start_run(
-    client: AsyncClient, project_path: Path, drain: DrainFn
-) -> dict[str, Any]:
-    """Helper: create and start a run pointing at a real git repo."""
-    resp = await client.post(
-        "/api/runs",
-        json={
-            "execution_mode": "legacy",
-            "agent_runner_type": "cli_subprocess",
-            "routine_id": "simple-routine",
-            "repo_name": project_path.name,
-            "branch": "main",
-        },
-    )
-    assert resp.status_code == 201
-    run_id = resp.json()["id"]
-
-    start_resp = await client.post(f"/api/runs/{run_id}/start")
-    assert start_resp.status_code == 202
-    await drain(run_id)
-    data = (await client.get(f"/api/runs/{run_id}")).json()
-    assert data["status"] == "active"
-    assert data["worktree_path"] is not None
-    return data
-
-
 # ---------------------------------------------------------------------------
 # GET /api/runs/{run_id}/review/diff
 # ---------------------------------------------------------------------------
@@ -60,12 +34,13 @@ class TestGetDiff:
     async def test_diff_scopes_lifecycle(
         self,
         client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     ) -> None:
         """One run exercises every diff scope: empty aggregate, aggregate
         with changes, commit scope (with and without ref), and task scope
         (with and without ref)."""
-        client, repo, drain = client_with_repo
-        run_data = await _create_and_start_run(client, repo, drain)
+        client, repo, _ = client_with_repo
+        run_data = await create_paused_graph_run(_shared_app_fixture[4], client, repo)
         run_id = run_data["id"]
         worktree_path = Path(run_data["worktree_path"])
 

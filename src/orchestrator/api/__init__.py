@@ -18,7 +18,6 @@ from orchestrator.api.deps import (
     get_reliable_plan_qualifier,
     get_connection_manager,
     get_crash_barrier_status_reader,
-    get_runner_executor,
 )
 from orchestrator.api.metrics import PRICING, CostEstimate, estimate_cost
 from orchestrator.api.presenters import (
@@ -183,7 +182,6 @@ __all__ = [
     "get_agent_runner_icon",
     "get_connection_manager",
     "get_crash_barrier_status_reader",
-    "get_runner_executor",
     "load_cost_rollup_facts",
     "is_clarification_pause_reason",
     "run_to_trace_response",

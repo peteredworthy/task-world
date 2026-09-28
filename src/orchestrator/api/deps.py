@@ -35,7 +35,7 @@ from orchestrator.graph_runtime import GraphRunLifecycleService
 from orchestrator.envfiles.store import EnvFileStore
 from orchestrator.envfiles.lifecycle import EnvFileLifecycle
 from orchestrator.git import TestRunner
-from orchestrator.runners import AgentRunnerExecutor, fetch_codex_models
+from orchestrator.runners import fetch_codex_models
 from orchestrator.runners.agent_detector import ToolDetector
 
 if TYPE_CHECKING:
@@ -246,11 +246,6 @@ def get_worktrees_path(request: Request) -> Path:
     return config.paths.get_worktrees_path()
 
 
-def get_runner_executor(request: Request) -> AgentRunnerExecutor:
-    """Get the agent executor from app state."""
-    return request.app.state.runner_executor  # type: ignore[no-any-return]
-
-
 def get_envfile_store(request: Request) -> EnvFileStore:
     """Get the env file store from app state."""
     return request.app.state.envfile_store  # type: ignore[no-any-return]
@@ -411,36 +406,6 @@ def make_service_factory(
         )
 
     return _create
-
-
-def make_workflow_runner(
-    executor: AgentRunnerExecutor | None,
-) -> Callable[[Any], Awaitable[None]]:
-    """Return a workflow runner callback for ``SignalConsumer``.
-
-    Called by the consumer after ``RUN_START`` / ``RESUME`` to set up a
-    worktree (if needed) and spawn the agent executor loop.
-    """
-
-    async def _run(workflow: Any) -> None:
-        if executor is not None:
-            await executor.setup_and_spawn(workflow.run_id)
-
-    return _run
-
-
-def make_workflow_preparer(
-    executor: AgentRunnerExecutor | None,
-) -> Callable[[str, dict[str, Any] | None], Awaitable[bool]]:
-    """Return a callback that prepares run resources before activation."""
-
-    async def _prepare(run_id: str, payload: dict[str, Any] | None = None) -> bool:
-        if executor is None:
-            return True
-        reset_worktree = bool(payload and payload.get("resume_strategy") == "reset_worktree")
-        return await executor.prepare_worktree(run_id, reset_worktree=reset_worktree)
-
-    return _prepare
 
 
 class GraphRunnerCallbacks:
