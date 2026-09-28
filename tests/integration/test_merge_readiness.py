@@ -24,11 +24,12 @@ from typing import Any
 import pytest
 from httpx import AsyncClient
 
-from orchestrator.config import RunStatus
-from orchestrator.db import RunRepository, commit_with_event_outbox, create_wired_event_store_v2
-from orchestrator.db.access.mutations import save_run
-from orchestrator.workflow import PersistentEventEmitter, RunWorktreeCommitCompleted
-from tests.integration.graph_merge_setup import create_paused_graph_run
+from tests.integration.graph_merge_setup import (
+    complete_graph_run,
+    create_active_empty_graph_run,
+    create_paused_graph_run,
+    finalize_graph_run,
+)
 from tests.integration.git_helpers import _commit_file, _git
 from tests.integration.signal_helpers import DrainFn
 
@@ -49,59 +50,6 @@ async def app_and_client(
     client, drain, _, _, app = _shared_app_fixture
     yield client, git_repo, app, drain
     await cleanup_runs_for_repo(client, git_repo.name)
-
-
-async def _create_and_start_run(
-    client: AsyncClient,
-    project_path: Path,
-    drain: DrainFn,
-    routine_id: str = "simple-routine",
-) -> dict[str, Any]:
-    """Helper: create and start a run pointing at a real git repo."""
-    resp = await client.post(
-        "/api/runs",
-        json={
-            "execution_mode": "legacy",
-            "agent_runner_type": "cli_subprocess",
-            "routine_id": routine_id,
-            "repo_name": project_path.name,
-            "branch": "main",
-        },
-    )
-    assert resp.status_code == 201
-    run_id = resp.json()["id"]
-
-    resp = await client.post(f"/api/runs/{run_id}/start")
-    assert resp.status_code == 202
-    await drain(run_id)
-    data = (await client.get(f"/api/runs/{run_id}")).json()
-    assert data["status"] == "active"
-    assert data["worktree_path"] is not None
-    return data
-
-
-async def _mark_run_completed(app: Any, run_id: str, *, finalized: bool = False) -> None:
-    """Directly mark a run as COMPLETED in the database for testing."""
-    async with app.state.session_factory() as session:
-        repo = RunRepository(session)
-        run = await repo.get(run_id)
-        run.status = RunStatus.COMPLETED
-        await save_run(repo.session, run)
-        if finalized:
-            emitter = PersistentEventEmitter(create_wired_event_store_v2(session))
-            await emitter.emit(
-                RunWorktreeCommitCompleted(
-                    run_id=run_id,
-                    task_id="__run_finalization__",
-                    worktree_path=run.worktree_path or "",
-                    commit_type="graph_run_finalization",
-                    message="Finalize graph run for merge disposition test",
-                    created_commit=False,
-                )
-            )
-            await commit_with_event_outbox(session)
-        else:
-            await session.commit()
 
 
 # ---------------------------------------------------------------------------
@@ -201,8 +149,8 @@ async def test_branch_status_reports_each_truthful_merge_disposition(
     app_and_client: tuple[AsyncClient, Path, Any, DrainFn],
 ) -> None:
     """A zero-ahead branch is not called merged without a durable merge receipt."""
-    client, repo, app, drain = app_and_client
-    run_data = await _create_and_start_run(client, repo, drain, routine_id="simple-routine")
+    client, repo, app, _ = app_and_client
+    run_data = await create_active_empty_graph_run(app, client, repo)
     run_id = run_data["id"]
     worktree_path = Path(run_data["worktree_path"])
 
@@ -215,16 +163,38 @@ async def test_branch_status_reports_each_truthful_merge_disposition(
     assert blocked["status"] == "blocked"
     assert "active" in blocked["reason"]
 
-    await _mark_run_completed(app, run_id)
+    await complete_graph_run(app, client, run_id)
     unfinalized = await disposition()
     assert unfinalized["status"] == "unfinalized"
 
-    await _mark_run_completed(app, run_id, finalized=True)
+    await finalize_graph_run(app, client, run_id, worktree_path)
     no_changes = await disposition()
     assert no_changes["status"] == "no_changes"
     assert "no commits" in no_changes["reason"]
 
     _commit_file(worktree_path, "ready.py", "ready = True\n", "Create mergeable run change")
+    late_write = await disposition()
+    assert late_write["status"] == "blocked"
+    assert "accepted" in late_write["reason"]
+
+
+async def test_graph_merge_disposition_ready_dirty_and_merged(
+    app_and_client: tuple[AsyncClient, Path, Any, DrainFn],
+) -> None:
+    """An accepted graph tree can be merged after its dirty state is repaired."""
+    client, repo, app, _ = app_and_client
+    run_data = await create_active_empty_graph_run(app, client, repo)
+    run_id = run_data["id"]
+    worktree_path = Path(run_data["worktree_path"])
+    _commit_file(worktree_path, "ready.py", "ready = True\n", "Create mergeable run change")
+    await complete_graph_run(app, client, run_id)
+    await finalize_graph_run(app, client, run_id, worktree_path)
+
+    async def disposition() -> dict[str, Any]:
+        response = await client.get(f"/api/runs/{run_id}/branch-status")
+        assert response.status_code == 200
+        return response.json()["merge_disposition"]
+
     ready = await disposition()
     assert ready["status"] == "ready"
 
@@ -247,27 +217,13 @@ async def test_committed_late_write_cannot_be_merge_ready(
     app_and_client: tuple[AsyncClient, Path, Any, DrainFn],
 ) -> None:
     """A clean branch must still match its accepted finalization tree."""
-    client, repo, app, drain = app_and_client
-    run_data = await _create_and_start_run(client, repo, drain)
+    client, repo, app, _ = app_and_client
+    run_data = await create_active_empty_graph_run(app, client, repo)
     run_id = run_data["id"]
     worktree_path = Path(run_data["worktree_path"])
     _commit_file(worktree_path, "accepted.py", "answer = 1\n", "Accepted content")
-    accepted_tree_sha = _git(["rev-parse", "HEAD^{tree}"], cwd=worktree_path)
-    await _mark_run_completed(app, run_id)
-    async with app.state.session_factory() as session:
-        emitter = PersistentEventEmitter(create_wired_event_store_v2(session))
-        await emitter.emit(
-            RunWorktreeCommitCompleted(
-                run_id=run_id,
-                task_id="__run_finalization__",
-                worktree_path=str(worktree_path),
-                commit_type="graph_run_finalization",
-                message="Accepted graph content",
-                created_commit=False,
-                accepted_tree_sha=accepted_tree_sha,
-            )
-        )
-        await commit_with_event_outbox(session)
+    await complete_graph_run(app, client, run_id)
+    await finalize_graph_run(app, client, run_id, worktree_path)
 
     ready = (await client.get(f"/api/runs/{run_id}/branch-status")).json()["merge_disposition"]
     assert ready["status"] == "ready"
@@ -289,8 +245,8 @@ async def test_merge_back_with_strategy_squash(
     app_and_client: tuple[AsyncClient, Path, Any, DrainFn],
 ) -> None:
     """Squash merge creates a single commit on source branch (squashes run history)."""
-    client, repo, app, drain = app_and_client
-    run_data = await _create_and_start_run(client, repo, drain, routine_id="simple-routine")
+    client, repo, app, _ = app_and_client
+    run_data = await create_active_empty_graph_run(app, client, repo)
     run_id = run_data["id"]
     worktree_path = Path(run_data["worktree_path"])
 
@@ -299,7 +255,8 @@ async def test_merge_back_with_strategy_squash(
     _commit_file(worktree_path, "file_b.py", "b = 2\n", "Add file_b.py")
     _commit_file(worktree_path, "file_c.py", "c = 3\n", "Add file_c.py")
 
-    await _mark_run_completed(app, run_id, finalized=True)
+    await complete_graph_run(app, client, run_id)
+    await finalize_graph_run(app, client, run_id, worktree_path)
 
     resp = await client.post(
         f"/api/runs/{run_id}/merge-back",
@@ -326,8 +283,8 @@ async def test_merge_back_with_strategy_merge(
     app_and_client: tuple[AsyncClient, Path, Any, DrainFn],
 ) -> None:
     """Merge strategy preserves full run branch commit history on source branch."""
-    client, repo, app, drain = app_and_client
-    run_data = await _create_and_start_run(client, repo, drain, routine_id="simple-routine")
+    client, repo, app, _ = app_and_client
+    run_data = await create_active_empty_graph_run(app, client, repo)
     run_id = run_data["id"]
     worktree_path = Path(run_data["worktree_path"])
 
@@ -335,7 +292,8 @@ async def test_merge_back_with_strategy_merge(
     _commit_file(worktree_path, "feat_x.py", "x = 10\n", "Add feat_x.py")
     _commit_file(worktree_path, "feat_y.py", "y = 20\n", "Add feat_y.py")
 
-    await _mark_run_completed(app, run_id, finalized=True)
+    await complete_graph_run(app, client, run_id)
+    await finalize_graph_run(app, client, run_id, worktree_path)
 
     resp = await client.post(
         f"/api/runs/{run_id}/merge-back",

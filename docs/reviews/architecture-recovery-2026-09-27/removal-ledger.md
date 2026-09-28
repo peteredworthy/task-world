@@ -50,7 +50,8 @@ graph-derived data through the existing API response.
 | 3g (recover route) | `93f99011` | `873b59e3` | 33 → 33 | 4 tests in 1 file, 9 tests in retained files, 2 parameterized cases | 0 (1 new route check) | `make test`, standalone qualification, Pyright and Ruff passed |
 | 3h (verification route) | `873b59e3` | `d99352ad` | 33 → 33 | 15 tests in 4 files, 16 in retained files | 4 | `make test`, standalone qualification, Pyright and Ruff passed |
 | 3i (submit route) | `d99352ad` | `f84c2940` | 33 → 33 | 2 tests in 2 files, 17 in retained files (one opt-in e2e) | 11 | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
-| 3j (back-merge route) | `f84c2940` | pending | 33 → 33 | 1 superseded legacy-only test in a retained file | 22 | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
+| 3j (back-merge route) | `f84c2940` | `74dc0218` | 33 → 33 | 1 superseded legacy-only test in a retained file | 22 | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
+| 3k (merge-back route) | `74dc0218` | pending | 33 → 33 | 0 | 4 (plus 1 new case) | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
 
 ## Wave 1: shared modules moved
 
@@ -470,4 +471,29 @@ The focused real-Git/API suite passed 36 cases. The default suite passed
 7,484 Python tests with five skips, 71 graph qualification cases, and 504 UI
 tests. The standalone graph qualification passed all 71 cases. Pyright and
 Ruff passed. The importer count stayed at 33; no production module moved.
-The commit checks are still pending at this ledger edit.
+The commit hooks passed. The Wave 3j commit is `74dc0218f`.
+
+## Wave 3k: legacy merge-back route branch
+
+Starting commit: `74dc0218f`. The merge-back route now loads through
+`GraphRunLifecycleService`, requires graph execution, and uses the graph
+lifecycle view for completion. No legacy run status branch remains. A graph
+merge fixture creates a real Git worktree and advances an empty graph through
+accepted, active and completed states using graph commands. A durable
+finalization event records the accepted tree. Four retained merge-readiness
+tests were ported from legacy status-row mutation to these graph facts, and
+one new test splits the ready/dirty/merged sequence from the no-change and
+late-write sequence so finalization-tree evidence stays truthful. The old
+legacy-only setup helpers were removed from the retained test file. No tests
+were deleted.
+
+The first port exposed that `finalizing` graph runs were labelled `blocked`
+by merge disposition, leaving `unfinalized` unreachable for graphs. The
+classifier now reports `unfinalized` while the graph awaits its durable
+receipt. The focused API suite passed all eight merge-readiness and stale-row
+cases; the combined merge-readiness and conflict API run passed 23 tests.
+The default suite passed 7,485 Python tests with five skips, 71 graph
+qualification cases, and 504 UI tests. The standalone graph qualification
+also passed all 71 cases. Pyright and Ruff passed. The importer count stayed
+at 33 and no production module moved. Commit checks are pending at this ledger
+edit.

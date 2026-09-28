@@ -183,6 +183,11 @@ def _resolve_merge_disposition(
             merge_commit=merge_commit if isinstance(merge_commit, str) else None,
         )
     status_value = run_status.value if isinstance(run_status, RunStatus) else run_status
+    if status_value == "finalizing":
+        return MergeDispositionSnapshot(
+            status="unfinalized",
+            reason="Graph completion is awaiting its durable finalization receipt.",
+        )
     if status_value != RunStatus.COMPLETED.value:
         return MergeDispositionSnapshot(
             status="blocked",
@@ -1682,7 +1687,7 @@ async def back_merge_endpoint(
 @router.post("/{run_id}/merge-back", response_model=MergeBackResponse)
 async def merge_back_endpoint(
     run_id: str,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     config: Annotated[GlobalConfig, Depends(get_global_config)],
     executor: Annotated[AgentRunnerExecutor, Depends(get_runner_executor)],
     test_runner: Annotated[TestRunner, Depends(get_test_runner)],
@@ -1698,13 +1703,10 @@ async def merge_back_endpoint(
     from orchestrator.api.routers.review import compute_readiness
     from orchestrator.git import get_branch_status, merge_back
 
-    run = await service.get_run(run_id)
-
-    public_status = (
-        (await read_graph_lifecycle_view(session, run_id)).status
-        if run.execution_mode == "graph"
-        else run.status.value
-    )
+    run = await graph_service.get_run(run_id)
+    if run.execution_mode != "graph":
+        raise HTTPException(status_code=409, detail="Merge-back requires a graph run")
+    public_status = (await read_graph_lifecycle_view(session, run_id)).status
     if public_status != "completed":
         raise HTTPException(
             status_code=409,
