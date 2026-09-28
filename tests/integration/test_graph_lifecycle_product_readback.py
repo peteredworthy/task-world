@@ -136,6 +136,41 @@ async def test_graph_lifecycle_service_preserves_accepted_start_readback(
         assert view.available_actions == ()
 
 
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_graph_run_api_steps_follow_graph_completion_without_legacy_rows(
+    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = graph_file_db
+    repo = tmp_path / "graph-derived-steps"
+    _init_repo(repo)
+    run_id = "graph-derived-steps"
+    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
+    driver = _driver(
+        sessions,
+        repo=repo,
+        agents={"worker": SubmitAgent(), "verifier": GradingAgent("A")},
+        dispatch_order=[],
+    )
+
+    outcome = await driver.run(run_id)
+    assert outcome.completed is True
+    async with sessions() as session:
+        row = await GraphRunLifecycleService(session).get_run(run_id)
+        assert row.steps == []
+
+    app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        detail = await client.get(f"/api/runs/{run_id}")
+    assert detail.status_code == 200, detail.text
+    payload = detail.json()
+    assert payload["status"] == "completed"
+    assert payload["steps"][0]["completed"] is True
+    assert payload["steps"][0]["tasks"][0]["status"] == "completed"
+    await app.state.engine.dispose()
+
+
 async def _assert_graph_resume_selection(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,

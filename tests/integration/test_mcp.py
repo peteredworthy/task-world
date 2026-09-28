@@ -491,8 +491,7 @@ async def test_legacy_mcp_task_tool_rejects_graph_run(
             {"run_id": "run-1", "task_id": "task-1", "req_id": "R1", "status": "done"},
         )
 
-    task = await service.get_task("run-1", "task-1")
-    assert task.checklist[0].status == ChecklistStatus.OPEN
+    assert (await service.get_run("run-1")).steps == []
 
 
 async def test_mcp_wait_uses_graph_lifecycle_with_stale_workflow_row(app: FastAPI) -> None:

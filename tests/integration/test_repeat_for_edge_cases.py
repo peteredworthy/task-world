@@ -82,6 +82,7 @@ def _make_run_from_routine(routine: RoutineConfig) -> Run:
     """Create a Run from a routine for testing."""
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
+    run.execution_mode = "legacy"
     run.created_at = now
     run.updated_at = now
     return run

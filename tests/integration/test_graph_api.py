@@ -23,7 +23,7 @@ from orchestrator.api import (
 from orchestrator.config import AgentRunnerType, RunStatus
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import (
-    ClarificationRequestModel,
+    RunLifecycleProjector,
     EventV2Model,
     GraphArchivalViewCheckpointModel,
     GraphEventSummaryModel,
@@ -35,8 +35,8 @@ from orchestrator.db import (
     GraphRegionViewEntryModel,
     GraphTopologyViewEntryModel,
     RunModel,
-    RunRepository,
     SqliteEventStore,
+    create_wired_event_store_v2,
 )
 from orchestrator.graph import (
     Actor,
@@ -61,11 +61,15 @@ from orchestrator.graph_runtime import (
     OutboxDispatcher,
     OutboxItem,
     seed_run,
+    request_graph_clarification,
 )
 from orchestrator.workflow import (
+    ClarificationQuestion,
+    EventSignalTransport,
     GraphRunnerRuntimeObserved,
     GraphRuntimeReconciled,
     GraphSubmissionGateAudited,
+    SignalQueue,
 )
 from tests.unit.graph_test_utils import canonical_event_payload
 
@@ -519,28 +523,32 @@ async def test_graph_pending_clarification_ignores_legacy_step_pointer(
     run_id = "graph-pending-action-stale-pointer"
     await _seed_graph_run(app, run_id)
     async with app.state.session_factory() as session:
-        domain_run = await RunRepository(session).get(run_id)
-        task_id = domain_run.steps[0].tasks[0].id
+        task_id = "task-1"
         run = await session.get(RunModel, run_id)
         assert run is not None
         run.status = RunStatus.CANCELLED.value
-        run.current_step_index = len(domain_run.steps)
-        session.add(
-            ClarificationRequestModel(
-                id="graph-pending-clarification",
-                run_id=run_id,
-                task_id=task_id,
-                attempt_num=1,
-                questions=[
-                    {
-                        "id": "question-1",
-                        "question": "Which path should the run take?",
-                        "context": "Select a direction for the worker.",
-                        "options": ["A", "B"],
-                    }
-                ],
-                created_at=FakeClock().now(),
-            )
+        run.current_step_index = 99
+        await request_graph_clarification(
+            session,
+            SignalQueue(
+                EventSignalTransport(create_wired_event_store_v2(session), RunLifecycleProjector())
+            ),
+            run_id=run_id,
+            node_id="worker-step-1-task-1",
+            task_id=task_id,
+            step_id="step-1",
+            execution_id="graph-pending-execution",
+            attempt_num=1,
+            request_id="graph-pending-clarification",
+            questions=[
+                ClarificationQuestion(
+                    id="question-1",
+                    question="Which path should the run take?",
+                    context="Select a direction for the worker.",
+                    options=["A", "B"],
+                )
+            ],
+            requested_at=FakeClock().now(),
         )
         await session.commit()
 
@@ -551,7 +559,7 @@ async def test_graph_pending_clarification_ignores_legacy_step_pointer(
     assert detail.status_code == 200
     assert detail.json()["pending_action_count"] == 1
     assert detail.json()["pending_action_task_id"] == task_id
-    listed = await client.get("/api/runs", params={"status": "active"})
+    listed = await client.get("/api/runs")
     assert listed.status_code == 200
     listed_run = next(run for run in listed.json()["runs"] if run["id"] == run_id)
     assert listed_run["pending_action_count"] == 1

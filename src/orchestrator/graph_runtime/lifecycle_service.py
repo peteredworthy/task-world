@@ -2,16 +2,19 @@
 
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.config import AgentRunnerType
 from orchestrator.db import (
     RunLifecycleProjector,
+    RunModel,
     RunRepository,
     create_wired_event_store_v2,
     commit_with_event_outbox,
 )
 from orchestrator.graph_runtime.clarifications import read_pending_graph_clarifications
+from orchestrator.graph_runtime.store import GraphEventStore
 from orchestrator.graph_runtime.lifecycle_view import (
     GraphRunLifecycleView,
     read_graph_lifecycle_view,
@@ -43,6 +46,17 @@ class GraphRunLifecycleService:
 
     async def get_run(self, run_id: str) -> Run:
         return await self._runs.get(run_id)
+
+    async def routine_snapshots(self, run_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Fetch embedded graph plans in one query for run-list summaries."""
+        if not run_ids:
+            return {}
+        rows = (
+            await self._session.execute(
+                select(RunModel.id, RunModel.routine_embedded).where(RunModel.id.in_(run_ids))
+            )
+        ).all()
+        return {run_id: embedded for run_id, embedded in rows if isinstance(embedded, dict)}
 
     async def lifecycle_view(self, run_id: str) -> GraphRunLifecycleView:
         return await read_graph_lifecycle_view(self._session, run_id)
@@ -147,3 +161,12 @@ class GraphRunLifecycleService:
             }
             for item in await read_pending_graph_clarifications(self._session, run_id)
         ]
+
+    async def summary_states(self, run_id: str) -> tuple[dict[str, str], dict[str, str]]:
+        """Read current bounded graph task and node states for run summaries."""
+        snapshot = await GraphEventStore(self._session).read_current_projection_snapshot(run_id)
+        if snapshot is None:
+            return {}, {}
+        task_states = dict(snapshot.task_states)
+        node_states = dict(snapshot.node_states)
+        return task_states, node_states

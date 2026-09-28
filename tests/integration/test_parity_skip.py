@@ -329,6 +329,7 @@ async def test_skip_state_persists_to_db(service: WorkflowService) -> None:
     """Skipped and skip_reason fields persist through save/load cycle."""
     routine = _make_skip_routine()
     run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
+    run.execution_mode = "legacy"
 
     # Manually mark step 2 as skipped (simulates what the engine does)
     run.steps[1].skipped = True
@@ -348,6 +349,7 @@ async def test_non_skipped_step_has_no_skip_reason(service: WorkflowService) -> 
     """Steps without conditions have skipped=False and skip_reason=None."""
     routine = _make_skip_routine()
     run = create_run_from_routine(routine, repo_name="test-repo-2", source_branch="main")
+    run.execution_mode = "legacy"
 
     await service.create_run(run)
 

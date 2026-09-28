@@ -30,10 +30,7 @@ from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.api import create_app
 from orchestrator.config.enums import (
     AgentRunnerType,
-    ChecklistStatus,
-    Priority,
     RunStatus,
-    TaskStatus,
 )
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import (
@@ -97,7 +94,7 @@ from orchestrator.runners.types import (
     RunnerExecutionCloseRequest,
     SubmitCallback,
 )
-from orchestrator.state import ChecklistItem, Run, StepState, TaskState
+from orchestrator.state import Run
 from orchestrator.workflow import (
     ClarificationQuestion,
     GraphRunnerCloseDeliveryObserved,
@@ -460,18 +457,6 @@ async def test_stale_execution_cannot_write_clarification_after_stage_interleavi
     assert any(event.event_type == "runner_submission_staged" for event in staged_result.events)
 
     routine = _routine()
-    task = TaskState(
-        id="task-1",
-        config_id="task-1",
-        checklist=[
-            ChecklistItem(
-                req_id="req-1",
-                desc="Recovery is proven.",
-                priority=Priority.CRITICAL,
-                status=ChecklistStatus.OPEN,
-            )
-        ],
-    )
     async with session_factory() as session:
         service = WorkflowService(session)
         await service.create_run(
@@ -481,7 +466,6 @@ async def test_stale_execution_cannot_write_clarification_after_stage_interleavi
                 status=RunStatus.ACTIVE,
                 routine_id=routine.id,
                 routine_embedded=routine.model_dump(mode="json"),
-                steps=[StepState(id="step-1", config_id="step-1", tasks=[task])],
             )
         )
 
@@ -520,7 +504,8 @@ async def test_stale_execution_cannot_write_clarification_after_stage_interleavi
         # The compatibility workflow row remains draft; graph lifecycle is
         # authoritative for this run and was already active above.
         assert persisted.status == RunStatus.DRAFT
-        assert persisted.steps[0].tasks[0].status == TaskStatus.PENDING
+        assert persisted.steps == []
+        assert await GraphEventStore(session).read_clarification_events(run_id) == []
         signals = await service._get_signal_queue().pending(run_id)
         assert not any(
             signal.signal_type == WorkflowSignal.PAUSE

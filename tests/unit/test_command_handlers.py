@@ -519,6 +519,7 @@ def test_build_create_run_command_preserves_initial_attempt_replay_fields() -> N
     )
     run = Run(
         id="run-1",
+        execution_mode="legacy",
         routine_id="routine-1",
         repo_name="repo-1",
         parent_run_id="parent-run",

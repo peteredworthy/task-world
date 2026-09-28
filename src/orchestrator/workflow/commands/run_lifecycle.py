@@ -361,7 +361,10 @@ def build_create_run_command(run: Run, *, project_path: str = "") -> CreateRunCo
     """Translate a runtime Run into explicit event-sourced creation metadata."""
     initial_steps: list[InitialStepForRunCreate] = []
     initial_tasks: list[InitialTaskForRunCreate] = []
-    for step_index, step in enumerate(run.steps):
+    # Graph routines retain their task plan in the embedded routine and graph
+    # events. Their legacy step/task projection rows are never created.
+    initial_run_steps = run.steps if run.execution_mode != "graph" else ()
+    for step_index, step in enumerate(initial_run_steps):
         initial_steps.append(
             InitialStepForRunCreate(
                 step_id=step.id,

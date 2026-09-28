@@ -39,7 +39,8 @@ graph-derived data through the existing API response.
 | 0 | `a4134972` | `79d086e2` | 65 → 65 | 0 | 0 | Passed; pre-commit hooks passed |
 | 1 | `79d086e2` | `eb2500d3` | 65 → 48 | 0 | 0 | `make test`, Pyright, Ruff, boundary checker and pre-commit passed |
 | 2a | `eb2500d3` | `042a4a3b` | 48 → 41 | 0 | 2 | `make test`, Pyright, Ruff, graph qualification, and boundary checks passed |
-| 2b | `042a4a3b` | pending | 41 → 41 | 0 | 0 | All required gates passed; 3 slow driver cases passed |
+| 2b | `042a4a3b` | `91f391cd` | 41 → 41 | 0 | 0 | All required gates and 3 slow driver cases passed; pre-commit passed |
+| 2c | `91f391cd` | pending | 41 → 41 | 0 | 2 | `make test`, separate graph qualification, Pyright, Ruff and boundaries passed |
 
 ## Wave 1: shared modules moved
 
@@ -144,7 +145,40 @@ import-linter contract reports 57 indirect violations through package barrels;
 no test was deleted or ported. The default Python suite passed 7,664 tests
 with 5 skips; graph qualification passed 71 tests and UI passed 504 tests.
 Three selected slow driver tests covering stale compatibility rows, crash
-pause, and invalid budget pause passed. The wave commit is pending.
+pause, and invalid budget pause passed. The Wave 2b commit is `91f391cdc`.
+
+## Wave 2c: graph creation without legacy steps and tasks
+
+Starting commit: `91f391cdc`. The owner chose graph-derived data in the
+existing API response. A test-first API case failed with one persisted graph
+step row. Graph `build_create_run_command` now emits only the run creation
+event; it does not create step or task events or their projection rows. The
+API uses the embedded routine for titles, structure, requirements, and retry
+limits, and the bounded graph projection for task status and planner progress.
+Pending clarification actions come from graph events. Graph lifecycle view
+continues to own run status, pause reason, and available actions. The list,
+detail, create, start, pause, cancel, and resume responses all use this shape.
+One graph qualification case drives a worker and verifier to completion, then
+checks HTTP step/task status with no persisted legacy rows.
+
+The first full default suite found seven failures. Four tests were legacy
+repeat/skip or replay fixtures whose bare `Run` defaulted to graph; they now
+select legacy explicitly until those tests are retired with the legacy code.
+The legacy MCP test now asserts the graph task tool rejects a run with no
+legacy task row. Two boundary checks exposed a stale workflow-status fallback
+and an in-place presentation status write; both were removed. Two slow graph
+tests were ported to graph clarification facts and no-row assertions. The
+seven focused regressions and both slow graph cases passed after repair. No
+tests were deleted. The legacy-only `db/access/mutations.py:save_run` helper
+can still write rows for compatibility tests; production graph creation goes
+through the event command. The dependency count remains 41 and the manual
+import-linter contract still reports 57 indirect violations. The run-list
+endpoint batch-reads embedded plans without reloading full run action logs or
+including full plans in list responses.
+`make test` passed 7,665 Python tests with 5 skips, 72 graph qualification
+tests, and 504 UI tests. Pyright reported zero errors; Ruff and boundary
+checks passed. The separate `make test-graph-qualification` passed 72 tests.
+The wave commit is pending.
 
 Wave 8 has an instruction conflict requiring an owner choice: `AGENTS.md`
 forbids migration frameworks, while the removal prompt requires an Alembic

@@ -14,11 +14,12 @@ from typing import Any, cast
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.api import ResumeRunRequest
 from orchestrator.config import AgentRunnerType, RunStatus
-from orchestrator.db import RunRepository
+from orchestrator.db import RunRepository, StepModel, TaskModel
 from orchestrator.db import SqliteEventStore
 from orchestrator.db.access.mutations import save_run
 from collections.abc import AsyncGenerator
@@ -171,7 +172,9 @@ async def test_create_run(client: AsyncClient, repo_name: str) -> None:
 
 
 async def test_create_graph_run_normalizes_mode_and_reads_it_back(
-    client: AsyncClient, repo_name: str
+    client: AsyncClient,
+    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
+    repo_name: str,
 ) -> None:
     response = await client.post(
         "/api/runs",
@@ -186,9 +189,29 @@ async def test_create_graph_run_normalizes_mode_and_reads_it_back(
     run_id = response.json()["id"]
     assert response.json()["execution_mode"] == "graph"
 
+    app = _shared_app_fixture[4]
+    async with app.state.session_factory() as session:
+        step_count = await session.scalar(
+            select(func.count()).select_from(StepModel).where(StepModel.run_id == run_id)
+        )
+        task_count = await session.scalar(
+            select(func.count())
+            .select_from(TaskModel)
+            .join(StepModel)
+            .where(StepModel.run_id == run_id)
+        )
+    assert step_count == 0
+    assert task_count == 0
+    assert response.json()["steps"][0]["tasks"][0]["title"]
+
     readback = await client.get(f"/api/runs/{run_id}")
     assert readback.status_code == 200
     assert readback.json()["execution_mode"] == "graph"
+    assert readback.json()["steps"] == response.json()["steps"]
+    listing = await client.get("/api/runs")
+    listed = next(item for item in listing.json()["runs"] if item["id"] == run_id)
+    assert listed["steps"] == response.json()["steps"]
+    assert listed["routine_embedded"] is None
 
 
 async def test_graph_execution_budget_is_validated_and_persisted(

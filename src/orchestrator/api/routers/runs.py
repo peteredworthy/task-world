@@ -77,7 +77,11 @@ from orchestrator.api.schemas.steps import (
     HumanApprovalResponse,
     StepResponse,
 )
-from orchestrator.api.presenters import compute_run_metrics, run_to_trace_response
+from orchestrator.api.presenters import (
+    compute_run_metrics,
+    graph_step_summaries,
+    run_to_trace_response,
+)
 from orchestrator.api.presenters.runs import token_usage_to_schema
 from orchestrator.api.presenters.evidence_digest import build_run_evidence_digest_response
 from orchestrator.config.enums import (
@@ -432,6 +436,8 @@ def _run_to_response(
     is_graph_backed: bool = False,
     graph_lifecycle: GraphRunLifecycleView | None = None,
     graph_pending_actions: list[dict[str, Any]] | None = None,
+    graph_task_states: dict[str, str] | None = None,
+    graph_node_states: dict[str, str] | None = None,
 ) -> RunResponse:
     """Convert domain Run to API response."""
     # Parse routine config if available for gate information
@@ -524,6 +530,17 @@ def _run_to_response(
                 skip_reason=step.skip_reason,
                 condition=condition,
             )
+        )
+
+    if run.execution_mode == "graph":
+        if graph_lifecycle is None:
+            raise ValueError("graph run response requires graph lifecycle view")
+        steps = graph_step_summaries(
+            routine_config,
+            task_states=graph_task_states or {},
+            node_states=graph_node_states or {},
+            pending_actions=graph_pending_actions or [],
+            run_status=graph_lifecycle.status,
         )
 
     metrics = compute_run_metrics(run)
@@ -638,7 +655,11 @@ def _run_to_response(
         ],
         env_source_dir=run.env_source_dir,
         steps=steps,
-        current_step_index=run.current_step_index,
+        current_step_index=(
+            next((index for index, step in enumerate(steps) if not step.completed), len(steps))
+            if graph_lifecycle is not None
+            else run.current_step_index
+        ),
         created_at=run.created_at,
         updated_at=run.updated_at,
         started_at=run.started_at,
@@ -652,6 +673,25 @@ def _run_to_response(
         token_usage_by_model=token_usage_schemas,
         estimated_cost_usd=metrics.estimated_cost_usd,
         cost_disclaimer=metrics.cost_disclaimer,
+    )
+
+
+async def _graph_run_to_response(
+    run: Run,
+    service: GraphRunLifecycleService,
+    *,
+    is_graph_backed: bool = False,
+) -> RunResponse:
+    """Assemble graph status and UI-compatible steps from graph-owned facts."""
+    view = await service.lifecycle_view(run.id)
+    task_states, node_states = await service.summary_states(run.id)
+    return _run_to_response(
+        run,
+        is_graph_backed=is_graph_backed,
+        graph_lifecycle=view,
+        graph_pending_actions=await service.get_pending_actions(run.id),
+        graph_task_states=task_states,
+        graph_node_states=node_states,
     )
 
 
@@ -808,6 +848,7 @@ async def create_reliable_plan_qualification(
 async def create_run(
     request: CreateRunRequest,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     session: Annotated[AsyncSession, Depends(get_session)],
     routine_dirs: Annotated[list[tuple[Path, RoutineSource]], Depends(get_routine_dirs)],
     config: Annotated[GlobalConfig, Depends(get_global_config)],
@@ -905,6 +946,8 @@ async def create_run(
                 raise HTTPException(status_code=422, detail=err)
 
     created = await service.create_run(run)
+    if created.execution_mode == "graph":
+        return await _graph_run_to_response(created, graph_service)
     return _run_to_response(created)
 
 
@@ -967,23 +1010,19 @@ async def list_runs(
         runs = await service.list_runs(limit=effective_limit)
 
     graph_backed = await _graph_backed_run_ids(session, [r.id for r in runs])
-    responses = [
-        _run_to_response(
-            run,
-            is_graph_backed=run.id in graph_backed,
-            graph_lifecycle=(
-                await read_graph_lifecycle_view(session, run.id)
-                if run.execution_mode == "graph"
-                else None
-            ),
-            graph_pending_actions=(
-                await graph_service.get_pending_actions(run.id)
-                if run.execution_mode == "graph"
-                else None
-            ),
-        )
-        for run in runs
-    ]
+    graph_snapshots = await graph_service.routine_snapshots(
+        [run.id for run in runs if run.execution_mode == "graph"]
+    )
+    responses: list[RunResponse] = []
+    for run in runs:
+        if run.execution_mode == "graph":
+            graph_run = run.model_copy(update={"routine_embedded": graph_snapshots.get(run.id)})
+            graph_response = await _graph_run_to_response(
+                graph_run, graph_service, is_graph_backed=run.id in graph_backed
+            )
+            responses.append(graph_response.model_copy(update={"routine_embedded": None}))
+        else:
+            responses.append(_run_to_response(run))
     if status is not None:
         responses = [run for run in responses if run.status == status]
     return RunListResponse(runs=responses)
@@ -1004,24 +1043,13 @@ async def get_run(
     run_id: str,
     graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     graph_store: Annotated[Any, Depends(get_graph_store)],
-    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> RunResponse:
     """Get a run by ID."""
     run = await graph_service.get_run(run_id)
     graph_position = await graph_store.current_position(run_id)
-    graph_lifecycle = (
-        await read_graph_lifecycle_view(session, run_id) if run.execution_mode == "graph" else None
-    )
-    return _run_to_response(
-        run,
-        is_graph_backed=graph_position > 0,
-        graph_lifecycle=graph_lifecycle,
-        graph_pending_actions=(
-            await graph_service.get_pending_actions(run_id)
-            if run.execution_mode == "graph"
-            else None
-        ),
-    )
+    if run.execution_mode == "graph":
+        return await _graph_run_to_response(run, graph_service, is_graph_backed=graph_position > 0)
+    return _run_to_response(run)
 
 
 async def _pending_control_signal_facts(
@@ -1185,10 +1213,9 @@ async def start_run(
         if current_run.execution_mode == "graph"
         else await service.start_run(run_id)
     )
-    view = (
-        await read_graph_lifecycle_view(session, run_id) if run.execution_mode == "graph" else None
-    )
-    return _run_to_response(run, graph_lifecycle=view)
+    if run.execution_mode == "graph":
+        return await _graph_run_to_response(run, graph_service)
+    return _run_to_response(run)
 
 
 @router.post("/{run_id}/cancel", response_model=RunResponse, status_code=202)
@@ -1208,8 +1235,7 @@ async def cancel_run(
     if getattr(run, "execution_mode", "legacy") == "graph":
         run = await graph_service.cancel_run(run_id)
         graph_position = await graph_store.current_position(run_id)
-        view = await read_graph_lifecycle_view(session, run_id)
-        return _run_to_response(run, is_graph_backed=graph_position > 0, graph_lifecycle=view)
+        return await _graph_run_to_response(run, graph_service, is_graph_backed=graph_position > 0)
 
     decision = decide_legacy_run_request(LegacyRunFacts(status=run.status), LegacyRunAction.CANCEL)
     if not decision.accepted:
@@ -1241,8 +1267,8 @@ async def pause_run(
     if run.execution_mode == "graph":
         run = await graph_service.pause_run(run_id, reason=reason, error_detail=error_detail)
         view = await read_graph_lifecycle_view(session, run_id)
-        return _run_to_response(
-            run, is_graph_backed=view.run_state is not None, graph_lifecycle=view
+        return await _graph_run_to_response(
+            run, graph_service, is_graph_backed=view.run_state is not None
         )
     decision = decide_legacy_run_request(LegacyRunFacts(status=run.status), LegacyRunAction.PAUSE)
     if not decision.accepted:
@@ -1295,12 +1321,12 @@ async def resume_run(
         resume_strategy=resume_strategy,
         operator_request_id=str(uuid4()) if current_run.execution_mode == "graph" else None,
     )
-    view = (
-        await read_graph_lifecycle_view(session, run_id) if run.execution_mode == "graph" else None
-    )
-    return _run_to_response(
-        run, is_graph_backed=view is not None and view.run_state is not None, graph_lifecycle=view
-    )
+    if run.execution_mode == "graph":
+        view = await read_graph_lifecycle_view(session, run_id)
+        return await _graph_run_to_response(
+            run, graph_service, is_graph_backed=view.run_state is not None
+        )
+    return _run_to_response(run)
 
 
 @router.post("/{run_id}/recover", response_model=RecoverResponse)
