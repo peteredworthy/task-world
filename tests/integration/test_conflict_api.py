@@ -18,6 +18,7 @@ lookup). The worktree spawn (create + start + drain) dominates each test's
 cost, so facets of the same response are asserted together in one test.
 """
 
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,7 @@ import pytest
 from httpx import AsyncClient
 
 from tests.integration.git_helpers import _commit_file, _git
+from tests.integration.graph_merge_setup import create_paused_graph_run
 from tests.integration.signal_helpers import DrainFn
 
 pytestmark = pytest.mark.slow
@@ -33,36 +35,28 @@ pytestmark = pytest.mark.slow
 # tests/integration/conftest.py. See that module for isolation guarantees.
 
 
-async def _create_and_start_run(
-    client: AsyncClient, project_path: Path, drain: DrainFn
-) -> dict[str, Any]:
-    """Helper: create and start a run pointing at a real git repo."""
-    resp = await client.post(
-        "/api/runs",
-        json={
-            "execution_mode": "legacy",
-            "routine_id": "simple-routine",
-            "agent_runner_type": "cli_subprocess",
-            "repo_name": project_path.name,
-            "branch": "main",
-        },
-    )
-    assert resp.status_code == 201
-    run_id = resp.json()["id"]
+@pytest.fixture
+async def client_repo_app(
+    client_with_repo: tuple[AsyncClient, Path, DrainFn],
+    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
+) -> AsyncGenerator[tuple[AsyncClient, Path, DrainFn, Any], None]:
+    client, repo, drain = client_with_repo
+    yield client, repo, drain, _shared_app_fixture[4]
 
-    start_resp = await client.post(f"/api/runs/{run_id}/start")
-    assert start_resp.status_code == 202
-    await drain(run_id)
-    data = (await client.get(f"/api/runs/{run_id}")).json()
-    assert data["status"] == "active"
-    assert data["worktree_path"] is not None
-    return data
+
+async def _create_and_start_run(
+    client: AsyncClient, project_path: Path, drain: DrainFn, app: Any
+) -> dict[str, Any]:
+    """Prepare a paused graph run with a real branch and worktree."""
+    _ = drain
+    return await create_paused_graph_run(app, client, project_path)
 
 
 async def _setup_conflict(
     client: AsyncClient,
     repo: Path,
     drain: DrainFn,
+    app: Any,
     filename: str = "conflict.py",
     ours_content: str = "x = 'run_version'\n",
     theirs_content: str = "x = 'main_version'\n",
@@ -71,7 +65,7 @@ async def _setup_conflict(
 
     Returns (run_id, worktree_path).
     """
-    run_data = await _create_and_start_run(client, repo, drain)
+    run_data = await _create_and_start_run(client, repo, drain, app)
     run_id = run_data["id"]
     worktree_path = Path(run_data["worktree_path"])
 
@@ -94,12 +88,12 @@ async def _setup_conflict(
 class TestBackMergeClean:
     async def test_clean_merge_response_and_worktree_state(
         self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
         """A clean back-merge returns status='clean', a 40-char merge SHA,
         no conflicts, and auto-commits so the worktree HEAD equals the SHA."""
-        client, repo, drain = client_with_repo
-        run_data = await _create_and_start_run(client, repo, drain)
+        client, repo, drain, app = client_repo_app
+        run_data = await _create_and_start_run(client, repo, drain, app)
         run_id = run_data["id"]
         worktree_path = Path(run_data["worktree_path"])
 
@@ -127,12 +121,12 @@ class TestBackMergeClean:
 class TestBackMergeConflicts:
     async def test_conflict_merge_reports_files_and_skips_commit(
         self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
         """A conflicting back-merge returns status='conflicts', lists the
         conflicting file, and does not auto-commit (null merge_commit_sha)."""
-        client, repo, drain = client_with_repo
-        run_data = await _create_and_start_run(client, repo, drain)
+        client, repo, drain, app = client_repo_app
+        run_data = await _create_and_start_run(client, repo, drain, app)
         run_id = run_data["id"]
         worktree_path = Path(run_data["worktree_path"])
 
@@ -149,11 +143,11 @@ class TestBackMergeConflicts:
 
     async def test_conflict_merge_multiple_files(
         self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
         """All conflicting files appear in the response when multiple files conflict."""
-        client, repo, drain = client_with_repo
-        run_data = await _create_and_start_run(client, repo, drain)
+        client, repo, drain, app = client_repo_app
+        run_data = await _create_and_start_run(client, repo, drain, app)
         run_id = run_data["id"]
         worktree_path = Path(run_data["worktree_path"])
 
@@ -178,13 +172,13 @@ class TestBackMergeConflicts:
 class TestGetConflicts:
     async def test_conflict_listing_lifecycle(
         self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
         """The conflicts list is empty with no merge in progress, then lists
         the conflicted file with unresolved status and parsed blocks after a
         conflicting back-merge."""
-        client, repo, drain = client_with_repo
-        run_data = await _create_and_start_run(client, repo, drain)
+        client, repo, drain, app = client_repo_app
+        run_data = await _create_and_start_run(client, repo, drain, app)
         run_id = run_data["id"]
         worktree_path = Path(run_data["worktree_path"])
 
@@ -212,10 +206,10 @@ class TestGetConflicts:
 
     async def test_run_without_worktree_returns_409(
         self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
         """Conflicts endpoint on a run with no worktree returns 409."""
-        client, repo, drain = client_with_repo
+        client, repo, drain, app = client_repo_app
         resp = await client.post(
             "/api/runs",
             json={
@@ -234,10 +228,10 @@ class TestGetConflicts:
 
     async def test_run_not_found_returns_404(
         self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
         """Conflicts endpoint for a nonexistent run returns 404."""
-        client, _repo, drain = client_with_repo
+        client, _repo, drain, _app = client_repo_app
         resp = await client.get("/api/runs/nonexistent-run-id/review/conflicts")
         assert resp.status_code == 404
 
@@ -250,12 +244,12 @@ class TestGetConflicts:
 class TestResolveConflict:
     async def test_resolve_ours_removes_markers(
         self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
         """Resolving with 'ours' removes conflict markers from the file."""
-        client, repo, drain = client_with_repo
+        client, repo, drain, app = client_repo_app
         run_id, worktree_path = await _setup_conflict(
-            client, repo, drain, ours_content="x = 'run_version'\n"
+            client, repo, drain, app, ours_content="x = 'run_version'\n"
         )
 
         resp = await client.post(
@@ -274,12 +268,12 @@ class TestResolveConflict:
 
     async def test_resolve_theirs_removes_markers(
         self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
         """Resolving with 'theirs' writes the theirs content and removes markers."""
-        client, repo, drain = client_with_repo
+        client, repo, drain, app = client_repo_app
         run_id, worktree_path = await _setup_conflict(
-            client, repo, drain, theirs_content="x = 'main_version'\n"
+            client, repo, drain, app, theirs_content="x = 'main_version'\n"
         )
 
         resp = await client.post(
@@ -295,11 +289,11 @@ class TestResolveConflict:
 
     async def test_resolve_manual_writes_custom_content(
         self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
         """Resolving with 'manual' writes the provided custom content."""
-        client, repo, drain = client_with_repo
-        run_id, worktree_path = await _setup_conflict(client, repo, drain)
+        client, repo, drain, app = client_repo_app
+        run_id, worktree_path = await _setup_conflict(client, repo, drain, app)
 
         resp = await client.post(
             f"/api/runs/{run_id}/review/conflicts/conflict.py/resolve",
@@ -322,14 +316,14 @@ class TestResolveConflict:
 
     async def test_resolve_invalid_bodies_return_422(
         self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
         """An invalid choice, or manual choice without manual_content, returns
         422. Neither request mutates the worktree, so one conflict setup
         serves both checks. (Run lookup precedes body validation, so a real
         conflicted run is required to reach the 422.)"""
-        client, repo, drain = client_with_repo
-        run_id, _ = await _setup_conflict(client, repo, drain)
+        client, repo, drain, app = client_repo_app
+        run_id, _ = await _setup_conflict(client, repo, drain, app)
 
         resp = await client.post(
             f"/api/runs/{run_id}/review/conflicts/conflict.py/resolve",
@@ -345,11 +339,11 @@ class TestResolveConflict:
 
     async def test_resolve_nonexistent_file_returns_404(
         self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
         """Trying to resolve a file that has no conflicts returns 404."""
-        client, repo, drain = client_with_repo
-        run_data = await _create_and_start_run(client, repo, drain)
+        client, repo, drain, app = client_repo_app
+        run_data = await _create_and_start_run(client, repo, drain, app)
         run_id = run_data["id"]
 
         resp = await client.post(
@@ -360,11 +354,11 @@ class TestResolveConflict:
 
     async def test_remaining_conflicts_decrements_after_partial_resolve(
         self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
         """After resolving one of two conflicting files, remaining_conflicts == 1."""
-        client, repo, drain = client_with_repo
-        run_data = await _create_and_start_run(client, repo, drain)
+        client, repo, drain, app = client_repo_app
+        run_data = await _create_and_start_run(client, repo, drain, app)
         run_id = run_data["id"]
         worktree_path = Path(run_data["worktree_path"])
 
@@ -394,13 +388,13 @@ class TestResolveConflict:
 
 class TestRevertBackMerge:
     async def _setup_clean_merge(
-        self, client: AsyncClient, repo: Path, drain: DrainFn
+        self, client: AsyncClient, repo: Path, drain: DrainFn, app: Any
     ) -> tuple[str, Path, str]:
         """Helper: create a clean back-merge and return (run_id, worktree_path, merge_sha).
 
         Both branches diverge so the merge creates a real merge commit (not fast-forward).
         """
-        run_data = await _create_and_start_run(client, repo, drain)
+        run_data = await _create_and_start_run(client, repo, drain, app)
         run_id = run_data["id"]
         worktree_path = Path(run_data["worktree_path"])
 
@@ -420,12 +414,12 @@ class TestRevertBackMerge:
 
     async def test_revert_clean_back_merge_resets_head(
         self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
         """Reverting a clean back-merge returns the reverted merge SHA and a
         new head, and moves the worktree HEAD to that new head."""
-        client, repo, drain = client_with_repo
-        run_id, worktree_path, merge_sha = await self._setup_clean_merge(client, repo, drain)
+        client, repo, drain, app = client_repo_app
+        run_id, worktree_path, merge_sha = await self._setup_clean_merge(client, repo, drain, app)
 
         resp = await client.post(f"/api/runs/{run_id}/review/revert-back-merge")
         assert resp.status_code == 200
@@ -439,11 +433,11 @@ class TestRevertBackMerge:
 
     async def test_revert_without_merge_commit_returns_409(
         self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
         """Revert when HEAD is not a merge commit (no back-merge done) returns 409."""
-        client, repo, drain = client_with_repo
-        run_data = await _create_and_start_run(client, repo, drain)
+        client, repo, drain, app = client_repo_app
+        run_data = await _create_and_start_run(client, repo, drain, app)
         run_id = run_data["id"]
 
         # No back-merge was performed; HEAD is a regular (non-merge) commit
@@ -452,19 +446,19 @@ class TestRevertBackMerge:
 
     async def test_revert_run_not_found_returns_404(
         self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
         """Revert on a nonexistent run returns 404."""
-        client, _repo, drain = client_with_repo
+        client, _repo, drain, _app = client_repo_app
         resp = await client.post("/api/runs/nonexistent-run-id/review/revert-back-merge")
         assert resp.status_code == 404
 
     async def test_revert_run_without_worktree_returns_409(
         self,
-        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        client_repo_app: tuple[AsyncClient, Path, DrainFn, Any],
     ) -> None:
         """Revert on a run without a worktree returns 409."""
-        client, repo, drain = client_with_repo
+        client, repo, drain, app = client_repo_app
         resp = await client.post(
             "/api/runs",
             json={

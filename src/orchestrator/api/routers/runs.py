@@ -1631,28 +1631,20 @@ async def get_branch_status_endpoint(
 @router.post("/{run_id}/back-merge", response_model=BackMergeResponse)
 async def back_merge_endpoint(
     run_id: str,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> BackMergeResponse:
     """Pull source branch changes into run branch.
 
-    Allowed when run is ACTIVE or PAUSED.
+    Allowed when a graph run is PAUSED.
     """
     from orchestrator.git import BackMergeResult, back_merge
 
-    run = await service.get_run(run_id)
-
-    public_status = (
-        (await read_graph_lifecycle_view(session, run_id)).status
-        if run.execution_mode == "graph"
-        else run.status.value
-    )
-    allowed = (
-        public_status == "paused"
-        if run.execution_mode == "graph"
-        else public_status in {"active", "paused"}
-    )
-    if not allowed:
+    run = await graph_service.get_run(run_id)
+    if run.execution_mode != "graph":
+        raise HTTPException(status_code=409, detail="Back-merge requires a graph run")
+    public_status = (await read_graph_lifecycle_view(session, run_id)).status
+    if public_status != "paused":
         raise HTTPException(
             status_code=409,
             detail=f"Back-merge is unavailable for run status {public_status}",

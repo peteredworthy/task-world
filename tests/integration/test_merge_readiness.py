@@ -28,6 +28,7 @@ from orchestrator.config import RunStatus
 from orchestrator.db import RunRepository, commit_with_event_outbox, create_wired_event_store_v2
 from orchestrator.db.access.mutations import save_run
 from orchestrator.workflow import PersistentEventEmitter, RunWorktreeCommitCompleted
+from tests.integration.graph_merge_setup import create_paused_graph_run
 from tests.integration.git_helpers import _commit_file, _git
 from tests.integration.signal_helpers import DrainFn
 
@@ -113,8 +114,8 @@ async def test_merge_readiness_all_pass_and_rejects_non_completed(
 ) -> None:
     """All gates pass in a clean state, but merge-back still returns 409
     while the run is not COMPLETED."""
-    client, repo, app, drain = app_and_client
-    run_data = await _create_and_start_run(client, repo, drain, routine_id="simple-routine")
+    client, repo, app, _ = app_and_client
+    run_data = await create_paused_graph_run(app, client, repo)
     run_id = run_data["id"]
 
     resp = await client.get(f"/api/runs/{run_id}/review/merge-readiness")
@@ -153,11 +154,9 @@ async def test_merge_readiness_all_pass_and_rejects_non_completed(
 async def test_readiness_gates_through_conflict_lifecycle(
     app_and_client: tuple[AsyncClient, Path, Any, DrainFn],
 ) -> None:
-    """One diverged run walks the failing-gate states: clean_merge fails on
-    conflicting divergence, no_unresolved_conflicts fails after the
-    back-merge, and merge-back is 409-blocked even for a COMPLETED run."""
-    client, repo, app, drain = app_and_client
-    run_data = await _create_and_start_run(client, repo, drain, routine_id="simple-routine")
+    """A graph run reports conflict gates before and after back-merge."""
+    client, repo, app, _ = app_and_client
+    run_data = await create_paused_graph_run(app, client, repo)
     run_id = run_data["id"]
     worktree_path = Path(run_data["worktree_path"])
 
@@ -185,17 +184,17 @@ async def test_readiness_gates_through_conflict_lifecycle(
     assert gate_map["no_unresolved_conflicts"] == "fail"
     assert data["ready"] is False
 
-    # Even as COMPLETED, merge-back is blocked because a gate fails
-    await _mark_run_completed(app, run_id, finalized=True)
+    branch_response = await client.get(f"/api/runs/{run_id}/branch-status")
+    assert branch_response.status_code == 200
+    assert branch_response.json()["merge_disposition"]["status"] in {"dirty", "blocked"}
 
+    # A paused graph run also cannot merge back until graph completion.
     resp = await client.post(
         f"/api/runs/{run_id}/merge-back",
         json={"strategy": "squash"},
     )
     assert resp.status_code == 409
-    detail = resp.json()["detail"]
-    # A truthful branch disposition explains the concrete blocking condition.
-    assert detail["merge_disposition"]["status"] in {"dirty", "blocked"}
+    assert "COMPLETED" in resp.json()["detail"]
 
 
 async def test_branch_status_reports_each_truthful_merge_disposition(

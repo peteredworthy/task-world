@@ -17,6 +17,7 @@ from typing import Any
 
 from httpx import AsyncClient
 
+from tests.integration.graph_merge_setup import create_paused_graph_run
 from tests.integration.git_helpers import _commit_file, _git
 from tests.integration.signal_helpers import DrainFn
 
@@ -163,12 +164,13 @@ class TestGetDiffFiles:
     async def test_diff_files_lifecycle(
         self,
         client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     ) -> None:
         """One run exercises the file listing: empty state, an added file
         with counted additions and full schema, a modified file, multiple
         files, and exclusion of upstream files after a clean back-merge."""
-        client, repo, drain = client_with_repo
-        run_data = await _create_and_start_run(client, repo, drain)
+        client, repo, _ = client_with_repo
+        run_data = await create_paused_graph_run(_shared_app_fixture[4], client, repo)
         run_id = run_data["id"]
         worktree_path = Path(run_data["worktree_path"])
 
@@ -255,18 +257,19 @@ class TestGetCommits:
     async def test_commits_lifecycle(
         self,
         client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     ) -> None:
         """One run exercises the commit listing: source-branch commits are
         excluded, a single commit appears with full schema, ordering is
         newest-first, and a back-merge does not pull upstream commits into
         the branch history."""
-        client, repo, drain = client_with_repo
+        client, repo, _ = client_with_repo
 
         # Commit to main BEFORE creating the run — must never be listed
         _commit_file(repo, "main_file.py", "# on main\n", "Commit on main")
         pre_run_main_head = _git(["rev-parse", "HEAD"], cwd=repo)
 
-        run_data = await _create_and_start_run(client, repo, drain)
+        run_data = await create_paused_graph_run(_shared_app_fixture[4], client, repo)
         run_id = run_data["id"]
         worktree_path = Path(run_data["worktree_path"])
 

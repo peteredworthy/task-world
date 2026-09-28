@@ -14,6 +14,7 @@ from orchestrator.db import init_db
 from orchestrator.workflow import InMemorySignalTransport
 
 from tests.integration.git_helpers import _commit_file, _git
+from tests.integration.graph_merge_setup import create_paused_graph_run
 from tests.integration.signal_helpers import DrainFn, make_drain_fn
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "routines"
@@ -26,7 +27,7 @@ _repo_counter = 0
 @pytest.fixture
 async def _shared_app_fixture(
     tmp_path_factory: pytest.TempPathFactory,
-) -> AsyncGenerator[tuple[AsyncClient, DrainFn, Path, Path], None]:
+) -> AsyncGenerator[tuple[AsyncClient, DrainFn, Path, Path, Any], None]:
     """A fresh FastAPI app + in-memory DB per test, built from cached routes.
 
     See ``tests/integration/conftest.py`` for the isolation model.
@@ -56,19 +57,19 @@ async def _shared_app_fixture(
     drain = make_drain_fn(app, signal_transport)
     transport = ASGITransport(app=app)  # type: ignore[arg-type]
     async with AsyncClient(transport=transport, base_url="http://test") as c:
-        yield c, drain, repos_dir, worktrees_dir
+        yield c, drain, repos_dir, worktrees_dir, app
     await app.state.engine.dispose()
 
 
 @pytest.fixture
 def git_repo(
-    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path],
+    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     _base_repo: Path,
 ) -> Path:
     """Copy the base repo to get a uniquely-named git repo in the shared repos_dir."""
     global _repo_counter
     _repo_counter += 1
-    _, _, repos_dir, _ = _shared_app_fixture
+    _, _, repos_dir, _, _ = _shared_app_fixture
     repo = repos_dir / f"project_{_repo_counter}"
     shutil.copytree(str(_base_repo), str(repo))
     return repo
@@ -76,11 +77,11 @@ def git_repo(
 
 @pytest.fixture
 async def client_with_repo(
-    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path],
+    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     git_repo: Path,
 ) -> AsyncGenerator[tuple[AsyncClient, Path, DrainFn], None]:
     """Yield (client, git_repo, drain) using the shared app."""
-    client, drain, _, _ = _shared_app_fixture
+    client, drain, _, _, _ = _shared_app_fixture
     yield client, git_repo, drain
 
 
@@ -147,40 +148,36 @@ async def test_branch_status_behind(
     assert data["ahead_count"] == 0
 
 
-async def test_back_merge(
+async def test_graph_back_merge_from_paused_run(
+    client_with_repo: tuple[AsyncClient, Path, DrainFn],
+    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
+) -> None:
+    client, repo, _ = client_with_repo
+    app = _shared_app_fixture[4]
+    run = await create_paused_graph_run(app, client, repo)
+    run_id = run["id"]
+    worktree_path = Path(run["worktree_path"])
+
+    _commit_file(repo, "graph-hotfix.py", "# hotfix", "Add graph hotfix")
+    merged = await client.post(f"/api/runs/{run_id}/back-merge")
+    assert merged.status_code == 200, merged.text
+    assert merged.json()["status"] == "clean"
+    assert merged.json()["merge_commit"]
+    assert "main" in merged.json()["message"]
+    assert (worktree_path / "graph-hotfix.py").exists()
+
+
+async def test_graph_back_merge_requires_paused_run(
     client_with_repo: tuple[AsyncClient, Path, DrainFn],
 ) -> None:
-    client, repo, drain = client_with_repo
-    run_data = await _create_and_start_run(client, repo, drain)
-    run_id = run_data["id"]
-    worktree_path = Path(run_data["worktree_path"])
-
-    # Add a commit on main
-    _git(["checkout", "main"], cwd=repo)
-    _commit_file(repo, "hotfix.py", "# hotfix", "Add hotfix")
-    _git(["checkout", "-"], cwd=repo)
-
-    resp = await client.post(f"/api/runs/{run_id}/back-merge")
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["merge_commit"]
-    assert "main" in data["message"]
-
-    # Verify the file is now in the worktree
-    assert (worktree_path / "hotfix.py").exists()
-
-
-async def test_back_merge_requires_active_or_paused(
-    client_with_repo: tuple[AsyncClient, Path, DrainFn],
-) -> None:
-    """Back-merge should fail for non-ACTIVE/PAUSED runs."""
-    client, repo, drain = client_with_repo
+    """Back-merge should reject a graph run that has not started."""
+    client, repo, _ = client_with_repo
 
     # Create run but don't start it (stays DRAFT)
     resp = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": str(repo),

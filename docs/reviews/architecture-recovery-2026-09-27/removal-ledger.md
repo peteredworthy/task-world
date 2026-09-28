@@ -49,7 +49,8 @@ graph-derived data through the existing API response.
 | 3f (manual skip) | `b8e19c87` | `93f99011` | 34 → 33 | 19 tests in 2 files, 10 in retained files | 0 (1 new route check) | `make test`, standalone qualification, Pyright and Ruff passed |
 | 3g (recover route) | `93f99011` | `873b59e3` | 33 → 33 | 4 tests in 1 file, 9 tests in retained files, 2 parameterized cases | 0 (1 new route check) | `make test`, standalone qualification, Pyright and Ruff passed |
 | 3h (verification route) | `873b59e3` | `d99352ad` | 33 → 33 | 15 tests in 4 files, 16 in retained files | 4 | `make test`, standalone qualification, Pyright and Ruff passed |
-| 3i (submit route) | `d99352ad` | pending | 33 → 33 | 2 tests in 2 files, 17 in retained files (one opt-in e2e) | 11 | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
+| 3i (submit route) | `d99352ad` | `f84c2940` | 33 → 33 | 2 tests in 2 files, 17 in retained files (one opt-in e2e) | 11 | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
+| 3j (back-merge route) | `f84c2940` | pending | 33 → 33 | 1 superseded legacy-only test in a retained file | 22 | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
 
 ## Wave 1: shared modules moved
 
@@ -449,3 +450,24 @@ on hold under D4 and still has legacy submit and verification client methods.
 The removed responsiveness test was specific to the legacy HTTP submit hook;
 graph recovery has a separate health-responsiveness test, but a graph
 finalization hook responsiveness proof remains a future test gap.
+
+## Wave 3j: legacy back-merge route branch
+
+Starting commit: `f84c2940f`. `POST /api/runs/{run_id}/back-merge` now reads
+the graph lifecycle and allows a paused graph run. Its legacy active/paused
+branch and `WorkflowService` dependency were removed. A disposable graph-run
+helper creates an actual Git worktree and accepted, started, paused graph
+lifecycle for HTTP merge tests. The existing conflict API suite (16 cases),
+two review API narratives, two merge-readiness narratives, and the branch
+status back-merge guard were ported to this fixture. A clean graph back-merge
+test replaced the superseded legacy-only clean back-merge test; the latter is
+the only deleted test in this wave. The new test retains merge-commit, response
+message and worktree-file assertions. No graph test was deleted. The conflict
+readiness narrative checks the truthful branch disposition while paused;
+forcing only the legacy run row to completed does not complete a graph run.
+
+The focused real-Git/API suite passed 36 cases. The default suite passed
+7,484 Python tests with five skips, 71 graph qualification cases, and 504 UI
+tests. The standalone graph qualification passed all 71 cases. Pyright and
+Ruff passed. The importer count stayed at 33; no production module moved.
+The commit checks are still pending at this ledger edit.
