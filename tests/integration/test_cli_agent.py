@@ -14,6 +14,7 @@ from orchestrator.runners.types import ChecklistUpdateCallback, ExecutionContext
 def _make_context(
     working_dir: str = "/tmp",
     api_base_url: str | None = None,
+    graph_mcp_url: str | None = None,
     prompt: str = "hello",
 ) -> ExecutionContext:
     return ExecutionContext(
@@ -23,6 +24,7 @@ def _make_context(
         prompt=prompt,
         requirements=["R1"],
         api_base_url=api_base_url,
+        graph_mcp_url=graph_mcp_url,
     )
 
 
@@ -148,41 +150,39 @@ async def test_on_submit_not_called_after_stuck_kill() -> None:
 
 
 async def test_prompt_enrichment_reaches_subprocess() -> None:
-    """When api_base_url is set, the enriched prompt (with REST endpoints) is sent to stdin."""
+    """Graph tool instructions reach the subprocess on stdin."""
     agent = CLIAgent(command="cat")
     on_update, on_submit = _noop_callbacks()
 
     ctx = _make_context(
         prompt="Build the feature",
-        api_base_url="http://localhost:8000",
+        graph_mcp_url="http://localhost:8000/mcp-graph/token/sse",
     )
     result = await agent.execute(ctx, on_update, on_submit)
     assert result.success is True
     output = "\n".join(result.output_lines)
     assert "Build the feature" in output
-    assert "Base URL: http://localhost:8000" in output
-    assert "Run ID: run-1, Task ID: task-1" in output
-    assert "PATCH http://localhost:8000/api/runs/run-1/tasks/task-1/checklist/{req_id}" in output
-    assert "POST http://localhost:8000/api/runs/run-1/tasks/task-1/submit" in output
+    assert "## Graph Tools" in output
+    assert "http://localhost:8000/mcp-graph/token/sse" in output
+    assert "/api/runs/" not in output
 
 
 async def test_prompt_enrichment_mcp_channel() -> None:
-    """With callback_channel='mcp', MCP instructions are sent to stdin."""
+    """The legacy callback-channel setting does not replace graph instructions."""
     agent = CLIAgent(command="cat", callback_channel="mcp")
     on_update, on_submit = _noop_callbacks()
 
     ctx = _make_context(
         prompt="Build the feature",
-        api_base_url="http://localhost:8000",
+        graph_mcp_url="http://localhost:8000/mcp-graph/token/sse",
     )
     result = await agent.execute(ctx, on_update, on_submit)
     assert result.success is True
     output = "\n".join(result.output_lines)
     assert "Build the feature" in output
-    assert "MCP Server Connection" in output
-    assert "Connect to: http://localhost:8000/mcp/sse" in output
-    assert "orchestrator_update_checklist('run-1', 'task-1', 'R1', 'done')" in output
-    assert "orchestrator_submit" in output
+    assert "## Graph Tools" in output
+    assert "http://localhost:8000/mcp-graph/token/sse" in output
+    assert "/mcp/sse" not in output
 
 
 async def test_model_flag_in_subprocess() -> None:

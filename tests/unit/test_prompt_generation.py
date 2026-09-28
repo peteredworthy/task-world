@@ -933,7 +933,7 @@ def test_cli_agent_oversight_prompt_limits_git_workflow() -> None:
 
 def test_cli_agent_oversight_verifier_prompt_avoids_code_review() -> None:
     context = _make_context("Verifier prompt", work_mode="oversight")
-    context.api_base_url = "http://localhost:8000"
+    context.graph_mcp_url = "http://localhost:8000/mcp-graph/token/sse"
     result = CLIAgent.build_prompt(
         "Verifier prompt", context, callback_channel="mcp", phase="verifying"
     )
@@ -1223,7 +1223,7 @@ def _make_context_with_api(prompt: str) -> ExecutionContext:
 
 
 def test_cli_verifier_prompt_includes_git_review_instructions() -> None:
-    """CLIAgent._build_verifier_prompt includes git --no-pager review commands.
+    """Graph verifier prompts include git --no-pager review commands.
 
     The CLI agent has terminal access and uses git to inspect builder changes.
     The git review instructions were removed from the shared system prompt and
@@ -1231,6 +1231,8 @@ def test_cli_verifier_prompt_includes_git_review_instructions() -> None:
     """
     shared_prompt = _shared_verifier_system_prompt()
     context = _make_context_with_api(shared_prompt)
+    context.graph_mcp_url = "http://localhost:8000/mcp-graph/token/sse"
+    context.api_base_url = None
     result = CLIAgent.build_prompt(shared_prompt, context, phase="verifying")
     assert "## Reviewing Code" in result
     assert "git --no-pager" in result

@@ -78,19 +78,6 @@ class TestCLIMCPInfo:
         assert "Use the registered MCP tools" in prompt
         assert "do not call raw MCP SSE/message endpoints with curl" in prompt
 
-    def test_mcp_prompt_describes_structured_clarifications(self):
-        """Clarification tool guidance steers finite decisions to select options."""
-        mcp = MCPServerConfig(name="orchestrator", url="http://localhost:8000/mcp/sse")
-        ctx = _make_context(mcp_servers=[mcp])
-        prompt = CLIAgent.build_prompt(ctx.prompt, ctx, callback_channel="mcp")
-
-        assert "Parent needed:" in prompt
-        assert "Child did:" in prompt
-        assert "Decision needed:" in prompt
-        assert "question_type='single_select' or 'multi_select'" in prompt
-        assert "Do not put a/b/c choices in a free_text question" in prompt
-        assert "Reject this child and replan the slice" in prompt
-
     def test_no_mcp_section_when_none(self):
         """Test that no MCP section is added when mcp_servers is None."""
         ctx = _make_context(mcp_servers=None)
@@ -436,15 +423,20 @@ class TestCLIMCPInfo:
         assert args == ["exec"]
 
 
-class TestCLIPromptBackwardCompatibility:
-    """Test that CLI prompt behavior is backward compatible."""
+class TestCLIGraphPromptComposition:
+    """Test that graph prompt sections compose with configured tools."""
 
     def test_prompt_unchanged_when_no_tools_or_mcp(self):
-        """Test that prompt is unchanged when both fields are None."""
-        ctx = _make_context(available_tools=None, mcp_servers=None)
-        # Should still include the Orchestrator Integration section
+        """Graph guidance is present when no extra tools are configured."""
+        ctx = _make_context(
+            available_tools=None,
+            mcp_servers=None,
+            graph_mcp_url="http://localhost:8000/mcp-graph/token/sse",
+        )
         prompt = CLIAgent.build_prompt(ctx.prompt, ctx)
-        assert "## Orchestrator Integration" in prompt
+        assert "## Graph Tools" in prompt
+        assert "## Step Tools" not in prompt
+        assert "## External MCP Servers" not in prompt
 
     def test_tools_and_mcp_both_present(self):
         """Test that prompt includes both tools and MCP when both are configured."""

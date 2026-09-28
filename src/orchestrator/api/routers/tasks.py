@@ -6,13 +6,10 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.api.deps import (
     get_current_user,
     get_runner_executor,
-    get_session,
-    get_signal_transport,
     get_workflow_service,
 )
 from orchestrator.api.schemas.tasks import (
@@ -37,18 +34,11 @@ from orchestrator.api.schemas.tasks import (
 )
 from orchestrator.config.enums import ChecklistStatus, RunStatus, TaskStatus
 from orchestrator.config.models import RoutineConfig
-from orchestrator.db import (
-    commit_with_event_outbox,
-)
-from orchestrator.git import WorktreeCommitError
 from orchestrator.state.errors import ChecklistItemNotFoundError, TaskNotFoundError
 from orchestrator.workflow import (
-    GateBlockedError,
     InvalidTransitionError,
     derive_output_path,
     resolve_template,
-    SignalTransport,
-    WorkflowSignal,
 )
 from orchestrator.runners.executor import AgentRunnerExecutor
 from orchestrator.workflow.service import WorkflowService
@@ -273,55 +263,6 @@ async def start_task(
 ) -> TransitionResponse:
     """Start building a task."""
     result = await service.start_task(run_id, task_id)
-    return TransitionResponse(
-        success=result.success,
-        new_status=result.new_status.value,
-        error=result.error,
-    )
-
-
-@router.post("/{run_id}/tasks/{task_id}/submit", response_model=TransitionResponse)
-async def submit_task(
-    run_id: str,
-    task_id: str,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
-    signal_transport: Annotated[SignalTransport, Depends(get_signal_transport)],
-    session: Annotated[AsyncSession, Depends(get_session)],
-    _legacy: Annotated[None, Depends(require_legacy_execution_mode)] = None,
-) -> TransitionResponse:
-    """Submit task for verification (BUILDING → VERIFYING).
-
-    Runs pre-submission checks (auto-verify + checklist gate) synchronously.
-    On success, enqueues an ACTIVITY_COMPLETED signal and returns the current
-    outcome. The actual BUILDING → VERIFYING state transition is applied when
-    the signal is processed.
-
-    On failure, returns error details to the agent without changing state.
-    """
-    try:
-        result = await service.check_submission(run_id, task_id)
-    except InvalidTransitionError as e:
-        raise HTTPException(status_code=409, detail=str(e))
-    except GateBlockedError as e:
-        raise HTTPException(status_code=409, detail=str(e))
-    except WorktreeCommitError as e:
-        raise HTTPException(status_code=409, detail=str(e))
-    if not result.success:
-        raise HTTPException(
-            status_code=422,
-            detail=result.error or "Submission check failed",
-        )
-
-    # Gate passed — enqueue signal for the BUILDING → VERIFYING transition.
-    # Skip for idempotent (already VERIFYING) and recovery (already handled) cases.
-    if result.new_status == TaskStatus.BUILDING:
-        await signal_transport.enqueue(
-            run_id,
-            WorkflowSignal.ACTIVITY_COMPLETED,
-            payload={"task_id": task_id},
-        )
-        await commit_with_event_outbox(session)
-
     return TransitionResponse(
         success=result.success,
         new_status=result.new_status.value,

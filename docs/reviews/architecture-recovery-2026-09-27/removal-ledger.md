@@ -48,7 +48,8 @@ graph-derived data through the existing API response.
 | 3e (step approval) | `504382a1` | `b8e19c87` | 35 → 34 | 11 tests in 2 retained files | 1 route test | `make test`, standalone qualification, Pyright and Ruff passed |
 | 3f (manual skip) | `b8e19c87` | `93f99011` | 34 → 33 | 19 tests in 2 files, 10 in retained files | 0 (1 new route check) | `make test`, standalone qualification, Pyright and Ruff passed |
 | 3g (recover route) | `93f99011` | `873b59e3` | 33 → 33 | 4 tests in 1 file, 9 tests in retained files, 2 parameterized cases | 0 (1 new route check) | `make test`, standalone qualification, Pyright and Ruff passed |
-| 3h (verification route) | `873b59e3` | pending | 33 → 33 | 15 tests in 4 files, 16 in retained files | 4 | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
+| 3h (verification route) | `873b59e3` | `d99352ad` | 33 → 33 | 15 tests in 4 files, 16 in retained files | 4 | `make test`, standalone qualification, Pyright and Ruff passed |
+| 3i (submit route) | `d99352ad` | pending | 33 → 33 | 2 tests in 2 files, 17 in retained files (one opt-in e2e) | 11 | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
 
 ## Wave 1: shared modules moved
 
@@ -411,3 +412,40 @@ legacy verifier prompts in the shared CLI runner still mention the retired
 route; their legacy callback branch needs removal when the runner integration
 is collapsed. The UI is on hold under D4 and still has a legacy
 complete-verification client method.
+
+## Wave 3i: legacy task submit route and callback prompt
+
+Starting commit: `d99352adc`. The legacy `POST
+/api/runs/{run_id}/tasks/{task_id}/submit` route and its API route-table
+entry were deleted. A graph run now gets 404 from both retired task phase
+routes in the retained HTTP boundary test. The shared CLI runner no longer
+advertises legacy REST or MCP callback URLs. Its graph MCP tool guidance,
+scoped external MCP information, builder Git instructions, and code/oversight
+verifier review instructions remain. No production module moved.
+
+| Deleted test file | Tests | Reason category |
+|---|---:|---|
+| `tests/e2e/test_cli_agent_workflow.py` | 1 opt-in | Legacy-only behaviour: CLI subprocess calling legacy task REST endpoints |
+| `tests/integration/test_worktree_submit_responsiveness.py` | 1 default | Legacy-only behaviour: HTTP submit hook and legacy worktree commit events |
+
+Seventeen default test cases were removed from retained files: one legacy
+activity pagination fixture (the graph activity pagination test remains),
+four submit/checklist API tests in `test_api_tasks.py`, one legacy auto-verify
+response test in `test_api_full_lifecycle.py`, one legacy auto-verify timing
+test, one submit idempotency test, eight retired callback-prompt cases in
+`test_cli_agent.py`, and one retired MCP clarification-prompt test in
+`test_cli_tool_hints.py`. Eleven tests were ported to graph prompt or graph
+MCP fixtures across `test_cli_agent.py`, `test_prompt_generation.py`,
+`test_cli_tool_hints.py`, and the real-subprocess `test_cli_agent.py`
+integration file. The retained activity lifecycle test no longer makes an
+unchecked call to the deleted submit route. No graph test was deleted.
+
+The default count fell 7,502 → 7,484 passed with five skips unchanged;
+graph qualification stayed at 71 and UI at 504. The importer count remained
+33, and the manual import-linter contract remained at 57 indirect violations.
+Pyright reported zero errors, Ruff passed, the full `make test` gate passed,
+and the standalone graph qualification gate passed all 71 cases. The UI is
+on hold under D4 and still has legacy submit and verification client methods.
+The removed responsiveness test was specific to the legacy HTTP submit hook;
+graph recovery has a separate health-responsiveness test, but a graph
+finalization hook responsiveness proof remains a future test gap.

@@ -131,25 +131,6 @@ async def test_get_task_not_found(client: AsyncClient, repo_name: str) -> None:
     assert response.status_code == 404
 
 
-async def test_gate_failure_response(
-    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
-) -> None:
-    """Submit with open checklist item: returns 409 directly (synchronous gate check)."""
-    client, drain = client_and_drain
-    run_id, task_id = await _setup_active_run(client, repo_name, drain)
-
-    # Start task
-    await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
-
-    # Submit without completing checklist — gate check fails immediately (409)
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
-    assert resp.status_code == 409
-
-    # Run should remain active (no drain needed, no pause)
-    run_resp = await client.get(f"/api/runs/{run_id}")
-    assert run_resp.json()["status"] == "active"
-
-
 async def test_checklist_not_found(
     client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
 ) -> None:
@@ -160,57 +141,6 @@ async def test_checklist_not_found(
         json={"status": "done"},
     )
     assert resp.status_code == 404
-
-
-async def test_grade_not_found(
-    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
-) -> None:
-    client, drain = client_and_drain
-    run_id, task_id = await _setup_active_run(client, repo_name, drain)
-    # Advance task to VERIFYING so set_grade guard passes
-    await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
-    await client.patch(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1",
-        json={"status": "done"},
-    )
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
-    assert resp.status_code == 200
-    await drain(run_id)
-    resp = await client.put(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/NONEXISTENT/grade",
-        json={"grade": "A"},
-    )
-    assert resp.status_code == 404
-
-
-async def test_flexible_req_id_formats_in_api(
-    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
-) -> None:
-    """API should accept numeric req_id variants for checklist/grade endpoints."""
-    client, drain = client_and_drain
-    run_id, task_id = await _setup_active_run(client, repo_name, drain)
-
-    await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
-
-    # Numeric-only format should resolve to R1.
-    resp = await client.patch(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/1",
-        json={"status": "done"},
-    )
-    assert resp.status_code == 200
-    assert resp.json()["req_id"] == "R1"
-
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
-    assert resp.status_code == 200
-    await drain(run_id)
-
-    # Dashed format should resolve to R1.
-    resp = await client.put(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R-01/grade",
-        json={"grade": "A", "grade_reason": "Flexible ID accepted"},
-    )
-    assert resp.status_code == 200
-    assert resp.json()["req_id"] == "R1"
 
 
 async def test_run_not_found_for_task(client: AsyncClient) -> None:
@@ -225,31 +155,6 @@ async def test_legacy_task_prompt_route_is_removed(
     run_id, task_id = await _setup_active_run(client, repo_name, drain)
     response = await client.get(f"/api/runs/{run_id}/tasks/{task_id}/prompt")
     assert response.status_code == 404
-
-
-async def test_submit_with_unfinished_checklist_returns_409(
-    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
-) -> None:
-    """Submit task when checklist gate fails: returns 409 directly (synchronous gate check)."""
-    client, drain = client_and_drain
-    # 1. Create and start a run
-    run_id, task_id = await _setup_active_run(client, repo_name, drain)
-
-    # 2. Start the first task (status becomes BUILDING)
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
-    assert resp.status_code == 200
-    assert resp.json()["new_status"] == "building"
-
-    # 3. DO NOT mark checklist items as done (checklist gate will fail)
-
-    # 4. Submit — gate check fails immediately, returns 409
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
-    assert resp.status_code == 409
-
-    # 5. Verify run remains active (no drain needed, no pause)
-    run_resp = await client.get(f"/api/runs/{run_id}")
-    data = run_resp.json()
-    assert data["status"] == "active"
 
 
 async def _setup_graph_run(client: AsyncClient, repo_name: str) -> str:
@@ -287,7 +192,6 @@ async def test_legacy_task_endpoints_reject_graph_execution_mode(
     calls = [
         ("GET", f"/api/runs/{run_id}/tasks/{task_id}", None),
         ("POST", f"/api/runs/{run_id}/tasks/{task_id}/start", None),
-        ("POST", f"/api/runs/{run_id}/tasks/{task_id}/submit", None),
         (
             "POST",
             f"/api/runs/{run_id}/tasks/{task_id}/complete-recovery",
@@ -326,3 +230,5 @@ async def test_legacy_task_endpoints_reject_graph_execution_mode(
 
     removed = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/complete-verification")
     assert removed.status_code == 404
+    removed_submit = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
+    assert removed_submit.status_code == 404

@@ -2,7 +2,6 @@
 
 import asyncio
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -53,19 +52,6 @@ def test_cli_agent_info() -> None:
     assert agent.info.agent_runner_type == AgentRunnerType.CLI_SUBPROCESS
     assert agent.info.name == "claude"
     assert agent.info.runtime_observation.mode == "host_process"
-
-
-def test_recovery_prompt_does_not_emit_builder_workflow() -> None:
-    context = _make_context(api_base_url="http://localhost:8000")
-
-    prompt = CLIAgent.build_prompt(
-        "Recover safely", context, callback_channel="mcp", phase="recovering"
-    )
-
-    assert "orchestrator_complete_recovery" in prompt
-    assert "Implement each requirement" not in prompt
-    assert "orchestrator_update_checklist" not in prompt
-    assert "orchestrator_submit" not in prompt
 
 
 @pytest.mark.asyncio
@@ -245,14 +231,6 @@ def test_cli_agent_custom_args() -> None:
     """Custom args are accepted without error."""
     agent = CLIAgent(command="python3", args=["-c", "print('hello')"])
     assert agent.info.name == "python3"
-
-
-@pytest.mark.parametrize(("channel", "expected"), [("rest", "/api/runs/"), ("mcp", "/mcp/sse")])
-def test_callback_channel_public_prompt_contract(channel: str, expected: str) -> None:
-    context = _make_context(api_base_url="http://orchestrator", prompt="Original")
-    result = CLIAgent.build_prompt("Original", context, callback_channel=channel)
-    assert expected in result
-    assert "Original" in result
 
 
 @pytest.mark.parametrize(("stdin_mode", "expected"), [("close", "closed"), ("open", "open")])
@@ -480,70 +458,16 @@ def test_write_mcp_json_graph_mcp_entry_gets_auth_env_when_auth_token_set() -> N
     assert "tok-abc123" not in raw
 
 
-def test_build_prompt_with_api_url() -> None:
-    """With api_base_url, prompt is enriched with REST API instructions."""
-    ctx = _make_context(api_base_url="http://localhost:8000")
-    result = CLIAgent.build_prompt("Do the thing", ctx)
-
-    assert "Do the thing" in result
-    assert "Orchestrator Integration" in result
-    assert "REST API Endpoints" in result
-    assert "http://localhost:8000" in result
-    assert "run-1" in result
-    assert "task-1" in result
-    assert "PATCH" in result
-    assert "POST" in result
-    assert "GET" in result
-    assert "/checklist/" in result
-    assert "/submit" in result
-
-
 def test_build_prompt_with_api_url_oversight_mode_limits_workflow() -> None:
-    """Oversight builders with API access are told not to implement source/test changes."""
-    ctx = _make_context(api_base_url="http://localhost:8000", work_mode="oversight")
+    """Graph oversight tasks retain their source-edit restrictions."""
+    ctx = _make_context(
+        graph_mcp_url="http://localhost:8000/mcp-graph/token/sse", work_mode="oversight"
+    )
     result = CLIAgent.build_prompt("Do the thing", ctx)
 
-    assert "Perform only oversight/documentation/API operations" in result
-    assert "Do not implement source or test changes" in result
-    assert "Implement each requirement listed above" not in result
-
-
-def test_build_prompt_strips_trailing_slash() -> None:
-    """Trailing slash on api_base_url is stripped to avoid double slashes."""
-    ctx = _make_context(api_base_url="http://localhost:8000/")
-    result = CLIAgent.build_prompt("prompt", ctx)
-
-    # Should not have double slashes like http://localhost:8000//api/...
-    assert "http://localhost:8000//api" not in result
-    assert "http://localhost:8000/api" in result
-
-
-def test_build_prompt_mcp_channel() -> None:
-    """With callback_channel='mcp', prompt is enriched with MCP instructions."""
-    ctx = _make_context(api_base_url="http://localhost:8000")
-    result = CLIAgent.build_prompt("Do the thing", ctx, callback_channel="mcp")
-
-    assert "Do the thing" in result
-    assert "Orchestrator Integration" in result
-    assert "MCP Server Connection" in result
-    assert "http://localhost:8000/mcp/sse" in result
-    assert "run-1" in result
-    assert "task-1" in result
-    assert "orchestrator_get_requirements" in result
-    assert "orchestrator_update_checklist" in result
-    assert "orchestrator_submit" in result
-    # Should NOT contain REST API instructions
-    assert "PATCH" not in result
-    assert "REST API" not in result
-
-
-def test_build_prompt_mcp_strips_trailing_slash() -> None:
-    """MCP prompt also strips trailing slash from api_base_url."""
-    ctx = _make_context(api_base_url="http://localhost:8000/")
-    result = CLIAgent.build_prompt("prompt", ctx, callback_channel="mcp")
-
-    assert "http://localhost:8000/mcp/sse" in result
-    assert "http://localhost:8000//mcp" not in result
+    assert "Do not edit source code, tests" in result
+    assert "Do not run `git commit` manually" in result
+    assert "## Graph Tools" in result
 
 
 def test_build_prompt_mcp_without_api_url() -> None:
@@ -554,64 +478,26 @@ def test_build_prompt_mcp_without_api_url() -> None:
     assert "## Git Workflow" in result
 
 
-# --- Prompt ↔ API route sync tests ---
-# These catch drift between the URL patterns hardcoded in build_prompt
-# and the actual API routes registered in FastAPI / MCP.
-
-
-def test_rest_prompt_routes_match_task_router() -> None:
-    """URL patterns in the REST enriched prompt match the actual FastAPI task routes.
-
-    If someone renames an API route but forgets to update build_prompt,
-    this test will fail.
-    """
-    from orchestrator.api import router
-
-    # Collect all registered route path templates
-    route_paths: set[str] = set()
-    for route in router.routes:
-        if hasattr(route, "path"):
-            route_paths.add(route.path)  # type: ignore[union-attr]
-
-    # Build the enriched prompt and extract the path patterns
-    ctx = _make_context(api_base_url="http://example.com")
+def test_prompt_does_not_advertise_retired_task_routes() -> None:
+    ctx = _make_context(
+        api_base_url="http://example.com",
+        graph_mcp_url="http://example.com/mcp-graph/token/sse",
+    )
     prompt = CLIAgent.build_prompt("task", ctx, callback_channel="rest")
-
-    # Extract paths mentioned in the prompt (after the base URL)
-    mentioned_paths = re.findall(r"http://example\.com(/api/runs/\S+)", prompt)
-    # Normalize: replace concrete IDs with FastAPI path params
-    normalized: set[str] = set()
-    for path in mentioned_paths:
-        path = path.replace("run-1", "{run_id}")
-        path = path.replace("task-1", "{task_id}")
-        # Remove trailing whitespace / arrow descriptions
-        path = path.split()[0]
-        normalized.add(path)
-
-    # Every path in the prompt must correspond to a registered route
-    for path in normalized:
-        assert path in route_paths, (
-            f"Prompt mentions {path!r} but no matching route found in task router. "
-            f"Registered routes: {sorted(route_paths)}"
-        )
+    assert "http://example.com/mcp-graph/token/sse" in prompt
+    assert "/api/runs/" not in prompt
+    assert "/mcp/sse" not in prompt
 
 
 # --- Auth token in prompt tests ---
 
 
 def test_build_prompt_rest_with_auth_token() -> None:
-    """REST prompt includes auth header when auth_token is set."""
-    ctx = _make_context(api_base_url="http://localhost:8000", auth_token="tok-abc123")
+    """Graph MCP prompt includes auth header when auth_token is set."""
+    ctx = _make_context(
+        graph_mcp_url="http://localhost:8000/mcp-graph/token/sse", auth_token="tok-abc123"
+    )
     result = CLIAgent.build_prompt("Do the thing", ctx, callback_channel="rest")
-
-    assert "Authentication" in result
-    assert "Authorization: Bearer ${ORCHESTRATOR_AUTH_TOKEN}" in result
-
-
-def test_build_prompt_mcp_with_auth_token() -> None:
-    """MCP prompt includes auth header when auth_token is set."""
-    ctx = _make_context(api_base_url="http://localhost:8000", auth_token="tok-abc123")
-    result = CLIAgent.build_prompt("Do the thing", ctx, callback_channel="mcp")
 
     assert "Authentication" in result
     assert "Authorization: Bearer ${ORCHESTRATOR_AUTH_TOKEN}" in result
@@ -642,7 +528,7 @@ def test_build_prompt_no_auth_section_without_api_url() -> None:
 
 def test_build_prompt_with_available_tools() -> None:
     """When available_tools is set, prompt includes Step Tools section."""
-    ctx = _make_context(api_base_url="http://localhost:8000")
+    ctx = _make_context(graph_mcp_url="http://localhost:8000/mcp-graph/token/sse")
     ctx.available_tools = ["terminal", "file_editor"]
     result = CLIAgent.build_prompt("Do the thing", ctx)
 
@@ -671,20 +557,19 @@ def test_build_prompt_no_tools_section_when_empty() -> None:
 
 
 def test_build_prompt_available_tools_without_api_url() -> None:
-    """When api_base_url is None, available_tools are not listed (no Step Tools section)."""
+    """Without a graph tool endpoint, no Step Tools section is added."""
     ctx = _make_context(api_base_url=None)
     ctx.available_tools = ["terminal", "file_editor"]
     result = CLIAgent.build_prompt("Do the thing", ctx)
 
-    # Without api_base_url, no Step Tools section is added
     assert "Step Tools" not in result
     # But git workflow is still added for builder phase
     assert "## Git Workflow" in result
 
 
 def test_build_prompt_mcp_with_available_tools() -> None:
-    """MCP prompt also includes Step Tools section when available_tools is set."""
-    ctx = _make_context(api_base_url="http://localhost:8000")
+    """Graph MCP prompt includes Step Tools section when available_tools is set."""
+    ctx = _make_context(graph_mcp_url="http://localhost:8000/mcp-graph/token/sse")
     ctx.available_tools = ["browser", "grep"]
     result = CLIAgent.build_prompt("Do the thing", ctx, callback_channel="mcp")
 
@@ -694,15 +579,16 @@ def test_build_prompt_mcp_with_available_tools() -> None:
 
 
 def test_build_prompt_verifier_with_available_tools() -> None:
-    """Verifier prompt includes Step Tools section when available_tools is set."""
-    ctx = _make_context(api_base_url="http://localhost:8000")
+    """Graph verifier prompt includes authorized Step Tools."""
+    ctx = _make_context(graph_mcp_url="http://localhost:8000/mcp-graph/token/sse")
     ctx.available_tools = ["terminal", "file_editor"]
     result = CLIAgent.build_prompt("Review the code", ctx, phase="verifying")
 
     assert "Step Tools" in result
     assert "terminal" in result
     assert "file_editor" in result
-    assert "Verifier" in result  # Verifier-specific section
+    assert "## Graph Tools" in result
+    assert "## Reviewing Code" in result
 
 
 def test_build_prompt_renders_exact_typed_graph_submit_contract() -> None:

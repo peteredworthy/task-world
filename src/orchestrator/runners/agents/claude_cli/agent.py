@@ -3,9 +3,8 @@
 Spawns a CLI tool (e.g., claude, codex) as a subprocess, sends the prompt
 to stdin, reads output from stdout, and integrates the Nudger for stuck detection.
 
-When ``api_base_url`` is set on the ExecutionContext, the prompt is enriched
-with callback instructions (REST or MCP) so the subprocess can call back to
-the orchestrator.
+Graph executions receive scoped graph MCP instructions and task guidance
+through the execution context.
 """
 
 from __future__ import annotations
@@ -270,15 +269,13 @@ class CLIAgent:
         callback_channel: str = "rest",
         phase: str = "building",
     ) -> str:
-        """Enrich the prompt with callback instructions when api_base_url is set.
+        """Enrich the prompt with graph tools and task execution guidance.
 
         Args:
             prompt: The original prompt text.
-            context: Execution context with run/task IDs and optional API base URL.
-            callback_channel: ``"rest"`` for REST API instructions, ``"mcp"``
-                for MCP SSE connection instructions.
-            phase: ``"building"`` for builder instructions, ``"verifying"``
-                for verifier instructions.
+            context: Execution context with graph tools and task metadata.
+            callback_channel: Retained for the runner interface during migration.
+            phase: Execution phase used for Git guidance.
         """
         # Git workflow instructions for builder phase. The orchestrator commits
         # on submit, so agents should inspect git state but not make commits.
@@ -308,6 +305,32 @@ class CLIAgent:
                     "- Use `git status` and `git diff` only to inspect your changes before submitting\n"
                     "- ALWAYS use `git --no-pager` for git commands that produce output\n"
                     "  (e.g. `git --no-pager diff`, `git --no-pager log`, `git --no-pager show`)\n"
+                )
+        elif phase == "verifying" and (context.graph_mcp_url or context.api_base_url):
+            if context.work_mode == "oversight":
+                git_section = (
+                    "\n\n## Reviewing Oversight Artifacts\n"
+                    "Review the oversight artifacts, orchestrator state updates, and evidence "
+                    "decisions made by the builder.\n"
+                    "Use these commands only to inspect committed oversight documentation or metadata:\n"
+                    "- `git --no-pager show HEAD --stat` — which files changed\n"
+                    "- `git --no-pager show HEAD -- docs/super-parent` — oversight artifacts\n"
+                    "Do not require source, test, dependency, lockfile, migration, or UI edits for "
+                    "oversight tasks. Grade the recorded decision, escalation, or replan path.\n"
+                    "Never run bare `git diff` or `git show` without --no-pager.\n"
+                )
+            else:
+                git_section = (
+                    "\n\n## Reviewing Code\n"
+                    "Review the code changes made by the builder.\n"
+                    "Use these commands to inspect the builder's changes:\n"
+                    "- `git --no-pager log --oneline -10` — recent commits\n"
+                    "- `git --no-pager diff HEAD~1 -- <file>` — diff for a specific file\n"
+                    "- `git --no-pager show HEAD --stat` — which files changed\n"
+                    "- `git --no-pager show HEAD -- <file>` — full diff for one file\n"
+                    "IMPORTANT: Always use `git --no-pager` (or pipe through `| head -100`)\n"
+                    "to prevent interactive pagers from blocking your terminal.\n"
+                    "Never run bare `git diff` or `git show` without --no-pager.\n"
                 )
 
         decision_submission = is_decision_submission(context.submission_contract)
@@ -375,264 +398,25 @@ class CLIAgent:
                 "patch, checklist, or separate finalization call is required."
             )
 
-        if phase == "recovering":
-            if context.api_base_url is None:
-                return prompt + (
-                    "\n\n## Recovery Unavailable\n"
-                    "This CLI execution has no durable recovery callback channel."
-                )
-            base = context.api_base_url.rstrip("/")
-            if callback_channel == "mcp":
-                action = (
-                    f"Call **orchestrator_complete_recovery**('{context.run_id}', "
-                    f"'{context.task_id}', outcome, notes) exactly once."
-                )
-            else:
-                action = (
-                    f"POST {base}/api/runs/{context.run_id}/tasks/{context.task_id}/complete-recovery "
-                    'with body {"outcome": "retry|skip|abandon", "notes": "..."} exactly once.'
-                )
-            return (
-                prompt
-                + "\n\n## Orchestrator Integration (Recovery)\n"
-                + "Do not implement changes, update the checklist, grade, or submit. "
-                + action
-            )
-
-        if context.api_base_url is None:
-            return prompt + git_section + graph_tools_section + typed_submit_section
-
-        base = context.api_base_url.rstrip("/")
-
-        if phase == "verifying":
-            return CLIAgent._build_verifier_prompt(prompt, context, base, callback_channel)
-
-        first_workflow_step = (
-            "Perform only oversight/documentation/API operations for each requirement. "
-            "Do not implement source or test changes."
-            if context.work_mode == "oversight"
-            else "Implement each requirement listed above."
-        )
-        workflow_section = (
-            f"\n\n## Orchestrator Integration\n"
-            f"You are connected to an orchestrator that tracks your progress.\n"
-            f"Run ID: {context.run_id}, Task ID: {context.task_id}\n\n"
-            f"### Required Workflow\n"
-            f"1. {first_workflow_step}\n"
-            f"2. After completing each requirement, report it as 'done' "
-            f"using the requirement ID exactly as listed "
-            f"(for numeric IDs, R1/R-01/1 are all accepted).\n"
-            f"3. Once ALL requirements are addressed, submit your work.\n"
-            f"4. All CRITICAL requirements must be 'done' before submission succeeds.\n"
-            f"   Valid statuses: done, blocked, not_applicable\n"
-        )
-
-        if callback_channel == "mcp":
-            api_section = (
-                f"{workflow_section}\n"
-                f"### MCP Server Connection\n"
-                f"Connect to: {base}/mcp/sse\n\n"
-                f"### Available MCP Tools\n"
-                f"- **orchestrator_get_requirements**(run_id, task_id)\n"
-                f"  Returns all checklist items with current status and grades.\n"
-                f"- **orchestrator_update_checklist**(run_id, task_id, req_id, status, note?)\n"
-                f"  Mark a requirement as done/blocked/not_applicable.\n"
-                f"  Example: orchestrator_update_checklist('{context.run_id}', "
-                f"'{context.task_id}', 'R1', 'done')\n"
-                f"- **orchestrator_request_clarification**(run_id, task_id, questions)\n"
-                f"  Request clarification from the human. Task will pause until answered.\n"
-                f"  Each question must be clear to someone who cannot see planning artifacts:\n"
-                f"  context should say 'Parent needed:', 'Child did:', and "
-                f"'Decision needed:'. Explain internal IDs in human terms.\n"
-                f"  For finite choices, use question_type='single_select' or 'multi_select' "
-                f"and put the actual choices in options. Do not put a/b/c choices in "
-                f"a free_text question.\n"
-                f"  Example: orchestrator_request_clarification('{context.run_id}', "
-                f'\'{context.task_id}\', [{{"question": "How should the parent handle '
-                f'the child result?", "context": "Parent needed: decide whether to '
-                f"accept a child slice. Child did: produced valid evidence but did not "
-                f"reproduce the reported bug. Decision needed: choose the next parent "
-                f'action.", "question_type": "single_select", "options": ['
-                f'"Accept the child evidence and resolve the target", '
-                f'"Require more reproduction paths before resolving it", '
-                f'"Reject this child and replan the slice"], "required": true}}])\n'
-                f"- **orchestrator_escalate_requirement**(run_id, task_id, requirement_id, reason)\n"
-                f"  Flag a requirement as unfulfillable. Pauses run for human review.\n"
-                f"- **orchestrator_submit**(run_id, task_id)\n"
-                f"  Submit your work for verification. "
-                f"All CRITICAL items must be 'done' first."
-            )
-        else:
-            api_section = (
-                f"{workflow_section}\n"
-                f"### REST API Endpoints\n"
-                f"Base URL: {base}\n\n"
-                f"**Get current checklist status:**\n"
-                f"  GET {base}/api/runs/{context.run_id}/tasks/{context.task_id}\n\n"
-                f"**Mark a requirement done:**\n"
-                f"  PATCH {base}/api/runs/{context.run_id}/tasks/{context.task_id}"
-                f"/checklist/{{req_id}}\n"
-                f'  Body: {{"status": "done"}}\n'
-                f'  Example: PATCH .../checklist/R1 with body {{"status": "done"}}\n'
-                f"  (For numeric IDs, R1/R-01/1 are accepted.)\n\n"
-                f"**Escalate a requirement (flag as unfulfillable, pauses run):**\n"
-                f"  POST {base}/api/runs/{context.run_id}/tasks/{context.task_id}/escalate\n"
-                f'  Body: {{"requirement_id": "R1", "reason": "explanation"}}\n\n'
-                f"**Submit for verification (after all requirements addressed):**\n"
-                f"  POST {base}/api/runs/{context.run_id}/tasks/{context.task_id}/submit"
-            )
-
-        if context.auth_token:
-            if callback_channel == "mcp":
-                api_section += (
-                    "\n\n## Authentication\n"
-                    "Include the following header when connecting to the MCP server:\n"
-                    "Authorization: Bearer ${ORCHESTRATOR_AUTH_TOKEN}"
-                )
-            else:
-                api_section += (
-                    "\n\n## Authentication\n"
-                    "Include the following header with all API requests:\n"
-                    "Authorization: Bearer ${ORCHESTRATOR_AUTH_TOKEN}"
-                )
-
-        # Add step-level tool hints
-        if context.available_tools:
-            tools_section = (
-                "\n\n## Step Tools\nThe following additional tools are available for this step:\n"
-            )
-            for tool_name in context.available_tools:
-                tools_section += f"- {tool_name}\n"
-            api_section += tools_section
-
-        # Add external MCP server info
-        if context.mcp_servers:
-            display_mcp_servers = (
-                scope_mcp_servers_to_available_tools(
-                    context.mcp_servers,
-                    context.available_tools,
-                    phase=("recovering" if phase == "recovering" else "building"),
-                )
-                or context.mcp_servers
-            )
-            mcp_section = (
-                "\n\n## External MCP Servers\n"
-                "The following external MCP servers are configured for this Claude session. "
-                "Use the registered MCP tools exposed in your tool list when available; do "
-                "not call raw MCP SSE/message endpoints with curl unless no MCP tool is "
-                "registered.\n"
-            )
-            for mcp in display_mcp_servers:
-                if mcp.url:
-                    mcp_section += f"- **{mcp.name}**: {mcp.url}\n"
-                elif mcp.command:
-                    cmd_str = f"{mcp.command} {' '.join(mcp.args or [])}"
-                    mcp_section += f"- **{mcp.name}**: (stdio) {cmd_str}\n"
-            api_section += mcp_section
-
-        return prompt + git_section + api_section + graph_tools_section + typed_submit_section
-
-    @staticmethod
-    def _build_verifier_prompt(
-        prompt: str,
-        context: ExecutionContext,
-        base: str,
-        callback_channel: str,
-    ) -> str:
-        """Build verifier-specific callback instructions."""
-        if context.work_mode == "oversight":
-            git_review_section = (
-                "\n\n## Reviewing Oversight Artifacts\n"
-                "Use these commands only to inspect committed oversight documentation or metadata:\n"
-                "- `git --no-pager show HEAD --stat` — which files changed\n"
-                "- `git --no-pager show HEAD -- docs/super-parent` — oversight artifacts\n"
-                "Do not require source, test, dependency, lockfile, migration, or UI edits for "
-                "oversight tasks. Grade the recorded decision, escalation, or replan path.\n"
-                "Never run bare `git diff` or `git show` without --no-pager.\n"
-            )
-            first_workflow_step = (
-                "Review the oversight artifacts, orchestrator state updates, and evidence decisions "
-                "made by the builder."
-            )
-        else:
-            git_review_section = (
-                "\n\n## Reviewing Code\n"
-                "Use these commands to inspect the builder's changes:\n"
-                "- `git --no-pager log --oneline -10` — recent commits\n"
-                "- `git --no-pager diff HEAD~1 -- <file>` — diff for a specific file\n"
-                "- `git --no-pager show HEAD --stat` — which files changed\n"
-                "- `git --no-pager show HEAD -- <file>` — full diff for one file\n"
-                "IMPORTANT: Always use `git --no-pager` (or pipe through `| head -100`)\n"
-                "to prevent interactive pagers from blocking your terminal.\n"
-                "Never run bare `git diff` or `git show` without --no-pager.\n"
-            )
-            first_workflow_step = "Review the code changes made by the builder."
-
-        workflow_section = (
-            f"\n\n## Orchestrator Integration (Verifier)\n"
-            f"You are connected to an orchestrator. Your role is to VERIFY the builder's work.\n"
-            f"Run ID: {context.run_id}, Task ID: {context.task_id}\n\n"
-            f"### Required Workflow\n"
-            f"1. {first_workflow_step}\n"
-            f"2. Grade EVERY requirement using the grading tool.\n"
-            f"3. After grading all requirements, complete the verification.\n"
-            f"4. Grades: A (excellent), B (good), C (adequate), D (poor), F (failing)\n"
-        )
-
-        if callback_channel == "mcp":
-            api_section = (
-                f"{workflow_section}\n"
-                f"### MCP Server Connection\n"
-                f"Connect to: {base}/mcp/sse\n\n"
-                f"### Available MCP Tools\n"
-                f"- **orchestrator_get_requirements**(run_id, task_id)\n"
-                f"  Returns all checklist items with current status.\n"
-                f"- **orchestrator_set_grade**(run_id, task_id, req_id, grade, grade_reason?)\n"
-                f"  Set a grade on a requirement.\n"
-                f"  Example: orchestrator_set_grade('{context.run_id}', "
-                f"'{context.task_id}', 'R1', 'A', 'Well implemented')\n"
-                f"- **orchestrator_submit**(run_id, task_id)\n"
-                f"  Complete the verification after grading all requirements."
-            )
-        else:
-            api_section = (
-                f"{workflow_section}\n"
-                f"### REST API Endpoints\n"
-                f"Base URL: {base}\n\n"
-                f"**Get current checklist status:**\n"
-                f"  GET {base}/api/runs/{context.run_id}/tasks/{context.task_id}\n\n"
-                f"**Set grade on a requirement:**\n"
-                f"  PUT {base}/api/runs/{context.run_id}/tasks/{context.task_id}"
-                f"/checklist/{{req_id}}/grade\n"
-                f'  Body: {{"grade": "A", "grade_reason": "Well implemented"}}\n\n'
-                f"**Complete verification (after grading all requirements):**\n"
-                f"  POST {base}/api/runs/{context.run_id}/tasks/{context.task_id}"
-                f"/complete-verification"
-            )
-
-        if context.auth_token:
-            api_section += (
+        sections = [prompt, git_section, graph_tools_section, typed_submit_section]
+        if context.auth_token and context.graph_mcp_url:
+            sections.append(
                 "\n\n## Authentication\n"
-                "Include the following header with all requests:\n"
+                "Include the following header with graph MCP requests:\n"
                 "Authorization: Bearer ${ORCHESTRATOR_AUTH_TOKEN}"
             )
-
-        # Add step-level tool hints
-        if context.available_tools:
+        if context.available_tools and (context.graph_mcp_url or context.api_base_url):
             tools_section = (
                 "\n\n## Step Tools\nThe following additional tools are available for this step:\n"
             )
-            for tool_name in context.available_tools:
-                tools_section += f"- {tool_name}\n"
-            api_section += tools_section
-
-        # Add external MCP server info
+            tools_section += "".join(f"- {tool_name}\n" for tool_name in context.available_tools)
+            sections.append(tools_section)
         if context.mcp_servers:
             display_mcp_servers = (
                 scope_mcp_servers_to_available_tools(
                     context.mcp_servers,
                     context.available_tools,
-                    phase="verifying",
+                    phase="building",
                 )
                 or context.mcp_servers
             )
@@ -649,9 +433,8 @@ class CLIAgent:
                 elif mcp.command:
                     cmd_str = f"{mcp.command} {' '.join(mcp.args or [])}"
                     mcp_section += f"- **{mcp.name}**: (stdio) {cmd_str}\n"
-            api_section += mcp_section
-
-        return prompt + git_review_section + api_section
+            sections.append(mcp_section)
+        return "".join(sections)
 
     def _write_mcp_json(
         self,

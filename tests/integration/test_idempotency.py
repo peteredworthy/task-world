@@ -63,67 +63,8 @@ async def _create_and_start_run(client: AsyncClient, drain: DrainFn) -> tuple[st
     return run_id, task_id
 
 
-async def _drive_to_verifying(
-    client: AsyncClient, run_id: str, task_id: str, drain: DrainFn
-) -> None:
-    """Drive task from PENDING to VERIFYING (builder phase complete)."""
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
-    assert resp.status_code == 200
-
-    resp = await client.patch(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1",
-        json={"status": "done"},
-    )
-    assert resp.status_code == 200
-
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
-    assert resp.status_code == 200
-    await drain(run_id)
-
-    # Verify task is now verifying
-    resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
-    assert resp.json()["status"] == "verifying"
-
-
 # ---------------------------------------------------------------------------
-# R1: Idempotent submit
-# ---------------------------------------------------------------------------
-
-
-async def test_submit_twice(
-    client_and_drain: tuple[AsyncClient, DrainFn],
-) -> None:
-    """Calling submit twice must advance task exactly once; second call is a no-op."""
-    client, drain = client_and_drain
-    run_id, task_id = await _create_and_start_run(client, drain)
-
-    # First submit: task moves BUILDING -> VERIFYING
-    await _drive_to_verifying(client, run_id, task_id, drain)
-
-    # Verify task is in VERIFYING
-    resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
-    assert resp.json()["status"] == "verifying"
-    attempts_after_first = len(resp.json()["attempts"])
-
-    # Second submit: idempotent, returns 200 with new_status=verifying
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
-    assert resp.status_code == 200
-    await drain(run_id)
-
-    # Attempt count must not have increased
-    resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
-    assert resp.status_code == 200
-    task_data = resp.json()
-    assert task_data["status"] == "verifying", (
-        "Task must still be in verifying after duplicate submit"
-    )
-    assert len(task_data["attempts"]) == attempts_after_first, (
-        "Duplicate submit must not create a second attempt"
-    )
-
-
-# ---------------------------------------------------------------------------
-# R3: Idempotent cancel
+# Idempotent cancel
 # ---------------------------------------------------------------------------
 
 

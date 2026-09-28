@@ -184,12 +184,11 @@ async def test_activity_after_task_lifecycle(
     # Start task (pending -> building)
     await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
 
-    # Update checklist and submit (building -> verifying)
+    # Update the checklist while the task is building.
     await client.patch(
         f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1",
         json={"status": "done"},
     )
-    await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
 
     resp = await client.get(f"/api/runs/{run_id}/activity")
     assert resp.status_code == 200
@@ -204,41 +203,6 @@ async def test_activity_after_task_lifecycle(
     ids = [e["id"] for e in data["events"]]
     assert ids == sorted(ids)
     assert all(e["timestamp"].endswith("Z") for e in data["events"])
-
-
-async def test_activity_pagination(client_and_drain: tuple[AsyncClient, DrainFn]) -> None:
-    """Cursor pagination with limit returns correct subsets."""
-    client, drain = client_and_drain
-    run_id, task_id = await _setup_active_run(client, drain)
-
-    # Generate more events
-    await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
-    await client.patch(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1",
-        json={"status": "done"},
-    )
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
-    assert resp.status_code == 200
-    await drain(run_id)
-
-    # Fetch with small limit
-    resp = await client.get(f"/api/runs/{run_id}/activity?limit=1")
-    assert resp.status_code == 200
-    page1 = resp.json()
-    assert len(page1["events"]) == 1
-    assert page1["has_more"] is True
-
-    # Fetch next page using cursor
-    last_id = page1["events"][-1]["id"]
-    resp = await client.get(f"/api/runs/{run_id}/activity?after={last_id}&limit=1")
-    assert resp.status_code == 200
-    page2 = resp.json()
-    assert len(page2["events"]) >= 1
-
-    # No overlap between pages
-    page1_ids = {e["id"] for e in page1["events"]}
-    page2_ids = {e["id"] for e in page2["events"]}
-    assert page1_ids.isdisjoint(page2_ids)
 
 
 async def test_activity_event_type_filter(

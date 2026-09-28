@@ -8,12 +8,10 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from fastapi import FastAPI
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.api.app import create_app
 from orchestrator.config import RoutineSource
 from orchestrator.db import init_db
-from orchestrator.db.access.mutations import save_run
 from orchestrator.workflow.locks import InMemoryLockManager
 from orchestrator.workflow import InMemorySignalTransport
 from tests.integration.signal_helpers import DrainFn, make_drain_fn
@@ -97,16 +95,6 @@ async def _mark_checklist_done(
     )
     assert resp.status_code == 200, f"Failed to update checklist: {resp.text}"
     return resp.json()
-
-
-async def _submit_task(
-    client: AsyncClient, run_id: str, task_id: str, drain: DrainFn | None = None
-) -> dict[str, Any]:
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
-    assert resp.status_code == 200, f"Failed to submit task: {resp.text}"
-    if drain is not None:
-        await drain(run_id)
-    return {"success": True}
 
 
 async def test_full_lifecycle_cancel_active_run(
@@ -226,83 +214,3 @@ EMBEDDED_ROUTINE_WITH_AUTO_VERIFY: dict[str, Any] = {
         }
     ],
 }
-
-
-async def test_auto_verify_results_in_response(
-    client_and_drain: tuple[AsyncClient, DrainFn], tmp_path: Path
-) -> None:
-    """Verify that auto-verify commands are executed during submit and
-    results appear in the task detail response.
-
-    Auto-verify runs when:
-    1. routine_embedded has auto_verify items for the task
-    2. An AutoVerifyRunner is injected (LocalAutoVerifyRunner in deps.py)
-    3. The run has a worktree_path that resolves to a real directory
-
-    We set worktree_path to tmp_path so auto-verify commands can run.
-    """
-    from orchestrator.db import RunRepository
-
-    client, drain = client_and_drain
-    # 1. Create run with embedded routine that has auto_verify
-    resp = await client.post(
-        "/api/runs",
-        json={
-            "execution_mode": "legacy",
-            "agent_runner_type": "cli_subprocess",
-            "repo_name": "test-repo",
-            "branch": "main",
-            "routine_embedded": EMBEDDED_ROUTINE_WITH_AUTO_VERIFY,
-        },
-    )
-    assert resp.status_code == 201, f"Expected 201, got {resp.status_code}: {resp.text}"
-    run_data = resp.json()
-    run_id = run_data["id"]
-    task_id = run_data["steps"][0]["tasks"][0]["id"]
-
-    # Update the run's worktree_path so auto-verify can run
-    app = cast(FastAPI, client._transport.app)  # type: ignore[attr-defined]
-    session_factory = cast(async_sessionmaker[AsyncSession], app.state.session_factory)
-    async with session_factory() as session:
-        repo = RunRepository(session)
-        run = await repo.get(run_id)
-        run.worktree_path = str(tmp_path)
-        await save_run(repo.session, run)
-        await session.commit()
-
-    # 2. Start the run and task
-    await _start_run(client, run_id, drain=drain)
-    await _start_task(client, run_id, task_id)
-
-    # 3. Mark checklist done and submit (triggers auto-verify), then drain
-    await _mark_checklist_done(client, run_id, task_id, "R1")
-    await _submit_task(client, run_id, task_id, drain=drain)
-    # Auto-verify with "echo passed" should succeed, so task is now in verifying
-    task_resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
-    assert task_resp.json()["status"] == "verifying", (
-        f"Expected verifying after auto-verify pass, got {task_resp.json()['status']}"
-    )
-
-    # 4. Check task detail for auto_verify_results
-    task_resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
-    assert task_resp.status_code == 200
-    task_data = task_resp.json()
-
-    assert len(task_data["attempts"]) == 1, "Should have one attempt"
-    attempt = task_data["attempts"][0]
-    assert len(attempt["auto_verify_results"]) > 0, (
-        "auto_verify_results should be populated after submit"
-    )
-
-    av_result = attempt["auto_verify_results"][0]
-    assert av_result["item_id"] == "AV1", "Should reference the auto-verify item"
-    assert av_result["passed"] is True, "'echo passed' should succeed"
-    assert av_result["exit_code"] == 0, "Exit code should be 0"
-
-    # 5. Verify the auto_verify_completed event is in the activity feed
-    activity_resp = await client.get(f"/api/runs/{run_id}/activity")
-    assert activity_resp.status_code == 200
-    event_types = [e["event_type"] for e in activity_resp.json()["events"]]
-    assert "auto_verify_completed" in event_types, (
-        "auto_verify_completed event should be recorded in activity"
-    )
