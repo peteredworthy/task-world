@@ -1129,3 +1129,20 @@ import-linter count remains 33 indirect barrel paths. The full gate passed
 6,983 Python tests with five skips, 71 graph qualification cases, and 502 UI
 tests. Pyright reported zero errors and Ruff passed.
 The standalone qualifier passed eight projection timing and 63 joined cases.
+
+Wave 6s starts at `2ece5bdad`. `SignalConsumer` now requests graph driver
+crash and liveness pauses through an injected `GraphRunLifecycleService`
+factory. The factory defaults to the real graph service built from the current
+session. Five focused crash-pause cases initially failed because their
+scripted failures were attached to the retired `WorkflowService` factory; they
+were moved to real graph-service subclasses and still prove fresh-session
+retry, bounded exhaustion, and cancellation propagation. All 36 focused
+liveness and start-routing cases passed after the change. No test case or file
+was deleted. The production legacy importer count remains 9 → 9; the manual
+import-linter count remains 33 indirect barrel paths. The full gate passed
+6,983 Python tests with five skips, 71 graph qualification cases, and 502 UI
+tests. Pyright reported zero errors and Ruff passed.
+The first standalone qualifier run hit the joined fixture timing guard under
+parallel workers. Its affected decision-v1 case passed alone in 78.05
+seconds, and the unchanged standalone rerun passed eight projection timing
+and 63 joined cases.

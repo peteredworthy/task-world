@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from orchestrator.workflow.signals.signals import WorkflowSignal
 
 if TYPE_CHECKING:
-    from orchestrator.graph_runtime import GraphRunLifecycleView
+    from orchestrator.graph_runtime import GraphRunLifecycleService, GraphRunLifecycleView
     from orchestrator.workflow.service import WorkflowService
 
 logger = logging.getLogger(__name__)
@@ -195,6 +195,8 @@ class SignalConsumer:
     create_service:
         Async callable ``(session) -> WorkflowService`` — same pattern used
         throughout the executor.
+    create_graph_lifecycle_service:
+        Async factory for graph crash and liveness pause requests.
     poll_interval:
         Seconds between poll ticks (default 0.1 s = 100 ms).
     workflow_preparer:
@@ -214,6 +216,10 @@ class SignalConsumer:
         graph_safe_effect_drainer: Callable[[str, str, bool], Awaitable[None]] | None = None,
         graph_owner_checker: Callable[[str], bool] | None = None,
         graph_lifecycle_view_reader: Callable[[str], Awaitable[GraphRunLifecycleView]]
+        | None = None,
+        create_graph_lifecycle_service: Callable[
+            [AsyncSession], Awaitable[GraphRunLifecycleService]
+        ]
         | None = None,
         workflow_preparer: Callable[[str, dict[str, Any] | None], Awaitable[bool]] | None = None,
         graph_resume_preposition_barrier: Callable[[str, int], Awaitable[None]] | None = None,
@@ -237,6 +243,9 @@ class SignalConsumer:
         self._graph_safe_effect_drainer = graph_safe_effect_drainer
         self._graph_owner_checker = graph_owner_checker
         self._graph_lifecycle_view_reader = graph_lifecycle_view_reader
+        self._create_graph_lifecycle_service = (
+            create_graph_lifecycle_service or self._default_graph_lifecycle_service
+        )
         self._workflow_preparer = workflow_preparer
         self._graph_resume_preposition_barrier = graph_resume_preposition_barrier
         self._graph_resume_acceptance_barrier = graph_resume_acceptance_barrier
@@ -274,6 +283,14 @@ class SignalConsumer:
         self._stop_event = asyncio.Event()
         self._poll_task: asyncio.Task[None] | None = None
         self._graph_reconcile_task: asyncio.Task[None] | None = None
+
+    @staticmethod
+    async def _default_graph_lifecycle_service(
+        session: AsyncSession,
+    ) -> GraphRunLifecycleService:
+        from orchestrator.graph_runtime import GraphRunLifecycleService
+
+        return GraphRunLifecycleService(session)
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -487,7 +504,7 @@ class SignalConsumer:
             )
             try:
                 async with self._session_factory() as session:
-                    service = await self._create_service(session)
+                    service = await self._create_graph_lifecycle_service(session)
                     await service.pause_run(
                         record.id,
                         reason="graph_driver_liveness_exhausted",
@@ -1804,12 +1821,12 @@ class SignalConsumer:
         for attempt in range(1, _GRAPH_CRASH_PAUSE_ATTEMPTS + 1):
             try:
                 async with self._session_factory() as session:
-                    service = await self._create_service(session)
                     from orchestrator.graph_runtime import read_graph_lifecycle_view
 
                     view = await read_graph_lifecycle_view(session, run_id)
                     if "pause" not in view.available_actions:
                         return
+                    service = await self._create_graph_lifecycle_service(session)
                     await service.pause_run(
                         run_id,
                         reason="graph_driver_crashed",

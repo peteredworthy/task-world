@@ -16,7 +16,11 @@ from orchestrator.config.models import RoutineConfig
 from orchestrator.db import EventV2Model, create_engine, create_session_factory, init_db
 from orchestrator.db.access.mutations import save_run
 from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock
-from orchestrator.graph_runtime import GraphEventStore, read_graph_lifecycle_view
+from orchestrator.graph_runtime import (
+    GraphEventStore,
+    GraphRunLifecycleService,
+    read_graph_lifecycle_view,
+)
 from orchestrator.graph import project_graph_projection_snapshot
 from orchestrator.state import Run
 from orchestrator.state.factory import create_run_from_routine
@@ -332,6 +336,9 @@ async def _exercise_graph_crash_pause_retry(tmp_path: Path, failure_stage: str) 
     seen_sessions: list[AsyncSession] = []
 
     async def create_service(session: AsyncSession) -> WorkflowService:
+        return WorkflowService(session)
+
+    async def create_graph_service(session: AsyncSession) -> GraphRunLifecycleService:
         nonlocal service_attempts
         service_attempts += 1
         seen_sessions.append(session)
@@ -339,7 +346,7 @@ async def _exercise_graph_crash_pause_retry(tmp_path: Path, failure_stage: str) 
             raise RuntimeError("transient construction failure")
         if failure_stage == "get":
 
-            class FailFirstGetService(WorkflowService):
+            class FailFirstGetService(GraphRunLifecycleService):
                 async def get_run(self, received_run_id: str) -> Run:
                     if service_attempts == 1:
                         raise RuntimeError("transient get failure")
@@ -348,7 +355,7 @@ async def _exercise_graph_crash_pause_retry(tmp_path: Path, failure_stage: str) 
             return FailFirstGetService(session)
         if failure_stage == "pause":
 
-            class FailFirstPauseService(WorkflowService):
+            class FailFirstPauseService(GraphRunLifecycleService):
                 async def pause_run(
                     self,
                     received_run_id: str,
@@ -362,7 +369,7 @@ async def _exercise_graph_crash_pause_retry(tmp_path: Path, failure_stage: str) 
                     )
 
             return FailFirstPauseService(session)
-        return WorkflowService(session)
+        return GraphRunLifecycleService(session)
 
     async def graph_runner(received_run_id: str) -> None:
         assert received_run_id == run_id
@@ -377,13 +384,18 @@ async def _exercise_graph_crash_pause_retry(tmp_path: Path, failure_stage: str) 
             agent_runner_type=AgentRunnerType.CODEX_SERVER,
         )
         await _seed_graph_state(session_factory, run_id, "active")
-        consumer = SignalConsumer(session_factory, create_service, graph_runner=graph_runner)
+        consumer = SignalConsumer(
+            session_factory,
+            create_service,
+            graph_runner=graph_runner,
+            create_graph_lifecycle_service=create_graph_service,
+        )
 
         assert await consumer.arm_graph_run(run_id) is True
         task = consumer._graph_driver_tasks[run_id]
         await asyncio.wait_for(task, timeout=2)
 
-        expected_attempts = 1 if failure_stage == "get" else 2
+        expected_attempts = 2
         assert service_attempts == expected_attempts
         assert len(seen_sessions) == expected_attempts
         assert len({id(session) for session in seen_sessions}) == expected_attempts
@@ -395,8 +407,8 @@ async def _exercise_graph_crash_pause_retry(tmp_path: Path, failure_stage: str) 
         # may apply STOPPING -> PAUSED.
         await consumer._process_run(run_id)
 
-        assert service_attempts > expected_attempts
-        assert len({id(session) for session in seen_sessions}) == service_attempts
+        assert service_attempts == expected_attempts
+        assert len({id(session) for session in seen_sessions}) == expected_attempts
         async with session_factory() as session:
             run = await WorkflowService(session).get_run(run_id)
             view = await read_graph_lifecycle_view(session, run_id)
@@ -425,7 +437,7 @@ async def test_graph_crash_pause_retries_transient_service_construction_with_fre
 
 
 @pytest.mark.asyncio
-async def test_graph_crash_pause_does_not_require_legacy_service_get(
+async def test_graph_crash_pause_retries_transient_graph_service_get(
     tmp_path: Path,
 ) -> None:
     await _exercise_graph_crash_pause_retry(tmp_path, "get")
@@ -446,7 +458,10 @@ async def test_graph_crash_pause_exhaustion_is_bounded_and_observed(tmp_path: Pa
     run_id = "graph-crash-pause-exhaustion-run"
     service_attempts = 0
 
-    async def unavailable_service(_session: AsyncSession) -> WorkflowService:
+    async def create_service(session: AsyncSession) -> WorkflowService:
+        return WorkflowService(session)
+
+    async def unavailable_graph_service(_session: AsyncSession) -> GraphRunLifecycleService:
         nonlocal service_attempts
         service_attempts += 1
         raise RuntimeError("persistence unavailable")
@@ -465,8 +480,9 @@ async def test_graph_crash_pause_exhaustion_is_bounded_and_observed(tmp_path: Pa
         await _seed_graph_state(session_factory, run_id, "active")
         consumer = SignalConsumer(
             session_factory,
-            unavailable_service,
+            create_service,
             graph_runner=graph_runner,
+            create_graph_lifecycle_service=unavailable_graph_service,
         )
 
         assert await consumer.arm_graph_run(run_id) is True
@@ -492,7 +508,10 @@ async def test_graph_crash_pause_preserves_cancellation(tmp_path: Path) -> None:
     run_id = "graph-crash-pause-cancelled-run"
     service_attempts = 0
 
-    async def cancelled_service(_session: AsyncSession) -> WorkflowService:
+    async def create_service(session: AsyncSession) -> WorkflowService:
+        return WorkflowService(session)
+
+    async def cancelled_graph_service(_session: AsyncSession) -> GraphRunLifecycleService:
         nonlocal service_attempts
         service_attempts += 1
         raise asyncio.CancelledError
@@ -511,8 +530,9 @@ async def test_graph_crash_pause_preserves_cancellation(tmp_path: Path) -> None:
         await _seed_graph_state(session_factory, run_id, "active")
         consumer = SignalConsumer(
             session_factory,
-            cancelled_service,
+            create_service,
             graph_runner=graph_runner,
+            create_graph_lifecycle_service=cancelled_graph_service,
         )
 
         assert await consumer.arm_graph_run(run_id) is True
