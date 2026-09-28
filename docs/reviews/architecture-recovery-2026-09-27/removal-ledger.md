@@ -57,7 +57,7 @@ graph-derived data through the existing API response.
 | 4a (force-accept leaf) | `da15c102` | `3f597c1e` | 33 → 32 | 0 | 1 boundary case | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
 | 4b (merge readiness and worker) | `3f597c1e` | `a6dfd1c0` | 32 → 30 | 0 | 0 (1 new graph lease case) | `make test`, standalone qualification, Pyright, Ruff, boundaries and pre-commit passed |
 | 4c (legacy startup recovery) | `a6dfd1c0` | `2f9b4997` | 30 → 30 | 5 cases in one retained file | 0 | `make test`, standalone qualification, Pyright, Ruff, boundaries and pre-commit passed |
-| 4d (unused monitor recovery and shims) | `2f9b4997` | pending | 30 → 30 | 3 cases in two retained files | 0 | `make test`, standalone qualification, Pyright, Ruff and boundaries passed; commit pending |
+| 4d (unused monitor recovery and shims) | `2f9b4997` | `2cd0a766` | 30 → 30 | 3 cases in two retained files | 0 | `make test`, standalone qualification, Pyright, Ruff, boundaries and pre-commit passed |
 
 ## Wave 1: shared modules moved
 
@@ -662,3 +662,21 @@ qualification cases, and 504 UI tests. The standalone qualifier passed all
 71 cases. Pyright, Ruff, formatting, transition ownership, API import smoke,
 and import-linter's 57-path measurement completed. The process-ownership test
 edit is a synchronization fix to a retained graph qualification case.
+The Wave 4d commit is `2cd0a7661`; all hooks passed.
+
+### Current stop condition and owner decision
+
+`POST /api/runs/{run_id}/review/conflicts/agent-resolve` is still offered by
+the review UI. The route calls `AgentRunnerExecutor.spawn_for_run`, which
+delegates to the legacy `RunWorkflow` task loop; graph runs have no legacy task
+rows. Deleting this route would remove an action visible in the current UI.
+Building a graph-native conflict-resolution job would add behavior beyond
+the deletion plan. The owner was asked to choose between removing the UI
+action and route or building a graph-native job. No answer has arrived yet.
+The executor, its signal runtime, and dependent core cannot be deleted safely
+until this decision is resolved.
+
+Wave 8 also has an instruction conflict: this prompt requires an Alembic
+migration, while `AGENTS.md` explicitly forbids migration frameworks and
+revision files. The owner was asked which instruction governs that schema
+wave. No live database migration or data-deletion script has been run.
