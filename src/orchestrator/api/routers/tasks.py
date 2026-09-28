@@ -9,7 +9,6 @@ from pydantic import BaseModel
 
 from orchestrator.api.deps import (
     get_current_user,
-    get_runner_executor,
     get_workflow_service,
 )
 from orchestrator.api.schemas.tasks import (
@@ -17,7 +16,6 @@ from orchestrator.api.schemas.tasks import (
     ActionLogSchema,
     AgentLogsResponse,
     ApproveTaskRequest,
-    ForceAcceptTaskRequest,
     AttemptSchema,
     ChecklistItemSchema,
     GradeSnapshotItemSchema,
@@ -40,7 +38,6 @@ from orchestrator.workflow import (
     derive_output_path,
     resolve_template,
 )
-from orchestrator.runners.executor import AgentRunnerExecutor
 from orchestrator.workflow.service import WorkflowService
 from orchestrator.workflow.service import find_task_config
 
@@ -566,45 +563,6 @@ async def reject_task(
 ) -> TransitionResponse:
     """Human rejects task verification."""
     result = await service.reject_task(run_id, task_id, user, request.reason)
-    return TransitionResponse(
-        success=result.success,
-        new_status=result.new_status.value,
-        error=result.error,
-    )
-
-
-@router.post("/{run_id}/tasks/{task_id}/force-accept", response_model=TransitionResponse)
-async def force_accept_task(
-    run_id: str,
-    task_id: str,
-    request: ForceAcceptTaskRequest,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
-    executor: Annotated[AgentRunnerExecutor, Depends(get_runner_executor)],
-    user: Annotated[str, Depends(get_current_user)],
-    _legacy: Annotated[None, Depends(require_legacy_execution_mode)] = None,
-) -> TransitionResponse:
-    """Override verification failure and force-complete a task.
-
-    Works from FAILED, BUILDING, or VERIFYING states. Bypasses grade evaluation.
-    Re-spawns the executor if the run was reactivated from FAILED state.
-    """
-    try:
-        result = await service.force_accept_task(run_id, task_id, user, request.comment)
-    except InvalidTransitionError as e:
-        raise HTTPException(status_code=409, detail=str(e))
-    except TaskNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-
-    # If the run was reactivated (FAILED -> ACTIVE), re-spawn the executor
-    if result.success:
-        run = await service.get_run(run_id)
-        if (
-            run.status == RunStatus.ACTIVE
-            and run.agent_runner_type is not None
-            and not executor.is_running(run_id)
-        ):
-            executor.spawn_for_run(run_id, run.agent_runner_type, run.agent_runner_config)
-
     return TransitionResponse(
         success=result.success,
         new_status=result.new_status.value,

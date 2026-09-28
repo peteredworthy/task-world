@@ -179,7 +179,7 @@ async def _setup_graph_run(client: AsyncClient, repo_name: str) -> str:
 async def test_legacy_task_endpoints_reject_graph_execution_mode(
     client: AsyncClient, repo_name: str
 ) -> None:
-    """All task-phase endpoints in this router are legacy-only.
+    """Retained task-phase endpoints in this router are legacy-only.
 
     Graph runs have their own task-detail equivalent at
     ``/api/runs/{run_id}/graph/nodes/{node_id}``; hitting a legacy task
@@ -216,11 +216,6 @@ async def test_legacy_task_endpoints_reject_graph_execution_mode(
         ),
         ("POST", f"/api/runs/{run_id}/tasks/{task_id}/approve", {"comment": ""}),
         ("POST", f"/api/runs/{run_id}/tasks/{task_id}/reject", {"reason": "no"}),
-        (
-            "POST",
-            f"/api/runs/{run_id}/tasks/{task_id}/force-accept",
-            {"comment": ""},
-        ),
     ]
 
     for method, url, json_body in calls:
@@ -232,3 +227,7 @@ async def test_legacy_task_endpoints_reject_graph_execution_mode(
     assert removed.status_code == 404
     removed_submit = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
     assert removed_submit.status_code == 404
+    removed_force_accept = await client.post(
+        f"/api/runs/{run_id}/tasks/{task_id}/force-accept", json={"comment": ""}
+    )
+    assert removed_force_accept.status_code == 404

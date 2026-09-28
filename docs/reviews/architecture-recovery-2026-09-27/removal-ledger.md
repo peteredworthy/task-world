@@ -53,7 +53,8 @@ graph-derived data through the existing API response.
 | 3j (back-merge route) | `f84c2940` | `74dc0218` | 33 → 33 | 1 superseded legacy-only test in a retained file | 22 | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
 | 3k (merge-back route) | `74dc0218` | `79308362` | 33 → 33 | 0 | 4 (plus 1 new case) | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
 | 3l (cancel route) | `79308362` | `25560074` | 33 → 33 | 11 legacy-only cases (1 whole file) | 1 (plus 1 new graph case) | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
-| 3m (pause/resume routes) | `25560074` | pending | 33 → 33 | 22 legacy-only cases (1 whole file) | 1 (plus 4 graph assertions) | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
+| 3m (pause/resume routes) | `25560074` | `da15c102` | 33 → 33 | 22 legacy-only cases (1 whole file) | 1 (plus 4 graph assertions) | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed after retry |
+| 4a (force-accept leaf) | `da15c102` | pending | 33 → 32 | 0 | 1 boundary case | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
 
 ## Wave 1: shared modules moved
 
@@ -559,4 +560,18 @@ about 98 seconds. Pyright, Ruff and formatting passed. The importer count
 remains 33 because the production module still serves other legacy readback
 paths. The first commit hook run hit the 30-second pytest timeout in
 `test_cancelled_gate_kills_process_group_and_cleans_workspace`; its focused
-rerun passed in 0.56 seconds. Commit checks are pending at this ledger edit.
+rerun passed in 0.56 seconds. The Wave 3m commit is `da15c1025`; every hook
+passed on the normal retry.
+
+## Wave 4a: remove the legacy force-accept API leaf
+
+Starting commit: `da15c1025`. The `force-accept` task route is gated to
+legacy execution and is the sole `AgentRunnerExecutor` use in
+`api/routers/tasks.py`. Its route, request schema, executor dependency, and
+re-spawn logic were deleted. The graph API boundary test now asserts 404 for
+the retired route, preserving its negative contract. No tests were deleted or
+production module moved. The focused task API file passed seven cases.
+`make test` passed 7,453 Python tests with five skips, 71 graph qualification
+cases, and 504 UI tests. Pyright and Ruff passed. The dependency inventory
+fell 33 → 32. The standalone qualification passed all 71 cases. Commit
+checks are pending at this ledger edit.
