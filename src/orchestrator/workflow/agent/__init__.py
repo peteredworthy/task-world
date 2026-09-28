@@ -39,19 +39,9 @@ from orchestrator.workflow.clarifications import (
     validate_clarification_answers,
     validate_clarification_questions,
 )
-from orchestrator.workflow.agent.auto_verify import (
-    AutoVerifyResult,
-    AutoVerifyRunner,
-    LocalAutoVerifyRunner,
-    evaluate_auto_verify,
-    has_crashes,
-    run_auto_verify,
-)
 from orchestrator.workflow.agent.summary_cache import SummaryCache
 
 __all__ = [
-    "AutoVerifyResult",
-    "AutoVerifyRunner",
     "BuilderPrompt",
     "ClarificationAnswer",
     "ClarificationConflictError",
@@ -62,7 +52,6 @@ __all__ = [
     "CompressedDecision",
     "CompressedDecisions",
     "ContextError",
-    "LocalAutoVerifyRunner",
     "RecoveryPrompt",
     "SummaryCache",
     "TaskContextBuilder",
@@ -72,15 +61,12 @@ __all__ = [
     "count_tokens",
     "decisions_from_config",
     "derive_output_path",
-    "evaluate_auto_verify",
     "extract_section",
-    "run_auto_verify",
     "format_clarification_artifact",
     "generate_builder_prompt",
     "generate_recovery_prompt",
     "generate_verifier_prompt",
     "get_task_context",
-    "has_crashes",
     "resolve_artifact_path",
     "resolve_worktree_artifact_path",
     "validate_clarification_answers",

@@ -351,7 +351,6 @@ task-world/
 │       │   ├── prompts.py     # Builder/verifier prompt generation
 │       │   ├── templates.py   # Prompt template rendering
 │       │   ├── context_builder.py # Build execution context for agents
-│       │   ├── auto_verify.py # Automatic verification logic
 │       │   └── summary_cache.py # Cached run summaries for activity feed
 │       ├── artifacts/         # Artifact tracking (absorbed from artifacts/)
 │       │   ├── conditions.py  # Async artifact observations for pure transition decisions

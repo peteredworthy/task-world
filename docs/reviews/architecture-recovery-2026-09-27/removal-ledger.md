@@ -1161,3 +1161,18 @@ manual import-linter violation count fell 33 → 29. The API import smoke and
 passed 6,955 Python tests with five skips, 71 graph qualification cases, and
 502 UI tests; pyright reported zero errors and Ruff passed. The standalone
 qualifier passed eight projection timing and 63 joined cases.
+
+Wave 6u starts at `dd4b50c40`. `workflow/agent/auto_verify.py` had no
+production caller after the legacy executor removal. Its public exports and
+architecture-map entry were removed. Two dedicated test files (17 cases:
+`test_auto_verify.py` and `test_auto_verify_runner.py`) were classified as
+legacy auto-verify behavior and deleted. No graph test was deleted or ported.
+The production legacy importer count remains 9 → 9; the manual import-linter
+violation count remains 29. The API import smoke passed. The full gate passed
+6,938 Python tests with five skips, 71 graph qualification cases, and 502 UI
+tests; pyright reported zero errors and Ruff passed. The first standalone
+qualifier hit the joined fixture timing guard under parallel workers. The
+affected decision-v1 case passed alone in 77.46 seconds. A second default
+run and a four-worker run cancelled the same shared fixture under the
+180-second pytest timeout. The unchanged standalone suite passed with one
+outer pytest worker: eight projection timing and 63 joined cases.
