@@ -38,6 +38,8 @@ from orchestrator.graph.models import (
     CallbackAcceptedPayload,
     CleanupAppliedPayload,
     CleanupRequestedPayload,
+    ClarificationAnsweredPayload,
+    ClarificationRequestedPayload,
     EnvironmentFailureProjection,
     EventEnvelope,
     ExternalFileEntry,
@@ -101,6 +103,7 @@ from orchestrator.graph.projection_models import (
     CallbackEventValue,
     CheckResultValue,
     CleanupRequestValue,
+    ClarificationValue,
     EnvironmentFailureValue,
     ExecutionAuthorityValue,
     FinalInvariantBlockerProjection,
@@ -518,7 +521,15 @@ def _validate_event_relationships(state: GraphProjection, event: EventEnvelope) 
     projection, so relationship failures are attributed to the event that
     introduced them instead of to checkpoint loading.
     """
-    if event.event_type in {
+    if event.event_type == "clarification_requested":
+        payload = ClarificationRequestedPayload.model_validate(event.payload)
+        _require_projection_reference(
+            state.nodes,
+            payload.node_id,
+            relation="clarification asking node",
+            event_id=event.event_id,
+        )
+    elif event.event_type in {
         "node_state_changed",
         "node_retired",
         "node_deferred",
@@ -1872,6 +1883,49 @@ def _reduce_gatekeeper_verdict(state: GraphProjection, event: EventEnvelope) -> 
     )
 
 
+def _reduce_clarification(state: GraphProjection, event: EventEnvelope) -> GraphProjection:
+    clarifications = state.governance.clarifications_by_id
+    if event.event_type == "clarification_requested":
+        payload = ClarificationRequestedPayload.model_validate(event.payload)
+        if payload.request_id in clarifications:
+            raise ProjectionReplayConflictError(
+                f"clarification request {payload.request_id!r} already exists"
+            )
+        value = ClarificationValue.model_validate(
+            {
+                **payload.model_dump(mode="json"),
+                "requested_at": event.timestamp.isoformat(),
+            }
+        )
+    else:
+        payload = ClarificationAnsweredPayload.model_validate(event.payload)
+        prior = clarifications.get(payload.request_id)
+        if prior is None:
+            raise ProjectionReplayConflictError(
+                f"clarification request {payload.request_id!r} is missing"
+            )
+        if prior.node_id != payload.node_id or prior.task_id != payload.task_id:
+            raise ProjectionReplayConflictError(
+                f"clarification answer {payload.request_id!r} has mismatched ownership"
+            )
+        if prior.responded_at is not None:
+            raise ProjectionReplayConflictError(
+                f"clarification request {payload.request_id!r} was already answered"
+            )
+        value = ClarificationValue.model_validate(
+            {
+                **prior.model_dump(mode="python"),
+                "answers": [answer.model_dump(mode="json") for answer in payload.answers],
+                "decisions": [decision.model_dump(mode="json") for decision in payload.decisions],
+                "responded_at": event.timestamp.isoformat(),
+            }
+        )
+    governance = state.governance.model_copy(
+        update={"clarifications_by_id": map_set(clarifications, payload.request_id, value)}
+    )
+    return _replace_projection_groups(state, governance=governance)
+
+
 def _reduce_slice_b2(state: GraphProjection, event: EventEnvelope) -> GraphProjection | None:
     """Reduce planning, verification, governance, and requirements facts.
 
@@ -1879,6 +1933,8 @@ def _reduce_slice_b2(state: GraphProjection, event: EventEnvelope) -> GraphProje
     replacement groups.  Slice C families intentionally remain outside this
     dispatcher until their execution/usage ownership conversion.
     """
+    if event.event_type in {"clarification_requested", "clarification_answered"}:
+        return _reduce_clarification(state, event)
     if event.event_type == "session_state_changed":
         return _reduce_planner_session_state(state, event)
     if event.event_type == "graph_patch_accepted":

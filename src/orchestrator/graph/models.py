@@ -947,6 +947,54 @@ class AgentDispatchRequestedPayload(StrictEventPayload):
     cache_authority_hash: StrictStr | None = None
 
 
+class GraphClarificationQuestion(StrictEventPayload):
+    id: StrictStr
+    question: StrictStr
+    context: StrictStr = ""
+    options: list[StrictStr] = Field(default_factory=list)
+    question_type: Literal["single_select", "multi_select", "free_text", "number"] = "free_text"
+    allow_other: StrictBool = True
+    required: StrictBool = True
+    min: float | None = None
+    max: float | None = None
+    placeholder: StrictStr | None = None
+
+
+class GraphClarificationAnswer(StrictEventPayload):
+    question_id: StrictStr
+    selected_option: StrictStr | None = None
+    free_text: StrictStr | None = None
+    selected_options: list[StrictStr] | None = None
+    skipped: StrictBool = False
+    skip_reason: StrictStr | None = None
+    answered_by: StrictStr
+    answered_at: datetime
+
+
+class GraphClarificationDecision(StrictEventPayload):
+    question: StrictStr
+    decision: StrictStr
+    rationale: StrictStr
+
+
+class ClarificationRequestedPayload(StrictEventPayload):
+    request_id: StrictStr
+    node_id: StrictStr
+    task_id: StrictStr
+    step_id: StrictStr | None = None
+    execution_id: StrictStr
+    attempt_num: StrictInt
+    questions: list[GraphClarificationQuestion]
+
+
+class ClarificationAnsweredPayload(StrictEventPayload):
+    request_id: StrictStr
+    node_id: StrictStr
+    task_id: StrictStr
+    answers: list[GraphClarificationAnswer]
+    decisions: list[GraphClarificationDecision]
+
+
 class CommandRecordedPayload(StrictEventPayload):
     command_type: StrictStr
     command_payload: dict[str, Any]

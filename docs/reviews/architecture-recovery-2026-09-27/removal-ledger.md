@@ -28,16 +28,17 @@ No production code, tests, or routines have been removed in Wave 0.
 
 The create-run UI sends `execution_mode`. The dashboard, run detail, graph
 panel, review, recovery and activity views read `run.steps[].tasks[]`. Wave 2c
-therefore requires the owner's choice before graph run creation stops writing
-those rows. The question is pending: retain the rows until the UI redesign, or
-serve equivalent graph-derived data through the existing API response.
+therefore required the owner's choice before graph run creation stops writing
+those rows. The owner chose to remove the rows now and serve equivalent
+graph-derived data through the existing API response.
 
 ### Wave tracking
 
 | Wave | Starting commit | Ending commit | Importers before → after | Deleted tests | Ported tests | Result |
 |---|---|---|---|---|---|---|
 | 0 | `a4134972` | `79d086e2` | 65 → 65 | 0 | 0 | Passed; pre-commit hooks passed |
-| 1 | `79d086e2` | pending | 65 → 48 | 0 | 0 | `make test`, Pyright, Ruff, boundary checker passed |
+| 1 | `79d086e2` | `eb2500d3` | 65 → 48 | 0 | 0 | `make test`, Pyright, Ruff, boundary checker and pre-commit passed |
+| 2a | `eb2500d3` | pending | 48 → 41 | 0 | 2 | `make test`, Pyright, Ruff, graph qualification, and boundary checks passed |
 
 ## Wave 1: shared modules moved
 
@@ -68,3 +69,57 @@ The transition ownership checker, Ruff and Pyright passed. `make test` passed:
 7,649 Python tests passed and 5 skipped (unchanged from baseline), 71 graph
 qualification tests passed, and 504 UI tests passed. The API import smoke also
 passed. There are no test reductions or new skips in this wave.
+
+## Wave 2a: graph-owned clarifications
+
+Starting commit: `eb2500d3`.
+
+The test-first pin in `test_graph_activity_stream.py` exercised one answer,
+a worker runtime retry (attempt 2), and verifier dispatch for the same task.
+Both dispatch contexts carried the answer on unchanged source. A later
+user-visible verifier prompt assertion failed before the fix because its
+packet omitted `human_clarification_decisions`; the packet now includes the
+field when decisions exist.
+
+`clarification_requested` and `clarification_answered` are typed graph events
+on the asking node with a task ID. Schema-23's frozen governance projection
+stores the request and answer; task-scoped queries assemble decisions for
+later worker and verifier nodes. Graph dispatch no longer starts a legacy
+task, writes `ClarificationRequestModel`, or modifies run config. The asking
+node must carry `task_id`. The request event and PAUSE signal commit together;
+the answer event and identified RESUME signal commit together. The API reads
+graph clarification history and pending actions from a bounded, event-filtered
+projection and posts answers through the graph writer. A direct graph create
+request to the legacy task endpoint returns 409; graph runners use the node
+callback. The API integration test observed one pending action, answer
+readback, 409 on a repeated answer, completed lifecycle, worker and verifier
+prompts with the answer, and zero legacy clarification rows or config mirrors.
+
+`workflow/agent/clarifications.py` moved to
+`workflow/clarifications.py` as shared models, validation, compression, and
+artifact formatting. `graph_runtime/clarifications.py` is new. The graph
+projection checkpoint version rose from 22 to 23; existing checkpoints are
+disposable and rebuild from graph events. The importer count fell from 48 to
+41. Import-linter still reports 57 indirect forbidden paths through package
+barrels. No tests were deleted. Two graph fixtures were ported from legacy
+clarification rows/config to graph events (`test_graph_activity_stream.py` and
+`test_graph_run_effort_accounting.py`). The canonical-event matrix added
+coverage for both graph events, bringing the default Python result from
+7,649 passed and 5 skipped to 7,663 passed and 5 skipped. Graph
+qualification remained 71 passed and UI tests 504 passed.
+
+The first full gate found five failures: missing flexible-JSON field coverage,
+clarification tool visibility without a runtime mapping, unbounded event reads
+from evidence digest, and effort accounting still expecting a legacy row. The
+projection now uses typed immutable nested values, the tool requires both a
+mapped task and an explicit node task ID, readback pages only clarification
+events, and effort counts graph request events. Each observed failure passed
+its focused rerun. A subsequent `make test` passed 7,663 Python tests with
+5 skips, 71 graph qualification tests, and 504 UI tests. A separate
+`make test-graph-qualification` passed all 71 cases. Pyright reported 0
+errors; Ruff lint, transition ownership, and graph projection boundaries
+passed. The wave commit is pending.
+
+Wave 8 has an instruction conflict requiring an owner choice: `AGENTS.md`
+forbids migration frameworks, while the removal prompt requires an Alembic
+migration. The owner question is pending; earlier waves can proceed.

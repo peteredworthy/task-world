@@ -48,6 +48,7 @@ from orchestrator.graph.projection_collections import (
     thaw_json,
 )
 from orchestrator.graph.projection_models import (
+    ClarificationValue,
     ExecutionAttemptValue,
     GraphRecordSummaryProjection,
     PlannerPatchDecisionValue,
@@ -65,6 +66,64 @@ from orchestrator.graph.semantic_artifacts import semantic_schema_declarations
 
 class EvidenceClosureError(ValueError):
     """Raised when accepted evidence cannot form a deterministic closure."""
+
+
+def clarifications_for_task(
+    projection: GraphProjection, task_id: str
+) -> tuple[ClarificationValue, ...]:
+    """Return the question history owned by one routine task."""
+    return tuple(
+        sorted(
+            (
+                value
+                for value in projection.governance.clarifications_by_id.values()
+                if value.task_id == task_id
+            ),
+            key=lambda value: (value.requested_at, value.request_id),
+        )
+    )
+
+
+def pending_clarification_for_task(
+    projection: GraphProjection, task_id: str
+) -> ClarificationValue | None:
+    return next(
+        (
+            value
+            for value in reversed(clarifications_for_task(projection, task_id))
+            if value.responded_at is None
+        ),
+        None,
+    )
+
+
+def pending_clarifications_view(projection: GraphProjection) -> tuple[ClarificationValue, ...]:
+    return tuple(
+        sorted(
+            (
+                value
+                for value in projection.governance.clarifications_by_id.values()
+                if value.responded_at is None
+            ),
+            key=lambda value: (value.requested_at, value.request_id),
+        )
+    )
+
+
+def clarification_decisions_for_task(
+    projection: GraphProjection, task_id: str
+) -> tuple[dict[str, str], ...]:
+    """Give every later node the task's answered decisions in request order."""
+    return tuple(
+        {
+            "question": decision.question,
+            "decision": decision.decision,
+            "rationale": decision.rationale,
+        }
+        for request in clarifications_for_task(projection, task_id)
+        if request.responded_at is not None
+        for decision in request.decisions
+    )
 
 
 class EvidenceClosure(BaseModel):

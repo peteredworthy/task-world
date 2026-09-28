@@ -16,6 +16,8 @@ from orchestrator.graph.models import (
     CallbackRejectedPayload,
     CleanupAppliedPayload,
     CleanupRequestedPayload,
+    ClarificationAnsweredPayload,
+    ClarificationRequestedPayload,
     CommandRecordedPayload,
     CommandRejectedPayload,
     DecisionAnswerRejectionPayload,
@@ -137,7 +139,9 @@ INTERNAL_EVENT_TYPES_BY_PRODUCER: MappingProxyType[str, frozenset[str]] = Mappin
                 "validation_environment_blockage_resolved",
             }
         ),
-        "graph_runtime_controller": frozenset({"agent_dispatch_requested"}),
+        "graph_runtime_controller": frozenset(
+            {"agent_dispatch_requested", "clarification_requested", "clarification_answered"}
+        ),
         "graph_scenario_harness": frozenset({"command_recorded"}),
     }
 )
@@ -149,6 +153,8 @@ EXTERNAL_EVENT_TYPES = frozenset({"lease_suspended", "outbox_requeued"})
 EVENT_PAYLOAD_MODELS: MappingProxyType[str, type[BaseModel]] = MappingProxyType(
     {
         "agent_dispatch_requested": AgentDispatchRequestedPayload,
+        "clarification_requested": ClarificationRequestedPayload,
+        "clarification_answered": ClarificationAnsweredPayload,
         "agent_died": AgentDiedPayload,
         "appeal_opened": AppealOpenedPayload,
         "approval_decision_recorded": ApprovalDecisionRecordedPayload,

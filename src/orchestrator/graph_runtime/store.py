@@ -37,7 +37,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.db import (
-    ClarificationRequestModel,
     EventV2Model,
     GraphArchivalViewCheckpointModel,
     GraphEventSummaryModel,
@@ -2425,6 +2424,7 @@ class GraphEventStore:
                             "runner_recovery_requested",
                             "decision_answer_rejected",
                             "node_usage_recorded",
+                            "clarification_requested",
                         )
                     )
                 )
@@ -2486,11 +2486,7 @@ class GraphEventStore:
             )
         ).all()
 
-        clarification_count = await self._session.scalar(
-            select(func.count(ClarificationRequestModel.id)).where(
-                ClarificationRequestModel.run_id == run_id
-            )
-        )
+        clarification_count = event_counts.get("clarification_requested", 0)
         runner_execution_count = event_counts.get("runner_baseline_recorded", 0)
         run_allowance_configured = False
         remaining_run_allowance: int | None = None
@@ -2729,6 +2725,30 @@ class GraphEventStore:
             payload = json.loads(row.payload)
             events.append(EventEnvelope.model_validate(payload))
         return events
+
+    async def read_clarification_events(self, run_id: str) -> list[EventEnvelope]:
+        """Read only clarification facts; unrelated graph history may be unavailable."""
+        events: list[EventEnvelope] = []
+        cursor = 0
+        while True:
+            rows = (
+                await self._session.execute(
+                    select(EventV2Model.version, EventV2Model.payload)
+                    .where(EventV2Model.aggregate_id == graph_aggregate_id(run_id))
+                    .where(EventV2Model.version > cursor)
+                    .where(
+                        EventV2Model.event_type.in_(
+                            ("clarification_requested", "clarification_answered")
+                        )
+                    )
+                    .order_by(EventV2Model.version)
+                    .limit(100)
+                )
+            ).all()
+            events.extend(EventEnvelope.model_validate(json.loads(payload)) for _, payload in rows)
+            if len(rows) < 100:
+                return events
+            cursor = int(rows[-1].version)
 
     async def read_bounded_full_event_page(
         self,

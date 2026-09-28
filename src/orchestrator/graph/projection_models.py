@@ -927,7 +927,77 @@ class VerificationProjection(ProjectionModel):
         return _freeze_sequence_map(value, "recovery nodes must be sequences")
 
 
+class ClarificationQuestionValue(ProjectionModel):
+    id: StrictStr
+    question: StrictStr
+    context: StrictStr = ""
+    options: tuple[StrictStr, ...] = ()
+    question_type: Literal["single_select", "multi_select", "free_text", "number"] = "free_text"
+    allow_other: StrictBool = True
+    required: StrictBool = True
+    min: float | None = None
+    max: float | None = None
+    placeholder: StrictStr | None = None
+
+    @field_validator("options", mode="before")
+    @classmethod
+    def freeze_options(cls, value: object) -> tuple[object, ...]:
+        return _freeze_sequence(value, "clarification options must be a sequence")
+
+
+class ClarificationAnswerValue(ProjectionModel):
+    question_id: StrictStr
+    selected_option: StrictStr | None = None
+    free_text: StrictStr | None = None
+    selected_options: tuple[StrictStr, ...] | None = None
+    skipped: StrictBool = False
+    skip_reason: StrictStr | None = None
+    answered_by: StrictStr
+    answered_at: StrictStr
+
+    @field_validator("selected_options", mode="before")
+    @classmethod
+    def freeze_selected_options(cls, value: object) -> tuple[object, ...] | None:
+        return (
+            None
+            if value is None
+            else _freeze_sequence(value, "selected options must be a sequence")
+        )
+
+
+class ClarificationDecisionValue(ProjectionModel):
+    question: StrictStr
+    decision: StrictStr
+    rationale: StrictStr
+
+
+class ClarificationValue(ProjectionModel):
+    """One node-owned clarification with task-scoped answer visibility."""
+
+    request_id: StrictStr
+    node_id: StrictStr
+    task_id: StrictStr
+    step_id: StrictStr | None = None
+    execution_id: StrictStr
+    attempt_num: StrictInt
+    questions: tuple[ClarificationQuestionValue, ...]
+    requested_at: StrictStr
+    answers: tuple[ClarificationAnswerValue, ...] | None = None
+    decisions: tuple[ClarificationDecisionValue, ...] = ()
+    responded_at: StrictStr | None = None
+
+    @field_validator("questions", "answers", "decisions", mode="before")
+    @classmethod
+    def freeze_entries(cls, value: object) -> object:
+        if value is None:
+            return None
+        return _freeze_sequence(value, "clarification entries must be a sequence")
+
+
 class GovernanceProjection(ProjectionModel):
+    clarifications_by_id: FrozenMap[StrictStr, ClarificationValue] = Field(
+        default_factory=FrozenMap
+    )
     pending_appeals_by_node: FrozenMap[StrictStr, StrictBool] = Field(default_factory=FrozenMap)
     # Resolution-only replacement for the removed open-proposal payload cache.
     resolved_patch_ids: FrozenMap[StrictStr, StrictBool] = Field(default_factory=FrozenMap)

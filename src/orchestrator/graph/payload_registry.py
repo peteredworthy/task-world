@@ -113,6 +113,14 @@ EVENT_PAYLOAD_SPECS: MappingProxyType[str, EventPayloadSpec] = MappingProxyType(
             "base_snapshot_id cache_authority_hash execution_id generation lease_granted_event_id lease_id node_id resource_claims",
         ),
         "agent_died": _same("agent_died", "execution_id generation lease_id node_id reason"),
+        "clarification_requested": _same(
+            "clarification_requested",
+            "request_id node_id task_id step_id execution_id attempt_num questions",
+        ),
+        "clarification_answered": _same(
+            "clarification_answered",
+            "request_id node_id task_id answers decisions",
+        ),
         "appeal_opened": _spec(
             "appeal_opened",
             projection="appeal_type appealed_node_id candidate_id kind lease_id membership node_id state task_region_id",

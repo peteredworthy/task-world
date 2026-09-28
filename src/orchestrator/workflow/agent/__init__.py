@@ -21,7 +21,7 @@ from orchestrator.workflow.agent.context_builder import (
     resolve_variables,
     truncate_to_tokens,
 )
-from orchestrator.workflow.agent.clarifications import (
+from orchestrator.workflow.clarifications import (
     ClarificationAnswer,
     ClarificationConflictError,
     ClarificationQuestion,

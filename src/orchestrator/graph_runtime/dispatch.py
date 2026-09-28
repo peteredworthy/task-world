@@ -24,11 +24,11 @@ from orchestrator.artifacts import ArtifactIntegrityError, ArtifactNotFoundError
 from orchestrator.config import (
     AgentRunnerType,
     ChecklistStatus,
-    TaskStatus,
 )
 from orchestrator.db import (
     EventV2Model,
-    RunRepository,
+    RunLifecycleProjector,
+    SqliteEventStore,
     create_engine,
     create_session_factory,
     init_db,
@@ -42,7 +42,6 @@ from orchestrator.git import (
     verify_snapshot_ref,
     restore_baseline_worktree,
     restore_paths,
-    get_head_commit,
     prepare_snapshot,
     publish_snapshot,
     snapshot_path_metadata,
@@ -50,6 +49,8 @@ from orchestrator.git import (
 from orchestrator.graph import (
     Actor,
     ActorKind,
+    clarification_decisions_for_task,
+    node_attempts_view,
     authoritative_batch_verification_report_ids,
     file_state_records_view,
     execution_attempts_view,
@@ -241,8 +242,8 @@ from orchestrator.runners import (
     is_advisory_submission,
     submission_rejection_requires_stop,
 )
-from orchestrator.state import RunNotFoundError
-from orchestrator.workflow import ClarificationQuestion, decisions_from_config
+from orchestrator.graph_runtime.clarifications import request_graph_clarification
+from orchestrator.workflow import EventSignalTransport, SignalQueue, ClarificationQuestion
 
 MAX_GRAPH_PROMPT_CHARS = _prompts.MAX_GRAPH_PROMPT_CHARS
 logger = logging.getLogger(__name__)
@@ -1064,46 +1065,16 @@ async def assemble_graph_dispatch_context(
         agent_system_prompt = (
             await get_agent_system_prompt(session, agent_name) if agent_name is not None else None
         )
-        try:
-            run = await RunRepository(session).get(item.run_id)
-        except RunNotFoundError:
-            run = None
         config_task_id = node_payload.get("task_id")
-        config_step_id = node_payload.get("step_id")
         task_region_id = node_payload.get("task_region_id")
         if config_task_id is None and isinstance(task_region_id, str):
             region_parts = task_region_id.split("/", 1)
             if len(region_parts) == 2:
-                config_step_id, config_task_id = region_parts
-        runtime_task_id = (
-            next(
-                (
-                    task.id
-                    for step in run.steps
-                    for task in step.tasks
-                    if task.config_id == config_task_id
-                    and (config_step_id is None or step.config_id == config_step_id)
-                ),
-                None,
-            )
-            if run is not None
-            else None
-        )
-        compressed_decisions = (
-            decisions_from_config(run.config, task_id=runtime_task_id)
-            if run is not None and runtime_task_id is not None
-            else None
-        )
+                config_task_id = region_parts[1]
+        runtime_task_id = config_task_id if isinstance(config_task_id, str) else None
         clarification_decisions = (
-            tuple(
-                {
-                    "question": decision.question,
-                    "decision": decision.decision,
-                    "rationale": decision.rationale,
-                }
-                for decision in compressed_decisions.decisions
-            )
-            if compressed_decisions is not None
+            clarification_decisions_for_task(projection, runtime_task_id)
+            if runtime_task_id is not None
             else ()
         )
 
@@ -3734,62 +3705,45 @@ class GraphDispatchExecutor(SideEffectExecutor):
         question: str,
     ) -> str:
         """Durably park a graph execution on one idempotent free-text question."""
-        from orchestrator.workflow import WorkflowService
-
-        runtime_task_id = context.runtime_task_id
-        if runtime_task_id is None:
-            raise ValueError("request_clarification requires a graph node mapped to a runtime task")
-
-        # A PENDING workflow task must first enter BUILDING so the existing
-        # clarification transition remains valid. Capture its read-only Git
-        # metadata before acquiring the SQLite write transaction; all workflow
-        # events and the pause signal still commit atomically below.
-        start_commit: str | None = None
-        async with self._session_factory() as session:
-            service = WorkflowService(session)
-            run = await service.get_run(context.run_id)
-            if run.worktree_path:
-                start_commit = await asyncio.to_thread(get_head_commit, Path(run.worktree_path))
+        task_id = context.node_payload.get("task_id")
+        if not isinstance(task_id, str) or not task_id:
+            raise ValueError("request_clarification requires the asking node's task_id")
+        question_id = (
+            "graph-question-"
+            + hashlib.sha256(f"{context.execution_id}\x00{question}".encode("utf-8")).hexdigest()[
+                :24
+            ]
+        )
+        request_id = f"graph-request-{question_id.removeprefix('graph-question-')}"
 
         async def persist_clarification(session: AsyncSession) -> Any:
-            service = WorkflowService(session)
-            pending = await service.get_pending_clarification(context.run_id, runtime_task_id)
-            if pending is None:
-                run = await service.get_run(context.run_id)
-                runtime_task = next(
-                    task for step in run.steps for task in step.tasks if task.id == runtime_task_id
-                )
-                if runtime_task.status == TaskStatus.PENDING:
-                    await service.start_task(
-                        context.run_id,
-                        runtime_task_id,
-                        _commit=False,
-                        _start_commit=start_commit,
-                        _start_commit_prepared=True,
-                        _graph_admitted=True,
+            queue = SignalQueue(
+                EventSignalTransport(SqliteEventStore(session), RunLifecycleProjector())
+            )
+            return await request_graph_clarification(
+                session,
+                queue,
+                run_id=context.run_id,
+                node_id=context.node_id,
+                task_id=task_id,
+                step_id=(
+                    str(context.node_payload["step_id"])
+                    if isinstance(context.node_payload.get("step_id"), str)
+                    else None
+                ),
+                execution_id=context.execution_id,
+                attempt_num=node_attempts_view(context.graph_projection).get(context.node_id, 1),
+                request_id=request_id,
+                questions=[
+                    ClarificationQuestion(
+                        id=question_id,
+                        question=question,
+                        question_type="free_text",
+                        placeholder="Enter your answer",
                     )
-                question_id = (
-                    "graph-question-"
-                    + hashlib.sha256(
-                        f"{context.execution_id}\x00{question}".encode("utf-8")
-                    ).hexdigest()[:24]
-                )
-                pending = await service.request_clarification(
-                    context.run_id,
-                    runtime_task_id,
-                    [
-                        ClarificationQuestion(
-                            id=question_id,
-                            question=question,
-                            question_type="free_text",
-                            placeholder="Enter your answer",
-                        )
-                    ],
-                    pause_run=True,
-                    _commit=False,
-                    _graph_admitted=True,
-                )
-            return pending
+                ],
+                requested_at=self._utcnow(),
+            )
 
         pending = await self._controller.run_agent_mutation_with_admission(
             run_id=context.run_id,
@@ -3810,7 +3764,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             {
                 "status": "awaiting_user_input",
                 "request_id": pending.id,
-                "task_id": runtime_task_id,
+                "task_id": task_id,
             },
             sort_keys=True,
         )
@@ -3929,7 +3883,9 @@ class GraphDispatchExecutor(SideEffectExecutor):
             reliable_plan=reliable_plan and not decision_submission,
             decision_submission=decision_submission,
         )
-        if context.runtime_task_id is None:
+        if context.runtime_task_id is None or not isinstance(
+            context.node_payload.get("task_id"), str
+        ):
             available_tools = tuple(
                 tool for tool in available_tools if tool != "request_clarification"
             )
@@ -3949,7 +3905,10 @@ class GraphDispatchExecutor(SideEffectExecutor):
             node_role=context.node_role,
             graph_patch_callback=graph_patch_callback,
             clarification_callback=(
-                clarification_callback if context.runtime_task_id is not None else None
+                clarification_callback
+                if context.runtime_task_id is not None
+                and isinstance(context.node_payload.get("task_id"), str)
+                else None
             ),
             graph_mcp_url=graph_mcp_url,
             available_tools=(

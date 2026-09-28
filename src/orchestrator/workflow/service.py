@@ -30,7 +30,6 @@ from orchestrator.artifacts import (
 )
 from orchestrator.db import (
     AttemptModel,
-    ClarificationRequestModel,
     RunModel,
     RunRepository,
     SqliteEventStore,
@@ -113,7 +112,7 @@ from orchestrator.workflow.agent.auto_verify import (
     has_crashes,
     run_auto_verify,
 )
-from orchestrator.workflow.agent.clarifications import (
+from orchestrator.workflow.clarifications import (
     ClarificationAnswer,
     ClarificationConflictError,
     ClarificationQuestion,
@@ -5145,14 +5144,10 @@ class WorkflowService:
             from orchestrator.graph_runtime import read_graph_continuation_facts
 
             if clarification_request_id is None:
-                clarification_request_id = await self._session.scalar(
-                    select(ClarificationRequestModel.id)
-                    .where(
-                        ClarificationRequestModel.run_id == run_id,
-                        ClarificationRequestModel.responded_at.is_not(None),
-                    )
-                    .order_by(ClarificationRequestModel.responded_at.desc())
-                    .limit(1)
+                from orchestrator.graph_runtime import read_latest_graph_clarification_answer_id
+
+                clarification_request_id = await read_latest_graph_clarification_answer_id(
+                    self._session, run_id
                 )
             if not clarification_request_id:
                 return False
@@ -5201,9 +5196,16 @@ class WorkflowService:
         action before the queued PAUSE and RESUME have been consumed.
         """
 
-        actions = await self.get_pending_actions(run_id)
-        if any(action.get("action_type") == "clarification" for action in actions):
-            return True
+        run = await self._repo.get(run_id)
+        if _is_graph_run(run):
+            from orchestrator.graph_runtime import read_pending_graph_clarifications
+
+            if await read_pending_graph_clarifications(self._session, run_id):
+                return True
+        else:
+            actions = await self.get_pending_actions(run_id)
+            if any(action.get("action_type") == "clarification" for action in actions):
+                return True
         signals = await self._get_signal_queue().pending(run_id)
         return any(
             signal.signal_type == WorkflowSignal.PAUSE
@@ -5386,32 +5388,28 @@ class WorkflowService:
         run = await self._repo.get(run_id)
 
         if _is_graph_run(run):
-            # Graph clarifications are mapped to durable runtime task IDs.
-            # Their pending requests, rather than legacy current_step_index
-            # or workflow-row lifecycle, decide what the operator can answer.
-            rows = await self._session.execute(
-                select(ClarificationRequestModel.task_id, TaskModel.step_id)
-                .join(TaskModel, TaskModel.id == ClarificationRequestModel.task_id)
-                .where(
-                    ClarificationRequestModel.run_id == run_id,
-                    ClarificationRequestModel.responded_at.is_(None),
-                )
-                .order_by(ClarificationRequestModel.created_at)
-            )
-            graph_actions: list[dict[str, Any]] = []
-            for task_id, step_id in rows:
-                clarification = await self._repo.get_pending_clarification(run_id, task_id)
-                if clarification is not None:
-                    graph_actions.append(
-                        {
-                            "task_id": task_id,
-                            "step_id": step_id,
-                            "action_type": "clarification",
-                            "is_gate_approval": False,
-                            "clarification_request": clarification.model_dump(mode="json"),
-                        }
-                    )
-            return graph_actions
+            from orchestrator.graph_runtime import read_pending_graph_clarifications
+
+            return [
+                {
+                    "task_id": item.task_id,
+                    "step_id": item.step_id or item.task_id,
+                    "action_type": "clarification",
+                    "is_gate_approval": False,
+                    "clarification_request": {
+                        "id": item.request_id,
+                        "run_id": run_id,
+                        "task_id": item.task_id,
+                        "attempt_num": item.attempt_num,
+                        "questions": [
+                            question.model_dump(mode="json") for question in item.questions
+                        ],
+                        "created_at": item.requested_at,
+                        "responded_at": None,
+                    },
+                }
+                for item in await read_pending_graph_clarifications(self._session, run_id)
+            ]
 
         actions: list[dict[str, Any]] = []
         current_step_index = run.current_step_index

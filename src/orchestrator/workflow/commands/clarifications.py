@@ -11,7 +11,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import OperationalError
 
 from orchestrator.time_utils import format_utc_datetime
-from orchestrator.workflow.agent.clarifications import ClarificationConflictError
+from orchestrator.workflow.clarifications import ClarificationConflictError
 from orchestrator.workflow.events import (
     ApprovalDecision,
     ClarificationRequested,

@@ -269,6 +269,7 @@ task-world/
 │   │   └── scheduler.py       # Pure readiness and lease scheduling helpers
 │   │
 	│   ├── graph_runtime/         # Effectful graph runtime bridge
+	│   │   ├── clarifications.py # Graph clarification events, answers, and readback
 	│   │   ├── check_execution.py # Disposable check workspace, dependencies, output, and cleanup
 	│   │   ├── completion.py      # Completion witness, staged-payload, finalization, and recovery owner
 	│   │   ├── controller.py      # Applies graph commands and appends events/outbox rows
@@ -342,6 +343,7 @@ task-world/
 │       ├── service.py         # WorkflowService (async wrapper; owns DB session)
 │       ├── errors.py          # Shared workflow and graph finalization errors
 │       ├── worktree_commands.py # Shared worktree creation, commit, and reset events
+│       ├── clarifications.py # Shared clarification models, validation, and formatting
 │       ├── legacy_policy.py   # Pure legacy run and manual-gate action decisions
 │       ├── completion.py      # Run completion logic
 │       ├── dry_run.py         # Dry run execution
@@ -354,7 +356,6 @@ task-world/
 │       │   ├── templates.py   # Prompt template rendering
 │       │   ├── context_builder.py # Build execution context for agents
 │       │   ├── auto_verify.py # Automatic verification logic
-│       │   ├── clarifications.py # Clarification workflow handling
 │       │   └── summary_cache.py # Cached run summaries for activity feed
 │       ├── artifacts/         # Artifact tracking (absorbed from artifacts/)
 │       │   ├── conditions.py  # Async artifact observations for pure transition decisions
@@ -747,7 +748,7 @@ stale, reused, uninspectable, or mismatched identities.
 
 ### Immutable Graph Projection
 
-`GraphProjection` is a schema-22, grouped, deeply immutable read model. Its
+`GraphProjection` is a schema-23, grouped, deeply immutable read model. Its
 root groups and every reachable projection model are frozen; dynamic indexes use
 `FrozenMap`, ordered collections use tuples, and reducers make persistent
 updates with `model_copy`/`map_set` rather than mutation. `RecordStore.by_id`

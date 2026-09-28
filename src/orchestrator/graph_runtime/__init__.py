@@ -1,6 +1,13 @@
 """Effectful runtime adapters for the pure execution graph kernel."""
 
 from orchestrator.graph_runtime.controller import GraphCommandResult, GraphController
+from orchestrator.graph_runtime.clarifications import (
+    answer_graph_clarification,
+    read_graph_clarifications,
+    read_latest_graph_clarification_answer_id,
+    read_pending_graph_clarifications,
+    request_graph_clarification,
+)
 from orchestrator.graph_runtime.lifecycle_acceptance import (
     GraphLifecycleAcceptanceError,
     GraphLifecycleObligation,
@@ -240,6 +247,11 @@ from orchestrator.graph_runtime.runner_recovery import (
 )
 
 __all__ = [
+    "answer_graph_clarification",
+    "read_graph_clarifications",
+    "read_latest_graph_clarification_answer_id",
+    "read_pending_graph_clarifications",
+    "request_graph_clarification",
     "GraphRunLifecycleView",
     "graph_public_actions",
     "read_graph_lifecycle_view",

@@ -15,6 +15,7 @@ from orchestrator.graph import (
     GraphProjection,
     active_requirement_versions_view,
     callback_idempotency_events_view,
+    clarifications_for_task,
     cleanup_applied_ids_view,
     cleanup_requested_events_view,
     edges_view,
@@ -194,6 +195,14 @@ def _assert_event_outcome(event_type: str, before: GraphProjection, after: Graph
     """Assert the externally observable domain fact owned by one event type."""
     if event_type == "run_lifecycle_changed":
         assert run_state(after) == "active"
+    elif event_type == "clarification_requested":
+        request = clarifications_for_task(after, "task-1")[0]
+        assert request.node_id == "worker-1"
+        assert request.responded_at is None
+    elif event_type == "clarification_answered":
+        request = clarifications_for_task(after, "task-1")[0]
+        assert request.responded_at is not None
+        assert request.decisions[0].decision == "Workspace members"
     elif event_type == "node_created":
         assert "worker-1" in after.nodes
         assert node_creation_positions_view(after)["worker-1"] == 1
@@ -450,6 +459,8 @@ _NEUTRAL_QUERIES: dict[str, QueryProbe] = {
 
 _CHANGING_QUERIES: dict[str, QueryProbe] = {
     "run_lifecycle_changed": lambda state: run_state(state),
+    "clarification_requested": lambda state: clarifications_for_task(state, "task-1"),
+    "clarification_answered": lambda state: clarifications_for_task(state, "task-1"),
     "node_created": lambda state: node_states_view(state),
     "node_state_changed": lambda state: node_states_view(state),
     "node_retired": lambda state: node_states_view(state),
@@ -518,6 +529,7 @@ _FROZEN_QUERY_EVENTS = frozenset(
 
 
 _REPLACED_PATHS: dict[str, tuple[ProjectionPath, ...]] = {
+    "clarification_answered": (("governance", "clarifications_by_id", "request-1"),),
     "run_lifecycle_changed": (("lifecycle",),),
     "node_state_changed": (("nodes", "worker-1"),),
     "node_retired": (("nodes", "worker-1"),),
@@ -538,6 +550,8 @@ _REPLACED_PATHS: dict[str, tuple[ProjectionPath, ...]] = {
 
 
 _SHARED_PATHS: dict[str, tuple[ProjectionPath, ...]] = {
+    "clarification_requested": (("nodes", "worker-1"),),
+    "clarification_answered": (("nodes", "worker-1"),),
     "node_state_changed": (("nodes", "sibling-1"),),
     "node_retired": (("nodes", "sibling-1"),),
     "node_deferred": (("nodes", "sibling-1"),),
@@ -701,6 +715,18 @@ def behavior_cases() -> tuple[ProjectionBehaviorCase, ...]:
         "node_created",
         {"node_id": "worker-1", "kind": "worker", "state": "planned", "task_region_id": "task-1"},
         0,
+    )
+    clarification_request_payload: dict[str, object] = {
+        "request_id": "request-1",
+        "node_id": "worker-1",
+        "task_id": "task-1",
+        "step_id": "step-1",
+        "execution_id": "execution-1",
+        "attempt_num": 1,
+        "questions": [{"id": "q1", "question": "Who can see this?", "question_type": "free_text"}],
+    }
+    clarification_request_event = _event(
+        "clarification_requested", clarification_request_payload, 2
     )
     running_worker = _event(
         "node_created",
@@ -979,6 +1005,37 @@ def behavior_cases() -> tuple[ProjectionBehaviorCase, ...]:
         tuple[str, tuple[EventEnvelope, ...], dict[str, object], frozenset[str]], ...
     ] = (
         ("run_lifecycle_changed", (), {"to_state": "active"}, frozenset({"lifecycle"})),
+        (
+            "clarification_requested",
+            (worker,),
+            clarification_request_payload,
+            frozenset({"governance"}),
+        ),
+        (
+            "clarification_answered",
+            (worker, clarification_request_event),
+            {
+                "request_id": "request-1",
+                "node_id": "worker-1",
+                "task_id": "task-1",
+                "answers": [
+                    {
+                        "question_id": "q1",
+                        "free_text": "Workspace members",
+                        "answered_by": "human-1",
+                        "answered_at": datetime(2026, 1, 1, tzinfo=UTC),
+                    }
+                ],
+                "decisions": [
+                    {
+                        "question": "Who can see this?",
+                        "decision": "Workspace members",
+                        "rationale": "",
+                    }
+                ],
+            },
+            frozenset({"governance"}),
+        ),
         (
             "node_created",
             (),

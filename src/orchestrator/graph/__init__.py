@@ -504,6 +504,7 @@ from orchestrator.graph.projection_models import (
     ProjectionModel,
     CandidateValue as ProjectedCandidateValue,
     CheckResultValue as ProjectedCheckResultValue,
+    ClarificationValue,
     RecordStore,
     RecoveryNodeIndexValue,
     RequirementsProjection,
@@ -522,6 +523,10 @@ from orchestrator.graph.projection_models import (
 from orchestrator.graph.projection_queries import (
     EvidenceClosure,
     EvidenceClosureError,
+    clarification_decisions_for_task,
+    clarifications_for_task,
+    pending_clarification_for_task,
+    pending_clarifications_view,
     active_requirement_versions_view,
     accepted_no_successor_patches_by_node_view,
     accepted_output_records_by_node_port_view,
@@ -674,6 +679,11 @@ from orchestrator.graph.retry_policy import (
 from orchestrator.graph.store import DuplicateEventError, InMemoryEventStore
 
 __all__ = [
+    "ClarificationValue",
+    "clarification_decisions_for_task",
+    "clarifications_for_task",
+    "pending_clarification_for_task",
+    "pending_clarifications_view",
     "GraphContinuationDecision",
     "GraphContinuationFacts",
     "GraphContinuationIdentity",

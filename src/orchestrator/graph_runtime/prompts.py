@@ -274,7 +274,7 @@ def _verifier_packet(context: GraphDispatchContext) -> dict[str, Any]:
             if port == "requirement" or port.startswith("requirement_")
         ),
     )
-    return {
+    packet = {
         "node_id": context.node_id,
         "task_region_id": node.get("task_region_id", context.node_id),
         "candidate_id": _candidate_id_for_verifier(context),
@@ -316,6 +316,9 @@ def _verifier_packet(context: GraphDispatchContext) -> dict[str, Any]:
             "outcome_values": ["passed", "failed"],
         },
     }
+    if context.clarification_decisions:
+        packet["human_clarification_decisions"] = list(context.clarification_decisions)
+    return packet
 
 
 def _validate_verifier_contract(node: dict[str, Any]) -> None:

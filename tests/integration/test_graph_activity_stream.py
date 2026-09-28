@@ -8,11 +8,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from orchestrator.api.app import create_app
 from orchestrator.config.enums import AgentRunnerType, RunStatus
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import (
+    ClarificationRequestModel,
     create_engine,
     create_session_factory,
     create_wired_event_store_v2,
@@ -44,7 +48,6 @@ from orchestrator.runners.types import (
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.workflow import (
     AgentOutputEvent,
-    ClarificationAnswer,
     SignalConsumer,
     WorkflowService,
 )
@@ -86,10 +89,17 @@ class SequentialIds:
 
 
 class AgentFactory:
-    def __init__(self, agents: dict[str, AgentRunner]) -> None:
+    def __init__(
+        self,
+        agents: dict[str, AgentRunner],
+        dispatch_contexts: list[GraphDispatchContext] | None = None,
+    ) -> None:
         self._agents = agents
+        self._dispatch_contexts = dispatch_contexts
 
     def create_runner(self, context: GraphDispatchContext) -> AgentRunner:
+        if self._dispatch_contexts is not None:
+            self._dispatch_contexts.append(context)
         return self._agents[context.node_kind]
 
 
@@ -98,6 +108,7 @@ class OutputAgent:
         self._lines = lines
         self._grade = grade
         self.close_request_id: str | None = None
+        self.prompts: list[str] = []
 
     @property
     def info(self) -> AgentRunnerInfo:
@@ -140,6 +151,7 @@ class OutputAgent:
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
+        self.prompts.append(context.prompt)
         if on_output is not None:
             await on_output(self._lines)
         if self._grade is not None and on_grade is not None:
@@ -186,6 +198,33 @@ class ClarificationAgent(OutputAgent):
 
     async def request_terminal_answer_completion(self) -> None:
         return None
+
+
+class RetryAfterClarificationAgent(ClarificationAgent):
+    """Fail once after the answer so a later worker attempt sees it again."""
+
+    async def execute(
+        self,
+        context: ExecutionContext,
+        on_checklist_update: ChecklistUpdateCallback,
+        on_submit: SubmitCallback,
+        on_output: LogLineCallback | None = None,
+        on_grade: GradeCallback | None = None,
+        on_agent_metadata: AgentMetadataCallback | None = None,
+        on_escalation: EscalationCallback | None = None,
+    ) -> ExecutionResult:
+        if len(self.prompts) == 1:
+            self.prompts.append(context.prompt)
+            return ExecutionResult(success=False)
+        return await super().execute(
+            context,
+            on_checklist_update,
+            on_submit,
+            on_output,
+            on_grade,
+            on_agent_metadata,
+            on_escalation,
+        )
 
 
 class DelayedClarificationAgent(ClarificationAgent):
@@ -309,6 +348,7 @@ def _driver(
     repo: Path,
     agents: dict[str, AgentRunner],
     on_agent_output: Any,
+    dispatch_contexts: list[GraphDispatchContext] | None = None,
 ) -> GraphRunDriver:
     clock = FixedClock()
     ids = SequentialIds()
@@ -330,7 +370,7 @@ def _driver(
         executor = GraphDispatchExecutor(
             session_factory_arg,
             controller,
-            AgentFactory(agents),
+            AgentFactory(agents, dispatch_contexts),
             worktree_path=repo,
             artifact_store=artifact_store,
             on_agent_output=on_agent_output,
@@ -414,20 +454,23 @@ async def test_graph_clarification_creates_pending_action_and_resumed_prompt_dec
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
-    _, session_factory = file_db
+    engine, session_factory = file_db
     repo = tmp_path / "repo-graph-clarification"
     _init_repo(repo)
     run_id = "graph-clarification"
     await _create_run(session_factory, _routine(), run_id=run_id, repo=repo)
-    worker = ClarificationAgent()
+    worker = RetryAfterClarificationAgent()
+    verifier = OutputAgent([], grade="A")
+    dispatch_contexts: list[GraphDispatchContext] = []
     driver = _driver(
         session_factory,
         repo=repo,
         agents={
             "worker": worker,
-            "verifier": OutputAgent([], grade="A"),
+            "verifier": verifier,
         },
         on_agent_output=None,
+        dispatch_contexts=dispatch_contexts,
     )
 
     await driver.run(run_id)
@@ -464,31 +507,56 @@ async def test_graph_clarification_creates_pending_action_and_resumed_prompt_dec
         await consumer.stop()
 
     async with session_factory() as session:
-        service = WorkflowService(session)
         view = await read_graph_lifecycle_view(session, run_id)
-        actions = await service.get_pending_actions(run_id)
         assert view.status == RunStatus.PAUSED.value
         assert view.pause_reason == "awaiting_user_input"
-        assert len(actions) == 1
-        runtime_task_id = actions[0]["task_id"]
-        assert runtime_task_id != "task-1"
-        request = actions[0]["clarification_request"]
-        question = request["questions"][0]
-        await service.respond_to_clarification(
-            run_id,
-            runtime_task_id,
-            request["id"],
-            [
-                ClarificationAnswer(
-                    question_id=question["id"],
-                    free_text="Only workspace members",
-                    answered_by="test-user",
-                    answered_at=datetime.now(UTC),
-                )
-            ],
-            "test-user",
-        )
-        assert await service.enqueue_clarification_resume(run_id)
+
+    assert engine.url.database is not None
+    app = create_app(db_path=engine.url.database)
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            pending_response = await client.get(f"/api/runs/{run_id}/pending-actions")
+            assert pending_response.status_code == 200
+            actions = pending_response.json()
+            assert len(actions) == 1
+            runtime_task_id = actions[0]["task_id"]
+            assert runtime_task_id == "task-1"
+            request = actions[0]["clarification_request"]
+            question = request["questions"][0]
+            history_response = await client.get(
+                f"/api/runs/{run_id}/tasks/{runtime_task_id}/clarifications"
+            )
+            assert history_response.status_code == 200
+            assert len(history_response.json()["items"]) == 1
+            answer_response = await client.post(
+                f"/api/runs/{run_id}/tasks/{runtime_task_id}/clarifications/{request['id']}/respond",
+                json={
+                    "answers": [
+                        {"question_id": question["id"], "free_text": "Only workspace members"}
+                    ]
+                },
+            )
+            assert answer_response.status_code == 200
+            assert answer_response.json()["new_status"] == "building"
+            repeated_answer = await client.post(
+                f"/api/runs/{run_id}/tasks/{runtime_task_id}/clarifications/{request['id']}/respond",
+                json={
+                    "answers": [
+                        {"question_id": question["id"], "free_text": "A different audience"}
+                    ]
+                },
+            )
+            assert repeated_answer.status_code == 409
+            answered_history = await client.get(
+                f"/api/runs/{run_id}/tasks/{runtime_task_id}/clarifications"
+            )
+            assert answered_history.status_code == 200
+            assert (
+                answered_history.json()["items"][0]["response"]["answers"][0]["free_text"]
+                == "Only workspace members"
+            )
+    finally:
+        await app.state.engine.dispose()
 
     await consumer._process_run(run_id)
 
@@ -497,11 +565,59 @@ async def test_graph_clarification_creates_pending_action_and_resumed_prompt_dec
     async with session_factory() as session:
         completed = await read_graph_lifecycle_view(session, run_id)
         graph_events = await GraphEventStore(session).read_run(run_id)
+        legacy_clarification_count = await session.scalar(
+            select(func.count(ClarificationRequestModel.id)).where(
+                ClarificationRequestModel.run_id == run_id
+            )
+        )
+        run = await WorkflowService(session).get_run(run_id)
     assert completed.status == RunStatus.COMPLETED.value
-    assert len(worker.prompts) == 2
-    assert "Which audience should see the task detail?" in worker.prompts[1]
-    assert "Only workspace members" in worker.prompts[1]
+    assert legacy_clarification_count == 0
+    assert "_compressed_decisions_by_task" not in run.config
+    assert len(worker.prompts) == 3
+    assert all(
+        "Which audience should see the task detail?" in prompt
+        and "Only workspace members" in prompt
+        for prompt in worker.prompts[1:]
+    )
+    assert len(verifier.prompts) == 1
+    assert "human_clarification_decisions" in verifier.prompts[0]
+    assert "Only workspace members" in verifier.prompts[0]
+    answered_contexts = [
+        context for context in dispatch_contexts if context.clarification_decisions
+    ]
+    assert {context.node_kind for context in answered_contexts} == {"worker", "verifier"}
+    retry_context = next(
+        context
+        for context in answered_contexts
+        if context.node_kind == "worker" and context.node_payload.get("attempt_number") == 2
+    )
+    assert retry_context.clarification_decisions
+    assert len({context.runtime_task_id for context in answered_contexts}) == 1
+    assert all(
+        context.clarification_decisions
+        == (
+            {
+                "question": "Which audience should see the task detail?",
+                "decision": "Only workspace members",
+                "rationale": "",
+            },
+        )
+        for context in answered_contexts
+    )
     assert not any(event.event_type == "agent_died" for event in graph_events)
+    assert {"clarification_requested", "clarification_answered"} <= {
+        event.event_type for event in graph_events
+    }
+    assert sum(event.event_type == "clarification_answered" for event in graph_events) == 1
+    request_event = next(
+        event for event in graph_events if event.event_type == "clarification_requested"
+    )
+    answer_event = next(
+        event for event in graph_events if event.event_type == "clarification_answered"
+    )
+    assert request_event.payload["task_id"] == "task-1"
+    assert request_event.payload["node_id"] == answer_event.payload["node_id"]
     clarification_rearm = next(
         event
         for event in graph_events

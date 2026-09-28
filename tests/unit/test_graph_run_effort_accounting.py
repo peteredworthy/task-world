@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 import pytest
 
 from orchestrator.db import (
-    ClarificationRequestModel,
     RunModel,
     create_engine,
     create_session_factory,
@@ -128,6 +127,20 @@ async def test_run_effort_accounting_is_typed_durable_and_reports_unknown_allowa
             4,
         )
     )
+    events.append(
+        _event(
+            "clarification_requested",
+            {
+                "request_id": "clarification-1",
+                "node_id": "worker-1",
+                "task_id": "task-1",
+                "execution_id": "execution-1",
+                "attempt_num": 1,
+                "questions": [{"id": "q1", "question": "Which API?", "question_type": "free_text"}],
+            },
+            5,
+        )
+    )
     try:
         async with sessions() as session:
             session.add(
@@ -137,16 +150,6 @@ async def test_run_effort_accounting_is_typed_durable_and_reports_unknown_allowa
                     status="active",
                     created_at=datetime(2026, 9, 24, tzinfo=UTC),
                     updated_at=datetime(2026, 9, 24, tzinfo=UTC),
-                )
-            )
-            session.add(
-                ClarificationRequestModel(
-                    id="clarification-1",
-                    run_id="run-effort",
-                    task_id="task-1",
-                    attempt_num=1,
-                    questions=[{"question": "Which API?"}],
-                    created_at=datetime(2026, 9, 24, tzinfo=UTC),
                 )
             )
             await session.flush()

@@ -1,14 +1,22 @@
 """Clarification API endpoints."""
 
+from datetime import datetime
+
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import ValidationError
 from sqlalchemy.orm.exc import StaleDataError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 import logging
 
-from orchestrator.api.deps import get_run_repository, get_workflow_service
+from orchestrator.api.deps import (
+    get_run_repository,
+    get_session,
+    get_signal_transport,
+    get_workflow_service,
+)
 from orchestrator.api.schemas.clarifications import (
     ClarificationAnswerSchema,
     ClarificationHistoryItem,
@@ -20,14 +28,48 @@ from orchestrator.api.schemas.clarifications import (
     RespondToClarificationRequest,
 )
 from orchestrator.api.schemas.tasks import TransitionResponse
-from orchestrator.db import RunRepository
+from orchestrator.db import RunRepository, commit_with_event_outbox
+from orchestrator.graph import ClarificationValue
+from orchestrator.graph_runtime import (
+    answer_graph_clarification,
+    read_graph_clarifications,
+    read_pending_graph_clarifications,
+    StaleProjectionError,
+)
 from orchestrator.state.errors import TaskNotFoundError
-from orchestrator.workflow import ClarificationAnswer, ClarificationQuestion
+from orchestrator.workflow import (
+    ClarificationAnswer,
+    ClarificationQuestion,
+    ClarificationConflictError,
+    SignalQueue,
+    SignalTransport,
+)
 from orchestrator.workflow.service import WorkflowService
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/runs", tags=["clarifications"])
+
+
+def _graph_clarification_response(
+    run_id: str, request: ClarificationValue
+) -> ClarificationRequestResponse:
+    return ClarificationRequestResponse(
+        id=request.request_id,
+        run_id=run_id,
+        task_id=request.task_id,
+        attempt_num=request.attempt_num,
+        questions=[
+            ClarificationQuestionSchema.model_validate(question.model_dump(mode="json"))
+            for question in request.questions
+        ],
+        created_at=datetime.fromisoformat(request.requested_at),
+        responded_at=(
+            datetime.fromisoformat(request.responded_at)
+            if request.responded_at is not None
+            else None
+        ),
+    )
 
 
 # Pause reasons that mean a run is parked *specifically* to await a
@@ -89,6 +131,7 @@ async def create_clarification(
     request: CreateClarificationRequest,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
     user: Annotated[str, Depends(get_current_user)],
+    repo: Annotated[RunRepository, Depends(get_run_repository)],
 ) -> ClarificationRequestResponse:
     """Builder submits questions needing answers.
 
@@ -105,6 +148,12 @@ async def create_clarification(
     Returns:
         The created clarification request
     """
+    run = await repo.get(run_id)
+    if run.execution_mode == "graph":
+        raise HTTPException(
+            status_code=409,
+            detail="Graph clarification requests must come from the asking node's runner callback",
+        )
     try:
         questions = [
             ClarificationQuestion(
@@ -157,6 +206,8 @@ async def get_pending_clarification(
     run_id: str,
     task_id: str,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    repo: Annotated[RunRepository, Depends(get_run_repository)],
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> ClarificationRequestResponse | None:
     """Get pending clarification request for a task.
 
@@ -170,6 +221,13 @@ async def get_pending_clarification(
     Returns:
         The pending clarification request, or None if there isn't one
     """
+    run = await repo.get(run_id)
+    if run.execution_mode == "graph":
+        requests = await read_graph_clarifications(session, run_id, task_id)
+        pending = next(
+            (request for request in reversed(requests) if request.responded_at is None), None
+        )
+        return _graph_clarification_response(run_id, pending) if pending is not None else None
     result = await service.get_pending_clarification(run_id, task_id)
     if result is None:
         return None
@@ -206,6 +264,7 @@ async def get_clarification_history(
     run_id: str,
     task_id: str,
     repo: Annotated[RunRepository, Depends(get_run_repository)],
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> ClarificationHistoryResponse:
     """Get full clarification history for a task in ascending creation order.
 
@@ -224,6 +283,28 @@ async def get_clarification_history(
         404 if run_id or task_id not found
     """
     run = await repo.get(run_id)  # raises RunNotFoundError → 404
+    if run.execution_mode == "graph":
+        graph_history = await read_graph_clarifications(session, run_id, task_id)
+        return ClarificationHistoryResponse(
+            items=[
+                ClarificationHistoryItem(
+                    request=_graph_clarification_response(run_id, item),
+                    response=(
+                        RespondToClarificationRequest(
+                            answers=[
+                                ClarificationAnswerSchema.model_validate(
+                                    answer.model_dump(mode="json")
+                                )
+                                for answer in item.answers
+                            ]
+                        )
+                        if item.answers is not None
+                        else None
+                    ),
+                )
+                for item in graph_history
+            ]
+        )
     # Validate task_id belongs to this run
     task_found = any(task.id == task_id for step in run.steps for task in step.tasks)
     if not task_found:
@@ -287,6 +368,9 @@ async def respond_to_clarification(
     request: RespondToClarificationRequest,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
     user: Annotated[str, Depends(get_current_user)],
+    repo: Annotated[RunRepository, Depends(get_run_repository)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    signal_transport: Annotated[SignalTransport, Depends(get_signal_transport)],
 ) -> TransitionResponse:
     """Human submits answers to clarification questions.
 
@@ -319,6 +403,26 @@ async def respond_to_clarification(
         )
         for a in request.answers
     ]
+    run = await repo.get(run_id)
+    if run.execution_mode == "graph":
+        try:
+            await answer_graph_clarification(
+                session,
+                SignalQueue(signal_transport),
+                run_id=run_id,
+                task_id=task_id,
+                request_id=request_id,
+                answers=answers,
+                responded_by=user,
+                responded_at=datetime.now(timezone.utc),
+                skipped=request.skipped,
+                skip_reason=request.skip_reason,
+            )
+            await commit_with_event_outbox(session)
+        except (ClarificationConflictError, StaleProjectionError) as exc:
+            await session.rollback()
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return TransitionResponse(success=True, new_status="building", error=None)
     try:
         result = await service.respond_to_clarification(
             run_id,
@@ -348,6 +452,8 @@ async def respond_to_clarification(
 async def get_pending_actions(
     run_id: str,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    repo: Annotated[RunRepository, Depends(get_run_repository)],
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> list[PendingActionSchema]:
     """List all pending user actions for a run.
 
@@ -361,6 +467,18 @@ async def get_pending_actions(
     Returns:
         List of pending actions
     """
+    run = await repo.get(run_id)
+    if run.execution_mode == "graph":
+        pending = await read_pending_graph_clarifications(session, run_id)
+        return [
+            PendingActionSchema(
+                task_id=item.task_id,
+                step_id=item.step_id or item.task_id,
+                action_type="clarification",
+                clarification_request=_graph_clarification_response(run_id, item),
+            )
+            for item in pending
+        ]
     actions = await service.get_pending_actions(run_id)
     result: list[PendingActionSchema] = []
 

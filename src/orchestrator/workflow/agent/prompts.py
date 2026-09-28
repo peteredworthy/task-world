@@ -6,7 +6,7 @@ from typing import Any
 from orchestrator.config import resolve_plain_variables
 from orchestrator.config.models import TaskConfig
 from orchestrator.state.models import TaskState
-from orchestrator.workflow.agent.clarifications import CompressedDecisions
+from orchestrator.workflow.clarifications import CompressedDecisions
 
 
 @dataclass
