@@ -796,92 +796,6 @@ class WorkflowService:
         await commit_with_event_outbox(self._session)
         return stopping_run
 
-    async def _pause_child_run(
-        self,
-        child: Run,
-        reason: str,
-        error_detail: str | None = None,
-    ) -> None:
-        """Pause a single child run via event append and projection.
-
-        Also enqueues a PAUSE signal on the child's queue so the child's
-        RunWorkflow can observe the cascade and exit its execution loop on
-        the next iteration. Without the signal the child's loop only
-        notices the cascade when it next reads run state from the DB,
-        which can be a long time if it is mid-subprocess (e.g. waiting on
-        an LLM turn) — a window during which the child's nudger may kill
-        the subprocess for spurious "stuck" reasons.
-        """
-        if child.status not in (RunStatus.ACTIVE, RunStatus.STOPPING):
-            raise InvalidTransitionError(child.status.value, RunStatus.PAUSED.value)
-
-        now = self._clock.now()
-        if child.status == RunStatus.ACTIVE:
-            await self._accept_legacy_run_action(child.id, LegacyRunAction.STOP)
-
-        await self._accept_legacy_run_action(
-            child.id,
-            LegacyRunAction.PAUSE,
-            reason=reason,
-            error_detail=error_detail,
-            physical_stop_complete=True,
-        )
-
-        for step in child.steps:
-            for task in step.tasks:
-                if task.parent_task_id is not None:
-                    continue
-                if task.status not in (TaskStatus.BUILDING, TaskStatus.VERIFYING):
-                    continue
-                latest_attempt = max(
-                    task.attempts,
-                    key=lambda attempt: attempt.attempt_num,
-                    default=None,
-                )
-                if latest_attempt is None or latest_attempt.completed_at is not None:
-                    continue
-                await handle_update_latest_attempt(
-                    UpdateLatestAttemptCommand(
-                        run_id=child.id,
-                        task_id=task.id,
-                        attempt_id=latest_attempt.id,
-                        outcome="paused",
-                        paused_at=now.isoformat(),
-                    ),
-                    self._store_v2,
-                    self._session,
-                )
-
-        await commit_with_event_outbox(self._session)
-
-        # Best-effort PAUSE signal so the child's loop exits cleanly between
-        # iterations. Failures here are non-fatal — the DB state change above
-        # is the source of truth.
-        import logging as _logging
-
-        _cascade_logger = _logging.getLogger(__name__)
-        try:
-            queue = self._get_signal_queue()
-            await queue.enqueue(
-                child.id,
-                WorkflowSignal.PAUSE,
-                {"reason": reason, "cascade_from_parent": True},
-            )
-        except Exception:
-            _cascade_logger.debug(
-                f"Run {child.id}: failed to enqueue cascade PAUSE signal "
-                "(child DB state already paused)"
-            )
-
-    async def _cancel_child_run(self, child: Run, reason: str) -> None:
-        """Cancel a single child run via event append and projection."""
-        if child.status not in (RunStatus.ACTIVE, RunStatus.PAUSED, RunStatus.STOPPING):
-            raise InvalidTransitionError(child.status.value, RunStatus.CANCELLED.value)
-        await self._accept_legacy_run_action(
-            child.id, LegacyRunAction.CANCEL, reason=reason, physical_stop_complete=True
-        )
-        await commit_with_event_outbox(self._session)
-
     async def apply_pause_run(
         self,
         run_id: str,
@@ -1490,22 +1404,18 @@ class WorkflowService:
 
     async def get_run(self, run_id: str) -> Run:
         """Get a run by ID."""
-        return await self._with_current_oversight(await self._repo.get(run_id))
+        return await self._repo.get(run_id)
 
     async def list_runs(self, limit: int | None = None) -> list[Run]:
         """List all runs, optionally limited to the most recent N runs."""
-        return await self._with_current_oversight_for_runs(
-            await self._repo.list_all(
-                limit=limit, include_action_logs=False, include_routine_embedded=False
-            )
+        return await self._repo.list_all(
+            limit=limit, include_action_logs=False, include_routine_embedded=False
         )
 
     async def list_runs_recent(self, hours: int) -> list[Run]:
         """List runs created within the last N hours."""
-        return await self._with_current_oversight_for_runs(
-            await self._repo.list_recent(
-                hours, include_action_logs=False, include_routine_embedded=False
-            )
+        return await self._repo.list_recent(
+            hours, include_action_logs=False, include_routine_embedded=False
         )
 
     async def list_repo_names(self) -> list[str]:
@@ -1514,45 +1424,24 @@ class WorkflowService:
 
     async def list_runs_by_repo(self, repo_name: str) -> list[Run]:
         """List runs for a repository."""
-        return await self._with_current_oversight_for_runs(
-            await self._repo.list_by_repo(
-                repo_name, include_action_logs=False, include_routine_embedded=False
-            )
+        return await self._repo.list_by_repo(
+            repo_name, include_action_logs=False, include_routine_embedded=False
         )
 
     async def list_runs_by_status(self, status: RunStatus) -> list[Run]:
         """List runs filtered by status."""
-        return await self._with_current_oversight_for_runs(
-            await self._repo.list_by_status(
-                status, include_action_logs=False, include_routine_embedded=False
-            )
+        return await self._repo.list_by_status(
+            status, include_action_logs=False, include_routine_embedded=False
         )
 
     async def list_runs_by_repo_and_status(self, repo_name: str, status: RunStatus) -> list[Run]:
         """List runs filtered by both repository and status."""
-        return await self._with_current_oversight_for_runs(
-            await self._repo.list_by_repo_and_status(
-                repo_name,
-                status,
-                include_action_logs=False,
-                include_routine_embedded=False,
-            )
+        return await self._repo.list_by_repo_and_status(
+            repo_name,
+            status,
+            include_action_logs=False,
+            include_routine_embedded=False,
         )
-
-    async def list_child_runs(self, parent_run_id: str) -> list[Run]:
-        """List historical child runs linked by legacy parent_run_id."""
-        await self._repo.get(parent_run_id)
-        return await self._repo.list_child_runs(
-            parent_run_id, include_action_logs=False, include_routine_embedded=False
-        )
-
-    async def _with_current_oversight(self, run: Run) -> Run:
-        """Return stored run state without recomputing retired oversight facts."""
-        return run
-
-    async def _with_current_oversight_for_runs(self, runs: list[Run]) -> list[Run]:
-        """Return stored run states without recomputing retired oversight facts."""
-        return runs
 
     def _buffer_legacy_run_decision(
         self,
@@ -1615,11 +1504,6 @@ class WorkflowService:
             all_steps_complete=(decide_run_completion(run).action == LegacyRunAction.COMPLETE),
         )
 
-    def _is_oversight_parent_run(self, run: Run) -> bool:
-        """Legacy oversight parent behavior is retired."""
-        _ = run
-        return False
-
     async def wait_for_run_lifecycle(
         self, run_id: str, timeout_seconds: float
     ) -> RunLifecycleReadback:
@@ -1649,26 +1533,6 @@ class WorkflowService:
             )
             if meaningful or loop.time() >= deadline:
                 return result
-            await asyncio.sleep(0.25)
-
-    async def wait_for_run_terminal(self, run_id: str, timeout_seconds: float) -> Run:
-        """Retain the historical long poll for legacy workflow callers."""
-        initial = await self._repo.get(run_id)
-        if _is_graph_run(initial):
-            raise InvalidTransitionError("graph lifecycle", "legacy wait")
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + timeout_seconds
-        while True:
-            run = await self._repo.get(run_id)
-            if run.status in (
-                RunStatus.COMPLETED,
-                RunStatus.FAILED,
-                RunStatus.CANCELLED,
-                RunStatus.PAUSED,
-            ):
-                return run
-            if loop.time() >= deadline:
-                return run
             await asyncio.sleep(0.25)
 
     async def collect_run_evidence(self, run_id: str) -> list[dict[str, Any]]:

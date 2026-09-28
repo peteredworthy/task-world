@@ -699,31 +699,6 @@ class RunRepository:
         result = await self._session.execute(query)
         return [GraphLivenessRecord(id=run_id) for run_id in result.scalars()]
 
-    async def list_child_runs(
-        self,
-        parent_run_id: str,
-        *,
-        include_action_logs: bool = True,
-        include_routine_embedded: bool = True,
-    ) -> list[Run]:
-        """List child runs for an oversight parent run."""
-        result = await self._session.execute(
-            _eager_run_query(
-                include_action_logs=include_action_logs,
-                include_routine_embedded=include_routine_embedded,
-            )
-            .where(RunModel.parent_run_id == parent_run_id)
-            .order_by(RunModel.created_at.asc())
-        )
-        return [
-            run_model_to_domain(
-                m,
-                action_logs_loaded=include_action_logs,
-                routine_embedded_loaded=include_routine_embedded,
-            )
-            for m in result.scalars().all()
-        ]
-
     async def list_by_repo_and_status(
         self,
         repo_name: str,

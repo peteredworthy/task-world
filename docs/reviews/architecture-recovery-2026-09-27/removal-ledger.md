@@ -1255,3 +1255,16 @@ Sixty-seven focused graph lifecycle and routing cases passed. The full gate
 passed 6,789 Python tests with five skips, 71 graph qualification cases, and
 502 UI tests. Pyright reported zero errors, Ruff passed, and the standalone
 qualifier passed eight projection timing and 63 joined cases.
+
+Wave 6aa starts at `37c83d4ae`. Zero-caller `WorkflowService` child pause and
+cancel helpers, historical child listing, no-op oversight wrappers, the
+retired oversight-parent predicate, and the legacy-only terminal waiter were
+deleted. The uncalled `RunRepository.list_child_runs` query was deleted with
+its sole service caller. Shared run reads now return repository results
+directly. The transition-ownership review no longer describes the removed
+child helpers. No test file or case was deleted or ported. Forty-three focused
+service and graph readback cases passed. The production legacy importer count
+remains 8 → 8 and manual import-linter violations remain 25. The full gate
+passed 6,789 Python tests with five skips, 71 graph qualification cases, and
+502 UI tests. Pyright reported zero errors, Ruff passed, and the standalone
+qualifier passed eight projection timing and 63 joined cases.
