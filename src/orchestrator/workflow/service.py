@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,10 +45,8 @@ from orchestrator.workflow import (
     RequestRunWorktreeCommitCommand,
     RequestRunWorktreeCreationCommand,
     RequestRunWorktreeResetCommand,
-    SetChecklistGradeCommand,
     ApplyLegacyRunAction,
     LegacyRunAction,
-    UpdateChecklistItemCommand,
     UpdateLatestAttemptCommand,
     UpdateParentOversightFactsCommand,
     UpdateRunWorktreeCommand,
@@ -65,9 +62,7 @@ from orchestrator.workflow import (
     handle_request_run_worktree_commit,
     handle_request_run_worktree_creation,
     handle_request_run_worktree_reset,
-    handle_set_checklist_grade,
     handle_legacy_run_action,
-    handle_update_checklist_item,
     handle_update_latest_attempt,
     handle_update_parent_oversight_facts,
     handle_update_run_worktree,
@@ -88,10 +83,9 @@ from orchestrator.workflow.commands.status_mutations import (
     handle_start_fan_out_parent,
 )
 from orchestrator.workflow.worktree_mutations import WorktreeMutationCoordinator
-from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
+from orchestrator.state.models import Run, StepState, TaskState
 from orchestrator.state.session import SessionStateManager
 from orchestrator.state.errors import (
-    ChecklistItemNotFoundError,
     TaskNotFoundError,
 )
 from orchestrator.workflow.agent.auto_verify import (
@@ -4455,141 +4449,6 @@ class WorkflowService:
             self._clock.now(),
         )
 
-    async def update_checklist_item(
-        self,
-        run_id: str,
-        task_id: str,
-        req_id: str,
-        status: ChecklistStatus,
-        note: str | None = None,
-    ) -> ChecklistItem:
-        """Update a checklist item status."""
-        run = await self._repo.get(run_id)
-        if run.status != RunStatus.ACTIVE:
-            raise InvalidTransitionError(
-                run.status.value, "update_checklist_item (requires ACTIVE run)"
-            )
-        state = SessionStateManager()
-        state.add_run(run)
-        task = state.get_task(run_id, task_id)
-
-        # B15: Reject updates on completed/failed tasks and during verification
-        if task.status in (TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.VERIFYING):
-            raise InvalidTransitionError(
-                task.status.value, "update_checklist_item (task is terminal or in verification)"
-            )
-
-        resolved_req_id = self._resolve_req_id(run_id, task, req_id)
-        await handle_update_checklist_item(
-            UpdateChecklistItemCommand(
-                run_id=run_id,
-                task_id=task_id,
-                req_id=resolved_req_id,
-                status=status,
-                note=note,
-            ),
-            self._store_v2,
-            self._session,
-        )
-        await commit_with_event_outbox(self._session)
-        reloaded = await self._repo.get(run_id)
-        updated_task = self._find_task(reloaded, task_id)
-        for item in updated_task.checklist:
-            if item.req_id == resolved_req_id:
-                return item
-        raise ChecklistItemNotFoundError(run_id, task_id, resolved_req_id)
-
-    async def escalate_requirement(
-        self,
-        run_id: str,
-        task_id: str,
-        req_id: str,
-        reason: str,
-    ) -> Run:
-        """Flag a requirement as unfulfillable and pause the run."""
-        run = await self._repo.get(run_id)
-        engine, state, buffer = self._build_engine(run)
-        task = state.get_task(run_id, task_id)
-        resolved_req_id = self._resolve_req_id(run_id, task, req_id)
-        engine.escalate_requirement(run_id, task_id, resolved_req_id, reason)
-        return await self._persist(state, run_id, buffer)
-
-    async def set_grade(
-        self,
-        run_id: str,
-        task_id: str,
-        req_id: str,
-        grade: str,
-        grade_reason: str | None = None,
-    ) -> ChecklistItem:
-        """Set a grade on a checklist item."""
-        run = await self._repo.get(run_id)
-        if run.status != RunStatus.ACTIVE:
-            raise InvalidTransitionError(run.status.value, "set_grade (requires ACTIVE run)")
-        state = SessionStateManager()
-        state.add_run(run)
-        task = state.get_task(run_id, task_id)
-
-        from orchestrator.state.errors import ChecklistItemNotFoundError
-
-        # B5+B15: Only allow grading during VERIFYING phase.
-        # Also tolerate terminal states (FAILED/COMPLETED) so that agents
-        # can finish recording grades even after complete_verification has
-        # already transitioned the task (e.g. parallel tool calls).
-        if task.status not in (
-            TaskStatus.VERIFYING,
-            TaskStatus.FAILED,
-            TaskStatus.COMPLETED,
-        ):
-            raise InvalidTransitionError(
-                task.status.value, "set_grade (only allowed in VERIFYING or terminal status)"
-            )
-
-        # B16: Validate grade against routine's configured grade_scale
-        if run.routine_embedded is not None:
-            routine_config = RoutineConfig.model_validate(run.routine_embedded)
-            # Find which step contains this task to resolve config correctly
-            step_config_id = None
-            for step in run.steps:
-                for t in step.tasks:
-                    if t.id == task_id:
-                        step_config_id = step.config_id
-                        break
-                if step_config_id is not None:
-                    break
-
-            task_config = find_task_config(routine_config, task.config_id, step_config_id)
-            if task_config is not None:
-                grade_scale = task_config.verifier.submission_template.grade_scale
-                if grade not in grade_scale:
-                    raise ValueError(
-                        f"Invalid grade '{grade}'. Must be one of: {', '.join(grade_scale)}"
-                    )
-
-        resolved_req_id = self._resolve_req_id(run_id, task, req_id)
-
-        if not any(item.req_id == resolved_req_id for item in task.checklist):
-            raise ChecklistItemNotFoundError(run_id, task_id, req_id)
-
-        await handle_set_checklist_grade(
-            SetChecklistGradeCommand(
-                run_id=run_id,
-                task_id=task_id,
-                req_id=resolved_req_id,
-                grade=grade,
-                grade_reason=grade_reason,
-            ),
-            self._store_v2,
-            self._session,
-        )
-        await commit_with_event_outbox(self._session)
-        reloaded = await self._repo.get(run_id)
-        updated_task = self._find_task(reloaded, task_id)
-        for item in updated_task.checklist:
-            if item.req_id == resolved_req_id:
-                return item
-        raise ChecklistItemNotFoundError(run_id, task_id, resolved_req_id)
-
     # --- Helper methods ---
 
     def _find_task(self, run: Run, task_id: str) -> TaskState:
@@ -4603,52 +4462,6 @@ class WorkflowService:
                 if task.id == task_id:
                     return task
         raise TaskNotFoundError(run.id, task_id)
-
-    @staticmethod
-    def _parse_numeric_req_id(value: str) -> int | None:
-        """Parse flexible numeric requirement IDs.
-
-        Accepts forms like ``1``, ``01``, ``R1``, ``r1``, ``R-01``, ``r_001``.
-        Returns the numeric portion as int, or None if the value is non-numeric.
-        """
-        match = re.fullmatch(r"(?i)r?[-_\s]*0*(\d+)", value.strip())
-        if match is None:
-            return None
-        return int(match.group(1))
-
-    def _resolve_req_id(self, run_id: str, task: TaskState, req_id: str) -> str:
-        """Resolve flexible req_id inputs to the canonical checklist req_id.
-
-        Resolution order:
-        1. Exact match.
-        2. Case-insensitive exact match (if unique).
-        3. Numeric normalization (e.g. R-01 -> R1, 1 -> R1) if unique.
-        """
-        from orchestrator.state.errors import ChecklistItemNotFoundError
-
-        # 1) Exact match
-        for item in task.checklist:
-            if item.req_id == req_id:
-                return item.req_id
-
-        # 2) Case-insensitive exact
-        lowered = req_id.lower()
-        case_matches = [item.req_id for item in task.checklist if item.req_id.lower() == lowered]
-        if len(case_matches) == 1:
-            return case_matches[0]
-
-        # 3) Numeric normalization
-        target_num = self._parse_numeric_req_id(req_id)
-        if target_num is not None:
-            numeric_matches = [
-                item.req_id
-                for item in task.checklist
-                if self._parse_numeric_req_id(item.req_id) == target_num
-            ]
-            if len(numeric_matches) == 1:
-                return numeric_matches[0]
-
-        raise ChecklistItemNotFoundError(run_id, task.id, req_id)
 
     def _find_step_for_task(self, run: Run, task_id: str) -> "StepState":
         """Find the step containing a task.

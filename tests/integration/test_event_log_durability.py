@@ -14,12 +14,9 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orchestrator.api.deps import get_event_store_v2
 from orchestrator.config.enums import (
     AgentRunnerType,
     ChecklistStatus,
-    Priority,
-    RoutineSource,
     RunStatus,
     TaskStatus,
 )
@@ -44,7 +41,6 @@ from orchestrator.db import (
     drain_committed_events_to_journal,
     init_db,
 )
-from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow import (
     AttemptUpdated,
     RunCreated,
@@ -56,7 +52,6 @@ from orchestrator.workflow import (
     TaskStatusChanged,
     deserialize_event,
 )
-from orchestrator.workflow.service import WorkflowService
 
 pytestmark = pytest.mark.slow
 
@@ -119,47 +114,6 @@ CANONICAL_PROJECTION_OMITTED_FIELDS: dict[str, dict[str, str]] = {
     "tasks": {},
     "attempts": {},
 }
-
-
-def _make_service_run(run_id: str = "durable-service-run") -> Run:
-    return Run(
-        id=run_id,
-        repo_name="durable-repo",
-        source_branch="main",
-        execution_mode="legacy",
-        status=RunStatus.DRAFT,
-        routine_id="durable-routine",
-        routine_source=RoutineSource.LOCAL,
-        config={"durability": True},
-        agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
-        agent_runner_config={"model": "gpt-5.3-codex"},
-        steps=[
-            StepState(
-                id="durable-service-step",
-                config_id="S-01",
-                title="Durability Step",
-                step_index=0,
-                tasks=[
-                    TaskState(
-                        id="durable-service-task",
-                        config_id="T-01",
-                        title="Durability Task",
-                        status=TaskStatus.PENDING,
-                        checklist=[
-                            ChecklistItem(
-                                req_id="R8",
-                                desc="Prove event log durability",
-                                priority=Priority.CRITICAL,
-                            )
-                        ],
-                        max_attempts=2,
-                    )
-                ],
-            )
-        ],
-        created_at=NOW,
-        updated_at=NOW,
-    )
 
 
 def _run_created_event(run_id: str) -> RunCreated:
@@ -804,154 +758,6 @@ async def test_canonical_projection_snapshot_matches_after_events_v2_rebuild(
         f"Before rebuild:\n{_projection_snapshot_json(before_rebuild)}\n"
         f"After rebuild:\n{_projection_snapshot_json(after_rebuild)}"
     )
-
-
-async def test_workflow_service_api_dependency_path_commits_events_v2_then_rebuilds_without_journal(
-    tmp_path: Path,
-) -> None:
-    db_path = tmp_path / "service-api-proof" / "orchestrator.db"
-    db_path.parent.mkdir()
-    engine = create_engine(db_path)
-    await init_db(engine)
-    factory = create_session_factory(engine)
-    journal_path = db_path.parent / ".orchestrator" / "state" / "history.jsonl"
-    run_id = "durable-service-run"
-    pre_commit_evidence: dict[str, Any] = {}
-
-    async with factory() as session:
-        api_store = await get_event_store_v2(session)
-
-        async def capture_pre_commit_boundary(
-            stored_events: list[Any],
-            listener_session: AsyncSession,
-            _workflow_events: list[Any],
-        ) -> None:
-            # workflow authority proof: events_v2 rows have been flushed before
-            # the corresponding projection listener boundary is considered done.
-            event_count = await listener_session.scalar(
-                text("SELECT COUNT(*) FROM events_v2 WHERE aggregate_id = :run_id"),
-                {"run_id": run_id},
-            )
-            task_projection_count = await listener_session.scalar(
-                text(
-                    "SELECT COUNT(*) FROM tasks"
-                    " JOIN steps ON steps.id = tasks.step_id"
-                    " WHERE steps.run_id = :run_id"
-                ),
-                {"run_id": run_id},
-            )
-            if not pre_commit_evidence:
-                pre_commit_evidence.update(
-                    {
-                        "stored_event_types": [event.event_type for event in stored_events],
-                        "event_count": event_count,
-                        "task_projection_count": task_projection_count,
-                    }
-                )
-
-        api_store.add_projection_listener(capture_pre_commit_boundary)
-        service = WorkflowService(session, event_store_v2=api_store)
-
-        created = await service.create_run(_make_service_run(run_id))
-        assert created.id == run_id
-        await service.apply_start_run(run_id)
-        await service.start_task(run_id, "durable-service-task")
-        await service.update_checklist_item(
-            run_id,
-            "durable-service-task",
-            "R8",
-            ChecklistStatus.DONE,
-        )
-        await service.submit_for_verification(run_id, "durable-service-task")
-        before_crash_evidence = await _aggregate_sequence_evidence(session, run_id)
-        await service.trigger_recovery(
-            run_id,
-            "durable-service-task",
-            "validator crashed before retry",
-        )
-        await service.complete_recovery_retry(
-            run_id,
-            "durable-service-task",
-            "Retry from durable events_v2 state.",
-        )
-        after_retry_evidence = await _aggregate_sequence_evidence(session, run_id)
-
-    assert pre_commit_evidence["stored_event_types"] == [
-        "run_created",
-        "step_created",
-        "task_created",
-    ]
-    assert pre_commit_evidence["event_count"] == 3
-    assert pre_commit_evidence["task_projection_count"] == 1
-    assert before_crash_evidence["event_count"] > pre_commit_evidence["event_count"]
-    assert before_crash_evidence["aggregate_version_range"] == [
-        1,
-        before_crash_evidence["event_count"],
-    ]
-    assert after_retry_evidence["event_count"] > before_crash_evidence["event_count"]
-    assert after_retry_evidence["aggregate_version_range"] == [
-        1,
-        after_retry_evidence["event_count"],
-    ]
-    assert journal_path.exists()
-    journal_records = [json.loads(line) for line in journal_path.read_text().splitlines()]
-    assert [record["event_type"] for record in journal_records[:3]] == pre_commit_evidence[
-        "stored_event_types"
-    ]
-    assert len(journal_records) == after_retry_evidence["event_count"]
-
-    async with factory() as session:
-        store = SqliteEventStore(session)
-        stream = await store.get_stream(run_id)
-        assert [event.event_type for event in stream[:3]] == [
-            "run_created",
-            "step_created",
-            "task_created",
-        ]
-        assert [event.version for event in stream] == list(
-            range(1, after_retry_evidence["event_count"] + 1)
-        )
-        assert [event.position for event in stream] == [
-            record["position"] for record in journal_records
-        ]
-        before_rebuild = await canonical_projection_snapshot(session)
-
-        # JSONL journal is a secondary import surface, not rebuild authority.
-        journal_path.unlink()
-        await session.execute(text("DELETE FROM attempts"))
-        await session.execute(text("DELETE FROM tasks"))
-        await session.execute(text("DELETE FROM steps"))
-        await session.execute(text("DELETE FROM runs"))
-        await session.execute(text("DELETE FROM projection_checkpoints"))
-        await session.flush()
-        checkpoint_count = await session.scalar(text("SELECT COUNT(*) FROM projection_checkpoints"))
-        assert checkpoint_count == 0
-
-        # Read ordered events from events_v2 after clearing disposable projections.
-        stored_events = await SqliteEventStore(session).get_all()
-        workflow_events = [
-            deserialize_event(stored_event.event_type, stored_event.payload)
-            for stored_event in stored_events
-        ]
-        registry = ProjectionRegistry()
-        registry.register(RunStateProjector())
-        await registry.rebuild_all(workflow_events, session)
-        await session.flush()
-
-        after_rebuild = await canonical_projection_snapshot(session)
-        after_rebuild_evidence = await _aggregate_sequence_evidence(session, run_id)
-
-    assert not journal_path.exists()
-    assert after_rebuild_evidence == after_retry_evidence
-    assert before_rebuild == after_rebuild, (
-        "Canonical projection snapshot mismatch after service-path events_v2 rebuild.\n"
-        f"Event evidence before crash: {before_crash_evidence}\n"
-        f"Event evidence after retry: {after_retry_evidence}\n"
-        f"Event evidence after rebuild: {after_rebuild_evidence}\n"
-        f"Before rebuild:\n{_projection_snapshot_json(before_rebuild)}\n"
-        f"After rebuild:\n{_projection_snapshot_json(after_rebuild)}"
-    )
-    await engine.dispose()
 
 
 async def test_crash_retry_drill_keeps_accepted_events_unique_across_transaction_boundaries(

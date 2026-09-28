@@ -48,7 +48,6 @@ from orchestrator.state.errors import (
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow.service import WorkflowService
 from orchestrator.workflow import (
-    GateBlockedError,
     InvalidTransitionError,
     RunStatusChanged,
     deserialize_event,
@@ -565,81 +564,6 @@ async def test_completion_reloads_steps_after_competing_rewind(tmp_path: Path) -
             current = await service.get_run(run.id)
             assert current.status == RunStatus.ACTIVE
             assert [step.completed for step in current.steps] == [False, False]
-    finally:
-        await engine.dispose()
-
-
-async def _exercise_submission_reload_after_git_receipt(
-    tmp_path: Path,
-    submission_method: str,
-    *,
-    replace_attempt: bool = False,
-) -> None:
-    """A checklist change after the Git receipt defeats the stale submission."""
-    repo = tmp_path / "submit-repo"
-    repo.mkdir()
-    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
-    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
-    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
-    (repo / "README.md").write_text("base\n")
-    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
-    subprocess.run(["git", "commit", "-m", "base"], cwd=repo, check=True, capture_output=True)
-
-    engine = create_engine(tmp_path / "submit-race.db")
-    await init_db(engine)
-    sessions = create_session_factory(engine)
-    try:
-        async with sessions() as competitor:
-            setup = WorkflowService(competitor)
-            run = _make_simple_run()
-            run.id = "submit-race"
-            run.worktree_path = str(repo)
-            await setup.create_run(run)
-            await setup.apply_start_run(run.id)
-            await setup.start_task(run.id, "task-1")
-            await setup.update_checklist_item(run.id, "task-1", "R1", ChecklistStatus.DONE)
-            (repo / "README.md").write_text("builder change\n")
-
-            class CommitBarrierSession(AsyncSession):
-                fired = False
-
-                async def commit(self) -> None:
-                    await super().commit()
-                    if not self.fired:
-                        self.fired = True
-                        if replace_attempt:
-                            await setup.apply_fail_run(run.id, "competing failure")
-                            await setup.recover_run(
-                                run.id,
-                                "task-1",
-                                additional_attempts=1,
-                                reset_branch=False,
-                            )
-                            await setup.apply_resume_run(run.id)
-                        else:
-                            await setup.update_checklist_item(
-                                run.id, "task-1", "R1", ChecklistStatus.OPEN
-                            )
-
-            async with CommitBarrierSession(bind=engine, expire_on_commit=False) as first:
-                stale = WorkflowService(first)
-                expected_error = InvalidTransitionError if replace_attempt else GateBlockedError
-                with pytest.raises(expected_error) as blocked:
-                    await getattr(stale, submission_method)(run.id, "task-1")
-                expected_text = "replacement attempt" if replace_attempt else "checklist"
-                assert expected_text in str(blocked.value).lower()
-                await first.rollback()
-
-            competitor.expire_all()
-            current = await setup.get_run(run.id)
-            task = current.steps[0].tasks[0]
-            assert task.status == TaskStatus.BUILDING
-            if replace_attempt:
-                assert task.current_attempt == 2
-                assert len(task.attempts) == 2
-                assert task.attempts[-1].end_commit is None
-            else:
-                assert task.checklist[0].status == ChecklistStatus.OPEN
     finally:
         await engine.dispose()
 

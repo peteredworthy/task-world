@@ -1005,3 +1005,18 @@ import-linter count remains 33 indirect barrel paths. The full gate passed
 6,990 Python tests with five skips, 71 graph qualification cases, and 504 UI
 tests. Pyright reported zero errors; Ruff and formatting passed. The standalone
 qualifier passed eight projection timing and 63 joined cases.
+
+Wave 6j starts at `6d558c42e`. The legacy service's checklist update,
+requirement escalation, and grade setter methods and their now-unused
+requirement-ID helpers were deleted. The 64-line
+`workflow/commands/checklist.py` module and its barrel exports were removed.
+No whole test file was deleted. One slow durability case was removed as
+legacy-only: it explicitly replayed legacy step/task/attempt rows after
+legacy start, checklist, submit, and recovery commands. An uncalled legacy
+submission-race test helper was also removed. Retained durability, service,
+and graph API tests passed 92 cases with slow tests enabled. The production
+legacy importer count fell 17 → 16, and the manual import-linter count
+remains 33 indirect barrel paths. The full gate passed 6,990 Python tests
+with five skips, 71 graph qualification cases, and 504 UI tests. Pyright
+reported zero errors; Ruff and formatting passed. The standalone qualifier
+passed eight projection timing and 63 joined cases.

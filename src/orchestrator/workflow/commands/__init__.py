@@ -1,11 +1,5 @@
 """Command handlers for workflow state mutations."""
 
-from orchestrator.workflow.commands.checklist import (
-    SetChecklistGradeCommand,
-    UpdateChecklistItemCommand,
-    handle_set_checklist_grade,
-    handle_update_checklist_item,
-)
 from orchestrator.workflow.commands.attempt_and_fanout import (
     CreateFanOutChildrenCommand,
     CreateTaskAttemptCommand,
@@ -101,9 +95,7 @@ __all__ = [
     "RequestRunWorktreeResetCommand",
     "ResetFanOutChildrenCommand",
     "RetryFanOutChildCommand",
-    "SetChecklistGradeCommand",
     "UpdateLatestAttemptCommand",
-    "UpdateChecklistItemCommand",
     "UpdateParentOversightFactsCommand",
     "UpdateRunMetadataCommand",
     "UpdateRunWorktreeCommand",
@@ -128,9 +120,7 @@ __all__ = [
     "handle_legacy_run_action",
     "handle_skip_manual_gate",
     "handle_start_fan_out_parent",
-    "handle_set_checklist_grade",
     "handle_update_latest_attempt",
-    "handle_update_checklist_item",
     "handle_update_parent_oversight_facts",
     "handle_update_run_metadata",
     "handle_update_run_worktree",
