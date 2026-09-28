@@ -78,46 +78,6 @@ async def test_read_run_round_trip_codex_server(client: AsyncClient) -> None:
     assert data["agent_runner_config"] == {"model": "gpt-4o"}
 
 
-async def test_update_run_agent_runner_type_to_codex_server(
-    client_and_drain: tuple[AsyncClient, DrainFn],
-) -> None:
-    """Resuming a paused run with codex_server updates agent_runner_type correctly."""
-    client, drain = client_and_drain
-    response = await client.post(
-        "/api/runs",
-        json={
-            "routine_id": "simple-routine",
-            "repo_name": "proj-codex",
-            "branch": "main",
-            "execution_mode": "legacy",
-            "agent_runner_type": "cli_subprocess",
-            "agent_runner_config": {"callback_channel": "rest"},
-        },
-    )
-    assert response.status_code == 201
-    run_id = response.json()["id"]
-
-    resp = await client.post(f"/api/runs/{run_id}/start")
-    assert resp.status_code == 202
-    await drain(run_id)
-    resp = await client.post(f"/api/runs/{run_id}/pause")
-    assert resp.status_code == 202
-    await drain(run_id)
-
-    response = await client.post(
-        f"/api/runs/{run_id}/resume",
-        json={
-            "agent_runner_type": "codex_server",
-            "agent_runner_config": {"model": "gpt-4o"},
-        },
-    )
-    assert response.status_code == 202
-    await drain(run_id)
-    data = (await client.get(f"/api/runs/{run_id}")).json()
-    assert data["agent_runner_type"] == "codex_server"
-    assert data["agent_runner_config"] == {"model": "gpt-4o"}
-
-
 async def test_codex_server_display_name(client: AsyncClient) -> None:
     """codex_server agent runner type returns a non-empty display name."""
     data = await _create_run_with_agent(client, "codex_server")

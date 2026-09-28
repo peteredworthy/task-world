@@ -536,6 +536,9 @@ async def test_graph_cancel_applies_graph_terminal_state_only_during_signal_drai
     assert response.status_code == 202
     assert response.json()["is_graph_backed"] is True
     assert response.json()["status"] == "stopping"
+    assert (await client.post(f"/api/runs/{run_id}/pause")).status_code == 409
+    assert (await client.post(f"/api/runs/{run_id}/resume")).status_code == 409
+    assert (await client.post(f"/api/runs/{run_id}/cancel")).status_code == 409
     async with session_factory() as session:
         before_drain = await GraphEventStore(session).read_run(run_id)
     assert "lease_revoked" not in [event.event_type for event in before_drain]

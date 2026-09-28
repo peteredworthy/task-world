@@ -17,7 +17,6 @@ from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from orchestrator.api import ResumeRunRequest
 from orchestrator.config import AgentRunnerType, RunStatus
 from orchestrator.db import RunRepository, StepModel, TaskModel
 from orchestrator.db import SqliteEventStore
@@ -28,11 +27,6 @@ from tests.integration.conftest import cleanup_runs_for_repo
 from tests.integration.signal_helpers import DrainFn
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "routines"
-RESUME_PAYLOAD = json.loads(
-    (Path(__file__).parent.parent / "fixtures" / "transition_resume_payload.json").read_text(
-        encoding="utf-8"
-    )
-)
 
 
 class NoopRunnerExecutor:
@@ -411,44 +405,6 @@ async def test_delete_startup_orphan_run(
     assert response.status_code == 404
 
 
-async def test_pause_run(client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str) -> None:
-    client, drain = client_and_drain
-    created = await _create_run(client, repo_name)
-    run_id = created["id"]
-
-    # Start the run first
-    resp = await client.post(f"/api/runs/{run_id}/start")
-    assert resp.status_code == 202
-    await drain(run_id)
-
-    # Pause it
-    response = await client.post(f"/api/runs/{run_id}/pause")
-    assert response.status_code == 202
-    await drain(run_id)
-    data = (await client.get(f"/api/runs/{run_id}")).json()
-    assert data["status"] == "paused"
-
-
-async def test_resume_run(client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str) -> None:
-    client, drain = client_and_drain
-    created = await _create_run(client, repo_name)
-    run_id = created["id"]
-
-    # Start, then pause, then resume
-    resp = await client.post(f"/api/runs/{run_id}/start")
-    assert resp.status_code == 202
-    await drain(run_id)
-    resp = await client.post(f"/api/runs/{run_id}/pause")
-    assert resp.status_code == 202
-    await drain(run_id)
-
-    response = await client.post(f"/api/runs/{run_id}/resume")
-    assert response.status_code == 202
-    await drain(run_id)
-    data = (await client.get(f"/api/runs/{run_id}")).json()
-    assert data["status"] == "active"
-
-
 async def test_pause_not_found(client: AsyncClient) -> None:
     response = await client.post("/api/runs/nonexistent/pause")
     assert response.status_code == 404
@@ -460,126 +416,22 @@ async def test_resume_not_found(client: AsyncClient) -> None:
 
 
 async def test_pause_invalid_state(client: AsyncClient, repo_name: str) -> None:
-    created = await _create_run(client, repo_name)
-    run_id = created["id"]
+    created = await client.post(
+        "/api/runs",
+        json={
+            "execution_mode": "graph",
+            "agent_runner_type": "cli_subprocess",
+            "routine_id": "simple-routine",
+            "repo_name": repo_name,
+            "branch": "main",
+        },
+    )
+    assert created.status_code == 201, created.text
+    run_id = created.json()["id"]
 
     # Try to pause a DRAFT run -> 409
     response = await client.post(f"/api/runs/{run_id}/pause")
     assert response.status_code == 409
-
-
-async def test_resume_invalid_state(
-    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
-) -> None:
-    client, drain = client_and_drain
-    created = await _create_run(client, repo_name)
-    run_id = created["id"]
-
-    # Start the run (ACTIVE), then try to resume without pausing -> 409
-    resp = await client.post(f"/api/runs/{run_id}/start")
-    assert resp.status_code == 202
-    await drain(run_id)
-    response = await client.post(f"/api/runs/{run_id}/resume")
-    assert response.status_code == 409
-
-
-async def test_resume_retired_run_without_replacement_returns_clear_conflict(
-    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any], repo_name: str
-) -> None:
-    client, _, _, _, app = _shared_app_fixture
-    created = await _create_run(client, repo_name)
-    run_id = created["id"]
-
-    async with app.state.session_factory() as session:
-        repository = RunRepository(session)
-        run = await repository.get(run_id)
-        run.status = RunStatus.PAUSED
-        run.agent_runner_type = AgentRunnerType.RETIRED
-        run.agent_runner_config = {"legacy_sdk_setting": "must-not-run"}
-        await save_run(repository.session, run)
-        await session.commit()
-
-    readback = await client.get(f"/api/runs/{run_id}")
-    response = await client.post(f"/api/runs/{run_id}/resume")
-
-    assert "resume" in readback.json()["available_actions"]
-    assert response.status_code == 409
-    assert response.json()["error"] == "retired_agent_runner"
-
-
-async def test_resume_run_without_selected_runner_requires_operator_input(
-    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any], repo_name: str
-) -> None:
-    client, _, _, _, app = _shared_app_fixture
-    created = await _create_run(client, repo_name)
-    run_id = created["id"]
-
-    async with app.state.session_factory() as session:
-        repository = RunRepository(session)
-        run = await repository.get(run_id)
-        run.status = RunStatus.PAUSED
-        run.agent_runner_type = None
-        await save_run(repository.session, run)
-        await session.commit()
-
-    readback = await client.get(f"/api/runs/{run_id}")
-    rejected = await client.post(f"/api/runs/{run_id}/resume")
-
-    assert readback.json()["action_availability"]["resume"] == {
-        "available": True,
-        "required_inputs": ["agent_runner"],
-    }
-    assert rejected.status_code == 409
-    assert rejected.json() == {
-        "error": "invalid_transition",
-        "from_status": "no selected runner",
-        "to_status": "start or resume",
-    }
-
-
-async def test_resume_retired_run_with_active_replacement_clears_sdk_config(
-    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any], repo_name: str
-) -> None:
-    client, drain, _, _, app = _shared_app_fixture
-    created = await _create_run(client, repo_name)
-    run_id = created["id"]
-
-    async with app.state.session_factory() as session:
-        repository = RunRepository(session)
-        run = await repository.get(run_id)
-        run.status = RunStatus.PAUSED
-        run.agent_runner_type = AgentRunnerType.RETIRED
-        run.agent_runner_config = {"legacy_sdk_setting": "must-not-run"}
-        await save_run(repository.session, run)
-        await session.commit()
-
-    assert (
-        ResumeRunRequest.model_validate(RESUME_PAYLOAD).model_dump(exclude_none=True, mode="json")
-        == RESUME_PAYLOAD
-    )
-    requested_config = RESUME_PAYLOAD["agent_runner_config"]
-    before = await client.get(f"/api/runs/{run_id}")
-    missing = await client.post(f"/api/runs/{run_id}/resume")
-    response = await client.post(
-        f"/api/runs/{run_id}/resume",
-        json=RESUME_PAYLOAD,
-    )
-
-    assert before.status_code == 200
-    assert "resume" in before.json()["available_actions"]
-    assert before.json()["action_availability"]["resume"] == {
-        "available": True,
-        "required_inputs": ["agent_runner"],
-    }
-    assert missing.status_code == 409
-    assert missing.json()["error"] == "retired_agent_runner"
-    assert response.status_code == 202
-    await drain(run_id)
-    data = (await client.get(f"/api/runs/{run_id}")).json()
-    assert data["status"] == "active"
-    assert data["agent_runner_type"] == "cli_subprocess"
-    assert data["execution_mode"] == "legacy"
-    assert data["agent_runner_config"] == requested_config
 
 
 async def test_conflict_agent_override_rejects_non_selectable_runner_type(
@@ -617,181 +469,6 @@ async def test_run_agent_runner_requests_reject_non_string_runner_type(
 
     assert create_response.status_code == 422
     assert conflict_response.status_code == 422
-
-
-async def test_resume_with_agent_change(
-    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any], repo_name: str
-) -> None:
-    """Resume a paused run while changing the agent runner type and config."""
-    client, drain, _, _, app = _shared_app_fixture
-    original_executor = getattr(app.state, "runner_executor", None)
-    app.state.runner_executor = NoopRunnerExecutor()
-    run_id: str | None = None
-
-    try:
-        response = await client.post(
-            "/api/runs",
-            json={
-                "execution_mode": "legacy",
-                "routine_id": "simple-routine",
-                "repo_name": repo_name,
-                "branch": "main",
-                "agent_runner_type": "cli_subprocess",
-                "agent_runner_config": {"callback_channel": "mcp"},
-            },
-        )
-        assert response.status_code == 201
-        run_id = response.json()["id"]
-
-        # Drain lifecycle signals without spawning the managed executor so the
-        # run remains active and resumable for this API-level test.
-        resp = await client.post(f"/api/runs/{run_id}/start")
-        assert resp.status_code == 202
-        await drain(run_id)
-        resp = await client.post(f"/api/runs/{run_id}/pause")
-        assert resp.status_code == 202
-        await drain(run_id)
-
-        response = await client.post(
-            f"/api/runs/{run_id}/resume",
-            json={
-                "agent_runner_type": "cli_subprocess",
-                "agent_runner_config": {"stdin_mode": "closed"},
-            },
-        )
-        assert response.status_code == 202
-        await drain(run_id)
-        data = (await client.get(f"/api/runs/{run_id}")).json()
-
-        assert data["status"] == "active"
-        assert data["agent_runner_type"] == "cli_subprocess"
-        assert data["agent_runner_config"] == {"stdin_mode": "closed"}
-
-        events_response = await client.get(f"/api/runs/{run_id}/activity")
-        assert events_response.status_code == 200
-        events = events_response.json()["events"]
-
-        agent_changed_events = [e for e in events if e["event_type"] == "agent_changed"]
-        assert len(agent_changed_events) == 1
-        event = agent_changed_events[0]
-        assert event["payload"]["old_agent"] == "cli_subprocess"
-        assert event["payload"]["new_agent"] == "cli_subprocess"
-        assert event["payload"]["old_agent_runner_config"] == {"callback_channel": "mcp"}
-        assert event["payload"]["new_agent_runner_config"] == {"stdin_mode": "closed"}
-    finally:
-        await cleanup_runs_for_repo(client, repo_name)
-        app.state.runner_executor = original_executor
-
-
-async def test_resume_without_agent_change(
-    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
-) -> None:
-    """Resume a paused run without changing the agent (no body or empty body)."""
-    client, drain = client_and_drain
-
-    # Set initial agent (this is the run we actually exercise; the earlier
-    # _create_run call from the original test was unused).
-    response = await client.post(
-        "/api/runs",
-        json={
-            "execution_mode": "legacy",
-            "routine_id": "simple-routine",
-            "repo_name": repo_name,
-            "branch": "main",
-            "agent_runner_type": "cli_subprocess",
-            "agent_runner_config": {"stdin_mode": "open"},
-        },
-    )
-    assert response.status_code == 201
-    run_id = response.json()["id"]
-
-    # Start and pause the run
-    resp = await client.post(f"/api/runs/{run_id}/start")
-    assert resp.status_code == 202
-    await drain(run_id)
-    resp = await client.post(f"/api/runs/{run_id}/pause")
-    assert resp.status_code == 202
-    await drain(run_id)
-
-    # Resume without changing agent (no request body)
-    response = await client.post(f"/api/runs/{run_id}/resume")
-    assert response.status_code == 202
-    await drain(run_id)
-    data = (await client.get(f"/api/runs/{run_id}")).json()
-
-    # Verify the run is active with the same agent
-    assert data["status"] == "active"
-    assert data["agent_runner_type"] == "cli_subprocess"
-    assert data["agent_runner_config"] == {"stdin_mode": "open"}
-
-    # Verify no agent_changed event was emitted
-    events_response = await client.get(f"/api/runs/{run_id}/activity")
-    assert events_response.status_code == 200
-    events = events_response.json()["events"]
-    agent_changed_events = [e for e in events if e["event_type"] == "agent_changed"]
-    assert len(agent_changed_events) == 0
-
-
-async def test_resume_with_config_only_change(
-    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
-) -> None:
-    """Resume a paused run while changing only the agent runner config (not the type)."""
-    client, drain = client_and_drain
-    # Create a run with initial agent runner config
-    response = await client.post(
-        "/api/runs",
-        json={
-            "execution_mode": "legacy",
-            "routine_id": "simple-routine",
-            "repo_name": repo_name,
-            "branch": "main",
-            "agent_runner_type": "cli_subprocess",
-            "agent_runner_config": {"stdin_mode": "close", "model": "gpt-4"},
-        },
-    )
-    assert response.status_code == 201
-    run_id = response.json()["id"]
-
-    # Start and pause the run
-    resp = await client.post(f"/api/runs/{run_id}/start")
-    assert resp.status_code == 202
-    await drain(run_id)
-    resp = await client.post(f"/api/runs/{run_id}/pause")
-    assert resp.status_code == 202
-    await drain(run_id)
-
-    # Resume with updated config only (no agent_runner_type change)
-    response = await client.post(
-        f"/api/runs/{run_id}/resume",
-        json={
-            "agent_runner_config": {"stdin_mode": "open", "model": "claude-3"},
-        },
-    )
-    assert response.status_code == 202
-    await drain(run_id)
-    data = (await client.get(f"/api/runs/{run_id}")).json()
-
-    # Verify the run is active with same agent runner type but updated config
-    assert data["status"] == "active"
-    assert data["agent_runner_type"] == "cli_subprocess"
-    assert data["agent_runner_config"] == {"stdin_mode": "open", "model": "claude-3"}
-
-    # Verify the agent change event was emitted (config changed even though type didn't)
-    events_response = await client.get(f"/api/runs/{run_id}/activity")
-    assert events_response.status_code == 200
-    events = events_response.json()["events"]
-
-    # Find the agent_changed event
-    agent_changed_events = [e for e in events if e["event_type"] == "agent_changed"]
-    assert len(agent_changed_events) == 1
-    event = agent_changed_events[0]
-    assert event["payload"]["old_agent"] == "cli_subprocess"
-    assert event["payload"]["new_agent"] == "cli_subprocess"
-    assert event["payload"]["old_agent_runner_config"] == {"stdin_mode": "close", "model": "gpt-4"}
-    assert event["payload"]["new_agent_runner_config"] == {
-        "stdin_mode": "open",
-        "model": "claude-3",
-    }
 
 
 async def test_create_run_with_agent_runner_config(client: AsyncClient, repo_name: str) -> None:

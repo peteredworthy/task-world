@@ -1,9 +1,4 @@
-"""Integration tests for Codex agent lifecycle control paths.
-
-Covers the full create→start→pause→resume→cancel lifecycle for the
-``codex_server`` agent runner type, and validates the deterministic recovery
-rule (healthy vs stale session) via the REST API.
-"""
+"""Codex Server run creation, start, and deterministic recovery API tests."""
 
 from __future__ import annotations
 
@@ -84,22 +79,6 @@ async def _start(client: AsyncClient, run_id: str, drain: DrainFn) -> dict[str, 
     return (await client.get(f"/api/runs/{run_id}")).json()
 
 
-async def _pause(client: AsyncClient, run_id: str, drain: DrainFn) -> dict[str, Any]:
-    resp = await client.post(f"/api/runs/{run_id}/pause")
-    assert resp.status_code == 202, resp.text
-    await drain(run_id)
-    return (await client.get(f"/api/runs/{run_id}")).json()
-
-
-async def _resume(
-    client: AsyncClient, run_id: str, drain: DrainFn, body: dict[str, Any] | None = None
-) -> dict[str, Any]:
-    resp = await client.post(f"/api/runs/{run_id}/resume", json=body)
-    assert resp.status_code == 202, resp.text
-    await drain(run_id)
-    return (await client.get(f"/api/runs/{run_id}")).json()
-
-
 # ===========================================================================
 # codex_server lifecycle
 # ===========================================================================
@@ -122,48 +101,6 @@ async def test_codex_server_lifecycle_start(
     started = await _start(client, run_id, drain)
     assert started["status"] == "active"
     assert started["agent_runner_type"] == "codex_server"
-
-
-async def test_codex_server_lifecycle_pause(
-    client_and_drain: tuple[AsyncClient, DrainFn],
-) -> None:
-    """codex_server run transitions ACTIVE → PAUSED on pause."""
-    client, drain = client_and_drain
-    data = await _create_codex_run(client, "codex_server", repo_name="proj-cs-pause")
-    run_id = data["id"]
-    await _start(client, run_id, drain)
-    paused = await _pause(client, run_id, drain)
-    assert paused["status"] == "paused"
-
-
-async def test_codex_server_lifecycle_resume(
-    client_and_drain: tuple[AsyncClient, DrainFn],
-) -> None:
-    """codex_server run transitions PAUSED → ACTIVE on resume."""
-    client, drain = client_and_drain
-    data = await _create_codex_run(client, "codex_server", repo_name="proj-cs-resume")
-    run_id = data["id"]
-    await _start(client, run_id, drain)
-    await _pause(client, run_id, drain)
-    resumed = await _resume(client, run_id, drain)
-    assert resumed["status"] == "active"
-
-
-async def test_codex_server_lifecycle_resume_preserves_agent_runner_config(
-    client_and_drain: tuple[AsyncClient, DrainFn],
-) -> None:
-    """Resuming codex_server preserves agent_runner_config when none is supplied."""
-    client, drain = client_and_drain
-    cfg = {"restrictions": "none", "model": "o3"}
-    data = await _create_codex_run(
-        client, "codex_server", agent_runner_config=cfg, repo_name="proj-cs-cfg"
-    )
-    run_id = data["id"]
-    await _start(client, run_id, drain)
-    await _pause(client, run_id, drain)
-    resumed = await _resume(client, run_id, drain)
-    assert resumed["agent_runner_config"]["restrictions"] == "none"
-    assert resumed["agent_runner_config"]["model"] == "o3"
 
 
 # ===========================================================================

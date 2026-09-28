@@ -52,7 +52,8 @@ graph-derived data through the existing API response.
 | 3i (submit route) | `d99352ad` | `f84c2940` | 33 → 33 | 2 tests in 2 files, 17 in retained files (one opt-in e2e) | 11 | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
 | 3j (back-merge route) | `f84c2940` | `74dc0218` | 33 → 33 | 1 superseded legacy-only test in a retained file | 22 | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
 | 3k (merge-back route) | `74dc0218` | `79308362` | 33 → 33 | 0 | 4 (plus 1 new case) | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
-| 3l (cancel route) | `79308362` | pending | 33 → 33 | 11 legacy-only cases (1 whole file) | 1 (plus 1 new graph case) | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
+| 3l (cancel route) | `79308362` | `25560074` | 33 → 33 | 11 legacy-only cases (1 whole file) | 1 (plus 1 new graph case) | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
+| 3m (pause/resume routes) | `25560074` | pending | 33 → 33 | 22 legacy-only cases (1 whole file) | 1 (plus 4 graph assertions) | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
 
 ## Wave 1: shared modules moved
 
@@ -524,4 +525,38 @@ with four skips after these reductions. The full gate passed 7,475 Python
 tests with five skips, 71 graph qualification cases, and 504 UI tests.
 Pyright and Ruff passed. The importer count remains 33 because the production
 module still contains other legacy branches. Standalone graph qualification
-passed all 71 cases. Commit checks are pending at this ledger edit.
+passed all 71 cases. The Wave 3l commit is `25560074d` and its hooks passed.
+
+## Wave 3m: legacy pause and resume route branches
+
+Starting commit: `25560074d`. `POST /api/runs/{run_id}/pause` and `/resume`
+now require graph execution and use `GraphRunLifecycleService` exclusively.
+The legacy run decision, direct executor pre-cancel, `WorkflowService`
+mutation branch, and placeholder child-executor helper were removed from
+these routes. Graph resume carries an operator request identity and accepts
+only the `continue` strategy. An existing graph API test now checks that
+resume from active returns 409; the pause-from-draft API guard now uses a
+graph run. The graph pending-stop test checks 409 for pause, resume, and
+cancel while graph cancellation is in flight.
+
+| Deleted test file or retained-file cases | Tests | Reason category |
+|---|---:|---|
+| `tests/integration/test_parity_pause_resume.py` | 3 | Legacy pause/resume parity with the retired lifecycle |
+| `tests/integration/test_api_runs.py` | 9 | Legacy status-row pause/resume, runner replacement and retired-run readback; graph product tests cover these contracts |
+| `tests/integration/test_api_runs_codex_agent_types.py` | 1 | Legacy paused-run Codex replacement; graph dispatch replacement is covered |
+| `tests/integration/test_codex_lifecycle.py` | 3 | Legacy Codex Server pause/resume transitions; graph runner tests cover them |
+| `tests/integration/test_api_escalation.py` | 1 | Legacy task escalation followed by legacy run resume |
+| `tests/integration/test_signal_queue.py` | 2 | Legacy status-row pause/resume signal projection |
+| `tests/integration/test_stopping_state.py` | 3 | Legacy STOPPING guards that returned 409 for the wrong reason after route removal; graph pending-stop guards replace them |
+
+No graph test was deleted. The default integration suite passed 1,036 tests
+with four skips. The first `make test` run passed the 7,453 Python tests but
+the joined reliable-plan graph fixture hit its 180-second timeout in a worker
+process. The standalone qualification rerun passed all 71 cases in about 100
+seconds. A second full `make test` run passed 7,453 Python tests with five
+skips, 71 graph qualification cases, and 504 UI tests; the joined cases took
+about 98 seconds. Pyright, Ruff and formatting passed. The importer count
+remains 33 because the production module still serves other legacy readback
+paths. The first commit hook run hit the 30-second pytest timeout in
+`test_cancelled_gate_kills_process_group_and_cleans_workspace`; its focused
+rerun passed in 0.56 seconds. Commit checks are pending at this ledger edit.

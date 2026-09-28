@@ -89,7 +89,6 @@ from orchestrator.workflow import (
     LegacyRunAction,
     LegacyRunFacts,
     available_legacy_run_actions,
-    decide_legacy_run_request,
     decide_legacy_run_request_availability,
     manual_gate_facts_from_run,
 )
@@ -1232,9 +1231,7 @@ async def cancel_run(
 @router.post("/{run_id}/pause", response_model=RunResponse, status_code=202)
 async def pause_run(
     run_id: str,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
     graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
-    executor: Annotated[AgentRunnerExecutor, Depends(get_runner_executor)],
     session: Annotated[AsyncSession, Depends(get_session)],
     request: PauseRunRequest | None = None,
 ) -> RunResponse:
@@ -1245,35 +1242,18 @@ async def pause_run(
     run = await graph_service.get_run(run_id)
     reason = request.reason if request is not None else "manual_pause"
     error_detail = request.error_detail if request is not None else None
-    if run.execution_mode == "graph":
-        run = await graph_service.pause_run(run_id, reason=reason, error_detail=error_detail)
-        view = await read_graph_lifecycle_view(session, run_id)
-        return await _graph_run_to_response(
-            run, graph_service, is_graph_backed=view.run_state is not None
-        )
-    decision = decide_legacy_run_request(LegacyRunFacts(status=run.status), LegacyRunAction.PAUSE)
-    if not decision.accepted:
-        raise HTTPException(status_code=409, detail=decision.reason)
-    # Cancel any running agent first
-    await executor.cancel_run(run_id)
-    await _cancel_active_child_executors(run_id, service, executor)
-    run = await service.pause_run(run_id, reason=reason, error_detail=error_detail)
-    return _run_to_response(run)
-
-
-async def _cancel_active_child_executors(
-    parent_run_id: str,
-    service: WorkflowService,
-    executor: AgentRunnerExecutor,
-) -> None:
-    """Stop active child executor processes before parent control settles."""
-    _ = (parent_run_id, service, executor)
+    if run.execution_mode != "graph":
+        raise HTTPException(status_code=409, detail="Pause requires a graph run")
+    run = await graph_service.pause_run(run_id, reason=reason, error_detail=error_detail)
+    view = await read_graph_lifecycle_view(session, run_id)
+    return await _graph_run_to_response(
+        run, graph_service, is_graph_backed=view.run_state is not None
+    )
 
 
 @router.post("/{run_id}/resume", response_model=RunResponse, status_code=202)
 async def resume_run(
     run_id: str,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
     graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     session: Annotated[AsyncSession, Depends(get_session)],
     request: ResumeRunRequest | None = None,
@@ -1284,30 +1264,29 @@ async def resume_run(
     Returns 409 if the run is in STOPPING state.
     """
     current_run = await graph_service.get_run(run_id)
+    if current_run.execution_mode != "graph":
+        raise HTTPException(status_code=409, detail="Resume requires a graph run")
 
     agent_runner_type = request.agent_runner_type if request else None
     agent_runner_config = request.agent_runner_config if request else None
     resume_strategy = request.resume_strategy if request else None
-    if current_run.execution_mode == "graph" and resume_strategy not in {None, "continue"}:
+    if resume_strategy not in {None, "continue"}:
         raise HTTPException(
             status_code=422,
             detail="Graph resume supports only the continue strategy; reset_worktree is a legacy operation",
         )
 
-    lifecycle_service = graph_service if current_run.execution_mode == "graph" else service
-    run = await lifecycle_service.resume_run(
+    run = await graph_service.resume_run(
         run_id,
         agent_runner_type=agent_runner_type,
         agent_runner_config=agent_runner_config,
         resume_strategy=resume_strategy,
-        operator_request_id=str(uuid4()) if current_run.execution_mode == "graph" else None,
+        operator_request_id=str(uuid4()),
     )
-    if run.execution_mode == "graph":
-        view = await read_graph_lifecycle_view(session, run_id)
-        return await _graph_run_to_response(
-            run, graph_service, is_graph_backed=view.run_state is not None
-        )
-    return _run_to_response(run)
+    view = await read_graph_lifecycle_view(session, run_id)
+    return await _graph_run_to_response(
+        run, graph_service, is_graph_backed=view.run_state is not None
+    )
 
 
 def _is_deletable_startup_orphan(run: Run) -> bool:

@@ -96,44 +96,6 @@ async def test_api_stopping_exposed_in_rest(client_and_app: tuple[AsyncClient, A
     assert resp.json()["status"] == "stopping"
 
 
-async def test_api_resume_stopping_returns_409(client_and_app: tuple[AsyncClient, Any]) -> None:
-    """API returns 409 when resuming a STOPPING run."""
-    client, app = client_and_app
-    run_id = await _create_and_start_run(client, app)
-    await _force_stopping(app, run_id)
-
-    resp = await client.post(f"/api/runs/{run_id}/resume")
-    assert resp.status_code == 409
-
-
-async def test_api_pause_stopping_returns_409(client_and_app: tuple[AsyncClient, Any]) -> None:
-    """API returns 409 when pausing a STOPPING run."""
-    client, app = client_and_app
-    run_id = await _create_and_start_run(client, app)
-    await _force_stopping(app, run_id)
-
-    readback = await client.get(f"/api/runs/{run_id}")
-    assert readback.status_code == 200
-    assert "pause" not in readback.json()["available_actions"]
-
-    resp = await client.post(f"/api/runs/{run_id}/pause")
-    assert resp.status_code == 409
-
-
-async def test_api_cancel_stopping_returns_409(client_and_app: tuple[AsyncClient, Any]) -> None:
-    """API returns 409 when cancelling a STOPPING run."""
-    client, app = client_and_app
-    run_id = await _create_and_start_run(client, app)
-    await _force_stopping(app, run_id)
-
-    readback = await client.get(f"/api/runs/{run_id}")
-    assert readback.status_code == 200
-    assert "cancel" not in readback.json()["available_actions"]
-
-    resp = await client.post(f"/api/runs/{run_id}/cancel")
-    assert resp.status_code == 409
-
-
 # ---------------------------------------------------------------------------
 # Service-level tests: in-flight task signals during shutdown
 #

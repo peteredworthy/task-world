@@ -396,6 +396,9 @@ async def test_graph_api_readback_ignores_stale_workflow_status(
     assert digest.json()["run_summary"]["pause_reason"] is None
     assert "last_error:stale workflow error" not in digest.json()["blockers"]
 
+    invalid_resume = await client.post(f"/api/runs/{run_id}/resume")
+    assert invalid_resume.status_code == 409
+
     # Exercise the production durable signal transport through the exact HTTP route.
     app.state.signal_transport = None
     pause = await client.post(f"/api/runs/{run_id}/pause")
