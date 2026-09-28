@@ -1059,10 +1059,9 @@ Most backward-compat runner shim files were removed as part of module
 consolidation phase 3 (commit `38102b4`): `runners/openhands.py`,
 `runners/openhands_docker.py`, `runners/openhands_common.py`,
 `runners/codex_server.py`, and `runners/codex_server_common.py`. The root-level
-`orchestrator/executor.py` compatibility shim still exists and re-exports
-`AgentRunnerExecutor` and `SignalConsumer`; `runners/executor.py` remains the
-real executor implementation. Parser shims were removed and parsers now live
-in their respective runner packages behind the runners facade.
+`orchestrator/executor.py` and the legacy `runners/executor.py` were removed
+during execution-mode retirement. Parser shims were removed and parsers now
+live in their respective runner packages behind the runners facade.
 
 ---
 

@@ -732,3 +732,27 @@ skips, 71 graph qualification cases, and 504 UI tests. Pyright and Ruff passed.
 The manual import-linter contract still reports 57 indirect barrel paths.
 The standalone graph qualification passed its eight projection timing and 63
 joined cases.
+
+The Wave 4g commit is `d90264c70`; all hooks passed.
+
+Wave 4h deletes `runners/executor.py` and its public runner-barrel exports.
+Thirteen test files were deleted: ten exercised the retired executor directly
+(`test_agent_executor`, `test_executor_health_check` in integration and unit,
+`test_executor_loop_invariant`, `test_gate_blocked`, `test_executor_codex`,
+`test_executor_codex_lifecycle`, `test_executor_gate_logic`,
+`test_executor_state_machine`, and `test_verifier_model_pinning`); three tested
+legacy-only run behavior (`test_api_human_approval`, `test_fan_out`, and
+`test_worktree_reset_events`). Five shared template and output-path assertions
+from `test_fan_out` moved to `test_template_resolution`. Two routine-file
+integration cases in `test_scaffolding` now use real graph worktree preparation.
+The removed step-approval route remains covered by a route-table and HTTP 404
+case in `test_retired_step_approval_route`.
+
+The dependency report stayed 28 → 28 because the executor had no remaining
+non-legacy production importer after Wave 4g. The manual import-linter paths
+fell 57 → 53. `RunWorkflow`, legacy signal delivery, and its attempt storage
+helpers remain for Wave 5. The final full gate passed 7,345 Python tests with
+five skips, 71 graph qualification cases, and 504 UI tests. The retained
+retired-route test passed separately before the full gate. Pyright and Ruff
+passed. The standalone graph qualification passed its eight projection
+timing and 63 joined cases.

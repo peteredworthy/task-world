@@ -299,7 +299,7 @@ class TestScaffoldingIntegration:
     ) -> None:
         """Scaffolding is copied when worktree is created during run start."""
 
-        from orchestrator.runners.executor import AgentRunnerExecutor
+        from orchestrator.graph_runtime import GraphWorktreePreparer
         from orchestrator.config import AgentRunnerType, RoutineSource
         from orchestrator.config.global_config import GlobalConfig, PathsConfig
         from orchestrator.db import create_engine, create_session_factory, init_db
@@ -365,12 +365,18 @@ steps:
             )
         )
 
-        # Create executor
-        executor = AgentRunnerExecutor(
-            session_factory=session_factory,
-            global_config=global_config,
-            spawn_agents=False,
-        )
+        async def create_service(session):
+            event_store = create_wired_event_store_v2(session)
+            return WorkflowService(
+                session=session,
+                repo=RunRepository(session),
+                event_store_v2=event_store,
+                event_emitter=PersistentEventEmitter(event_store),
+                auto_verify_runner=LocalAutoVerifyRunner(),
+                global_config=global_config,
+            )
+
+        preparer = GraphWorktreePreparer(session_factory, create_service, global_config)
 
         # Create run
         async with session_factory() as session:
@@ -389,7 +395,7 @@ steps:
                 source_branch="main",
                 routine_source=RoutineSource.PROJECT,
             )
-            run.execution_mode = "legacy"
+            run.execution_mode = "graph"
             run.routine_embedded = routine.config.model_dump(mode="json")
             # For PROJECT routines, path is already relative to repo root
             run.routine_path = routine.path
@@ -411,9 +417,9 @@ steps:
             await service.create_run(run)
             run_id = run.id
 
-            # Start run (this should create worktree and copy scaffolding)
-            await executor.start_run_with_agent(run_id, service)
             await session.commit()
+
+        assert await preparer.prepare(run_id)
 
         # Verify scaffolding was copied
         async with session_factory() as session:
@@ -455,7 +461,7 @@ steps:
     @pytest.mark.asyncio
     async def test_scaffolding_optional_if_missing(self, tmp_path: Path, _base_repo: Path) -> None:
         """Run should succeed even if routine has no scaffolding."""
-        from orchestrator.runners.executor import AgentRunnerExecutor
+        from orchestrator.graph_runtime import GraphWorktreePreparer
         from orchestrator.config import AgentRunnerType, RoutineSource
         from orchestrator.config.global_config import GlobalConfig, PathsConfig
         from orchestrator.db import create_engine, create_session_factory, init_db
@@ -515,12 +521,18 @@ steps:
             )
         )
 
-        # Create executor
-        executor = AgentRunnerExecutor(
-            session_factory=session_factory,
-            global_config=global_config,
-            spawn_agents=False,
-        )
+        async def create_service(session):
+            event_store = create_wired_event_store_v2(session)
+            return WorkflowService(
+                session=session,
+                repo=RunRepository(session),
+                event_store_v2=event_store,
+                event_emitter=PersistentEventEmitter(event_store),
+                auto_verify_runner=LocalAutoVerifyRunner(),
+                global_config=global_config,
+            )
+
+        preparer = GraphWorktreePreparer(session_factory, create_service, global_config)
 
         # Create run
         async with session_factory() as session:
@@ -539,7 +551,7 @@ steps:
                 source_branch="main",
                 routine_source=RoutineSource.PROJECT,
             )
-            run.execution_mode = "legacy"
+            run.execution_mode = "graph"
             run.routine_embedded = routine.config.model_dump(mode="json")
             # For PROJECT routines, path is already relative to repo root
             run.routine_path = routine.path
@@ -561,9 +573,9 @@ steps:
             await service.create_run(run)
             run_id = run.id
 
-            # Start run (this should create worktree but NOT fail on missing scaffolding)
-            await executor.start_run_with_agent(run_id, service)
             await session.commit()
+
+        assert await preparer.prepare(run_id)
 
         # Verify run succeeded and worktree was created
         async with session_factory() as session:

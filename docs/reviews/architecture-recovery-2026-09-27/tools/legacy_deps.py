@@ -27,7 +27,6 @@ LEGACY_PREFIXES = (
     "orchestrator.workflow.completion",
     "orchestrator.workflow.signals.runtime",
     "orchestrator.workflow.signals.handlers",
-    "orchestrator.runners.executor",
     "orchestrator.runners.execution",
     "orchestrator.api.mcp.server",
     "orchestrator.api.mcp.tools",

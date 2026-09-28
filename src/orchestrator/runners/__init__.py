@@ -251,7 +251,6 @@ from orchestrator.runners.runtime import (
 )
 
 if TYPE_CHECKING:
-    from orchestrator.runners.executor import AgentRunnerExecutor, resolve_verifier_config
     from orchestrator.runners.agents.openhands.agent import OpenHandsAgent
     from orchestrator.runners.agents.openhands.docker_agent import (
         DockerOpenHandsAgent,
@@ -274,14 +273,6 @@ def __getattr__(name: str):  # type: ignore[misc]
         import orchestrator.runners.agents.openhands.docker_agent as _oh_docker  # noqa: PLC0415
 
         return getattr(_oh_docker, name)
-    if name == "AgentRunnerExecutor":
-        from orchestrator.runners.executor import AgentRunnerExecutor  # noqa: PLC0415
-
-        return AgentRunnerExecutor
-    if name == "resolve_verifier_config":
-        from orchestrator.runners.executor import resolve_verifier_config
-
-        return resolve_verifier_config
     if name == "OpenHandsEventParser":
         from orchestrator.runners.agents.openhands.parser import OpenHandsEventParser
 
@@ -487,8 +478,6 @@ __all__ = [
     "load_cost_table",
     "resolve_model_costs",
     # Execution
-    "AgentRunnerExecutor",
-    "resolve_verifier_config",
     "AttemptStore",
     "DEFAULT_HEALTH_CHECK_COMMAND",
     "EventBroadcaster",
