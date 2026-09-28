@@ -257,11 +257,6 @@ def get_tool_detector(request: Request) -> ToolDetector:
     return request.app.state.tool_detector  # type: ignore[no-any-return]
 
 
-def get_summary_caches(request: Request) -> dict[str, Any]:
-    """Get the run-scoped SummaryCache dict from app state."""
-    return request.app.state.summary_caches  # type: ignore[no-any-return]
-
-
 def get_git_cloner(request: Request) -> "Callable[[str, Path], Awaitable[None]]":
     """Return the git-clone callable.
 

@@ -1176,3 +1176,17 @@ affected decision-v1 case passed alone in 77.46 seconds. A second default
 run and a four-worker run cancelled the same shared fixture under the
 180-second pytest timeout. The unchanged standalone suite passed with one
 outer pytest worker: eight projection timing and 63 joined cases.
+
+Wave 6v starts at `27b0ca3dc`. `workflow/agent/context_builder.py` and
+`summary_cache.py` had no production callers. Their barrel exports, the
+unused `api.deps.get_summary_caches` accessor, and the app-state cache entry
+were removed. Two dedicated unit files (56 cases: `test_context_builder.py`
+and `test_summary_cache.py`) were classified as legacy task-context behavior
+and deleted. No graph test was deleted or ported. Twenty-five focused graph
+prompt and template tests passed. The production legacy importer count remains
+9 → 9, and the manual import-linter violation count remains 29. The API
+import smoke passed. The full gate passed 6,882 Python tests with five skips,
+71 graph qualification cases, and 502 UI tests; pyright reported zero errors
+and Ruff passed. The first standalone qualifier cancelled its shared
+decision-v1 outcome future; an unchanged rerun with one outer pytest worker
+passed eight projection timing and 63 joined cases.

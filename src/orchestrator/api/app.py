@@ -579,10 +579,6 @@ def _install_state(
 
     app.state.test_runner = TestRunner()
 
-    # Run-scoped summary caches (keyed by run_id) for context_from artifact summaries.
-    # Shared across requests so repeated prompt calls for the same run reuse cached results.
-    app.state.summary_caches = {}  # dict[str, Any] — keyed by run_id
-
     # Create a preliminary service factory so background components (MCP handler,
     # executor) have a usable factory even in tests that skip the lifespan.
     # The lifespan will replace this with a fully-configured factory that includes

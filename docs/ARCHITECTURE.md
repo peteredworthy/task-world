@@ -349,9 +349,7 @@ task-world/
 │       ├── graph_finalization.py # Graph accepted-tree commit request and receipt owner
 │       ├── agent/             # Agent interaction layer
 │       │   ├── prompts.py     # Builder/verifier prompt generation
-│       │   ├── templates.py   # Prompt template rendering
-│       │   ├── context_builder.py # Build execution context for agents
-│       │   └── summary_cache.py # Cached run summaries for activity feed
+│       │   └── templates.py   # Prompt template rendering
 │       ├── artifacts/         # Artifact tracking (absorbed from artifacts/)
 │       │   ├── conditions.py  # Async artifact observations for pure transition decisions
 │       │   ├── models.py      # Artifact data models
