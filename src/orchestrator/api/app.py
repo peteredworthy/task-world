@@ -42,34 +42,6 @@ from orchestrator.git import resolve_main_worktree
 logger = logging.getLogger(__name__)
 
 
-def _is_startup_recoverable_pause_reason(reason: str | None) -> bool:
-    """Return True when a paused run should be auto-resumed on startup.
-
-    `executor_not_started` is a transient safety marker written just before the
-    executor loop begins. If the process dies after writing that marker but
-    before the first loop iteration clears it, the run is left paused even
-    though the correct recovery action is to continue from the current state.
-
-    `agent_not_running_on_startup` is intentionally not auto-recoverable here.
-    It means startup found a persisted ACTIVE row without a surviving agent,
-    which may be an old experiment or an unclean shutdown. Leave those paused
-    for an explicit user decision instead of silently resurrecting stale work.
-
-    Cascade reasons (`parent_*`) reflect *why* a child was paused (their parent
-    was being controlled) but recoverability is determined by the underlying
-    reason, so strip the prefix before checking. A child paused as
-    `parent_server_shutdown` is just as recoverable as one paused with
-    `server_shutdown` directly.
-    """
-    if reason is None:
-        return False
-    canonical = reason.removeprefix("parent_")
-    return canonical in (
-        "server_shutdown",
-        "executor_not_started",
-    )
-
-
 _STARTUP_RECOVERY_RUN_STAGGER_SECONDS = 0.25
 
 
@@ -220,169 +192,11 @@ def _topological_sort_children_first(runs: list[Run]) -> list[Run]:
     return ordered
 
 
-async def _run_startup_recovery(app: FastAPI) -> None:
-    """Recover and resume runs after the HTTP server has finished startup."""
-    import asyncio as _asyncio
-
-    from orchestrator.config.enums import AgentRunnerType as _AT
-    from orchestrator.db import RunRepository
-
-    session_factory = app.state.session_factory
-    global_config = app.state.global_config
-    runner_monitor = getattr(app.state, "runner_monitor", None)
-
-    managed_runner_types = (
-        _AT.CLI_SUBPROCESS,
-        _AT.OPENHANDS_LOCAL,
-        _AT.OPENHANDS_DOCKER,
-        _AT.CODEX_SERVER,
-    )
-
-    try:
-        if runner_monitor is not None:
-            # Check all ACTIVE runs and pause those with dead agents. Each
-            # on_agent_died call creates its own session and commits.
-            paused_runs = await runner_monitor.recover_active_runs_on_startup()
-            if paused_runs:
-                logger.info(
-                    f"Startup recovery: moved {len(paused_runs)} runs to PAUSED (dead agents)"
-                )
-            else:
-                logger.info("Startup recovery: no dead agents found")
-
-        if not hasattr(app.state, "runner_executor"):
-            return
-
-        executor = app.state.runner_executor
-        service_factory = app.state.service_factory
-
-        # Re-spawn executor loops for ACTIVE runs whose agents are still alive.
-        # After a server reload, the asyncio tasks that drive the agent loop are
-        # lost even though the agent subprocess may still be running. Without
-        # re-spawning, these runs are orphaned: the agent finishes but nobody
-        # handles the next phase (verification, next task, run completion).
-        async with session_factory() as session:
-            repo = RunRepository(session)
-            active_runs = await repo.list_by_status(RunStatus.ACTIVE, include_action_logs=False)
-
-        for run in active_runs:
-            # Graph-execution runs are recovered by run_graph_startup_recovery_once,
-            # not the legacy executor loop. Skip them here.
-            if getattr(run, "execution_mode", "legacy") == "graph":
-                continue
-            if run.agent_runner_type and run.agent_runner_type in managed_runner_types:
-                if not executor.is_running(run.id):
-                    spawned = executor.spawn_for_run(
-                        run.id, run.agent_runner_type, run.agent_runner_config
-                    )
-                    if spawned:
-                        logger.info(
-                            f"Startup recovery: re-spawned executor loop for "
-                            f"active run {run.id} ({run.agent_runner_type.value})"
-                        )
-                        await _asyncio.sleep(_STARTUP_RECOVERY_RUN_STAGGER_SECONDS)
-
-        # Auto-resume runs that were paused by restart-recoverable causes.
-        # When the server reloads, it cancels running executor tasks and marks
-        # those runs as paused with reason "server_shutdown". The executor also
-        # writes a transient "executor_not_started" marker before the first loop
-        # iteration; if a shutdown lands in that window, startup recovery must
-        # continue from current state rather than leaving the run stranded.
-        async with session_factory() as session:
-            repo = RunRepository(session)
-            paused_runs_all = await repo.list_by_status(RunStatus.PAUSED, include_action_logs=False)
-            shutdown_runs = [
-                r
-                for r in paused_runs_all
-                if _is_startup_recoverable_pause_reason(r.pause_reason)
-                and r.agent_runner_type is not None
-                and r.agent_runner_type in managed_runner_types
-                # Graph runs are resumed by run_graph_startup_recovery_once.
-                and getattr(r, "execution_mode", "legacy") != "graph"
-            ]
-
-        # Resume children before parents. A super-parent run queries its
-        # children's oversight state immediately on resume; if a child is still
-        # paused, the parent sees a non-terminal blocker and routes to
-        # `review_child_evidence` instead of continuing its workflow. By
-        # bringing children up first, the parent observes them as ACTIVE (or
-        # already terminal) when its own loop restarts.
-        shutdown_runs = _topological_sort_children_first(shutdown_runs)
-
-        for run in shutdown_runs:
-            try:
-                # If worktree is enabled but the directory is missing, recreate
-                # it before resuming. This happens when the server crashed before
-                # cleanup ran or when the directory was removed by the startup
-                # cleanup for an older run.
-                if run.worktree_enabled and run.worktree_path:
-                    wt_path = Path(run.worktree_path)
-                    if not wt_path.exists() or not (wt_path / ".git").exists():
-                        try:
-                            from orchestrator.git.worktree import WorktreeManager as _WTM
-
-                            repos_dir = global_config.paths.get_repos_path()
-                            worktrees_dir = global_config.paths.get_worktrees_path()
-                            repo_path = repos_dir / run.repo_name
-                            if repo_path.is_dir() and run.source_branch:
-                                wt_mgr = _WTM(
-                                    repo_path,
-                                    worktrees_dir,
-                                    server_port=global_config.server.port,
-                                    worktree_base_port=global_config.server.worktree_base_port,
-                                )
-                                wt_mgr.ensure_exists(
-                                    run.id,
-                                    run.source_branch,
-                                    worktree_path=run.worktree_path,
-                                )
-                                logger.info(
-                                    f"Startup recovery: recreated missing worktree for run {run.id}"
-                                )
-                            else:
-                                logger.warning(
-                                    f"Startup recovery: cannot recreate worktree for "
-                                    f"run {run.id} (repo '{run.repo_name}' not found "
-                                    f"or no source_branch); skipping auto-resume"
-                                )
-                                continue
-                        except Exception as wt_err:
-                            logger.warning(
-                                f"Startup recovery: worktree recreation failed for "
-                                f"run {run.id}: {wt_err}; skipping auto-resume"
-                            )
-                            continue
-
-                async with session_factory() as session:
-                    svc = await service_factory(session)
-                    await svc.apply_resume_run(run.id, resume_strategy="continue")
-                    await session.commit()
-
-                agent_runner_type = run.agent_runner_type
-                assert agent_runner_type is not None  # filtered above
-                spawned = executor.spawn_for_run(run.id, agent_runner_type, run.agent_runner_config)
-                if spawned:
-                    logger.info(
-                        f"Startup recovery: auto-resumed run {run.id} "
-                        f"({agent_runner_type.value}) after server shutdown"
-                    )
-                await _asyncio.sleep(_STARTUP_RECOVERY_RUN_STAGGER_SECONDS)
-            except Exception:
-                logger.exception("Startup recovery: failed to auto-resume run %s", run.id)
-    except _asyncio.CancelledError:
-        raise
-    except Exception:
-        # If recovery fails (e.g., during first startup with no tables), log but
-        # do not crash the application.
-        logger.exception("Startup recovery failed")
-
-
 async def run_graph_startup_recovery_once(app: FastAPI) -> None:
     """Re-arm graph-execution runs after a server restart / reload.
 
-    Graph runs are driven by ``GraphRunDriver`` (not the legacy executor), so
-    they are excluded from ``_run_startup_recovery`` and recovered here. The
-    actual in-flight recovery — redispatching pending outbox rows and converting
+    Graph runs are driven by ``GraphRunDriver``. In-flight recovery —
+    redispatching pending outbox rows and converting
     dead leases to ``agent_died`` — happens inside ``GraphRunDriver.run()`` when
     re-armed (single executor across recovery and the drive loop). This handler
     only selects the runs to re-arm.
@@ -569,64 +383,6 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
     except Exception as e:
         logger.warning(f"Worktree cleanup failed: {e}")
 
-    # Start periodic stale-run sweeper: detects runs stuck in ACTIVE with no
-    # running executor task and pauses them. This is defense-in-depth against
-    # edge cases where the executor loop exits without pausing the run.
-    import asyncio as _asyncio
-
-    stale_run_sweeper: _asyncio.Task[None] | None = None
-    startup_recovery_task: _asyncio.Task[None] | None = None
-    if hasattr(app.state, "runner_executor"):
-
-        async def _sweep_stale_runs() -> None:
-            executor = app.state.runner_executor
-            while True:
-                await _asyncio.sleep(60)  # Check every 60 seconds
-                try:
-                    async with session_factory() as session:
-                        repo = RunRepository(session)
-                        active_runs = await repo.list_by_status(
-                            RunStatus.ACTIVE, include_action_logs=False
-                        )
-                    for run in active_runs:
-                        # Graph-execution runs are driven by GraphRunDriver, not
-                        # the legacy AgentRunnerExecutor, so executor.is_running()
-                        # is always False for them. They have their own lifecycle
-                        # management and must never be paused by this sweeper.
-                        if getattr(run, "execution_mode", "legacy") == "graph":
-                            continue
-                        if executor.is_running(run.id):
-                            continue
-
-                        # Double-check: is_running already considers both
-                        # _running_tasks and heartbeat.  If we get here, the
-                        # executor loop is genuinely gone.  Log heartbeat age
-                        # for diagnostics.
-                        last_hb = executor.last_heartbeat(run.id)
-                        hb_info = (
-                            f"last heartbeat {last_hb.isoformat()}"
-                            if last_hb
-                            else "no heartbeat recorded"
-                        )
-                        logger.warning(
-                            f"Stale run sweeper: run {run.id} is ACTIVE but "
-                            f"has no executor task ({hb_info}) — pausing"
-                        )
-                        try:
-                            async with session_factory() as session:
-                                svc = await service_factory(session)
-                                await svc.apply_pause_run(run.id, reason="no_executor_running")
-                                await session.commit()
-                                logger.info(f"Stale run sweeper: paused run {run.id}")
-                        except Exception as e:
-                            logger.warning(f"Stale run sweeper: failed to pause run {run.id}: {e}")
-                except _asyncio.CancelledError:
-                    return
-                except Exception as e:
-                    logger.warning(f"Stale run sweeper: error: {e}")
-
-        stale_run_sweeper = _asyncio.create_task(_sweep_stale_runs())
-
     # Start signal consumer — must start before any signals can be enqueued (R3).
     from orchestrator.api.deps import make_graph_runner
     from orchestrator.graph_runtime import RunnerOwnedProcessRegistry
@@ -679,11 +435,7 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
     except Exception:
         pass  # Quota fetching is non-critical
 
-    # Defer run recovery/resume until the lifespan is ready to yield. This lets
-    # the HTTP server become reachable before old runs are reattached or
-    # restarted, and it reduces SQLite contention during the boot path.
-    startup_recovery_task = _asyncio.create_task(_run_startup_recovery(app))
-    app.state.startup_recovery_task = startup_recovery_task
+    import asyncio as _asyncio
 
     graph_recovery_task = _asyncio.create_task(run_graph_startup_recovery_once(app))
     app.state.graph_recovery_task = graph_recovery_task
@@ -692,13 +444,6 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
     app.state.graph_archival_maintenance_task = graph_archival_maintenance_task
 
     yield
-
-    if not startup_recovery_task.done():
-        startup_recovery_task.cancel()
-        try:
-            await startup_recovery_task
-        except _asyncio.CancelledError:
-            pass
 
     if not graph_recovery_task.done():
         graph_recovery_task.cancel()
@@ -716,14 +461,6 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
 
     # Stop signal consumer
     await signal_consumer.stop()
-
-    # Cancel stale-run sweeper
-    if stale_run_sweeper is not None:
-        stale_run_sweeper.cancel()
-        try:
-            await stale_run_sweeper
-        except _asyncio.CancelledError:
-            pass
 
     # Cancel all running agent background tasks before disposing the engine.
     # Without this, background sessions try to rollback on a closed connection

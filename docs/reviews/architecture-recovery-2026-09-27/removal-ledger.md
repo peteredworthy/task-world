@@ -55,7 +55,8 @@ graph-derived data through the existing API response.
 | 3l (cancel route) | `79308362` | `25560074` | 33 → 33 | 11 legacy-only cases (1 whole file) | 1 (plus 1 new graph case) | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
 | 3m (pause/resume routes) | `25560074` | `da15c102` | 33 → 33 | 22 legacy-only cases (1 whole file) | 1 (plus 4 graph assertions) | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed after retry |
 | 4a (force-accept leaf) | `da15c102` | `3f597c1e` | 33 → 32 | 0 | 1 boundary case | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
-| 4b (merge readiness and worker) | `3f597c1e` | pending | 32 → 30 | 0 | 0 (1 new graph lease case) | `make test`, standalone qualification, Pyright, Ruff and boundaries passed; commit pending |
+| 4b (merge readiness and worker) | `3f597c1e` | `a6dfd1c0` | 32 → 30 | 0 | 0 (1 new graph lease case) | `make test`, standalone qualification, Pyright, Ruff, boundaries and pre-commit passed |
+| 4c (legacy startup recovery) | `a6dfd1c0` | pending | 30 → 30 | 5 cases in one retained file | 0 | `make test`, standalone qualification, Pyright, Ruff and boundaries passed; commit pending |
 
 ## Wave 1: shared modules moved
 
@@ -605,3 +606,23 @@ The manual import-linter contract still reports 57 indirect violations
 through package barrels. It must be run from `src/` with
 `--config ../pyproject.toml`; running it at the worktree root picks up the
 repository's `orchestrator/` shim and cannot resolve all source modules.
+The Wave 4b commit is `a6dfd1c0b`; all hooks passed.
+
+## Wave 4c: remove legacy startup recovery
+
+Starting commit: `a6dfd1c0b`. The API lifespan no longer schedules
+`_run_startup_recovery`, re-spawns legacy executor loops, auto-resumes
+`RunModel.status` rows, or sweeps SQL-active runs for an executor heartbeat.
+`_is_startup_recoverable_pause_reason` is removed. Graph startup recovery,
+archival maintenance, and the child-before-parent sort they share remain.
+The retained `test_startup_recovery.py` keeps its three shared sort cases;
+four legacy restart/cascade cases and one `WorkflowService.apply_resume_run`
+task-state case were deleted (category: legacy executor/legacy resume).
+The focused unit and graph startup recovery files passed all six cases with
+slow/e2e opt-in. No production module moved. The importer count remains 30
+because `api/app.py` still wires the executor for other legacy paths.
+The full gate passed 7,449 Python tests with five skips, 71 graph
+qualification cases, and 504 UI tests. Standalone graph qualification passed
+all 71. Pyright, Ruff, formatting, API import smoke, transition ownership,
+and graph projection boundaries passed. Import-linter still reports 57
+barrel-mediated violations.
