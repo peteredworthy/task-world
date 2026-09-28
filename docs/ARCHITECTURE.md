@@ -347,9 +347,6 @@ task-world/
 │       ├── worktree_mutations.py # Process-external checkout ownership; drains cancelled Git work
 │       ├── graph_driver.py    # Production driver for graph-mode runs
 │       ├── graph_finalization.py # Graph accepted-tree commit request and receipt owner
-│       ├── agent/             # Agent interaction layer
-│       │   ├── prompts.py     # Builder/verifier prompt generation
-│       │   └── templates.py   # Prompt template rendering
 │       ├── artifacts/         # Artifact tracking (absorbed from artifacts/)
 │       │   ├── conditions.py  # Async artifact observations for pure transition decisions
 │       │   ├── models.py      # Artifact data models

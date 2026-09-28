@@ -2,10 +2,8 @@
 
 Deliberately dependency-free (no IO, no subprocess) so the graph kernel
 (``src/orchestrator/graph/`` — see AGENTS.md kernel-purity rule) can import
-it directly instead of hand-rolling its own copy. For file-content
-interpolation (``{{file:path}}``) use
-``orchestrator.workflow.agent.templates.resolve_template`` instead, which
-layers that IO-based behavior on top of the same plain-variable pass.
+it directly instead of hand-rolling its own copy. File-content interpolation
+(``{{file:path}}``) is outside this pure helper.
 """
 
 from __future__ import annotations

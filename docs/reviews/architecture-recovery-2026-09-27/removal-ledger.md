@@ -1190,3 +1190,24 @@ import smoke passed. The full gate passed 6,882 Python tests with five skips,
 and Ruff passed. The first standalone qualifier cancelled its shared
 decision-v1 outcome future; an unchanged rerun with one outer pytest worker
 passed eight projection timing and 63 joined cases.
+
+Wave 6w starts at `96ef4a36b`. The remaining `workflow/agent/` prompt and
+template modules had no production callers. Their three files and barrel
+exports were deleted; shared clarification exports now come directly from
+`workflow.clarifications`. Two dedicated template test files (36 cases:
+`test_templates.py` and `test_template_resolution.py`) and 59 legacy prompt
+cases in `test_prompt_generation.py` were classified as legacy-only behavior
+and removed. The other 22 tests in that mixed file were retained with a
+representative active-runner prompt input and still check CLI, OpenHands, and
+Codex Server prompt behavior. Forty-three focused runner and graph prompt
+cases passed. The production legacy importer count remains 9 → 9; manual
+import-linter violations fell 29 → 25. The first full gate reached an
+intermittent joined decision-v1 fixture cancellation after the Python suite
+passed. Disposable graph event journals showed that blocked cases had
+already accepted a `graph_blocked` pause before the signal consumer quiesced
+their driver. The joined fixture now accepts that cancellation only for the
+three blocked cases when graph lifecycle readback confirms the durable
+`graph_blocked` pause. Unexpected cancellations still raise. The isolated
+decision-v1 case, the final full gate (6,787 Python tests, five skips, 71
+graph qualification cases, 502 UI tests), pyright, Ruff, and the standalone
+qualifier (eight projection timing and 63 joined cases) passed.

@@ -21,7 +21,6 @@ LEGACY_PREFIXES = (
     "orchestrator.workflow.engine",
     "orchestrator.workflow.legacy_policy",
     "orchestrator.workflow.commands",
-    "orchestrator.workflow.agent",
     "orchestrator.workflow.artifacts",
     "orchestrator.workflow.completion",
     "orchestrator.api.mcp.server",

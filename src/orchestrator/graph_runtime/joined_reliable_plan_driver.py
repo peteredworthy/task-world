@@ -888,7 +888,21 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
                 raise JoinedQualificationError("restart redispatched a cancelled execution")
             outcome = None
         else:
-            outcome = await asyncio.wait_for(outcome_ready, timeout=CASE_HANG_GUARD_SECONDS)
+            try:
+                outcome = await asyncio.wait_for(outcome_ready, timeout=CASE_HANG_GUARD_SECONDS)
+            except asyncio.CancelledError:
+                # A graph-blocked PAUSE can quiesce the driver after its durable
+                # pause is accepted but before driver.run() returns. The final
+                # evidence below is read from the durable graph state.
+                async with sessions() as session:
+                    paused_view = await read_graph_lifecycle_view(session, run_id)
+                if (
+                    case_id not in {"blocked", "defective-candidate", "defective-verifier"}
+                    or paused_view.status != "paused"
+                    or paused_view.pause_reason != "graph_blocked"
+                ):
+                    raise
+                outcome = None
             if outcome is not None and not outcome.completed:
                 status = "unknown"
                 for _ in range(500):
