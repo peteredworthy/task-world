@@ -11,25 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.db.orm.models import ProjectionCheckpointModel
 from orchestrator.time_utils import format_utc_datetime
-from orchestrator.workflow import (
-    RunCreated,
-    StepRepeated,
-    WorkflowEvent,
-    expand_run_snapshot_for_projection,
-)
+from orchestrator.workflow import WorkflowEvent
 
 logger = logging.getLogger(__name__)
-
-
-def _expand_events_for_projection(events: Sequence[WorkflowEvent]) -> list[WorkflowEvent]:
-    expanded: list[WorkflowEvent] = []
-    for event in events:
-        expanded.append(event)
-        if isinstance(event, StepRepeated) or (
-            isinstance(event, RunCreated) and event.run_snapshot
-        ):
-            expanded.extend(expand_run_snapshot_for_projection(event))
-    return expanded
 
 
 @runtime_checkable
@@ -79,8 +63,7 @@ class ProjectionRegistry:
         """
         handled_by: dict[str, int] = {}
 
-        projection_events = _expand_events_for_projection(workflow_events)
-        for event in projection_events:
+        for event in workflow_events:
             for projector in self._projectors:
                 if type(event) in projector.handled_events:
                     await projector.handle(event, session)
@@ -122,4 +105,4 @@ class ProjectionRegistry:
             if existing is not None:
                 existing.last_position = 0
                 existing.updated_at = format_utc_datetime(datetime.now(timezone.utc))
-            await projector.rebuild(_expand_events_for_projection(all_events), session)
+            await projector.rebuild(all_events, session)

@@ -160,7 +160,6 @@ EVENT_OWNERS: dict[str, dict[str, frozenset[str]]] = {
         # Initial run snapshots are historical/creation facts, not a command
         # advancing an existing task.
         "handle_create_run": frozenset({"TaskStatusChanged", "TaskAttemptCreated"}),
-        "expand_run_snapshot_for_projection": frozenset({"TaskAttemptCreated"}),
     },
     "src/orchestrator/workflow/commands/step_gates.py": {
         "handle_record_step_human_approval": frozenset({"StepHumanApprovalRecorded"}),
@@ -1605,8 +1604,9 @@ class _BoundaryVisitor(ast.NodeVisitor):
             else ""
         )
         status_fields = STATUS_BEARING_EVENTS.get(call_name, frozenset())
-        creation_fact = self.relative == "src/orchestrator/workflow/commands/run_lifecycle.py" and (
-            owner_function in {"expand_run_snapshot_for_projection", "handle_create_run"}
+        creation_fact = (
+            self.relative == "src/orchestrator/workflow/commands/run_lifecycle.py"
+            and owner_function == "handle_create_run"
         )
         for keyword in node.keywords:
             if (

@@ -939,3 +939,18 @@ indirect barrel paths. The full gate passed 6,991 Python tests with five
 skips, 71 graph qualification cases, and 504 UI tests. Pyright reported zero
 errors; Ruff and formatting passed. The standalone qualifier passed eight
 projection timing and 63 joined cases.
+
+Wave 6f starts at `9a4f8a507`. The SQL projection registry no longer expands
+legacy `RunCreated.run_snapshot` or `StepRepeated` payloads into synthetic
+step, task, and attempt events. It dispatches and rebuilds only the accepted
+event stream. The unused snapshot expansion and its private parsing helpers
+were deleted from `workflow/commands/run_lifecycle.py` (208 lines), along with
+their barrel exports and checker allow-list entries. The shared run create
+and delete commands remain. No test file or test case was deleted. Eighty-nine
+focused projection, command, and API cases passed, including the graph run
+creation check that confirms zero legacy step and task rows. The production
+legacy importer count fell 19 → 18; the manual import-linter count remains
+33 indirect barrel paths. The full gate passed 6,991 Python tests with five
+skips, 71 graph qualification cases, and 504 UI tests. Pyright reported zero
+errors; Ruff and formatting passed. The standalone qualifier passed eight
+projection timing and 63 joined cases.
