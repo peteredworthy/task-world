@@ -46,7 +46,8 @@ graph-derived data through the existing API response.
 | 3c (CLI start) | `db434a42` | `65c1d4e4` | 39 → 39 | 0 | 1 test | `make test`, standalone qualification, Pyright and Ruff passed |
 | 3d (task prompt) | `65c1d4e4` | `504382a1` | 39 → 35 | 7 tests in 1 file, 22 in retained files | 0 (1 new route check) | `make test`, standalone qualification, Pyright and Ruff passed |
 | 3e (step approval) | `504382a1` | `b8e19c87` | 35 → 34 | 11 tests in 2 retained files | 1 route test | `make test`, standalone qualification, Pyright and Ruff passed |
-| 3f (manual skip) | `b8e19c87` | pending | 34 → 33 | 19 tests in 2 files, 10 in retained files | 0 (1 new route check) | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
+| 3f (manual skip) | `b8e19c87` | `93f99011` | 34 → 33 | 19 tests in 2 files, 10 in retained files | 0 (1 new route check) | `make test`, standalone qualification, Pyright and Ruff passed |
+| 3g (recover route) | `93f99011` | pending | 33 → 33 | 4 tests in 1 file, 9 tests in retained files, 2 parameterized cases | 0 (1 new route check) | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
 
 ## Wave 1: shared modules moved
 
@@ -347,3 +348,30 @@ passed all 71 cases. No modules were moved.
 Wave 8 has an instruction conflict requiring an owner choice: `AGENTS.md`
 forbids migration frameworks, while the removal prompt requires an Alembic
 migration. The owner question is pending; earlier waves can proceed.
+
+## Wave 3g: legacy task-rewind recovery route
+
+Starting commit: `93f990116`. The legacy `POST /api/runs/{run_id}/recover`
+route, its request and response schemas, and two unused test helpers were
+deleted. An existing graph API test now expects 404 from that route, and a new
+valid-run API test distinguishes the removed route from its old 409 response.
+No production module was moved.
+
+| Deleted test file | Tests | Reason category |
+|---|---:|---|
+| `tests/integration/test_api_runs_recover.py` | 4 | Legacy-only behaviour: task rewind through the recovery route |
+
+Six legacy recovery tests were removed from retained `test_api_runs.py`, one
+from `test_stopping_state.py`, and two `RecoverRequest` validation tests from
+retained `test_api_runs_validation.py`. The retired request also contributed
+two parameterized test cases; one new route check was added. No graph test
+was deleted. The default count fell 7,547 → 7,533 passed with five skips
+unchanged; graph qualification stayed at 71 and UI at 504. The importer count
+remained 33, and the manual import-linter contract remained at 57 indirect
+violations. Pyright reported zero errors, Ruff passed, and the full `make test`
+gate passed. The standalone graph qualification gate passed all 71 cases.
+
+The UI is on hold under D4, but `RecoveryPanel` and `InspectorPanel` still
+call this retired route. Those controls will receive 404 until the graph UI
+redesign replaces them with graph resume. This is a known product limitation
+of the explicitly required route deletion, not a graph runtime regression.

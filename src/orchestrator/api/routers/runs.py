@@ -36,7 +36,7 @@ from orchestrator.api.deps import (
     get_workflow_service,
 )
 from orchestrator.envfiles.resolution import resolve_env_specs
-from orchestrator.git import BranchStatus, WorktreeResetError, dirty_paths, get_head_tree
+from orchestrator.git import BranchStatus, dirty_paths, get_head_tree
 from orchestrator.runners.executor import AgentRunnerExecutor
 from orchestrator.git import TestRunner
 from orchestrator.api.schemas.activity import ActivityEvent, ActivityResponse
@@ -54,8 +54,6 @@ from orchestrator.api.schemas.runs import (
     MergeDispositionSnapshot,
     MergeReadinessSnapshot,
     PauseRunRequest,
-    RecoverRequest,
-    RecoverResponse,
     ReliablePlanQualificationRequest,
     ResumeRunRequest,
     RunEvidenceDigestResponse,
@@ -120,10 +118,8 @@ from orchestrator.graph_runtime.store import GRAPH_AGGREGATE_PREFIX, graph_aggre
 from orchestrator.db import commit_with_event_outbox
 from orchestrator.config import RoutineNotFoundError, discover_routines
 from orchestrator.state.factory import create_run_from_routine
-from orchestrator.state.errors import RunNotFoundError, TaskNotFoundError
 from orchestrator.state.models import Run
 from orchestrator.workflow import (
-    InvalidTransitionError,
     PersistentEventEmitter,
     RunMergeBackCompleted,
 )
@@ -1319,49 +1315,6 @@ async def resume_run(
             run, graph_service, is_graph_backed=view.run_state is not None
         )
     return _run_to_response(run)
-
-
-@router.post("/{run_id}/recover", response_model=RecoverResponse)
-async def recover_run(
-    run_id: str,
-    body: RecoverRequest,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
-) -> RecoverResponse:
-    """Recover a FAILED run by rewinding to a target task and pausing."""
-    run = await service.get_run(run_id)
-    if run.execution_mode == "graph":
-        raise HTTPException(
-            status_code=409,
-            detail="Graph runs reopen through resume; task rewind is a legacy operation",
-        )
-    if run.status == RunStatus.STOPPING:
-        raise HTTPException(status_code=409, detail="Cannot recover a run in STOPPING state")
-    agent_runner_type = body.agent_runner_type
-    agent_runner_config = body.agent_runner_config if body.agent_runner_config else None
-    try:
-        result = await service.recover_run(
-            run_id=run_id,
-            target_task_id=body.target_task_id,
-            additional_attempts=body.additional_attempts,
-            agent_runner_type=agent_runner_type,
-            agent_runner_config=agent_runner_config,
-            preserve_checklist=body.preserve_checklist,
-            guidance=body.guidance,
-            reset_branch=body.reset_branch,
-        )
-        # Translate RecoveryResult (workflow domain) to RecoverResponse (API schema)
-        return RecoverResponse(
-            run_id=result.run_id,
-            status=result.status,
-            pause_reason=result.pause_reason,
-            current_step_index=result.current_step_index,
-        )
-    except (RunNotFoundError, TaskNotFoundError) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except InvalidTransitionError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except WorktreeResetError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 def _is_deletable_startup_orphan(run: Run) -> bool:

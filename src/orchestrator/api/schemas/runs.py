@@ -413,27 +413,6 @@ class PauseRunRequest(ApiModel):
     error_detail: str | None = Field(default=None, max_length=4096)
 
 
-class RecoverRequest(ApiModel):
-    """Request to recover a failed run to a target task."""
-
-    target_task_id: str
-    additional_attempts: int = Field(default=1, ge=0)
-    agent_runner_type: SelectableAgentRunnerType | None = None
-    agent_runner_config: dict[str, Any] | None = None
-    preserve_checklist: bool = False
-    guidance: str | None = None
-    reset_branch: bool = True
-
-
-class RecoverResponse(ApiModel):
-    """Response for run recovery."""
-
-    run_id: str
-    status: str
-    pause_reason: str | None = None
-    current_step_index: int | None = None
-
-
 class MergeReadinessSnapshot(ApiModel):
     """Snapshot of merge readiness derived from branch status."""
 

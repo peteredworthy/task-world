@@ -95,6 +95,13 @@ async def test_manual_gate_skip_route_is_removed(client: AsyncClient, repo_name:
     assert response.status_code == 404
 
 
+async def test_legacy_recover_route_is_removed(client: AsyncClient, repo_name: str) -> None:
+    run = await _create_run(client, repo_name)
+    task_id = run["steps"][0]["tasks"][0]["id"]
+    response = await client.post(f"/api/runs/{run['id']}/recover", json={"target_task_id": task_id})
+    assert response.status_code == 404
+
+
 async def test_create_graph_run_normalizes_mode_and_reads_it_back(
     client: AsyncClient,
     _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
@@ -610,158 +617,6 @@ async def test_run_agent_runner_requests_reject_non_string_runner_type(
 
     assert create_response.status_code == 422
     assert conflict_response.status_code == 422
-
-
-async def _drive_run_to_failed(
-    client: AsyncClient, drain: DrainFn, repo_name: str
-) -> tuple[str, str]:
-    """Create a run and fail it by exhausting 3 verification attempts."""
-    created = await _create_run(client, repo_name)
-    run_id = created["id"]
-    task_id = created["steps"][0]["tasks"][0]["id"]
-
-    resp = await client.post(f"/api/runs/{run_id}/start")
-    assert resp.status_code == 202
-    await drain(run_id)
-    await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
-
-    for _ in range(3):
-        await client.patch(
-            f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1",
-            json={"status": "done"},
-        )
-        resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
-        assert resp.status_code == 200
-        await drain(run_id)
-        await client.put(
-            f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1/grade",
-            json={"grade": "D", "grade_reason": "force failure"},
-        )
-        resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/complete-verification")
-        assert resp.status_code == 200
-        await drain(run_id)
-
-    return run_id, task_id
-
-
-async def _drive_run_to_completed(
-    client: AsyncClient, drain: DrainFn, repo_name: str
-) -> tuple[str, str]:
-    """Create a run and complete it successfully."""
-    created = await _create_run(client, repo_name)
-    run_id = created["id"]
-    task_id = created["steps"][0]["tasks"][0]["id"]
-
-    resp = await client.post(f"/api/runs/{run_id}/start")
-    assert resp.status_code == 202
-    await drain(run_id)
-    await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
-    await client.patch(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1",
-        json={"status": "done"},
-    )
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
-    assert resp.status_code == 200
-    await drain(run_id)
-    await client.put(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1/grade",
-        json={"grade": "A"},
-    )
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/complete-verification")
-    assert resp.status_code == 200
-    await drain(run_id)
-    return run_id, task_id
-
-
-async def test_recover_run_success_from_failed(
-    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
-) -> None:
-    client, drain = client_and_drain
-    run_id, task_id = await _drive_run_to_failed(client, drain, repo_name)
-    run_before = await client.get(f"/api/runs/{run_id}")
-    assert run_before.status_code == 200
-    assert run_before.json()["status"] == "failed"
-
-    response = await client.post(
-        f"/api/runs/{run_id}/recover",
-        json={"target_task_id": task_id, "additional_attempts": 1},
-    )
-    assert response.status_code == 200
-    data = response.json()
-    assert data["run_id"] == run_id
-    assert data["status"] == "paused"
-    assert data["pause_reason"] == "recovered"
-
-
-async def test_recover_run_conflict_when_active(
-    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
-) -> None:
-    client, drain = client_and_drain
-    created = await _create_run(client, repo_name)
-    run_id = created["id"]
-    task_id = created["steps"][0]["tasks"][0]["id"]
-    resp = await client.post(f"/api/runs/{run_id}/start")
-    assert resp.status_code == 202
-    await drain(run_id)
-
-    response = await client.post(f"/api/runs/{run_id}/recover", json={"target_task_id": task_id})
-    assert response.status_code == 409
-
-
-async def test_recover_run_succeeds_when_paused(
-    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
-) -> None:
-    """Recovery is allowed on PAUSED runs (e.g., a task failed while the run was paused)."""
-    client, drain = client_and_drain
-    created = await _create_run(client, repo_name)
-    run_id = created["id"]
-    task_id = created["steps"][0]["tasks"][0]["id"]
-    resp = await client.post(f"/api/runs/{run_id}/start")
-    assert resp.status_code == 202
-    await drain(run_id)
-    resp = await client.post(f"/api/runs/{run_id}/pause")
-    assert resp.status_code == 202
-    await drain(run_id)
-
-    response = await client.post(f"/api/runs/{run_id}/recover", json={"target_task_id": task_id})
-    assert response.status_code == 200
-    data = response.json()
-    assert data["status"] == "paused"
-    assert data["pause_reason"] == "recovered"
-
-
-async def test_recover_run_conflict_when_completed(
-    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
-) -> None:
-    client, drain = client_and_drain
-    run_id, task_id = await _drive_run_to_completed(client, drain, repo_name)
-    run_before = await client.get(f"/api/runs/{run_id}")
-    assert run_before.status_code == 200
-    assert run_before.json()["status"] == "completed"
-
-    response = await client.post(f"/api/runs/{run_id}/recover", json={"target_task_id": task_id})
-    assert response.status_code == 409
-
-
-async def test_recover_run_not_found_when_run_missing(client: AsyncClient) -> None:
-    response = await client.post(
-        "/api/runs/nonexistent/recover",
-        json={"target_task_id": "any-task-id"},
-    )
-    assert response.status_code == 404
-
-
-async def test_recover_run_not_found_when_target_task_missing(
-    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
-) -> None:
-    client, drain = client_and_drain
-    run_id, _task_id = await _drive_run_to_failed(client, drain, repo_name)
-
-    response = await client.post(
-        f"/api/runs/{run_id}/recover",
-        json={"target_task_id": "missing-task-id"},
-    )
-    assert response.status_code == 404
 
 
 async def test_resume_with_agent_change(

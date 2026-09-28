@@ -61,8 +61,14 @@ from orchestrator.api.schemas.cost_rollup import (
 )
 from orchestrator.api.schemas.base import ApiModel
 from orchestrator.api.schemas.envfiles import CopyBackRequest, RevertEnvFileRequest
+from orchestrator.api.schemas.model_profiles import AgentRunnerModelProfileDefaultsSchema
 from orchestrator.api.schemas.repos import AddRepoRequest
-from orchestrator.api.schemas.review import FilePrune, PruneSelection, RevertFileRequest
+from orchestrator.api.schemas.review import (
+    AgentResolveConflictsRequest,
+    FilePrune,
+    PruneSelection,
+    RevertFileRequest,
+)
 from orchestrator.api.schemas.runs import (
     BackwardTransitionRequest,
     CreateRunRequest,
@@ -75,8 +81,6 @@ from orchestrator.api.schemas.runs import (
     RunEvidenceDigestRunSummary,
     RunEvidenceDigestScheduler,
     MergeBackRequest,
-    RecoverRequest,
-    RecoverResponse,
     ResumeRunRequest,
     PauseRunRequest,
     RunTracePhase,
@@ -97,6 +101,8 @@ __all__ = [
     "AddRepoRequest",
     "ApiModel",
     "ActionLogSchema",
+    "AgentResolveConflictsRequest",
+    "AgentRunnerModelProfileDefaultsSchema",
     "BackwardTransitionRequest",
     "CallbackInstructions",
     "CopyBackRequest",
@@ -115,8 +121,6 @@ __all__ = [
     "RepresentativeNodeEvidence",
     "build_run_evidence_digest_response",
     "PruneSelection",
-    "RecoverRequest",
-    "RecoverResponse",
     "ResumeRunRequest",
     "PauseRunRequest",
     "RunEvidenceDigestMetrics",

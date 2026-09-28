@@ -513,7 +513,7 @@ async def test_graph_destructive_controls_ignore_stale_completed_workflow_row(
         f"/api/runs/{run_id}/recover",
         json={"target_task_id": "missing"},
     )
-    assert recover.status_code == 409
+    assert recover.status_code == 404
 
 
 async def test_graph_pending_clarification_ignores_legacy_step_pointer(

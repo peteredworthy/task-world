@@ -6,18 +6,15 @@ import pytest
 from pydantic import ValidationError
 
 from orchestrator.api import (
+    AgentResolveConflictsRequest,
+    AgentRunnerModelProfileDefaultsSchema,
     BackwardTransitionRequest,
     CreateRunRequest,
     MergeBackRequest,
-    RecoverRequest,
     ResumeRunRequest,
 )
-from orchestrator.api.schemas.model_profiles import AgentRunnerModelProfileDefaultsSchema
-from orchestrator.api.schemas.review import AgentResolveConflictsRequest
-
-
 # ---------------------------------------------------------------------------
-# agent_runner_type validator (CreateRunRequest, ResumeRunRequest, RecoverRequest)
+# agent_runner_type validator (CreateRunRequest, ResumeRunRequest)
 # ---------------------------------------------------------------------------
 
 
@@ -56,7 +53,6 @@ def test_uppercase_agent_runner_type_normalised() -> None:
             routine_id="r", repo_name="proj", branch="main", agent_runner_type=value
         ),
         lambda value: ResumeRunRequest(agent_runner_type=value),
-        lambda value: RecoverRequest(target_task_id="T-01", agent_runner_type=value),
     ],
 )
 def test_non_selectable_agent_runner_type_rejected(
@@ -78,7 +74,6 @@ def test_non_string_agent_runner_type_rejected_at_every_run_request_boundary(
             routine_id="r", repo_name="proj", branch="main", agent_runner_type=value
         ),
         lambda value: ResumeRunRequest(agent_runner_type=value),
-        lambda value: RecoverRequest(target_task_id="T-01", agent_runner_type=value),
         lambda value: AgentResolveConflictsRequest(agent_runner_type=value),
     )
     for build in builders:
@@ -241,23 +236,6 @@ def test_resume_valid_agent_runner_type_normalised() -> None:
     """Valid agent_runner_type in ResumeRunRequest is accepted."""
     req = ResumeRunRequest(agent_runner_type="CODEX_SERVER")
     assert req.agent_runner_type == "codex_server"
-
-
-# ---------------------------------------------------------------------------
-# RecoverRequest.additional_attempts  (ge=0 Field constraint)
-# ---------------------------------------------------------------------------
-
-
-def test_recover_negative_additional_attempts_rejected() -> None:
-    """Negative additional_attempts raises ValidationError."""
-    with pytest.raises(ValidationError):
-        RecoverRequest(target_task_id="T-01", additional_attempts=-1)
-
-
-def test_recover_zero_additional_attempts_accepted() -> None:
-    """Zero additional_attempts is valid."""
-    req = RecoverRequest(target_task_id="T-01", additional_attempts=0)
-    assert req.additional_attempts == 0
 
 
 # ---------------------------------------------------------------------------

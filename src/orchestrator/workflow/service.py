@@ -227,11 +227,7 @@ from orchestrator.envfiles.lifecycle import EnvFileLifecycle
 
 @dataclass
 class RecoveryResult:
-    """Result of a run recovery operation.
-
-    Returned by WorkflowService.recover_run(); translated to RecoverResponse
-    by the API layer (api/routers/runs.py).
-    """
+    """Result of a legacy run recovery operation."""
 
     run_id: str
     status: str
