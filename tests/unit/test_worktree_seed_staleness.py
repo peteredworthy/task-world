@@ -29,7 +29,7 @@ from orchestrator.db import (
 )
 from orchestrator.graph_runtime import GraphWorktreePreparer
 from orchestrator.state import create_run_from_routine
-from orchestrator.workflow import LocalAutoVerifyRunner, PersistentEventEmitter, WorkflowService
+from orchestrator.workflow import PersistentEventEmitter, WorkflowService
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -108,7 +108,6 @@ async def _harness(tmp_path: Path):
             repo=repo_db,
             event_store_v2=event_store,
             event_emitter=PersistentEventEmitter(event_store),
-            auto_verify_runner=LocalAutoVerifyRunner(),
             global_config=global_config,
         )
 

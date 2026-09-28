@@ -1061,3 +1061,15 @@ lifecycle, and recovery cases passed. The production legacy importer count fell
 full gate passed 6,990 Python tests with five skips, 71 graph qualification
 cases, and 504 UI tests. Pyright reported zero errors and Ruff passed.
 The standalone qualifier passed eight projection timing and 63 joined cases.
+
+Wave 6n starts at `20ac6fabd`. The legacy fan-out service executor,
+`start_task`, and orphaned private fan-out/delegation helpers were removed from
+`WorkflowService` (1,058 source lines). The unused fan-out policy and
+auto-verify runner constructor hooks were removed; three test fixtures stopped
+passing the unused auto-verify argument. No test file or assertion was deleted.
+Thirty-four focused scaffolding, worktree, workflow, and signal cases passed.
+The production legacy importer count fell 15 → 10, and the manual
+import-linter count remains 33 indirect barrel paths. The full gate passed
+6,990 Python tests with five skips, 71 graph qualification cases, and 504 UI
+tests. Pyright reported zero errors and Ruff passed.
+The standalone qualifier passed eight projection timing and 63 joined cases.

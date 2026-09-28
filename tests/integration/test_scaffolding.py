@@ -306,7 +306,6 @@ class TestScaffoldingIntegration:
         from orchestrator.db import create_wired_event_store_v2
         from orchestrator.db import RunRepository
         from orchestrator.state.factory import create_run_from_routine
-        from orchestrator.workflow import LocalAutoVerifyRunner
         from orchestrator.workflow import PersistentEventEmitter
         from orchestrator.workflow.service import WorkflowService
 
@@ -372,7 +371,6 @@ steps:
                 repo=RunRepository(session),
                 event_store_v2=event_store,
                 event_emitter=PersistentEventEmitter(event_store),
-                auto_verify_runner=LocalAutoVerifyRunner(),
                 global_config=global_config,
             )
 
@@ -411,7 +409,6 @@ steps:
                 repo=repo_db,
                 event_store_v2=event_store,
                 event_emitter=emitter,
-                auto_verify_runner=LocalAutoVerifyRunner(),
             )
 
             await service.create_run(run)
@@ -468,7 +465,6 @@ steps:
         from orchestrator.db import create_wired_event_store_v2
         from orchestrator.db import RunRepository
         from orchestrator.state.factory import create_run_from_routine
-        from orchestrator.workflow import LocalAutoVerifyRunner
         from orchestrator.workflow import PersistentEventEmitter
         from orchestrator.workflow.service import WorkflowService
 
@@ -528,7 +524,6 @@ steps:
                 repo=RunRepository(session),
                 event_store_v2=event_store,
                 event_emitter=PersistentEventEmitter(event_store),
-                auto_verify_runner=LocalAutoVerifyRunner(),
                 global_config=global_config,
             )
 
@@ -567,7 +562,6 @@ steps:
                 repo=repo_db,
                 event_store_v2=event_store,
                 event_emitter=emitter,
-                auto_verify_runner=LocalAutoVerifyRunner(),
             )
 
             await service.create_run(run)

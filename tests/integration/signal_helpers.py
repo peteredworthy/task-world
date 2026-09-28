@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI
 
-from orchestrator.workflow import LocalAutoVerifyRunner
 from orchestrator.workflow import InMemorySignalTransport
 from orchestrator.workflow.service import WorkflowService
 from orchestrator.workflow import SignalQueue, WorkflowSignal
@@ -105,8 +104,6 @@ def make_drain_fn(app: FastAPI, transport: InMemorySignalTransport) -> DrainFn:
 
     Handles Phase 3 lifecycle signals (RUN_START, PAUSE, RESUME, CANCEL).
 
-    A ``LocalAutoVerifyRunner`` is included for legacy signal tests that still
-    exercise auto-verify commands during drain.
     """
 
     async def _drain(run_id: str) -> None:
@@ -117,7 +114,6 @@ def make_drain_fn(app: FastAPI, transport: InMemorySignalTransport) -> DrainFn:
             else:
                 service = WorkflowService(
                     session,
-                    auto_verify_runner=LocalAutoVerifyRunner(),
                     signal_transport=transport,
                 )
             await drain_signals(run_id, transport, session, service)
