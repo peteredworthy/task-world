@@ -223,15 +223,11 @@ from orchestrator.workflow.legacy_policy import (
 )
 from orchestrator.workflow.signals import (
     EventSignalTransport,
-    ExecutorCallbacks,
     GraphDriverOwnership,
     GraphLifecycleQuiescenceError,
     GraphLivenessReconciliation,
     InMemorySignalTransport,
-    LoopAction,
-    NoTaskReason,
     PendingSignal,
-    RunWorkflow,
     SignalConsumer,
     pending_signal_runs,
     latest_runtime_observations,
@@ -240,9 +236,6 @@ from orchestrator.workflow.signals import (
     SignalQueue,
     SignalTransport,
     WorkflowSignal,
-    build_registry,
-    resolve_no_task_action,
-    signal_handler,
 )
 from orchestrator.workflow.agent import (
     AutoVerifyResult,
@@ -546,12 +539,8 @@ __all__ = [
     "handle_update_run_worktree",
     # Signals & Runtime
     "EventSignalTransport",
-    "ExecutorCallbacks",
     "InMemorySignalTransport",
-    "LoopAction",
-    "NoTaskReason",
     "PendingSignal",
-    "RunWorkflow",
     "SignalConsumer",
     "pending_signal_runs",
     "latest_runtime_observations",
@@ -560,9 +549,6 @@ __all__ = [
     "SignalQueue",
     "SignalTransport",
     "WorkflowSignal",
-    "build_registry",
-    "resolve_no_task_action",
-    "signal_handler",
     # Agent (prompts, templates, context, clarifications, auto-verify, summary cache)
     "AutoVerifyResult",
     "AutoVerifyRunner",

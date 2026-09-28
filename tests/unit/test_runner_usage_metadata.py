@@ -24,7 +24,6 @@ from orchestrator.runners import (
     extract_metrics_and_usage,
     extract_turn_finish_reasons,
 )
-from orchestrator.runners import PhaseHandler
 from orchestrator.graph_runtime import (
     GraphController,
     GraphDispatchContext,
@@ -97,19 +96,6 @@ class _GraphLatencyExecutor(GraphDispatchExecutor):
             prompt="p",
             requirements=[],
         )
-
-
-@pytest.mark.asyncio
-async def test_phase_handler_measures_only_agent_execute_with_injected_monotonic() -> None:
-    handler = PhaseHandler(
-        attempt_store=object(),
-        event_broadcaster=object(),
-        monotonic=_MonotonicSequence([4.0, 4.375]),
-    )
-
-    result = await handler._execute_agent(_LatencyAgent())
-
-    assert result.metrics.duration_ms == 375
 
 
 @pytest.mark.asyncio

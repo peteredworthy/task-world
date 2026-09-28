@@ -770,3 +770,35 @@ Ruff passed, as did API import smoke. The full gate passed 7,328 Python tests
 with five skips, 71 graph qualification cases, and 504 UI tests.
 The standalone graph qualification passed eight projection timing and 63
 joined cases.
+
+The Wave 4i commit is `a40befc48`; all hooks passed.
+
+Wave 5 starts at `a40befc48`. It removes the `RunWorkflow` signal runtime,
+typed legacy signal handlers, and the legacy branch of `SignalConsumer`. The
+consumer now accepts graph lifecycle obligations and acknowledges signals for
+retired legacy or missing runs without applying legacy transitions. It also
+removes `runners/execution/attempt_store.py`, `event_broadcaster.py`, and
+`phase_handler.py`. Shared output batching and usage extraction stay in
+`runners/output_batcher.py` and `runners/usage.py`.
+
+Four test files were deleted: `test_attempt_store_event_sourcing.py` and
+`test_cost_records.py` (legacy executor storage),
+`test_legacy_resume_signal_episode.py` (legacy-only lifecycle), and
+`test_signal_redelivery.py` (legacy-only signal fixtures). Legacy-only cases
+were also removed from mixed signal, output-batching, and runner-usage test
+files. Shared coverage was retained or ported: a real graph startup-redelivery
+case now exercises a pending pause through the signal consumer;
+`test_token_fallback_from_entries.py` exercises the shared public usage helper;
+and `test_output_batching.py` retains its three direct `OutputBatcher` cases.
+The graph lifecycle product suite remains intact.
+
+The production legacy importer count fell 26 → 24. The manual import-linter
+contract fell 53 → 41 indirect barrel paths. The first full run exposed five
+legacy startup-redelivery tests and a graph duplicate-resume failure; after
+removing the retired fixtures and adding graph startup proof, the full Python
+suite passed 7,284 cases with five skips. The graph duplicate-resume case
+passed in the rerun and both isolated checks. The full gate also passed 71
+graph qualification cases and 504 UI tests. Pyright reported zero errors;
+Ruff and formatting passed. The standalone qualifier passed eight projection
+timing and 63 joined cases. The shared signal transport and graph consumer
+remain; there is no new owner decision needed for this wave.

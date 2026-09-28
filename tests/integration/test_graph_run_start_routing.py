@@ -89,7 +89,6 @@ async def test_run_start_routes_graph_mode_to_driver(tmp_path: Path) -> None:
     await init_db(engine)
     session_factory = create_session_factory(engine)
     graph_called = asyncio.Event()
-    workflow_called = False
     called_run_ids: list[str] = []
 
     async def create_service(session: AsyncSession) -> WorkflowService:
@@ -99,17 +98,12 @@ async def test_run_start_routes_graph_mode_to_driver(tmp_path: Path) -> None:
         called_run_ids.append(run_id)
         graph_called.set()
 
-    async def workflow_runner(workflow: Any) -> None:
-        nonlocal workflow_called
-        workflow_called = True
-
     try:
         run_id = "graph-routing-run"
         await _create_run(session_factory, run_id, execution_mode="graph")
         consumer = SignalConsumer(
             session_factory,
             create_service,
-            workflow_runner=workflow_runner,
             graph_runner=graph_runner,
             poll_interval=100.0,
         )
@@ -119,8 +113,53 @@ async def test_run_start_routes_graph_mode_to_driver(tmp_path: Path) -> None:
 
         await asyncio.wait_for(graph_called.wait(), timeout=2)
         assert called_run_ids == [run_id]
-        assert workflow_called is False
-        assert run_id not in consumer._active_workflows
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_consumer_start_redelivers_pending_graph_pause(tmp_path: Path) -> None:
+    engine = create_engine(tmp_path / "graph-signal-redelivery.db")
+    await init_db(engine)
+    sessions = create_session_factory(engine)
+    run_id = "graph-pending-pause"
+
+    async def create_service(session: AsyncSession) -> WorkflowService:
+        return WorkflowService(session)
+
+    try:
+        await _create_run(sessions, run_id, execution_mode="graph", status=RunStatus.ACTIVE)
+        await _seed_graph_state(sessions, run_id, "active")
+        async with sessions() as session:
+            await WorkflowService(session).pause_run(run_id, reason="manual_pause")
+            pending = list(
+                await session.scalars(
+                    select(EventV2Model).where(
+                        EventV2Model.aggregate_id == run_id,
+                        EventV2Model.event_type == "signal_enqueued",
+                    )
+                )
+            )
+        assert len(pending) == 1
+
+        consumer = SignalConsumer(sessions, create_service, poll_interval=100.0)
+        await consumer.start()
+        await consumer.stop()
+
+        async with sessions() as session:
+            view = await read_graph_lifecycle_view(session, run_id)
+            processed = list(
+                await session.scalars(
+                    select(EventV2Model).where(
+                        EventV2Model.aggregate_id == run_id,
+                        EventV2Model.event_type == "signal_processed",
+                    )
+                )
+            )
+        assert view.status == "paused"
+        assert [json.loads(event.payload)["enqueued_position"] for event in processed] == [
+            pending[0].position
+        ]
     finally:
         await engine.dispose()
 

@@ -19,7 +19,6 @@ from orchestrator.db import RunLifecycleProjector
 from orchestrator.workflow import RunStatusChanged, SignalProcessed
 from orchestrator.workflow import (
     EventSignalTransport,
-    RunWorkflow,
     SignalForInactiveRunError,
     WorkflowSignal,
 )
@@ -44,14 +43,6 @@ def _transport(
         projector or RunLifecycleProjector(),
         projector_preloaded=projector is not None,
     )
-
-
-class RecordingSignalService:
-    def __init__(self) -> None:
-        self.pause_calls = 0
-
-    async def apply_pause_run(self, run_id: str, *, reason: str) -> None:
-        self.pause_calls += 1
 
 
 async def _append_status_changed(
@@ -317,23 +308,3 @@ async def test_drain_isolates_signals_by_run_id(session: AsyncSession) -> None:
     assert signals_a[0].run_id == "run-A"
     assert len(signals_b) == 1
     assert signals_b[0].run_id == "run-B"
-
-
-@pytest.mark.asyncio
-async def test_run_workflow_does_not_consume_event_backed_signals(
-    session: AsyncSession,
-) -> None:
-    transport = _transport(session)
-    workflow = RunWorkflow(run_id="run-1", transport=transport)
-    signal = await transport.enqueue("run-1", WorkflowSignal.PAUSE, {"reason": "manual"})
-    await session.commit()
-
-    service = RecordingSignalService()
-    should_stop = await workflow.on_signal(session, service)  # type: ignore[arg-type]
-    await session.commit()
-
-    assert should_stop is False
-    assert service.pause_calls == 0
-    assert await _processed_positions(session, "run-1") == set()
-    pending = await transport.pending("run-1")
-    assert [item.id for item in pending] == [signal.id]

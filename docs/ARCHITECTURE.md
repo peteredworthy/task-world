@@ -379,10 +379,9 @@ task-world/
 │       │   ├── recorder.py    # Shared DelegationState recording helper
 │       │   ├── fan_out.py     # Fan-out delegation policy and work mapping
 │       │   └── super_parent.py # Super-parent child command validation and work mapping
-│       └── signals/           # Signal transport + executor loop
+│       └── signals/           # Durable signal transport and graph lifecycle consumer
 │           ├── signals.py     # WorkflowSignal enum, SignalTransport ABC, EventSignalTransport
-│           ├── handlers.py    # Typed signal handler dispatch
-│           └── runtime.py     # RunWorkflow: executor loop, signal dispatch, phase routing
+│           └── consumer.py    # Graph lifecycle signal acceptance and delivery
 │
 ├── ui/                        # React frontend
 │   ├── src/
@@ -587,8 +586,6 @@ avoid unbounded event scans.
 
 ### Independent run lifecycles and transaction boundaries
 
-Execution mode selects the lifecycle owner. Legacy runs continue through
-`WorkflowService`, `RunWorkflow`, and legacy `RunStatusChanged` transitions.
 Graph runs use graph commands and canonical graph events for applied lifecycle
 and transition legality. The shared run row still supplies configuration,
 worktree location, and historical compatibility data; its `status` and
@@ -609,7 +606,7 @@ That response establishes requested intent, not an applied transition.
 `GraphRunLifecycleService` owns graph start, pause, cancel, resume, and run
 readback for the REST API, CLI, and graph driver. It uses the injected signal
 transport for API requests and the durable event transport for local callers.
-`SignalConsumer` selects graph mode before applying lifecycle policy. The graph
+`SignalConsumer` applies graph lifecycle policy. The graph
 acceptor appends `GraphLifecycleObligationAccepted` and `SignalProcessed` in one
 database transaction owned by the consumer. The lower-level acceptor does not
 commit. Each obligation uses the enqueued signal position as its stable identity;
@@ -618,16 +615,8 @@ conflicting payload is rejected. A pending stop signal or accepted stop
 obligation fences new graph admission. The scheduler and baseline capture
 recheck the stop fence within their graph event write transaction.
 
-Legacy signal enqueue is also durable acceptance, but its application has a
-different transaction boundary: legacy `apply_*` operations may commit their
-status event before the consumer records `SignalProcessed`. An interrupted
-delivery is retried from the unprocessed signal, and the legacy transition
-must tolerate that redelivery. The consumer does not promise atomic legacy
-application and acknowledgement; `test_error_leaves_signal_unprocessed_for_redelivery`
-in `tests/unit/test_signal_consumer.py` exercises handler failure, and
-`test_legacy_pause_redelivery_after_committed_transition_before_ack` in
-`tests/integration/test_signal_events.py` exercises the committed-transition
-crash window with real SQLite and `WorkflowService`.
+Signals for retired legacy runs are acknowledged without applying a legacy
+lifecycle transition. Pending graph signals are redelivered on startup.
 
 Physical stop, runner recovery, graph commands, and Git work run outside that
 acceptance transaction. For pause and cancel, the consumer first prevents new
@@ -650,7 +639,7 @@ commits a neutral `AgentChangedEvent` before accepting the graph resume command
 or arming its driver. Redelivery compares the persisted selection and does not
 repeat an identical change. Graph resume supports `continue`; the REST boundary
 rejects `reset_worktree` for graph runs because destructive preparation has no
-graph replay receipt. Legacy resume retains its worktree reset behavior. A
+graph replay receipt. A
 graph pause records its reason and optional error detail in the canonical
 pause transition. Public pause diagnostics come from the latest applied graph
 pause and clear on resume or replacement by a later pause; legacy row
@@ -943,11 +932,11 @@ loop.create_task(manager.broadcast_event(event))   ← WebSocket fan-out to all 
 
 **Buffering emitter:** `WorkflowEngine` uses a `BufferingEmitter` during synchronous state transitions — it collects events in memory. The caller drains them with `emitter.drain()` and persists in a single batch, keeping the engine itself free of I/O.
 
-**High-frequency output:** `AgentOutputEvent` lines (stdout from running agents) are persisted by `EventBroadcaster` (`runners/execution/event_broadcaster.py`), which opens a fresh DB session per call rather than sharing the long-lived executor session.
+**High-frequency output:** Graph dispatch batches runner output with `OutputBatcher` before persisting `AgentOutputEvent` records.
 
 ### Signals
 
-Signals are durable control requests routed by execution mode. Unlike applied lifecycle events, a queued signal records intent; for graph runs, acceptance creates an identified obligation and acknowledgement in one transaction, followed by a separate applied or blocked receipt.
+Signals are durable control requests. Unlike applied lifecycle events, a queued signal records intent; for graph runs, acceptance creates an identified obligation and acknowledgement in one transaction, followed by a separate applied or blocked receipt.
 
 **Signal types** (`WorkflowSignal` enum in `src/orchestrator/workflow/signals/signals.py`):
 
@@ -956,8 +945,8 @@ Signals are durable control requests routed by execution mode. Unlike applied li
 | `PAUSE` | Pause the run |
 | `RESUME` | Resume a paused run |
 | `CANCEL` | Cancel and terminate the run |
-| `ACTIVITY_COMPLETED` | Notify that an external activity has completed |
-| `ACTIVITY_VERIFIED` | Notify that an external activity has been verified |
+| `ACTIVITY_COMPLETED` | Retired legacy activity signal; acknowledged without application |
+| `ACTIVITY_VERIFIED` | Retired legacy activity signal; acknowledged without application |
 
 **Transport abstraction:** `SignalTransport` ABC with two implementations:
 - `EventSignalTransport` — stores `SignalEnqueued` / `SignalProcessed` events in `events_v2`
@@ -968,44 +957,21 @@ Signals are durable control requests routed by execution mode. Unlike applied li
 ```
 API route (e.g. POST /api/runs/{id}/pause)
         ↓
-Mode-aware request handler
+Graph lifecycle request handler
         ↓
 EventSignalTransport.enqueue()      ← writes SignalEnqueued event to events_v2
-        ↓  (on next executor loop tick)
-SignalConsumer selects graph or legacy policy
         ↓
-Graph: accept obligation, then quiesce/apply/receipt
-Legacy: RunWorkflow and WorkflowService transition
+SignalConsumer accepts the graph lifecycle obligation
         ↓
-consumer advances only the selected execution mechanism
+Graph command quiesces the runner, applies the transition, and records a receipt
 ```
 
 ### Interaction Between Signals and Agent Runners
 
-For legacy runs, agent runners (`AgentRunner.execute()`) are long-running async tasks. The executor loop drives state transitions between runner invocations; it cannot interrupt a runner mid-execution via signals. The flow is:
-
-```
-RunWorkflow._run_loop():
-  1. drain pending signals         ← PAUSE/CANCEL detected here, before next agent call
-  2. find_next_task()
-  3. execute_task() → PhaseHandler → agent.execute()   ← runner runs until it calls back
-  4. callbacks (on_submit, on_grade, etc.) → WorkflowService   ← signals state transitions
-  5. loop back to step 1
-```
-
-Signals received while a legacy agent is executing (step 3) are **queued** in `events_v2` via `EventSignalTransport` and processed at the next loop iteration (step 1). Graph pause/cancel use the quiescence protocol described above to stop registered runner owners and verify their exit before reporting the applied stop.
-
-Agent runners communicate completion back to the orchestrator through **async closure callbacks** injected by `PhaseHandler`:
-
-| Callback | Phase | Effect |
-|----------|-------|--------|
-| `on_submit()` | Builder | Calls `WorkflowService.submit_for_verification()` |
-| `on_submit()` | Verifier | Calls `WorkflowService.complete_verification()` |
-| `on_grade(req_id, grade, reason)` | Verifier | Calls `WorkflowService.set_grade()` |
-| `on_checklist_update(req_id, status, note)` | Both | Calls `WorkflowService.update_checklist_item()` |
-| `on_escalation(req_id, reason)` | Builder | Calls `WorkflowService.escalate_requirement()` → pauses run |
-| `on_output(lines)` | Both | Emits `AgentOutputEvent` via `EventBroadcaster` |
-| `on_agent_metadata(metadata)` | Both | Persists PID and other agent metadata |
+Graph pause and cancel use the quiescence protocol described above to stop
+registered runner owners and verify their exit before reporting the applied
+stop. Runner output and usage records are persisted by graph dispatch using
+the shared `OutputBatcher` and `extract_metrics_and_usage` helpers.
 
 External clients may call the orchestrator REST API directly, but this is
 not an active agent-runner backend. Graph runners use the per-execution MCP
@@ -1084,7 +1050,7 @@ The legacy `reason` alias has been removed from `StepSkipped`; only `skip_reason
 
 ### ~~TD-05: `scheduled_resume_at` Is a Stub~~ — RESOLVED
 
-The stub `_scheduled_resume_check()` method has been removed from `workflow/signals/runtime.py`. The `scheduled_resume_at` DB column remains for future use but the dead stub code is gone.
+The retired signal runtime has been removed. The `scheduled_resume_at` DB column remains for future use.
 
 ---
 
@@ -1106,11 +1072,10 @@ RESOLVED: `create_session_payload()` has been removed from `runners/agents/codex
 
 ---
 
-### TD-09: `EventBroadcaster` Opens a New DB Session Per Output Line
+### ~~TD-09: `EventBroadcaster` Opens a New DB Session Per Output Line~~ — RESOLVED
 
-`EventBroadcaster.emit_log_event()` opens a fresh `async_sessionmaker` session for each batch of agent output lines. Under high-throughput agents (many lines/second) this creates a large number of short-lived DB connections. The module docstring acknowledges this as a known trade-off to preserve the original semantics when the code was extracted from `AgentRunnerExecutor`.
-
-**Resolution path:** Batch output events or reuse a dedicated session with a short-lived transaction.
+The retired `EventBroadcaster` was removed. Graph dispatch persists batched
+output through `OutputBatcher`.
 
 ---
 
@@ -1122,7 +1087,7 @@ The deprecated `include_remote` parameter has been removed from `list_branches()
 
 ### ~~TD-11: `RunWorkflow` Constructor Arity~~ — RESOLVED
 
-The 15+ callback parameters have been consolidated into an `ExecutorCallbacks` dataclass in `workflow/signals/runtime.py`. `AgentRunnerExecutor` constructs an `ExecutorCallbacks` instance and passes it as a single `callbacks` parameter to `RunWorkflow`.
+The retired `RunWorkflow` and `AgentRunnerExecutor` were removed.
 
 ---
 

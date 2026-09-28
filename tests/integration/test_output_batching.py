@@ -1,11 +1,10 @@
-"""Integration tests for AgentOutputEvent batching via OutputBatcher."""
+"""Integration coverage for shared graph and runner output batching."""
 
 from __future__ import annotations
 
 import asyncio
 import json
 from collections.abc import AsyncGenerator
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -13,77 +12,11 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from orchestrator.config.enums import (
-    AgentRunnerType,
-    Priority,
-    RoutineSource,
-    RunStatus,
-    TaskStatus,
-)
-from orchestrator.db import create_engine, create_session_factory, init_db
-from orchestrator.db import EventV2Model
-from orchestrator.runners import AttemptStore
-from orchestrator.runners import EventBroadcaster
+from orchestrator.db import EventV2Model, create_engine, create_session_factory, init_db
 from orchestrator.runners import OutputBatcher
-from orchestrator.runners import PhaseHandler
-from orchestrator.runners.types import (
-    AgentRunnerInfo,
-    ExecutionContext,
-    ExecutionMetrics,
-    ExecutionResult,
-    LogLineCallback,
-)
-from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
-
-
-FIXTURES = Path(__file__).parent.parent / "fixtures" / "routines"
-
-LINE_COUNT = 60
-
-
-class _LineEmittingAgent:
-    """Agent that emits LINE_COUNT lines via on_output, then submits."""
-
-    def __init__(self, line_count: int) -> None:
-        self._line_count = line_count
-
-    @property
-    def info(self) -> AgentRunnerInfo:
-        return AgentRunnerInfo(
-            agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
-            name="line-emitting-test",
-            version="1.0.0",
-        )
-
-    def get_quota(self, fetcher: Any = None) -> None:
-        return None
-
-    async def execute(
-        self,
-        context: ExecutionContext,
-        on_checklist_update: Any,
-        on_submit: Any,
-        on_output: LogLineCallback | None = None,
-        on_grade: Any = None,
-        on_agent_metadata: Any = None,
-        on_escalation: Any = None,
-    ) -> ExecutionResult:
-        if on_output is not None:
-            for i in range(self._line_count):
-                await on_output([f"line {i}"])
-        await on_submit()
-        return ExecutionResult(
-            success=True,
-            metrics=ExecutionMetrics(),
-        )
-
-    async def cancel(self) -> None:
-        pass
 
 
 class _FakeConnectionManager:
-    """Records broadcast AgentOutputEvents without a WebSocket server."""
-
     def __init__(self) -> None:
         self.events: list[Any] = []
 
@@ -92,48 +25,8 @@ class _FakeConnectionManager:
 
 
 class _CommitFailingSession(AsyncSession):
-    """Session that flushes normally but fails before committing."""
-
     async def commit(self) -> None:
         raise RuntimeError("commit failed")
-
-
-def _make_run() -> Run:
-    now = datetime.now(timezone.utc)
-    return Run(
-        id="test-run-batching",
-        repo_name="test-project",
-        source_branch="main",
-        status=RunStatus.ACTIVE,
-        routine_id="test-routine",
-        routine_source=RoutineSource.LOCAL,
-        steps=[
-            StepState(
-                id="step-1",
-                config_id="S-01",
-                tasks=[],
-            )
-        ],
-        created_at=now,
-        updated_at=now,
-    )
-
-
-def _make_task_state() -> TaskState:
-    return TaskState(
-        id="test-task-batching",
-        config_id="T-01",
-        status=TaskStatus.BUILDING,
-        checklist=[
-            ChecklistItem(
-                req_id="R1",
-                desc="Test requirement",
-                priority=Priority.CRITICAL,
-            )
-        ],
-        current_attempt=0,
-        max_attempts=3,
-    )
 
 
 @pytest.fixture
@@ -143,231 +36,6 @@ async def session_factory_fixture() -> AsyncGenerator[async_sessionmaker[AsyncSe
     factory = create_session_factory(engine)
     yield factory
     await engine.dispose()
-
-
-async def test_output_batching_fewer_events_than_lines(
-    session_factory_fixture: async_sessionmaker[AsyncSession],
-) -> None:
-    """60 lines emitted one-at-a-time should produce fewer than 60 AgentOutputEvent rows."""
-    session_factory = session_factory_fixture
-
-    manager = _FakeConnectionManager()
-    batcher = OutputBatcher(session_factory=session_factory, connection_manager=manager)
-    attempt_store = AttemptStore(session_factory)
-    broadcaster = EventBroadcaster(session_factory)
-    phase_handler = PhaseHandler(
-        attempt_store=attempt_store,
-        event_broadcaster=broadcaster,
-        output_batcher=batcher,
-    )
-
-    run = _make_run()
-    task_state = _make_task_state()
-    agent = _LineEmittingAgent(LINE_COUNT)
-    context = ExecutionContext(
-        run_id=run.id,
-        task_id=task_state.id,
-        working_dir="/tmp",
-        prompt="Emit output lines for batching test",
-        requirements=["R1"],
-    )
-
-    await phase_handler.execute_phase(
-        phase="building",
-        run=run,
-        task_state=task_state,
-        service=None,
-        agent=agent,
-        context=context,
-        req_desc_to_id={},
-    )
-
-    async with session_factory() as session:
-        result = await session.execute(
-            select(EventV2Model)
-            .where(EventV2Model.aggregate_id == run.id)
-            .where(EventV2Model.event_type == "agent_output")
-            .order_by(EventV2Model.position)
-        )
-        events = result.scalars().all()
-
-    event_count = len(events)
-    assert event_count > 0, "Expected at least one AgentOutputEvent"
-    assert event_count < LINE_COUNT, (
-        f"Expected fewer than {LINE_COUNT} events (batching), got {event_count}"
-    )
-    broadcast_lines: list[str] = []
-    for event in manager.events:
-        broadcast_lines.extend(event.lines)
-    assert broadcast_lines == [f"line {i}" for i in range(LINE_COUNT)]
-
-
-async def test_output_batching_line_offset_monotonic_no_gaps(
-    session_factory_fixture: async_sessionmaker[AsyncSession],
-) -> None:
-    """line_offset values in stored AgentOutputEvents are monotonically increasing with no gaps."""
-    session_factory = session_factory_fixture
-
-    batcher = OutputBatcher(session_factory=session_factory)
-    attempt_store = AttemptStore(session_factory)
-    broadcaster = EventBroadcaster(session_factory)
-    phase_handler = PhaseHandler(
-        attempt_store=attempt_store,
-        event_broadcaster=broadcaster,
-        output_batcher=batcher,
-    )
-
-    run = _make_run()
-    task_state = _make_task_state()
-    agent = _LineEmittingAgent(LINE_COUNT)
-    context = ExecutionContext(
-        run_id=run.id,
-        task_id=task_state.id,
-        working_dir="/tmp",
-        prompt="Emit output lines for batching test",
-        requirements=["R1"],
-    )
-
-    await phase_handler.execute_phase(
-        phase="building",
-        run=run,
-        task_state=task_state,
-        service=None,
-        agent=agent,
-        context=context,
-        req_desc_to_id={},
-    )
-
-    async with session_factory() as session:
-        result = await session.execute(
-            select(EventV2Model)
-            .where(EventV2Model.aggregate_id == run.id)
-            .where(EventV2Model.event_type == "agent_output")
-            .order_by(EventV2Model.position)
-        )
-        events = result.scalars().all()
-
-    expected_offset = 0
-    for event_model in events:
-        payload = json.loads(event_model.payload)
-        line_offset = payload["line_offset"]
-        lines = payload["lines"]
-        assert line_offset == expected_offset, (
-            f"Expected line_offset={expected_offset}, got {line_offset}"
-        )
-        expected_offset += len(lines)
-
-    assert expected_offset == LINE_COUNT, (
-        f"Total lines in events ({expected_offset}) != expected ({LINE_COUNT})"
-    )
-
-
-async def test_output_batching_all_lines_in_order(
-    session_factory_fixture: async_sessionmaker[AsyncSession],
-) -> None:
-    """All 60 lines are present in the correct order across batched events."""
-    session_factory = session_factory_fixture
-
-    batcher = OutputBatcher(session_factory=session_factory)
-    attempt_store = AttemptStore(session_factory)
-    broadcaster = EventBroadcaster(session_factory)
-    phase_handler = PhaseHandler(
-        attempt_store=attempt_store,
-        event_broadcaster=broadcaster,
-        output_batcher=batcher,
-    )
-
-    run = _make_run()
-    task_state = _make_task_state()
-    agent = _LineEmittingAgent(LINE_COUNT)
-    context = ExecutionContext(
-        run_id=run.id,
-        task_id=task_state.id,
-        working_dir="/tmp",
-        prompt="Emit output lines for batching test",
-        requirements=["R1"],
-    )
-
-    await phase_handler.execute_phase(
-        phase="building",
-        run=run,
-        task_state=task_state,
-        service=None,
-        agent=agent,
-        context=context,
-        req_desc_to_id={},
-    )
-
-    async with session_factory() as session:
-        result = await session.execute(
-            select(EventV2Model)
-            .where(EventV2Model.aggregate_id == run.id)
-            .where(EventV2Model.event_type == "agent_output")
-            .order_by(EventV2Model.position)
-        )
-        events = result.scalars().all()
-
-    all_lines: list[str] = []
-    for event_model in events:
-        payload = json.loads(event_model.payload)
-        all_lines.extend(payload["lines"])
-
-    expected_lines = [f"line {i}" for i in range(LINE_COUNT)]
-    assert all_lines == expected_lines, (
-        f"Lines out of order or missing. Got {len(all_lines)} lines, expected {LINE_COUNT}"
-    )
-
-
-async def test_output_batching_event_count_in_events_v2(
-    session_factory_fixture: async_sessionmaker[AsyncSession],
-) -> None:
-    """AgentOutputEvent row count in events_v2 is less than line count confirming batching."""
-    session_factory = session_factory_fixture
-
-    batcher = OutputBatcher(session_factory=session_factory)
-    attempt_store = AttemptStore(session_factory)
-    broadcaster = EventBroadcaster(session_factory)
-    phase_handler = PhaseHandler(
-        attempt_store=attempt_store,
-        event_broadcaster=broadcaster,
-        output_batcher=batcher,
-    )
-
-    run = _make_run()
-    task_state = _make_task_state()
-    agent = _LineEmittingAgent(LINE_COUNT)
-    context = ExecutionContext(
-        run_id=run.id,
-        task_id=task_state.id,
-        working_dir="/tmp",
-        prompt="Emit output lines for batching test",
-        requirements=["R1"],
-    )
-
-    await phase_handler.execute_phase(
-        phase="building",
-        run=run,
-        task_state=task_state,
-        service=None,
-        agent=agent,
-        context=context,
-        req_desc_to_id={},
-    )
-
-    async with session_factory() as session:
-        from sqlalchemy import func
-
-        result = await session.execute(
-            select(func.count(EventV2Model.position))
-            .where(EventV2Model.aggregate_id == run.id)
-            .where(EventV2Model.event_type == "agent_output")
-        )
-        row_count = result.scalar_one()
-
-    assert row_count < LINE_COUNT, (
-        f"AgentOutputEvent row count ({row_count}) should be less than "
-        f"line count ({LINE_COUNT}) confirming batching occurred"
-    )
 
 
 async def test_output_batching_timer_persists_single_line(

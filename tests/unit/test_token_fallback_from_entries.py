@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from orchestrator.api import compute_run_totals_from_attempts
-from orchestrator.runners import PhaseHandler
+from orchestrator.runners import extract_metrics_and_usage
 from orchestrator.state.models import (
     ActionEntryKind,
     ActionLog,
@@ -76,7 +76,7 @@ def _make_result(action_log: ActionLog | None) -> Any:
 
 
 # ---------------------------------------------------------------------------
-# PhaseHandler._extract_metrics_and_usage
+# extract_metrics_and_usage
 # ---------------------------------------------------------------------------
 
 
@@ -89,7 +89,7 @@ class TestExtractMetricsAndUsage:
             total_output=500,
         )
         result = _make_result(al)
-        metrics, usage = PhaseHandler._extract_metrics_and_usage(result)
+        metrics, usage = extract_metrics_and_usage(result)
 
         assert len(usage) == 1
         assert usage[0].gen_ai_usage_input_tokens == 1000
@@ -113,7 +113,7 @@ class TestExtractMetricsAndUsage:
             total_output=0,
         )
         result = _make_result(al)
-        metrics, usage = PhaseHandler._extract_metrics_and_usage(result)
+        metrics, usage = extract_metrics_and_usage(result)
 
         assert len(usage) == 1
         assert usage[0].gen_ai_usage_input_tokens == 800
@@ -130,7 +130,7 @@ class TestExtractMetricsAndUsage:
         result.metrics.gen_ai_usage_output_tokens = 4
         result.metrics.duration_ms = 99
         result.model = "known-model"
-        metrics, usage = PhaseHandler._extract_metrics_and_usage(result)
+        metrics, usage = extract_metrics_and_usage(result)
 
         assert len(usage) == 1
         assert usage[0].model == "known-model"
@@ -146,7 +146,7 @@ class TestExtractMetricsAndUsage:
             total_output=0,
         )
         result = _make_result(al)
-        metrics, usage = PhaseHandler._extract_metrics_and_usage(result)
+        metrics, usage = extract_metrics_and_usage(result)
 
         assert usage == []
         assert metrics.gen_ai_usage_input_tokens == 0
@@ -157,7 +157,7 @@ class TestExtractMetricsAndUsage:
         result = _make_result(al)
         result.metrics.duration_ms = 123
 
-        metrics, usage = PhaseHandler._extract_metrics_and_usage(result)
+        metrics, usage = extract_metrics_and_usage(result)
 
         assert usage[0].latency_ms == 123
         assert metrics.duration_ms == 123
@@ -175,7 +175,7 @@ class TestExtractMetricsAndUsage:
         ]
         al = _make_action_log(entries=turns, total_input=0, total_output=0)
         result = _make_result(al)
-        metrics, usage = PhaseHandler._extract_metrics_and_usage(result)
+        metrics, usage = extract_metrics_and_usage(result)
 
         assert len(usage) == 1
         assert usage[0].gen_ai_usage_input_tokens == 1_900_000
