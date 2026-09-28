@@ -14,6 +14,7 @@ from orchestrator.runners.executor import AgentRunnerExecutor
 from orchestrator.api.deps import (
     get_connection_manager,
     get_event_emitter,
+    get_graph_store,
     get_global_config,
     get_runner_executor,
     get_session,
@@ -68,6 +69,7 @@ from orchestrator.git import (
     revert_back_merge,
     revert_file,
 )
+from orchestrator.graph_runtime import GraphEventStore
 from orchestrator.state.models import Run
 from orchestrator.workflow import (
     AgentFixStarted,
@@ -915,7 +917,7 @@ async def compute_readiness(
     run: Run,
     repo_path: Path,
     test_runner: TestRunner,
-    executor: AgentRunnerExecutor,
+    graph_store: GraphEventStore,
 ) -> MergeReadiness:
     """Evaluate all four merge readiness gates and return aggregate result.
 
@@ -953,7 +955,8 @@ async def compute_readiness(
     commands = _get_auto_verify_commands(run.routine_embedded)
     tests_running = test_runner.is_running(run.id)
     last_result = None if tests_running else test_runner.get_last_result_for_run(run.id)
-    agent_running = executor.is_running(run.id)
+    graph_digest = await graph_store.read_evidence_digest_read_model(run.id, max_nodes=1)
+    agent_running = graph_digest.active_lease_count > 0
 
     return evaluate_merge_readiness_gates(
         source_branch_configured=bool(run.source_branch),
@@ -979,7 +982,7 @@ async def get_merge_readiness(
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
     config: Annotated[GlobalConfig, Depends(get_global_config)],
     test_runner: Annotated[TestRunner, Depends(get_test_runner)],
-    executor: Annotated[AgentRunnerExecutor, Depends(get_runner_executor)],
+    graph_store: Annotated[GraphEventStore, Depends(get_graph_store)],
 ) -> MergeReadiness:
     """Return merge readiness by evaluating all four gates.
 
@@ -991,7 +994,7 @@ async def get_merge_readiness(
     """
     run = await service.get_run(run_id)
     repo_path = config.paths.get_repos_path() / run.repo_name
-    return await compute_readiness(run, repo_path, test_runner, executor)
+    return await compute_readiness(run, repo_path, test_runner, graph_store)
 
 
 # ---------------------------------------------------------------------------

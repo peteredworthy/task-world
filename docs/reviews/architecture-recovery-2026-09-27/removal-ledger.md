@@ -54,7 +54,8 @@ graph-derived data through the existing API response.
 | 3k (merge-back route) | `74dc0218` | `79308362` | 33 → 33 | 0 | 4 (plus 1 new case) | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
 | 3l (cancel route) | `79308362` | `25560074` | 33 → 33 | 11 legacy-only cases (1 whole file) | 1 (plus 1 new graph case) | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
 | 3m (pause/resume routes) | `25560074` | `da15c102` | 33 → 33 | 22 legacy-only cases (1 whole file) | 1 (plus 4 graph assertions) | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed after retry |
-| 4a (force-accept leaf) | `da15c102` | pending | 33 → 32 | 0 | 1 boundary case | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
+| 4a (force-accept leaf) | `da15c102` | `3f597c1e` | 33 → 32 | 0 | 1 boundary case | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
+| 4b (merge readiness and worker) | `3f597c1e` | pending | 32 → 30 | 0 | 0 (1 new graph lease case) | `make test`, standalone qualification, Pyright, Ruff and boundaries passed; commit pending |
 
 ## Wave 1: shared modules moved
 
@@ -573,5 +574,34 @@ the retired route, preserving its negative contract. No tests were deleted or
 production module moved. The focused task API file passed seven cases.
 `make test` passed 7,453 Python tests with five skips, 71 graph qualification
 cases, and 504 UI tests. Pyright and Ruff passed. The dependency inventory
-fell 33 → 32. The standalone qualification passed all 71 cases. Commit
-checks are pending at this ledger edit.
+fell 33 → 32. The standalone qualification passed all 71 cases. The Wave 4a
+commit is `3f597c1ee`; all commit hooks passed.
+
+## Wave 4b: graph merge-readiness and legacy worker
+
+Starting commit: `3f597c1ee`. Merge-readiness and merge-back no longer ask
+`AgentRunnerExecutor.is_running()` for graph runs. They read the graph's
+bounded evidence digest and treat an active lease as an agent job. A new
+integration case proves the public readiness endpoint reports `no_active_jobs`
+as failed for a graph lease and passed after its release; the old executor
+reported neither event and would have missed the block. Existing merge-back
+integration cases remain graph-backed. `scripts/worker.py` was removed: its
+only dispatch path polls SQL active runs and calls `AgentRunnerExecutor`
+`spawn_for_run`, which delegates to the legacy `RunWorkflow`. No graph driver
+or process registry was wired there. No test was deleted or ported; one graph
+acceptance case was added. The dependency count fell 32 → 30.
+
+`routines/temporal-alignment/routine.yaml` remains as a historical authoring
+routine, although its M7 task text names the removed worker and legacy signal
+handlers. It is not one of the five execution-mode-pinned routines in D9. It
+has no production or test consumer of the worker entry point. Revising that
+historical task definition is outside this deletion wave.
+
+`make test` passed 7,454 Python tests with five skips, 71 graph
+qualification cases, and 504 UI tests. The separate graph qualification
+passed all 71 cases. Pyright reported zero errors; Ruff, formatting, API
+import smoke, transition ownership, and graph projection boundaries passed.
+The manual import-linter contract still reports 57 indirect violations
+through package barrels. It must be run from `src/` with
+`--config ../pyproject.toml`; running it at the worktree root picks up the
+repository's `orchestrator/` shim and cannot resolve all source modules.

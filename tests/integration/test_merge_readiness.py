@@ -24,6 +24,9 @@ from typing import Any
 import pytest
 from httpx import AsyncClient
 
+from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock
+from orchestrator.graph_runtime import GraphEventStore
+
 from tests.integration.graph_merge_setup import (
     complete_graph_run,
     create_active_empty_graph_run,
@@ -97,6 +100,49 @@ async def test_merge_readiness_all_pass_and_rejects_non_completed(
     )
     assert resp.status_code == 409
     assert "COMPLETED" in resp.json()["detail"]
+
+
+async def test_merge_readiness_tracks_graph_agent_lease(
+    app_and_client: tuple[AsyncClient, Path, Any, DrainFn],
+) -> None:
+    """An active graph lease blocks merge readiness even without a legacy executor job."""
+    client, repo, app, _ = app_and_client
+    run_data = await create_paused_graph_run(app, client, repo)
+    run_id = run_data["id"]
+
+    async def append_lease_event(event_type: str) -> None:
+        async with app.state.session_factory() as session:
+            store = GraphEventStore(session)
+            position = await store.current_position(run_id)
+            await store.append_events(
+                run_id,
+                position,
+                [
+                    EventEnvelope(
+                        event_id=f"review-{event_type}-{run_id}",
+                        run_id=run_id,
+                        position=position + 1,
+                        event_type=event_type,
+                        schema_version=1,
+                        actor=Actor(kind=ActorKind.CONTROLLER),
+                        timestamp=FakeClock().now(),
+                        payload={"lease_id": "review-lease", "node_id": "review-worker"},
+                    )
+                ],
+            )
+            await session.commit()
+
+    await append_lease_event("lease_granted")
+    response = await client.get(f"/api/runs/{run_id}/review/merge-readiness")
+    assert response.status_code == 200
+    gates = {gate["name"]: gate["status"] for gate in response.json()["gates"]}
+    assert gates["no_active_jobs"] == "fail"
+
+    await append_lease_event("lease_released")
+    response = await client.get(f"/api/runs/{run_id}/review/merge-readiness")
+    assert response.status_code == 200
+    gates = {gate["name"]: gate["status"] for gate in response.json()["gates"]}
+    assert gates["no_active_jobs"] == "pass"
 
 
 async def test_readiness_gates_through_conflict_lifecycle(

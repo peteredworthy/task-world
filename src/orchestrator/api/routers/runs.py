@@ -23,7 +23,6 @@ from orchestrator.api.deps import (
     ReliablePlanQualifier,
     get_codex_models_fn,
     get_reliable_plan_qualifier,
-    get_runner_executor,
     get_graph_store,
     get_graph_run_lifecycle_service,
     get_event_emitter,
@@ -37,7 +36,6 @@ from orchestrator.api.deps import (
 )
 from orchestrator.envfiles.resolution import resolve_env_specs
 from orchestrator.git import BranchStatus, dirty_paths, get_head_tree
-from orchestrator.runners.executor import AgentRunnerExecutor
 from orchestrator.git import TestRunner
 from orchestrator.api.schemas.activity import ActivityEvent, ActivityResponse
 from orchestrator.api.schemas.runs import (
@@ -104,6 +102,7 @@ from orchestrator.graph import (
     validate_graph_routine,
 )
 from orchestrator.graph_runtime import (
+    GraphEventStore,
     GraphRunLifecycleService,
     GraphRunLifecycleView,
     read_graph_lifecycle_view,
@@ -1656,7 +1655,7 @@ async def merge_back_endpoint(
     run_id: str,
     graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     config: Annotated[GlobalConfig, Depends(get_global_config)],
-    executor: Annotated[AgentRunnerExecutor, Depends(get_runner_executor)],
+    graph_store: Annotated[GraphEventStore, Depends(get_graph_store)],
     test_runner: Annotated[TestRunner, Depends(get_test_runner)],
     session: Annotated[AsyncSession, Depends(get_session)],
     emitter: Annotated[PersistentEventEmitter, Depends(get_event_emitter)],
@@ -1705,7 +1704,7 @@ async def merge_back_endpoint(
 
     # Pre-flight readiness check — only hard-block on "fail" gates.
     # "pending" gates (e.g. no test run recorded) are warnings, not blockers.
-    readiness = await compute_readiness(run, repo_path, test_runner, executor)
+    readiness = await compute_readiness(run, repo_path, test_runner, graph_store)
     failed_gates = [g for g in readiness.gates if g.status == "fail"]
     if failed_gates:
         raise HTTPException(
