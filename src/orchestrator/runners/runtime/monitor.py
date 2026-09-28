@@ -8,7 +8,7 @@ import subprocess
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from orchestrator.config.enums import AgentRunnerType, RunStatus, TaskStatus
+from orchestrator.config.enums import AgentRunnerType, TaskStatus
 from orchestrator.config.global_config import GlobalConfig
 from orchestrator.state.models import Run
 from orchestrator.workflow import (
@@ -21,7 +21,6 @@ from orchestrator.workflow import (
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-    from orchestrator.db import RunLivenessRecord
     from orchestrator.workflow.locks import LockManager
 
 logger = logging.getLogger(__name__)
@@ -62,7 +61,6 @@ class AgentRunnerMonitor:
     Provides methods to:
     - Handle notification of agent death (on_agent_died)
     - Check if a run's agent is still alive (check_agent_alive)
-    - Recover runs on startup (used by startup recovery logic)
 
     This class requires database services to persist state changes and log events.
     """
@@ -77,7 +75,7 @@ class AgentRunnerMonitor:
 
         Args:
             session_factory: Async session factory for creating fresh DB sessions.
-                Required for on_agent_died and recover_active_runs_on_startup.
+                Required for on_agent_died.
                 Optional when only check_agent_alive is needed.
             global_config: Global configuration (used for timeouts, etc).
             lock_manager: Optional lock manager. When provided, on_agent_died
@@ -225,8 +223,7 @@ class AgentRunnerMonitor:
             #
             # Like OPENHANDS_LOCAL / CODEX_SERVER, the executor's
             # own try/except handles subprocess failures, so the health monitor
-            # should not interfere during normal operation.  On startup recovery,
-            # recover_active_runs_on_startup handles orphaned runs separately.
+            # should not interfere during normal operation.
             return True
 
         elif run.agent_runner_type == AgentRunnerType.OPENHANDS_DOCKER:
@@ -240,8 +237,6 @@ class AgentRunnerMonitor:
             # In-process agent — runs via asyncio.to_thread inside the
             # executor task.  The executor's own try/except handles failures,
             # so the health monitor should not interfere while it's running.
-            # On startup recovery, recover_active_runs_on_startup handles
-            # orphaned runs separately.
             return True
 
         elif run.agent_runner_type == AgentRunnerType.CODEX_SERVER:
@@ -253,88 +248,8 @@ class AgentRunnerMonitor:
             #
             # Like OPENHANDS_LOCAL, the executor's own try/except
             # handles subprocess failures, so the health monitor should not
-            # interfere during normal operation.  On startup recovery,
-            # recover_active_runs_on_startup handles orphaned runs separately.
+            # interfere during normal operation.
             return True
 
         # Unknown agent runner type
         return False
-
-    async def recover_active_runs_on_startup(self) -> list[str]:
-        """Check all ACTIVE runs and pause those whose agents are no longer alive.
-
-        This is called on application startup to handle runs that were ACTIVE
-        when the orchestrator was shut down.
-
-        Creates a fresh DB session to list runs. Each on_agent_died call
-        creates its own session internally.
-
-        Returns:
-            List of run IDs that were transitioned to PAUSED.
-        """
-        if self._session_factory is None:
-            raise RuntimeError(
-                "AgentRunnerMonitor requires a session_factory to use recover_active_runs_on_startup"
-            )
-
-        from orchestrator.db import RunRepository
-
-        dead_runs: list[RunLivenessRecord] = []
-
-        # Get all ACTIVE runs using a fresh session
-        async with self._session_factory() as session:
-            repo = RunRepository(session)
-            active_runs = await repo.list_liveness_records_by_status(RunStatus.ACTIVE)
-
-        # In-process agent runner types cannot survive a server restart, so they
-        # are always considered dead on startup regardless of check_agent_alive
-        # (which returns True for them during normal operation to avoid the
-        # periodic health monitor killing them prematurely).
-        _IN_PROCESS_AGENT_TYPES = {
-            AgentRunnerType.OPENHANDS_LOCAL,
-            AgentRunnerType.CODEX_SERVER,  # per-task subprocess; cannot survive restart
-            AgentRunnerType.CLI_SUBPROCESS,  # per-task subprocess; cannot survive restart
-        }
-
-        for run in active_runs:
-            if run.execution_mode == "graph":
-                continue
-
-            if run.agent_runner_type in _IN_PROCESS_AGENT_TYPES:
-                agent_alive = False
-            else:
-                agent_alive = await self.check_agent_alive(
-                    Run(
-                        id=run.id,
-                        repo_name=run.repo_name,
-                        status=run.status,
-                        agent_runner_type=run.agent_runner_type,
-                        agent_runner_config=run.agent_runner_config,
-                    )
-                )
-
-            if not agent_alive:
-                dead_runs.append(run)
-            else:
-                logger.info(f"Run {run.id}: agent still alive, no action needed")
-
-        if not dead_runs:
-            return []
-
-        paused_runs: list[str] = []
-        for run in dead_runs:
-            agent_runner_type = run.agent_runner_type or AgentRunnerType.CLI_SUBPROCESS
-            changed = await self.on_agent_died(
-                run.id,
-                agent_runner_type,
-                reason="agent_not_running_on_startup",
-            )
-            if changed:
-                paused_runs.append(run.id)
-        logger.warning(
-            "Startup recovery: %d active run(s) had no surviving agent; moved to PAUSED. "
-            "Reason: agent_not_running_on_startup. Run IDs: %s",
-            len(paused_runs),
-            ", ".join(paused_runs),
-        )
-        return paused_runs

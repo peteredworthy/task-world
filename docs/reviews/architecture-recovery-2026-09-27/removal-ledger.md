@@ -56,7 +56,8 @@ graph-derived data through the existing API response.
 | 3m (pause/resume routes) | `25560074` | `da15c102` | 33 → 33 | 22 legacy-only cases (1 whole file) | 1 (plus 4 graph assertions) | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed after retry |
 | 4a (force-accept leaf) | `da15c102` | `3f597c1e` | 33 → 32 | 0 | 1 boundary case | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
 | 4b (merge readiness and worker) | `3f597c1e` | `a6dfd1c0` | 32 → 30 | 0 | 0 (1 new graph lease case) | `make test`, standalone qualification, Pyright, Ruff, boundaries and pre-commit passed |
-| 4c (legacy startup recovery) | `a6dfd1c0` | pending | 30 → 30 | 5 cases in one retained file | 0 | `make test`, standalone qualification, Pyright, Ruff and boundaries passed; commit pending |
+| 4c (legacy startup recovery) | `a6dfd1c0` | `2f9b4997` | 30 → 30 | 5 cases in one retained file | 0 | `make test`, standalone qualification, Pyright, Ruff, boundaries and pre-commit passed |
+| 4d (unused monitor recovery and shims) | `2f9b4997` | pending | 30 → 30 | 3 cases in two retained files | 0 | `make test`, standalone qualification, Pyright, Ruff and boundaries passed; commit pending |
 
 ## Wave 1: shared modules moved
 
@@ -626,3 +627,38 @@ qualification cases, and 504 UI tests. Standalone graph qualification passed
 all 71. Pyright, Ruff, formatting, API import smoke, transition ownership,
 and graph projection boundaries passed. Import-linter still reports 57
 barrel-mediated violations.
+The Wave 4c commit is `2f9b4997c`; all hooks passed.
+
+## Wave 4d: remove unused monitor recovery and executor shims
+
+Starting commit: `2f9b4997c`. `AgentRunnerMonitor.recover_active_runs_on_startup`
+lost its last production caller in Wave 4c and is deleted. The monitor's
+`on_agent_died` and `check_agent_alive` methods remain while the executor and
+CLI runner still use them. The unused `orchestrator.app` and
+`orchestrator.executor` re-export shims are deleted; their names are removed
+from the dependency inventory and import-linter contract. Two unit cases and
+one integration case testing only the retired monitor startup behavior were
+deleted (category: legacy executor). No graph test was removed or ported.
+The architecture guide now describes graph-only startup recovery. Focused
+monitor tests passed 17 cases. The importer count remains 30.
+
+Editing `pyproject.toml` made uv seek a fresh local package build; this
+sandbox cannot resolve PyPI to fetch Hatchling. With `UV_NO_SYNC=1`, `uv run`
+uses the already synchronized environment. No dependency changed, and all
+test, type, lint, and hook commands still execute their normal checks.
+
+The first `make test` run passed 7,446 Python tests with five skips. Its
+joined graph qualification fixture hit the 180-second setup guard. A
+standalone qualifier retry exposed an independent process-ownership test
+race: it read a newly created PID file before the child wrote its digits.
+That test now waits for a numeric PID, and its focused rerun passed. The
+joined qualification test passed in isolation in 81 seconds. The next
+standalone qualification run passed all 71 cases. The attempted
+`PYTEST_XDIST_AUTO_NUM_WORKERS=4` override was ignored by this repository's
+`pytest_xdist_auto_num_workers` hook, so that pass used the normal eight
+workers; no case was deselected.
+The full rerun passed 7,446 Python tests with five skips, 71 graph
+qualification cases, and 504 UI tests. The standalone qualifier passed all
+71 cases. Pyright, Ruff, formatting, transition ownership, API import smoke,
+and import-linter's 57-path measurement completed. The process-ownership test
+edit is a synchronization fix to a retained graph qualification case.

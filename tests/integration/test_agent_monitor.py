@@ -22,7 +22,6 @@ from orchestrator.db import (
     create_session_factory,
     init_db,
     create_wired_event_store_v2,
-    commit_with_event_outbox,
 )
 from orchestrator.db import RunRepository
 from orchestrator.db import SqliteEventStore
@@ -112,49 +111,6 @@ async def test_runner_loss_command_does_not_overwrite_terminal_run(
     async with db_setup() as session:
         assert (await RunRepository(session).get("terminal-command")).status == RunStatus.COMPLETED
         assert await SqliteEventStore(session).get_stream("terminal-command") == []
-
-
-@pytest.mark.asyncio
-async def test_startup_liveness_snapshot_cannot_pause_run_completed_during_probe(
-    db_setup: async_sessionmaker[AsyncSession],
-) -> None:
-    """A terminal result accepted during liveness probing wins over stale loss."""
-
-    class CompletingMonitor(AgentRunnerMonitor):
-        async def check_agent_alive(self, run: Run) -> bool:
-            async with db_setup() as session:
-                await handle_legacy_run_action(
-                    ApplyLegacyRunAction(
-                        run_id=run.id,
-                        action=LegacyRunAction.COMPLETE,
-                        timestamp=datetime.now(timezone.utc),
-                    ),
-                    create_wired_event_store_v2(session),
-                    session,
-                )
-                await commit_with_event_outbox(session)
-            return False
-
-    async with db_setup() as session:
-        run = _create_test_run(
-            run_id="completed-during-probe",
-            agent_runner_type=AgentRunnerType.OPENHANDS_DOCKER,
-        )
-        run.status = RunStatus.ACTIVE
-        run.steps[0].completed = True
-        run.steps[0].tasks[0].status = TaskStatus.COMPLETED
-        await save_run(session, run)
-        await session.commit()
-
-    paused = await CompletingMonitor(db_setup).recover_active_runs_on_startup()
-    assert paused == []
-    async with db_setup() as session:
-        assert (
-            await RunRepository(session).get("completed-during-probe")
-        ).status == RunStatus.COMPLETED
-        events = await SqliteEventStore(session).get_stream("completed-during-probe")
-        assert [event.event_type for event in events] == ["run_status_changed"]
-        assert json.loads(events[0].payload)["new_status"] == "completed"
 
 
 @pytest.mark.asyncio

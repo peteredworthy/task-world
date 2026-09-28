@@ -128,7 +128,7 @@ task-world/
 │   ├── time_utils.py          # Time utilities (injectable clocks for testing)
 │   │
 │   ├── api/                   # All external interfaces
-│   │   ├── app.py             # Application factory, lifespan, startup recovery
+│   │   ├── app.py             # Application factory, lifespan, graph startup recovery
 │   │   ├── auth.py            # JWT authentication
 │   │   ├── deps.py            # Dependency injection
 │   │   ├── errors.py          # Exception handlers
@@ -657,8 +657,8 @@ pause and clear on resume or replacement by a later pause; legacy row
 The shared worktree preparer can create or recover a missing graph checkout
 before start or resume. Its failure records a worktree effect and leaves the
 graph obligation blocked for retry; it does not write a legacy PAUSED status.
-Recovery of active graph history uses graph state and outstanding obligations;
-legacy startup recovery separately uses legacy status and pause reasons.
+Startup recovery of active graph history uses graph state and outstanding
+obligations.
 Clarification answers remain bound to their pending task action. Graph work can
 complete only with accepted outcomes, no open execution attempt or recovery,
 and no outstanding required graph outbox effect. Outbox rows are required

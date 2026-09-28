@@ -393,10 +393,15 @@ async def test_recovery_stops_a_reported_process_that_outlived_the_server(
     assert root_identity is not None
     child_identity: RunnerProcessIdentity | None = None
     try:
+        child_pid = ""
         async with asyncio.timeout(10):
-            while not child_pid_file.exists():
+            while not child_pid.isdecimal():
+                if child_pid_file.exists():
+                    child_pid = child_pid_file.read_text()
+                    if child_pid.isdecimal():
+                        break
                 await asyncio.sleep(0.01)
-        child_identity = read_runner_process_identity(int(child_pid_file.read_text()))
+        child_identity = read_runner_process_identity(int(child_pid))
         assert child_identity is not None
         await executor._record_runner_runtime_observation(
             context,

@@ -35,8 +35,6 @@ LEGACY_PREFIXES = (
     "orchestrator.db.projections.run_lifecycle",
     "orchestrator.db.projections.task_state",
     "orchestrator.state.session",
-    "orchestrator.executor",
-    "orchestrator.app",
 )
 
 

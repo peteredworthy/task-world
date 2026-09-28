@@ -88,8 +88,6 @@ forbidden_modules = [
     "orchestrator.db.projections.run_lifecycle",
     "orchestrator.db.projections.task_state",
     "orchestrator.state.session",
-    "orchestrator.executor",
-    "orchestrator.app",
 ]
 
 [tool.pytest.ini_options]
