@@ -36,7 +36,6 @@ from orchestrator.db import (
     StepModel,
     SystemRotationOperations,
     TaskModel,
-    TaskStateProjector,
     commit_with_event_outbox,
     create_engine,
     create_session_factory,
@@ -794,7 +793,6 @@ async def test_canonical_projection_snapshot_matches_after_events_v2_rebuild(
     ]
     registry = ProjectionRegistry()
     registry.register(RunStateProjector())
-    registry.register(TaskStateProjector())
     await registry.rebuild_all(workflow_events, session)
     await session.flush()
 
@@ -937,7 +935,6 @@ async def test_workflow_service_api_dependency_path_commits_events_v2_then_rebui
         ]
         registry = ProjectionRegistry()
         registry.register(RunStateProjector())
-        registry.register(TaskStateProjector())
         await registry.rebuild_all(workflow_events, session)
         await session.flush()
 
@@ -1057,7 +1054,6 @@ async def test_crash_retry_drill_keeps_accepted_events_unique_across_transaction
         ]
         registry = ProjectionRegistry()
         registry.register(RunStateProjector())
-        registry.register(TaskStateProjector())
         await registry.rebuild_all(replay_events, verify_duplicate_retry_session)
         await verify_duplicate_retry_session.flush()
 

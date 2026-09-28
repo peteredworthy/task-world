@@ -106,7 +106,6 @@ if TYPE_CHECKING:
     from orchestrator.db.projections import (
         ProjectionRegistry,
         RunStateProjector,
-        TaskStateProjector,
         merge_token_usage_by_model,
     )
     from orchestrator.db.access.repositories import (
@@ -194,10 +193,6 @@ def __getattr__(name: str):
         from orchestrator.db.projections import merge_token_usage_by_model
 
         return merge_token_usage_by_model
-    elif name == "TaskStateProjector":
-        from orchestrator.db.projections import TaskStateProjector
-
-        return TaskStateProjector
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -263,7 +258,6 @@ __all__ = [
     "is_retriable_sqlite_write_conflict",
     "ProjectionRegistry",
     "RunStateProjector",
-    "TaskStateProjector",
     "update_latest_attempt",
     "merge_token_usage_by_model",
     "clear_event_outbox",

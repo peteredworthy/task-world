@@ -267,7 +267,6 @@ def create_wired_event_store_v2(
     from orchestrator.db.projections import (
         ProjectionRegistry,
         RunStateProjector,
-        TaskStateProjector,
     )
 
     store = SqliteEventStore(session)
@@ -277,7 +276,6 @@ def create_wired_event_store_v2(
 
     registry = ProjectionRegistry()
     registry.register(RunStateProjector())
-    registry.register(TaskStateProjector())
     store.add_projection_listener(registry)
     return store
 

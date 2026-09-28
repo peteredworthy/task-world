@@ -197,8 +197,7 @@ task-world/
 │   │   │   └── jsonl_outbox.py # JsonlOutboxObserver: post-append JSONL writer
 │   │   ├── projections/       # Read-model projections rebuilt from events_v2
 │   │   │   ├── registry.py    # ProjectionRegistry: fan-out + rebuild_all
-│   │   │   ├── run_state.py   # RunStateProjector → runs projection table
-│   │   │   └── task_state.py  # TaskStateProjector → tasks projection table
+│   │   │   └── run_state.py   # RunStateProjector → runs projection table
 │   │   ├── bootstrap.py       # JSONL bootstrap: seeds events_v2 on empty-DB startup
 │   │   ├── recovery/          # Backup utilities
 │   │   │   └── backup.py      # DB backup / restore helpers
@@ -917,8 +916,7 @@ PersistentEventEmitter              (src/orchestrator/workflow/events/logger.py)
 SqliteEventStore.append()           ← writes to events_v2 table (primary store)
         ↓
 ProjectionRegistry                  ← fan-out to registered projectors
-  ├── RunStateProjector             → updates runs read-model table
-  └── TaskStateProjector            → updates tasks read-model table
+  └── RunStateProjector             → updates runs read-model table
         ↓
 JsonlOutboxObserver                 ← appends to .orchestrator/state/history.jsonl
         ↓

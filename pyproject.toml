@@ -81,7 +81,6 @@ forbidden_modules = [
     "orchestrator.api.mcp.server",
     "orchestrator.api.mcp.tools",
     "orchestrator.api.mcp.clarification_tools",
-    "orchestrator.db.projections.task_state",
     "orchestrator.state.session",
 ]
 

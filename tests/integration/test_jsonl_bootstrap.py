@@ -21,7 +21,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from orchestrator.db import (
     ProjectionRegistry,
     RunStateProjector,
-    TaskStateProjector,
     bootstrap_from_jsonl,
     create_engine,
     create_session_factory,
@@ -239,7 +238,6 @@ async def test_bootstrap_seeds_events_and_rebuilds_projections(
 
     registry = ProjectionRegistry()
     registry.register(RunStateProjector())
-    registry.register(TaskStateProjector())
 
     with caplog.at_level(logging.DEBUG, logger="orchestrator.db.bootstrap"):
         await bootstrap_from_jsonl(session, journal_path, registry)
@@ -274,15 +272,6 @@ async def test_bootstrap_seeds_events_and_rebuilds_projections(
     assert run_row is not None, "runs table should contain the bootstrapped run"
     assert run_row[0] == "active"  # RunStatusChanged(new_status=active) was applied
 
-    # tasks projection table has the expected row
-    task_row = (
-        await session.execute(
-            text("SELECT id FROM tasks WHERE id = :id"),
-            {"id": _TASK_ID},
-        )
-    ).fetchone()
-    assert task_row is not None, "tasks table should contain the bootstrapped task"
-
     # projection_checkpoints records the last processed position
     checkpoints = (
         await session.execute(
@@ -316,7 +305,6 @@ async def test_bootstrap_noop_when_events_v2_populated(
 
     registry = ProjectionRegistry()
     registry.register(RunStateProjector())
-    registry.register(TaskStateProjector())
 
     # Bootstrap should detect non-empty events_v2 and return without inserting
     await bootstrap_from_jsonl(session, journal_path, registry)
@@ -341,7 +329,6 @@ async def test_bootstrap_supports_legacy_history_jsonl(
 
     registry = ProjectionRegistry()
     registry.register(RunStateProjector())
-    registry.register(TaskStateProjector())
 
     await bootstrap_from_jsonl(session, journal_path, registry)
     await session.flush()
@@ -370,11 +357,6 @@ async def test_bootstrap_supports_legacy_history_jsonl(
         await session.execute(text("SELECT id FROM steps WHERE id = :id"), {"id": _STEP_ID})
     ).scalar_one()
     assert step_id == _STEP_ID
-
-    task_id = (
-        await session.execute(text("SELECT id FROM tasks WHERE id = :id"), {"id": _TASK_ID})
-    ).scalar_one()
-    assert task_id == _TASK_ID
 
 
 async def test_restore_script_restores_legacy_jsonl_to_file_db(tmp_path: Path) -> None:

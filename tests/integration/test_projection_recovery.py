@@ -10,25 +10,21 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orchestrator.config.enums import AgentRunnerType, RunStatus, TaskStatus
+from orchestrator.config.enums import AgentRunnerType, RunStatus
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.db import SqliteEventStore
 from orchestrator.db import EventV2Model, RunModel, StepModel
-from orchestrator.db import ProjectionRegistry, RunStateProjector, TaskStateProjector
+from orchestrator.db import ProjectionRegistry, RunStateProjector
 from orchestrator.workflow import (
     AgentChangedEvent,
     AgentErrorEvent,
     AgentOutputEvent,
     CreateRunCommand,
     DeleteRunCommand,
-    FanOutCompleted,
     HealthCheckEvent,
     RunCreated,
-    StepCompleted,
     StepCreated,
     StepSkipped,
-    TaskCreated,
-    TaskStatusChanged,
     deserialize_event,
     handle_create_run,
     handle_delete_run,
@@ -69,7 +65,6 @@ async def _store_and_project(
     store = SqliteEventStore(session)
     registry = ProjectionRegistry()
     registry.register(RunStateProjector())
-    registry.register(TaskStateProjector())
     store.add_projection_listener(registry)
 
     event = RunStatusChanged(
@@ -122,7 +117,6 @@ async def test_full_lifecycle_rebuild(session: AsyncSession) -> None:
 
     registry = ProjectionRegistry()
     registry.register(RunStateProjector())
-    registry.register(TaskStateProjector())
     await registry.rebuild_all(workflow_events, session)
     await session.flush()
 
@@ -183,7 +177,6 @@ async def test_step_skipped_rebuild_restores_completed_and_current_step_index(
 
     registry = ProjectionRegistry()
     registry.register(RunStateProjector())
-    registry.register(TaskStateProjector())
     await registry.rebuild_all(workflow_events, session)
     await session.flush()
 
@@ -202,189 +195,6 @@ async def test_step_skipped_rebuild_restores_completed_and_current_step_index(
     run_row = run_result.fetchone()
     assert run_row is not None
     assert run_row[0] == 2
-
-
-async def test_fan_out_parent_verifying_rebuild_leaves_step_incomplete(
-    session: AsyncSession,
-) -> None:
-    """Fan-out parent VERIFYING replay does not mark its step completed."""
-    store = SqliteEventStore(session)
-    await store.append(
-        [
-            RunCreated(
-                run_id="fanout-run",
-                timestamp=NOW,
-                routine_id="routine-1",
-                repo_name="fanout-repo",
-                status=RunStatus.ACTIVE,
-                current_step_index=0,
-            ),
-            StepCreated(
-                run_id="fanout-run",
-                timestamp=NOW,
-                step_id="fanout-step",
-                config_id="S-01",
-                title="Fan-out Step",
-                order_index=0,
-                completed=False,
-            ),
-            TaskCreated(
-                run_id="fanout-run",
-                timestamp=NOW,
-                task_id="fanout-parent",
-                step_id="fanout-step",
-                step_index=0,
-                config_id="T-01",
-                title="Fan-out Parent",
-                order_index=0,
-                status=TaskStatus.FAN_OUT_RUNNING,
-            ),
-            TaskStatusChanged(
-                run_id="fanout-run",
-                timestamp=NOW,
-                event_type="task_status_changed",
-                task_id="fanout-parent",
-                old_status=TaskStatus.FAN_OUT_RUNNING,
-                new_status=TaskStatus.VERIFYING,
-            ),
-            FanOutCompleted(
-                run_id="fanout-run",
-                timestamp=NOW,
-                event_type="fan_out_completed",
-                parent_task_id="fanout-parent",
-                all_passed=True,
-                completed_count=1,
-                failed_count=0,
-            ),
-        ]
-    )
-
-    stored = await store.get_all()
-    workflow_events = [
-        deserialize_event(stored_event.event_type, stored_event.payload) for stored_event in stored
-    ]
-
-    registry = ProjectionRegistry()
-    registry.register(RunStateProjector())
-    registry.register(TaskStateProjector())
-    await registry.rebuild_all(workflow_events, session)
-    await session.flush()
-
-    step_result = await session.execute(
-        text("SELECT completed FROM steps WHERE id = 'fanout-step'")
-    )
-    step_row = step_result.fetchone()
-    assert step_row is not None
-    assert step_row[0] == 0
-
-    task_result = await session.execute(text("SELECT status FROM tasks WHERE id = 'fanout-parent'"))
-    task_row = task_result.fetchone()
-    assert task_row is not None
-    assert task_row[0] == "verifying"
-
-
-async def test_fan_out_parent_failed_rebuild_preserves_pause_reason(
-    session: AsyncSession,
-) -> None:
-    """Failed fan-out replay pauses run with fan_out_child_failed reason."""
-    store = SqliteEventStore(session)
-    await store.append(
-        [
-            RunCreated(
-                run_id="fanout-failed-run",
-                timestamp=NOW,
-                routine_id="routine-1",
-                repo_name="fanout-repo",
-                status=RunStatus.ACTIVE,
-                current_step_index=0,
-            ),
-            StepCreated(
-                run_id="fanout-failed-run",
-                timestamp=NOW,
-                step_id="fanout-failed-step",
-                config_id="S-01",
-                title="Fan-out Step",
-                order_index=0,
-                completed=False,
-            ),
-            TaskCreated(
-                run_id="fanout-failed-run",
-                timestamp=NOW,
-                task_id="fanout-failed-parent",
-                step_id="fanout-failed-step",
-                step_index=0,
-                config_id="T-01",
-                title="Fan-out Parent",
-                order_index=0,
-                status=TaskStatus.FAN_OUT_RUNNING,
-            ),
-            TaskStatusChanged(
-                run_id="fanout-failed-run",
-                timestamp=NOW,
-                event_type="task_status_changed",
-                task_id="fanout-failed-parent",
-                old_status=TaskStatus.FAN_OUT_RUNNING,
-                new_status=TaskStatus.FAILED,
-            ),
-            FanOutCompleted(
-                run_id="fanout-failed-run",
-                timestamp=NOW,
-                event_type="fan_out_completed",
-                parent_task_id="fanout-failed-parent",
-                all_passed=False,
-                completed_count=0,
-                failed_count=1,
-            ),
-            StepCompleted(
-                run_id="fanout-failed-run",
-                timestamp=NOW,
-                event_type="step_completed",
-                step_id="fanout-failed-step",
-                step_index=0,
-            ),
-            RunStatusChanged(
-                run_id="fanout-failed-run",
-                timestamp=NOW,
-                event_type="run_status_changed",
-                old_status=RunStatus.ACTIVE,
-                new_status=RunStatus.PAUSED,
-                pause_reason="fan_out_child_failed",
-            ),
-        ]
-    )
-
-    workflow_events = [
-        deserialize_event(stored_event.event_type, stored_event.payload)
-        for stored_event in await store.get_all()
-    ]
-
-    registry = ProjectionRegistry()
-    registry.register(RunStateProjector())
-    registry.register(TaskStateProjector())
-    await registry.rebuild_all(workflow_events, session)
-    await session.flush()
-
-    run_result = await session.execute(
-        text("SELECT status, pause_reason FROM runs WHERE id = 'fanout-failed-run'")
-    )
-    run_row = run_result.fetchone()
-    assert run_row is not None
-    assert run_row[0] == "paused"
-    assert run_row[1] == "fan_out_child_failed"
-
-    step_result = await session.execute(
-        text("SELECT completed FROM steps WHERE id = 'fanout-failed-step'")
-    )
-    step_row = step_result.fetchone()
-    assert step_row is not None
-    assert step_row[0] == 1
-
-    task_result = await session.execute(
-        text("SELECT status FROM tasks WHERE id = 'fanout-failed-parent'")
-    )
-    task_row = task_result.fetchone()
-    assert task_row is not None
-    assert task_row[0] == "failed"
 
 
 async def test_rebuild_is_idempotent(session: AsyncSession) -> None:
@@ -406,7 +216,6 @@ async def test_rebuild_is_idempotent(session: AsyncSession) -> None:
 
     registry = ProjectionRegistry()
     registry.register(RunStateProjector())
-    registry.register(TaskStateProjector())
 
     # First rebuild
     await registry.rebuild_all(workflow_events, session)
@@ -534,7 +343,6 @@ async def test_rebuild_with_run_deleted_tombstone_keeps_only_surviving_runs(
     store = SqliteEventStore(session)
     registry = ProjectionRegistry()
     registry.register(RunStateProjector())
-    registry.register(TaskStateProjector())
     store.add_projection_listener(registry)
 
     await handle_create_run(
@@ -579,7 +387,6 @@ async def test_rebuild_with_run_deleted_tombstone_keeps_only_surviving_runs(
 
     rebuild_registry = ProjectionRegistry()
     rebuild_registry.register(RunStateProjector())
-    rebuild_registry.register(TaskStateProjector())
     await rebuild_registry.rebuild_all(workflow_events, session)
     await session.flush()
 
@@ -669,7 +476,6 @@ async def test_projection_rebuild_accepts_runtime_events(session: AsyncSession) 
 
     registry = ProjectionRegistry()
     registry.register(RunStateProjector())
-    registry.register(TaskStateProjector())
     await registry.rebuild_all(workflow_events, session)
 
 

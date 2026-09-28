@@ -884,3 +884,30 @@ The full Python suite passed 7,064 cases with five skips, down from 7,209
 passed and five skipped. The full gate also passed 71 graph qualification
 cases and 504 UI tests. Pyright, Ruff, and formatting passed. The standalone
 qualifier passed eight projection timing and 63 joined cases.
+
+The Wave 6c1 commit is `94f5c17c7`; all hooks passed.
+
+Wave 6c2 starts at `94f5c17c7`. It removes
+`db/projections/task_state.py` and its registration in wired event stores,
+startup bootstrap, CLI rebuild, and journal restore. Graph runs already use
+graph events and the graph-derived API presenter for task state; they create
+no legacy task rows. No graph reader or writer imports this projector.
+
+No whole test file was deleted. Seventy-four legacy task-projection cases
+were removed from mixed files: 15 direct task projector cases, one registry
+dispatch case that required it, 33 legacy `WorkflowService` task cases, 23
+legacy command-handler task cases, and two fan-out projection replay cases.
+The retained 80 focused run, event, bootstrap, and projection cases passed.
+The JSONL bootstrap tests retain event ordering and run/step projection
+assertions. Four shared run creation and retired-route API assertions now use
+graph responses. Six shared activity and SSE cases now use graph runs and a
+real persisted output event for cursor pagination; all 14 activity cases
+passed. The graph activity and lifecycle suites remain intact.
+
+The production legacy importer count fell 22 → 21, and the manual
+import-linter count fell 37 → 33 indirect barrel paths. The first full run
+found six shared activity tests still using legacy task rows (6,984 passed,
+six failed, five skipped). After porting them, the full gate passed 6,990
+Python tests with five skips, 71 graph qualification cases, and 504 UI tests.
+Pyright reported zero errors; Ruff and formatting passed. The standalone
+qualifier passed eight projection timing and 63 joined cases.

@@ -302,7 +302,6 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
     from orchestrator.db import (
         ProjectionRegistry,
         RunStateProjector,
-        TaskStateProjector,
         resolve_default_journal_path,
         drain_committed_events_to_journal,
     )
@@ -311,7 +310,6 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
     async with session_factory() as _boot_session:
         _boot_registry = ProjectionRegistry()
         _boot_registry.register(RunStateProjector())
-        _boot_registry.register(TaskStateProjector())
         await bootstrap_from_jsonl(_boot_session, _journal_path, _boot_registry)
         if _journal_path is not None:
             await drain_committed_events_to_journal(

@@ -16,7 +16,6 @@ from orchestrator.db import SqliteEventStore
 from orchestrator.db import (
     ProjectionRegistry,
     RunStateProjector,
-    TaskStateProjector,
 )
 from orchestrator.workflow import RunStatusChanged, WorkflowEvent
 
@@ -168,24 +167,3 @@ async def test_registry_skips_projectors_that_dont_handle_event(session: AsyncSe
     # is not in its (empty) handled_events set
     await store.append(event)
     # If we reach here without AssertionError, the test passes
-
-
-async def test_registry_dispatch_runs_multiple_projectors(session: AsyncSession) -> None:
-    """Both RunStateProjector and TaskStateProjector are called for relevant events."""
-    session.add(_make_run("r1", "draft"))
-    await session.flush()
-
-    store = SqliteEventStore(session)
-    registry = ProjectionRegistry()
-    registry.register(RunStateProjector())
-    registry.register(TaskStateProjector())
-    store.add_projection_listener(registry)
-
-    event = _status_changed("r1", RunStatus.ACTIVE)
-    await store.append(event)
-    await session.flush()
-
-    result = await session.execute(text("SELECT status FROM runs WHERE id = 'r1'"))
-    row = result.fetchone()
-    assert row is not None
-    assert row[0] == "active"

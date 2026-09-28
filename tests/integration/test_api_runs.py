@@ -53,7 +53,9 @@ async def client(client_and_drain: tuple[AsyncClient, DrainFn]) -> AsyncClient:
     return client_and_drain[0]
 
 
-async def _create_run(client: AsyncClient, repo_name: str) -> dict[str, Any]:
+async def _create_run(
+    client: AsyncClient, repo_name: str, *, execution_mode: str = "legacy"
+) -> dict[str, Any]:
     """Helper: create a run and return the response data.
 
     Pass the per-test ``repo_name`` fixture so the created run is isolated
@@ -62,7 +64,7 @@ async def _create_run(client: AsyncClient, repo_name: str) -> dict[str, Any]:
     response = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": execution_mode,
             "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": repo_name,
@@ -74,7 +76,7 @@ async def _create_run(client: AsyncClient, repo_name: str) -> dict[str, Any]:
 
 
 async def test_create_run(client: AsyncClient, repo_name: str) -> None:
-    data = await _create_run(client, repo_name)
+    data = await _create_run(client, repo_name, execution_mode="graph")
     assert data["repo_name"] == repo_name
     assert data["routine_id"] == "simple-routine"
     assert data["status"] == "draft"
@@ -83,14 +85,14 @@ async def test_create_run(client: AsyncClient, repo_name: str) -> None:
 
 
 async def test_manual_gate_skip_route_is_removed(client: AsyncClient, repo_name: str) -> None:
-    run = await _create_run(client, repo_name)
+    run = await _create_run(client, repo_name, execution_mode="graph")
     step_id = run["steps"][0]["id"]
     response = await client.post(f"/api/runs/{run['id']}/steps/{step_id}/skip")
     assert response.status_code == 404
 
 
 async def test_legacy_recover_route_is_removed(client: AsyncClient, repo_name: str) -> None:
-    run = await _create_run(client, repo_name)
+    run = await _create_run(client, repo_name, execution_mode="graph")
     task_id = run["steps"][0]["tasks"][0]["id"]
     response = await client.post(f"/api/runs/{run['id']}/recover", json={"target_task_id": task_id})
     assert response.status_code == 404
@@ -544,7 +546,7 @@ async def test_create_run_with_embedded_routine(client: AsyncClient, repo_name: 
     response = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "repo_name": repo_name,
             "branch": "main",
             "routine_embedded": EMBEDDED_ROUTINE,

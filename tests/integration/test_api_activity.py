@@ -58,32 +58,12 @@ async def client_app_and_drain() -> AsyncGenerator[tuple[AsyncClient, Any, Drain
     await app.state.engine.dispose()
 
 
-async def _setup_active_run(client: AsyncClient, drain: DrainFn) -> tuple[str, str]:
-    """Create a run and start it, returning (run_id, task_id)."""
-    resp = await client.post(
-        "/api/runs",
-        json={
-            "execution_mode": "legacy",
-            "agent_runner_type": "cli_subprocess",
-            "routine_id": "simple-routine",
-            "repo_name": "proj-1",
-            "branch": "main",
-        },
-    )
-    run_id = resp.json()["id"]
-    task_id = resp.json()["steps"][0]["tasks"][0]["id"]
-
-    start_resp = await client.post(f"/api/runs/{run_id}/start")
-    assert start_resp.status_code == 202
-    await drain(run_id)
-    return run_id, task_id
-
-
 async def _create_graph_run(client: AsyncClient) -> str:
     response = await client.post(
         "/api/runs",
         json={
             "execution_mode": "graph",
+            "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": "proj-1",
             "branch": "main",
@@ -210,7 +190,7 @@ async def test_activity_and_stream_read_agent_output_from_events_v2_only(
     resp = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": repo_name,
@@ -276,7 +256,7 @@ async def test_activity_defaults_to_summary_payload_for_agent_output(
     resp = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": repo_name,
@@ -608,8 +588,8 @@ async def test_sse_stream_endpoint_exists(
     client_and_drain: tuple[AsyncClient, DrainFn],
 ) -> None:
     """The SSE stream endpoint returns text/event-stream."""
-    client, drain = client_and_drain
-    run_id, _ = await _setup_active_run(client, drain)
+    client, _ = client_and_drain
+    run_id = await _create_graph_run(client)
 
     # Use once=true for testing with ASGI transport
     async with client.stream("GET", f"/api/runs/{run_id}/activity/stream?once=true") as response:
@@ -621,8 +601,8 @@ async def test_sse_stream_sends_events(
     client_and_drain: tuple[AsyncClient, DrainFn],
 ) -> None:
     """SSE stream sends events as they occur."""
-    client, drain = client_and_drain
-    run_id, _task_id = await _setup_active_run(client, drain)
+    client, _ = client_and_drain
+    run_id = await _create_graph_run(client)
 
     # Use once=true to get all existing events
     events_received: list[dict[str, Any]] = []
@@ -639,14 +619,26 @@ async def test_sse_stream_sends_events(
 
 
 async def test_sse_stream_since_id_resumption(
-    client_and_drain: tuple[AsyncClient, DrainFn],
+    client_app_and_drain: tuple[AsyncClient, Any, DrainFn],
 ) -> None:
     """SSE stream resumes from since_id parameter."""
-    client, drain = client_and_drain
-    run_id, task_id = await _setup_active_run(client, drain)
-
-    # Start task to generate more events
-    await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
+    client, app, _ = client_app_and_drain
+    run_id = await _create_graph_run(client)
+    run = (await client.get(f"/api/runs/{run_id}")).json()
+    task_id = run["steps"][0]["tasks"][0]["id"]
+    async with app.state.session_factory() as session:
+        await SqliteEventStore(session).append(
+            AgentOutputEvent(
+                timestamp=datetime(2025, 1, 15, 10, 30, tzinfo=timezone.utc),
+                run_id=run_id,
+                event_type="agent_output",
+                task_id=task_id,
+                attempt_num=1,
+                lines=["checkpoint tail"],
+                line_offset=0,
+            )
+        )
+        await session.commit()
 
     # Get events via REST to find a checkpoint
     resp = await client.get(f"/api/runs/{run_id}/activity?limit=2")
@@ -702,8 +694,8 @@ async def test_sse_stream_client_disconnect(
     client_and_drain: tuple[AsyncClient, DrainFn],
 ) -> None:
     """SSE stream handles client disconnect gracefully."""
-    client, drain = client_and_drain
-    run_id, _ = await _setup_active_run(client, drain)
+    client, _ = client_and_drain
+    run_id = await _create_graph_run(client)
 
     # Read partial stream (simulate disconnect by breaking early)
     async with client.stream("GET", f"/api/runs/{run_id}/activity/stream?once=true") as response:
