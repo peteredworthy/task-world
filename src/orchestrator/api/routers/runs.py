@@ -1599,37 +1599,6 @@ async def stream_activity(
     )
 
 
-@router.post("/{run_id}/steps/{step_id}/skip", response_model=RunResponse)
-async def skip_step(
-    run_id: str,
-    step_id: str,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
-    session: Annotated[AsyncSession, Depends(get_session)],
-) -> RunResponse:
-    """Skip a manual gate step.
-
-    Marks the step as skipped, advances to the next step (evaluating conditions),
-    and resumes the run. Only allowed when the run is paused at a manual gate.
-    """
-    from orchestrator.workflow import SkipManualGateCommand, handle_skip_manual_gate
-    from orchestrator.workflow import InvalidTransitionError
-
-    try:
-        result = await handle_skip_manual_gate(
-            SkipManualGateCommand(
-                run_id=run_id,
-                step_id=step_id,
-                timestamp=datetime.now(timezone.utc),
-            ),
-            create_wired_event_store_v2(session),
-            session,
-        )
-    except InvalidTransitionError as error:
-        raise HTTPException(status_code=409, detail=error.to_status) from error
-    run = await service.apply_manual_skip_continuation(result)
-    return _run_to_response(run)
-
-
 @router.post("/{run_id}/transition-back", response_model=RunResponse)
 async def transition_back(
     run_id: str,

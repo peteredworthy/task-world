@@ -45,7 +45,8 @@ graph-derived data through the existing API response.
 | 3b (routines) | `686153fd` | `db434a42` | 39 → 39 | 12 tests in 1 file, plus 2 tests in retained files | 0 | `make test`, standalone qualification, Pyright and Ruff passed |
 | 3c (CLI start) | `db434a42` | `65c1d4e4` | 39 → 39 | 0 | 1 test | `make test`, standalone qualification, Pyright and Ruff passed |
 | 3d (task prompt) | `65c1d4e4` | `504382a1` | 39 → 35 | 7 tests in 1 file, 22 in retained files | 0 (1 new route check) | `make test`, standalone qualification, Pyright and Ruff passed |
-| 3e (step approval) | `504382a1` | pending | 35 → 34 | 11 tests in 2 retained files | 1 route test | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
+| 3e (step approval) | `504382a1` | `b8e19c87` | 35 → 34 | 11 tests in 2 retained files | 1 route test | `make test`, standalone qualification, Pyright and Ruff passed |
+| 3f (manual skip) | `b8e19c87` | pending | 34 → 33 | 19 tests in 2 files, 10 in retained files | 0 (1 new route check) | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
 
 ## Wave 1: shared modules moved
 
@@ -316,6 +317,32 @@ graph qualification stayed at 71 and UI at 504. Importers fell 35 → 34,
 while the manual import-linter contract stayed at 57 indirect violations.
 Pyright reported zero errors and Ruff passed. The full `make test` gate passed.
 The standalone graph qualification gate passed all 71 cases.
+The wave commit is `b8e19c87b`.
+
+## Wave 3f: legacy manual-gate skip route
+
+Starting commit: `b8e19c87b`. The legacy `POST
+/api/runs/{run_id}/steps/{step_id}/skip` route was deleted. A valid legacy
+run now receives 404 at that path, proved through the HTTP API. The legacy
+manual-skip continuation and skip endpoint test files were removed; direct
+conditional-step tests remain. Their run fixtures now select legacy mode
+explicitly until the legacy engine is deleted in Wave 6. The retained slow
+conditional-step and run API tests passed 103 cases after the fixture repair.
+
+| Deleted test file | Tests | Reason category |
+|---|---:|---|
+| `tests/integration/test_skip_step_api.py` | 6 | Legacy-only behaviour: manual-gate skip REST endpoint |
+| `tests/integration/test_manual_skip_continuation.py` | 13 | Legacy-only behaviour: manual-skip continuation and command |
+
+Eight slow legacy skip-route tests were removed from retained
+`test_conditional_steps.py`, and two legacy skip-route tests were removed
+from retained `test_api_runs.py`. One new 404 route test was added. No graph
+test was deleted or ported. The default count fell 7,567 → 7,547 passed with
+five skips unchanged; graph qualification stayed at 71 and UI at 504. The
+importer count fell 34 → 33 while the manual import-linter contract remained
+at 57 indirect violations. Pyright reported zero errors, Ruff passed, and
+the full `make test` gate passed. The standalone graph qualification gate
+passed all 71 cases. No modules were moved.
 
 Wave 8 has an instruction conflict requiring an owner choice: `AGENTS.md`
 forbids migration frameworks, while the removal prompt requires an Alembic

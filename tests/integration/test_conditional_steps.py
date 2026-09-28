@@ -101,6 +101,7 @@ def _make_run_from_routine(routine: RoutineConfig) -> Run:
     """Create a Run from a routine for testing."""
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
+    run.execution_mode = "legacy"
     run.created_at = now
     run.updated_at = now
     return run
@@ -703,6 +704,7 @@ class TestRepeatForExpansionIntegration:
         )
 
         run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
+        run.execution_mode = "legacy"
 
         # Simulate workflow progression with repeat_for expansion
         from tests.legacy_decision_helpers import apply_step_progression_decision
@@ -749,6 +751,7 @@ class TestRepeatForExpansionIntegration:
         )
 
         run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
+        run.execution_mode = "legacy"
 
         from tests.legacy_decision_helpers import apply_step_progression_decision
 
@@ -787,6 +790,7 @@ class TestRepeatForExpansionIntegration:
         )
 
         run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
+        run.execution_mode = "legacy"
 
         # Complete step 1 with output
         task = run.steps[0].tasks[0]
@@ -829,6 +833,7 @@ class TestRepeatForExpansionIntegration:
         )
 
         run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
+        run.execution_mode = "legacy"
 
         from tests.legacy_decision_helpers import apply_step_progression_decision
 
@@ -866,6 +871,7 @@ class TestRepeatForExpansionIntegration:
         )
 
         run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
+        run.execution_mode = "legacy"
 
         from tests.legacy_decision_helpers import apply_step_progression_decision
 
@@ -904,6 +910,7 @@ class TestRepeatForExpansionIntegration:
             )
 
             run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
+            run.execution_mode = "legacy"
 
             from tests.legacy_decision_helpers import apply_step_progression_decision
 
@@ -939,6 +946,7 @@ class TestRepeatForExpansionIntegration:
         )
 
         run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
+        run.execution_mode = "legacy"
 
         from tests.legacy_decision_helpers import apply_step_progression_decision
 
@@ -974,6 +982,7 @@ class TestRepeatForExpansionIntegration:
         )
 
         run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
+        run.execution_mode = "legacy"
 
         from tests.legacy_decision_helpers import apply_step_progression_decision
 
@@ -1008,6 +1017,7 @@ class TestRepeatForExpansionIntegration:
         )
 
         run = create_run_from_routine(routine, repo_name="test-repo", source_branch="main")
+        run.execution_mode = "legacy"
 
         from tests.legacy_decision_helpers import apply_step_progression_decision
 
@@ -1222,282 +1232,3 @@ class TestSkipStepAPISurface:
         for step in run_data["steps"]:
             assert "condition" in step
             # condition can be None or a dict with condition data
-
-    async def test_skipped_step_has_skipped_true_after_skip_endpoint(
-        self, client_and_drain: tuple[AsyncClient, DrainFn]
-    ) -> None:
-        """After calling skip endpoint, skipped field should be true."""
-        api_client, drain = client_and_drain
-        run_id, step2_id = await _create_run_with_manual_gate_for_api(api_client, drain)
-
-        # Skip the manual gate step
-        skip_resp = await api_client.post(f"/api/runs/{run_id}/steps/{step2_id}/skip")
-        assert skip_resp.status_code == 200
-
-        run_data = skip_resp.json()
-
-        # Step 2 should be marked as skipped
-        step2_data = next(s for s in run_data["steps"] if s["id"] == step2_id)
-        assert step2_data["skipped"] is True
-        assert step2_data["skip_reason"] == "manual_skip"
-
-    async def test_skipped_step_in_activity_events(
-        self, client_and_drain: tuple[AsyncClient, DrainFn]
-    ) -> None:
-        """Verify activity is recorded when step is skipped."""
-        api_client, drain = client_and_drain
-        run_id, step2_id = await _create_run_with_manual_gate_for_api(api_client, drain)
-
-        # Skip the manual gate step
-        skip_resp = await api_client.post(f"/api/runs/{run_id}/steps/{step2_id}/skip")
-        assert skip_resp.status_code == 200
-
-        # Get activity events
-        activity_resp = await api_client.get(f"/api/runs/{run_id}/activity")
-        assert activity_resp.status_code == 200
-
-        activity_data = activity_resp.json()
-        assert "events" in activity_data
-
-        # Verify we have activity events (skip action should be recorded in activity)
-        # Multiple events may be present from all actions during the test
-        assert len(activity_data["events"]) > 0
-
-    async def test_skip_endpoint_works_for_manual_gate_paused_runs(
-        self, client_and_drain: tuple[AsyncClient, DrainFn]
-    ) -> None:
-        """Skip-step endpoint should succeed for runs paused at manual gate."""
-        api_client, drain = client_and_drain
-        run_id, step2_id = await _create_run_with_manual_gate_for_api(api_client, drain)
-
-        # Verify run is paused at manual gate
-        run_resp = await api_client.get(f"/api/runs/{run_id}")
-        run_data = run_resp.json()
-        assert run_data["status"] == "paused"
-        assert run_data["pause_reason"] == "manual_gate"
-
-        # Skip should succeed
-        skip_resp = await api_client.post(f"/api/runs/{run_id}/steps/{step2_id}/skip")
-        assert skip_resp.status_code == 200
-
-        # Verify response is a valid RunResponse with updated state
-        result = skip_resp.json()
-        assert result["id"] == run_id
-        assert result["steps"][1]["skipped"] is True
-
-    async def test_skip_returns_409_when_not_at_manual_gate(
-        self, client_and_drain: tuple[AsyncClient, DrainFn]
-    ) -> None:
-        """Skip-step should return 409 when run is not paused at manual gate."""
-        api_client, _ = client_and_drain
-        routine_config = {
-            "id": "test-no-condition",
-            "name": "test-no-condition",
-            "steps": [
-                {
-                    "id": "step1",
-                    "title": "Step 1",
-                    "tasks": [
-                        {
-                            "id": "task1",
-                            "title": "Task 1",
-                            "instructions": "Build something",
-                        }
-                    ],
-                }
-            ],
-        }
-
-        create_resp = await api_client.post(
-            "/api/runs",
-            json={
-                "execution_mode": "legacy",
-                "agent_runner_type": "cli_subprocess",
-                "repo_name": "test-repo",
-                "branch": "main",
-                "routine_embedded": routine_config,
-            },
-        )
-        run_id = create_resp.json()["id"]
-        step1_id = create_resp.json()["steps"][0]["id"]
-
-        # Try to skip without pausing at manual gate
-        skip_resp = await api_client.post(f"/api/runs/{run_id}/steps/{step1_id}/skip")
-        assert skip_resp.status_code == 409
-        assert "manual gate" in skip_resp.json()["detail"].lower()
-
-    async def test_skip_returns_409_for_wrong_step_id(
-        self, client_and_drain: tuple[AsyncClient, DrainFn]
-    ) -> None:
-        """Skip-step should return 409 when step_id doesn't match current step."""
-        api_client, drain = client_and_drain
-        run_id, _ = await _create_run_with_manual_gate_for_api(api_client, drain)
-
-        # Try to skip with wrong step ID
-        skip_resp = await api_client.post(f"/api/runs/{run_id}/steps/wrong-step-id/skip")
-        assert skip_resp.status_code == 409
-        assert "not the current step" in skip_resp.json()["detail"].lower()
-
-    async def test_skip_endpoint_advances_current_step_index(
-        self, client_and_drain: tuple[AsyncClient, DrainFn]
-    ) -> None:
-        """Skipping a step should advance current_step_index."""
-        api_client, drain = client_and_drain
-        run_id, step2_id = await _create_run_with_manual_gate_for_api(api_client, drain)
-
-        # Check current_step_index before skip
-        run_resp = await api_client.get(f"/api/runs/{run_id}")
-        initial_index = run_resp.json()["current_step_index"]
-
-        # Skip the manual gate step
-        skip_resp = await api_client.post(f"/api/runs/{run_id}/steps/{step2_id}/skip")
-        assert skip_resp.status_code == 200
-
-        # Current step index should advance (or run completes if it's the last step)
-        new_index = skip_resp.json()["current_step_index"]
-        assert new_index >= initial_index
-
-    async def test_skip_endpoint_marks_step_completed(
-        self, client_and_drain: tuple[AsyncClient, DrainFn]
-    ) -> None:
-        """Skipping a step should mark it as completed."""
-        api_client, drain = client_and_drain
-        run_id, step2_id = await _create_run_with_manual_gate_for_api(api_client, drain)
-
-        # Skip the manual gate step
-        skip_resp = await api_client.post(f"/api/runs/{run_id}/steps/{step2_id}/skip")
-        assert skip_resp.status_code == 200
-
-        run_data = skip_resp.json()
-
-        # Step 2 should be marked as both skipped and completed
-        step2_data = next(s for s in run_data["steps"] if s["id"] == step2_id)
-        assert step2_data["skipped"] is True
-        assert step2_data["completed"] is True
-
-    async def test_skip_cascades_false_conditions(
-        self, client_and_drain: tuple[AsyncClient, DrainFn]
-    ) -> None:
-        """Skip cascades through subsequent false conditions."""
-        api_client, drain = client_and_drain
-        routine_config = {
-            "id": "test-cascade-conditions-api",
-            "name": "test-cascade-conditions-api",
-            "steps": [
-                {
-                    "id": "step1",
-                    "title": "Step 1",
-                    "tasks": [
-                        {
-                            "id": "task1",
-                            "title": "Task 1",
-                            "instructions": "Build something",
-                            "requirements": [{"id": "R1", "desc": "Complete task 1"}],
-                        }
-                    ],
-                },
-                {
-                    "id": "step2",
-                    "title": "Step 2",
-                    "condition": {"when": "manual"},
-                    "tasks": [
-                        {
-                            "id": "task2",
-                            "title": "Task 2",
-                            "instructions": "Build something else",
-                        }
-                    ],
-                },
-                {
-                    "id": "step3",
-                    "title": "Step 3",
-                    "condition": {"when": "false"},
-                    "tasks": [
-                        {
-                            "id": "task3",
-                            "title": "Task 3",
-                            "instructions": "Build third thing",
-                        }
-                    ],
-                },
-                {
-                    "id": "step4",
-                    "title": "Step 4",
-                    "tasks": [
-                        {
-                            "id": "task4",
-                            "title": "Task 4",
-                            "instructions": "Build fourth thing",
-                        }
-                    ],
-                },
-            ],
-        }
-
-        # Create and set up run
-        create_resp = await api_client.post(
-            "/api/runs",
-            json={
-                "execution_mode": "legacy",
-                "agent_runner_type": "cli_subprocess",
-                "repo_name": "test-repo",
-                "branch": "main",
-                "routine_embedded": routine_config,
-            },
-        )
-        run_id = create_resp.json()["id"]
-
-        # Capture step IDs from initial response
-        initial_steps = create_resp.json()["steps"]
-        step2_id = next(s["id"] for s in initial_steps if s["config_id"] == "step2")
-        step3_id = next(s["id"] for s in initial_steps if s["config_id"] == "step3")
-        step4_id = next(s["id"] for s in initial_steps if s["config_id"] == "step4")
-
-        # Start run (async — enqueues RUN_START signal, returns 202)
-        start_resp = await api_client.post(f"/api/runs/{run_id}/start")
-        assert start_resp.status_code == 202
-        await drain(run_id)
-
-        # Complete step 1
-        task1_id = create_resp.json()["steps"][0]["tasks"][0]["id"]
-
-        await api_client.post(f"/api/runs/{run_id}/tasks/{task1_id}/start")
-        checklist_resp = await api_client.patch(
-            f"/api/runs/{run_id}/tasks/{task1_id}/checklist/R1",
-            json={"status": "done"},
-        )
-        assert checklist_resp.status_code == 200
-        submit_resp = await api_client.post(
-            f"/api/runs/{run_id}/tasks/{task1_id}/submit",
-            json={"artifacts": [], "completion_reason": "Completed task"},
-        )
-        assert submit_resp.status_code == 200
-        await drain(run_id)
-        grade_resp = await api_client.put(
-            f"/api/runs/{run_id}/tasks/{task1_id}/checklist/R1/grade",
-            json={"grade": "A"},
-        )
-        assert grade_resp.status_code == 200
-        complete_resp = await api_client.post(
-            f"/api/runs/{run_id}/tasks/{task1_id}/complete-verification",
-        )
-        assert complete_resp.status_code == 200
-        await drain(run_id)
-
-        # Skip step 2
-        skip_resp = await api_client.post(f"/api/runs/{run_id}/steps/{step2_id}/skip")
-        assert skip_resp.status_code == 200
-
-        result = skip_resp.json()
-
-        # Verify step 2 is skipped
-        step2_data = next(s for s in result["steps"] if s["id"] == step2_id)
-        assert step2_data["skipped"] is True
-
-        # Verify step 3 is also skipped (cascading from false condition)
-        step3_data = next(s for s in result["steps"] if s["id"] == step3_id)
-        assert step3_data["skipped"] is True
-
-        # Step 4 should not be skipped
-        step4_data = next(s for s in result["steps"] if s["id"] == step4_id)
-        assert step4_data["skipped"] is False

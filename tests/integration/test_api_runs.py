@@ -79,89 +79,6 @@ async def _create_run(client: AsyncClient, repo_name: str) -> dict[str, Any]:
     return response.json()
 
 
-async def _create_run_paused_at_manual_gate(
-    client: AsyncClient,
-    app: Any,
-    repo_name: str,
-    *,
-    manual_condition: bool = True,
-) -> tuple[str, str]:
-    routine_config = {
-        "id": "test-manual-gate",
-        "name": "test-manual-gate",
-        "steps": [
-            {
-                "id": "step1",
-                "title": "Step 1",
-                "tasks": [
-                    {
-                        "id": "task1",
-                        "title": "Task 1",
-                        "instructions": "Build something",
-                    }
-                ],
-            },
-            {
-                "id": "step2",
-                "title": "Step 2",
-                **({"condition": {"when": "manual"}} if manual_condition else {}),
-                "tasks": [
-                    {
-                        "id": "task2",
-                        "title": "Task 2",
-                        "instructions": "Build something else",
-                    }
-                ],
-            },
-        ],
-    }
-    create_resp = await client.post(
-        "/api/runs",
-        json={
-            "execution_mode": "legacy",
-            "agent_runner_type": "cli_subprocess",
-            "repo_name": repo_name,
-            "branch": "main",
-            "routine_embedded": routine_config,
-        },
-    )
-    assert create_resp.status_code == 201
-    run = create_resp.json()
-    run_id = run["id"]
-    step2_id = run["steps"][1]["id"]
-
-    async with app.state.session_factory() as session:
-        repo = RunRepository(session)
-        domain_run = await repo.get(run_id)
-        domain_run.steps[0].completed = True
-        domain_run.current_step_index = 1
-        domain_run.status = RunStatus.PAUSED
-        domain_run.pause_reason = "manual_gate"
-        await save_run(session, domain_run)
-        await session.commit()
-
-    return run_id, step2_id
-
-
-async def test_spoofed_manual_pause_cannot_skip_ordinary_step(
-    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
-    repo_name: str,
-) -> None:
-    client, _drain, _, _, app = _shared_app_fixture
-    run_id, step_id = await _create_run_paused_at_manual_gate(
-        client, app, repo_name, manual_condition=False
-    )
-
-    readback = await client.get(f"/api/runs/{run_id}")
-    assert readback.status_code == 200
-    assert "skip_manual_gate" not in readback.json()["available_actions"]
-
-    skip = await client.post(f"/api/runs/{run_id}/steps/{step_id}/skip")
-    assert skip.status_code == 409
-    after = await client.get(f"/api/runs/{run_id}")
-    assert after.json()["steps"][1]["skipped"] is False
-
-
 async def test_create_run(client: AsyncClient, repo_name: str) -> None:
     data = await _create_run(client, repo_name)
     assert data["repo_name"] == repo_name
@@ -169,6 +86,13 @@ async def test_create_run(client: AsyncClient, repo_name: str) -> None:
     assert data["status"] == "draft"
     assert len(data["steps"]) == 1
     assert len(data["steps"][0]["tasks"]) == 1
+
+
+async def test_manual_gate_skip_route_is_removed(client: AsyncClient, repo_name: str) -> None:
+    run = await _create_run(client, repo_name)
+    step_id = run["steps"][0]["id"]
+    response = await client.post(f"/api/runs/{run['id']}/steps/{step_id}/skip")
+    assert response.status_code == 404
 
 
 async def test_create_graph_run_normalizes_mode_and_reads_it_back(
@@ -261,64 +185,6 @@ async def test_graph_execution_budget_rejects_legacy_mode(
     )
     assert response.status_code == 422
     assert response.json()["detail"] == "graph_execution_budget requires execution_mode='graph'"
-
-
-async def test_skip_step_writes_step_skipped_to_events_v2_and_activity(
-    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
-    repo_name: str,
-) -> None:
-    client, _drain, _, _, app = _shared_app_fixture
-    try:
-        run_id, step_id = await _create_run_paused_at_manual_gate(client, app, repo_name)
-
-        skip_resp = await client.post(f"/api/runs/{run_id}/steps/{step_id}/skip")
-        assert skip_resp.status_code == 200
-        run_data = skip_resp.json()
-        skipped_step = next(step for step in run_data["steps"] if step["id"] == step_id)
-        assert skipped_step["skipped"] is True
-        assert skipped_step["skip_reason"] == "manual_skip"
-        assert skipped_step["completed"] is True
-        assert run_data["current_step_index"] == 2
-        assert run_data["status"] == "active"
-        assert run_data["pause_reason"] is None
-
-        async with app.state.session_factory() as session:
-            repo = RunRepository(session)
-            persisted_run = await repo.get(run_id)
-            assert persisted_run.status == RunStatus.ACTIVE
-            assert persisted_run.pause_reason is None
-            assert persisted_run.current_step_index == 2
-            persisted_step = next(step for step in persisted_run.steps if step.id == step_id)
-            assert persisted_step.skipped is True
-            assert persisted_step.completed is True
-            assert persisted_step.skip_reason == "manual_skip"
-
-            store = SqliteEventStore(session)
-            stored_events = await store.get_stream(run_id)
-
-        step_skipped_events = [
-            event for event in stored_events if event.event_type == "step_skipped"
-        ]
-        assert len(step_skipped_events) == 1
-        status_events = [
-            event for event in stored_events if event.event_type == "run_status_changed"
-        ]
-        assert status_events
-        latest_status_payload = json.loads(status_events[-1].payload)
-        assert latest_status_payload["new_status"] == "active"
-        assert latest_status_payload["pause_reason"] is None
-
-        activity_resp = await client.get(f"/api/runs/{run_id}/activity?event_type=step_skipped")
-        assert activity_resp.status_code == 200
-        activity_events = activity_resp.json()["events"]
-        assert len(activity_events) == 1
-        assert activity_events[0]["event_type"] == "step_skipped"
-        assert activity_events[0]["payload"]["step_id"] == step_id
-        assert activity_events[0]["payload"]["skip_reason"] == "manual_skip"
-        assert activity_events[0]["payload"]["completed"] is True
-        assert activity_events[0]["payload"]["current_step_index_after"] == 2
-    finally:
-        await cleanup_runs_for_repo(client, repo_name)
 
 
 async def test_create_run_routine_not_found(client: AsyncClient, repo_name: str) -> None:
