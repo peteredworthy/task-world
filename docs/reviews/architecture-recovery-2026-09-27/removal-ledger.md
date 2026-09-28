@@ -1116,3 +1116,16 @@ paths. The full gate passed 6,984 Python tests with five skips, 71 graph
 qualification cases, and 502 UI tests. Pyright reported zero errors and Ruff
 passed.
 The standalone qualifier passed eight projection timing and 63 joined cases.
+
+Wave 6r starts at `f40edf347`. Zero-production-caller legacy completion,
+manual-skip continuation, runtime observation, and no-task consequence methods
+were removed from `WorkflowService`, with their now-unused helper and two
+calls to the retired no-op parent-control hook (194 service lines). One
+integration case for `apply_complete_run` after a competing legacy step rewind
+was classified as legacy-only and removed. Graph lifecycle completion checks
+and the boundary checker remain. Twenty-four focused workflow and boundary
+cases passed. The production legacy importer count remains 9 → 9; the manual
+import-linter count remains 33 indirect barrel paths. The full gate passed
+6,983 Python tests with five skips, 71 graph qualification cases, and 502 UI
+tests. Pyright reported zero errors and Ruff passed.
+The standalone qualifier passed eight projection timing and 63 joined cases.

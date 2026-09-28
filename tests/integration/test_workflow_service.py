@@ -48,7 +48,6 @@ from orchestrator.state.errors import (
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow.service import WorkflowService
 from orchestrator.workflow import (
-    InvalidTransitionError,
     RunStatusChanged,
     deserialize_event,
 )
@@ -516,53 +515,3 @@ async def _seed_historical_run_status(session: AsyncSession, run: Run) -> None:
         ]
     )
     await session.commit()
-
-
-async def test_completion_reloads_steps_after_competing_rewind(tmp_path: Path) -> None:
-    """Completion cannot use cached complete steps after another writer rewinds them."""
-    engine = create_engine(tmp_path / "completion-race.db")
-    await init_db(engine)
-    sessions = create_session_factory(engine)
-    try:
-        async with sessions() as first, sessions() as competitor:
-            service = WorkflowService(first)
-            run = _make_simple_run()
-            run.id = "completion-race"
-            run.status = RunStatus.ACTIVE
-            run.steps = [
-                StepState(
-                    id=f"step-{index}",
-                    config_id=f"S-{index}",
-                    completed=True,
-                    tasks=[
-                        TaskState(
-                            id=f"task-{index}",
-                            config_id=f"T-{index}",
-                            status=TaskStatus.COMPLETED,
-                        )
-                    ],
-                )
-                for index in (1, 2)
-            ]
-            await service.create_run(run)
-            await _seed_historical_run_status(first, run)
-
-            cached = await service.get_run(run.id)
-            assert all(step.completed for step in cached.steps)
-            await first.commit()
-
-            await competitor.execute(
-                text("UPDATE steps SET completed = 0 WHERE run_id = :run_id"),
-                {"run_id": run.id},
-            )
-            await competitor.commit()
-
-            with pytest.raises(InvalidTransitionError, match="unfinished steps remain"):
-                await service.apply_complete_run(run.id)
-            await first.rollback()
-
-            current = await service.get_run(run.id)
-            assert current.status == RunStatus.ACTIVE
-            assert [step.completed for step in current.steps] == [False, False]
-    finally:
-        await engine.dispose()

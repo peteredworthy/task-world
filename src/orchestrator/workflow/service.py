@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 from collections.abc import Awaitable, Callable
-from typing import Any, Literal, cast
+from typing import Any, cast
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict
@@ -66,7 +66,7 @@ from orchestrator.workflow.artifacts import observe_step_artifact_conditions
 from orchestrator.workflow.worktree_mutations import WorktreeMutationCoordinator
 from orchestrator.state.models import Run, TaskState
 from orchestrator.state.session import SessionStateManager
-from orchestrator.workflow.engine import Clock, WorkflowEngine, decide_actionable_task
+from orchestrator.workflow.engine import Clock, WorkflowEngine
 from orchestrator.workflow.errors import (
     InvalidTransitionError,
 )
@@ -97,12 +97,9 @@ from orchestrator.workflow.engine.transitions import (
 from orchestrator.workflow.legacy_policy import (
     LegacyRunContext,
     LegacyRunFacts,
-    LegacyNoTaskReason,
-    LegacyRuntimeObservation,
     decide_legacy_run,
     decide_legacy_run_request,
     decide_legacy_clarification_continuation,
-    decide_legacy_runtime_observation,
     legacy_run_event_from_decision,
 )
 from orchestrator.workflow.completion import handle_run_completion
@@ -440,30 +437,6 @@ class WorkflowService:
             await commit_with_event_outbox(self._session)
         return await self._repo.get(run_id)
 
-    async def save_run_with_completion_transition(self, run: Run) -> Run:
-        """Persist a run after applying normal completion transitions."""
-        run = await self._reserve_and_reload_legacy_run(run.id)
-        old_status = run.status
-        _, state, buffer = self._build_engine(run)
-        await self._resolve_run_completion_transition(
-            run,
-            state,
-            buffer,
-            old_status=old_status,
-        )
-        try:
-            result = await self._persist(state, run.id, buffer, commit=False)
-            terminal_effect_id = None
-            if result.status in (RunStatus.COMPLETED, RunStatus.FAILED):
-                terminal_effect_id = await self._finish_legacy_run_effects(
-                    result, success=result.status == RunStatus.COMPLETED
-                )
-            await self._commit_and_finalize_terminal_effect(result.id, terminal_effect_id)
-            return result
-        except BaseException:
-            await self._session.rollback()
-            raise
-
     def _sanitize_agent_runner_config(self, agent_runner_config: dict[str, Any]) -> dict[str, Any]:
         """Sanitize agent runner config by removing sensitive keys.
 
@@ -586,14 +559,6 @@ class WorkflowService:
         """
         return await self._apply_terminal_stop(run_id, LegacyRunAction.CANCEL, reason)
 
-    async def apply_fail_run(self, run_id: str, reason: str | None = None) -> Run:
-        """Fail a run (ACTIVE/PAUSED -> FAILED) via event append and projection.
-
-        This legacy transition represents failed workflow work. Graph failure
-        is owned by the graph lifecycle stream.
-        """
-        return await self._apply_terminal_stop(run_id, LegacyRunAction.FAIL, reason)
-
     async def _apply_terminal_stop(
         self, run_id: str, action: LegacyRunAction, reason: str | None
     ) -> Run:
@@ -614,12 +579,6 @@ class WorkflowService:
             if application.cleanup_terminal_effect:
                 await self._finalize_committed_terminal_effect(run)
             return run
-
-        await self._pause_or_cancel_run_for_parent_control(
-            run,
-            action="cancel",
-            reason=reason or "cancel",
-        )
 
         try:
             terminal_effect_id = await self._reserve_terminal_effect_id(run)
@@ -822,82 +781,6 @@ class WorkflowService:
         await commit_with_event_outbox(self._session)
         return await self._repo.get(run_id)
 
-    async def apply_complete_run(self, run_id: str) -> Run:
-        """Complete a run (ACTIVE -> COMPLETED) via event append and projection."""
-        try:
-            run = await self._repo.get(run_id)
-            application = decide_legacy_run(
-                self._legacy_run_facts(run),
-                LegacyRunAction.COMPLETE,
-                LegacyRunContext(now=self._clock.now()),
-            )
-            if not application.accepted:
-                raise InvalidTransitionError(
-                    run.status.value,
-                    application.reason or LegacyRunAction.COMPLETE.value,
-                )
-            if application.no_op:
-                if application.cleanup_terminal_effect:
-                    await self._finalize_committed_terminal_effect(run)
-                return run
-            terminal_effect_id = await self._reserve_terminal_effect_id(run)
-            events = await self._accept_legacy_run_action(
-                run_id,
-                LegacyRunAction.COMPLETE,
-                terminal_effect_id=terminal_effect_id,
-            )
-            result = await self._repo.get(run_id)
-            if not events:
-                await self._finalize_committed_terminal_effect(result)
-                return result
-            terminal_effect_id = await self._finish_legacy_run_effects(result, success=True)
-            await self._commit_and_finalize_terminal_effect(result.id, terminal_effect_id)
-            return result
-        except BaseException:
-            await self._session.rollback()
-            raise
-
-    async def apply_manual_skip_continuation(self, result: Any) -> Run:
-        """Apply only the typed effect established by accepted manual progression."""
-        continuation = result.continuation
-        for event in result.events:
-            self._event_emitter.notify_persisted(event)
-        if continuation.disposition == "terminal_resolution":
-            if continuation.terminal_action == LegacyRunAction.COMPLETE:
-                return await self.apply_complete_run(continuation.identity.run_id)
-            if continuation.terminal_action == LegacyRunAction.FAIL:
-                return await self.apply_fail_run(
-                    continuation.identity.run_id,
-                    reason="manual_skip_progression_failed",
-                )
-            raise InvalidTransitionError("manual skip", "missing terminal resolution")
-        if continuation.disposition == "physical_rearm":
-            identity = continuation.identity
-            await self._get_signal_queue().enqueue(
-                identity.run_id,
-                WorkflowSignal.RESUME,
-                {
-                    "source": "manual_skip",
-                    "skipped_step_id": identity.skipped_step_id,
-                    "skipped_step_index": identity.skipped_step_index,
-                    "accepted_progression_id": identity.accepted_progression_id,
-                    "expected_current_step_index": identity.expected_current_step_index,
-                },
-            )
-        await commit_with_event_outbox(self._session)
-        return await self._repo.get(continuation.identity.run_id)
-
-    async def _pause_or_cancel_run_for_parent_control(
-        self,
-        parent: Run,
-        *,
-        action: Literal["pause", "cancel"],
-        reason: str,
-        error_detail: str | None = None,
-    ) -> None:
-        """Legacy parent/child run control is retired."""
-        _ = (parent, action, reason, error_detail)
-
     async def pause_run(
         self,
         run_id: str,
@@ -1037,13 +920,6 @@ class WorkflowService:
         if _is_graph_run(run):
             raise InvalidTransitionError("graph lifecycle", RunStatus.PAUSED.value)
 
-        await self._pause_or_cancel_run_for_parent_control(
-            run,
-            action="pause",
-            reason=reason,
-            error_detail=error_detail,
-        )
-
         now = self._clock.now()
         events = await self._accept_legacy_run_action(
             run_id,
@@ -1084,52 +960,6 @@ class WorkflowService:
 
         await commit_with_event_outbox(self._session)
         return await self._repo.get(run_id)
-
-    async def apply_runtime_observation(
-        self,
-        run_id: str,
-        observation: LegacyRuntimeObservation,
-    ) -> Run:
-        """Reserve, reload, and apply one runtime-owned lifecycle consequence."""
-        run = await self._reserve_and_reload_legacy_run(run_id)
-        decision = decide_legacy_runtime_observation(run, observation)
-        if decision.no_op:
-            await commit_with_event_outbox(self._session)
-            return run
-        if decision.action != LegacyRunAction.PAUSE:
-            raise InvalidTransitionError(run.status.value, decision.action.value)
-        return await self.apply_pause_run(run_id, reason=decision.reason or "unknown")
-
-    async def apply_no_task_observation(
-        self,
-        run_id: str,
-        observation: LegacyNoTaskReason,
-    ) -> bool:
-        """Revalidate scheduler evidence under the writer before applying it.
-
-        Returns true when the executor should stop after the accepted
-        consequence, or false when newer facts made a task actionable.
-        """
-        run = await self._reserve_and_reload_legacy_run(run_id)
-        lifecycle = decide_legacy_runtime_observation(run, observation)
-        if lifecycle.no_op:
-            await commit_with_event_outbox(self._session)
-            return True
-        selection = decide_actionable_task(run)
-        if selection.accepted:
-            await commit_with_event_outbox(self._session)
-            return False
-        if selection.reason is None or selection.reason == "task_not_actionable":
-            raise InvalidTransitionError("scheduler evidence", observation.value)
-        fresh_observation = LegacyNoTaskReason(selection.reason)
-        decision = decide_legacy_runtime_observation(run, fresh_observation)
-        if decision.action == LegacyRunAction.PAUSE:
-            await self.apply_pause_run(run_id, reason=decision.reason or "unknown")
-        elif decision.action in {LegacyRunAction.COMPLETE, LegacyRunAction.FAIL}:
-            await self.save_run_with_completion_transition(run)
-        else:
-            raise InvalidTransitionError(run.status.value, decision.action.value)
-        return True
 
     async def resume_run(
         self,
@@ -1770,26 +1600,6 @@ class WorkflowService:
     async def _with_current_oversight_for_runs(self, runs: list[Run]) -> list[Run]:
         """Return stored run states without recomputing retired oversight facts."""
         return runs
-
-    async def _resolve_run_completion_transition(
-        self,
-        run: Run,
-        state: SessionStateManager,
-        buffer: BufferingEmitter,
-        *,
-        old_status: RunStatus,
-    ) -> None:
-        """Apply the final run transition after step progression."""
-        completion = decide_run_completion(run)
-        if completion.action is not None:
-            run = self._buffer_legacy_run_decision(
-                run, buffer, completion.action, physical_stop_complete=True
-            )
-        elif run.status != old_status and not any(
-            isinstance(event, RunStatusChanged) for event in buffer.events
-        ):
-            raise InvalidTransitionError(old_status.value, run.status.value)
-        state.update_run(run)
 
     def _buffer_legacy_run_decision(
         self,
