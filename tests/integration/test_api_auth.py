@@ -109,8 +109,8 @@ def test_websocket_auth_rejects_bad_token(auth_config: AuthConfig) -> None:
                 pass
 
 
-async def test_mcp_auth_rejects_no_token(auth_config: AuthConfig) -> None:
-    """MCP endpoint rejects requests without a token when auth is enabled."""
+async def test_graph_mcp_auth_rejects_no_token(auth_config: AuthConfig) -> None:
+    """Graph MCP endpoint rejects requests without a token when auth is enabled."""
     app = create_app(
         db_path=":memory:",
         auth_disabled=False,
@@ -118,17 +118,12 @@ async def test_mcp_auth_rejects_no_token(auth_config: AuthConfig) -> None:
     )
     transport = ASGITransport(app=app)  # type: ignore[arg-type]
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/mcp/sse")
+        response = await client.get("/mcp-graph/unknown/sse")
         assert response.status_code == 401
 
 
-async def test_mcp_auth_with_bearer(auth_config: AuthConfig, valid_token: str) -> None:
-    """MCP auth middleware passes valid Bearer token through to MCP handler.
-
-    We use /mcp/messages (POST) instead of /mcp/sse (GET) since SSE is a
-    streaming endpoint with its own transport security that rejects test
-    hostnames. The auth middleware runs before the MCP handler on all paths.
-    """
+async def test_graph_mcp_auth_with_bearer(auth_config: AuthConfig, valid_token: str) -> None:
+    """Graph MCP auth lets a valid token reach the dispatcher."""
     app = create_app(
         db_path=":memory:",
         auth_disabled=False,
@@ -136,18 +131,16 @@ async def test_mcp_auth_with_bearer(auth_config: AuthConfig, valid_token: str) -
     )
     transport = ASGITransport(app=app)  # type: ignore[arg-type]
     async with AsyncClient(transport=transport, base_url="http://localhost") as client:
-        # POST to /mcp/messages with valid auth — should get past auth middleware
-        # (the MCP handler may return 4xx/5xx for missing session, but NOT 401)
         response = await client.post(
-            "/mcp/messages/",
+            "/mcp-graph/unknown/messages/",
             headers={"Authorization": f"Bearer {valid_token}"},
             content="{}",
         )
-        assert response.status_code != 401
+        assert response.status_code == 404
 
 
-async def test_mcp_auth_rejects_invalid_token(auth_config: AuthConfig) -> None:
-    """MCP auth middleware rejects invalid Bearer token."""
+async def test_graph_mcp_auth_rejects_invalid_token(auth_config: AuthConfig) -> None:
+    """Graph MCP auth middleware rejects invalid Bearer token."""
     app = create_app(
         db_path=":memory:",
         auth_disabled=False,
@@ -156,7 +149,7 @@ async def test_mcp_auth_rejects_invalid_token(auth_config: AuthConfig) -> None:
     transport = ASGITransport(app=app)  # type: ignore[arg-type]
     async with AsyncClient(transport=transport, base_url="http://localhost") as client:
         response = await client.post(
-            "/mcp/messages/",
+            "/mcp-graph/unknown/messages/",
             headers={"Authorization": "Bearer bad-token"},
             content="{}",
         )

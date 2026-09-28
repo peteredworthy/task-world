@@ -1,9 +1,8 @@
 """ASGI dispatcher forwarding /mcp-graph/{token}/... to per-execution MCP apps.
 
-Mirrors the existing ``_ScopedMcpDispatcher`` pattern in ``api/app.py``, but
-looks up its sub-apps in a ``GraphMcpExecutionRegistry`` (populated by
+Looks up sub-apps in a ``GraphMcpExecutionRegistry`` (populated by
 ``GraphDispatchExecutor`` for exactly the lifetime of one graph-node
-execution) instead of lazily building and caching them by tool-allowlist.
+execution).
 """
 
 from __future__ import annotations

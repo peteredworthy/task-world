@@ -596,51 +596,6 @@ def test_rest_prompt_routes_match_task_router() -> None:
         )
 
 
-def test_mcp_prompt_tool_names_match_registered_tools() -> None:
-    """MCP tool names in the enriched prompt match the tools registered on the MCP server.
-
-    If someone renames an MCP tool but forgets to update build_prompt,
-    this test will fail.
-    """
-    from orchestrator.api import ORCHESTRATOR_TOOLS
-
-    registered_names = {t["name"] for t in ORCHESTRATOR_TOOLS}
-
-    # Build the MCP enriched prompt
-    ctx = _make_context(api_base_url="http://example.com")
-    prompt = CLIAgent.build_prompt("task", ctx, callback_channel="mcp")
-
-    # Extract tool names mentioned in the prompt (e.g., orchestrator_get_requirements)
-    mentioned_names = set(re.findall(r"(orchestrator_\w+)", prompt))
-
-    # Every tool name in the prompt must be a real registered tool
-    for name in mentioned_names:
-        assert name in registered_names, (
-            f"Prompt mentions MCP tool {name!r} but it's not registered. "
-            f"Registered tools: {sorted(registered_names)}"
-        )
-
-    # All agent-facing tools should be mentioned in the prompt
-    # Exclude:
-    # - orchestrator_set_grade: verifier-only
-    # - orchestrator_complete_recovery: recovery-agent-only
-    # - orchestrator_list_repos: informational, not workflow-related
-    # - orchestrator_list_branches: informational, not workflow-related
-    excluded_tools = {
-        "orchestrator_set_grade",
-        "orchestrator_complete_recovery",
-        "orchestrator_list_repos",
-        "orchestrator_list_branches",
-        "orchestrator_wait_for_run",
-        "orchestrator_get_run_evidence",
-    }
-    agent_tools = registered_names - excluded_tools
-    for name in agent_tools:
-        assert name in mentioned_names, (
-            f"Registered tool {name!r} is not mentioned in the MCP enriched prompt"
-        )
-
-
 # --- Auth token in prompt tests ---
 
 

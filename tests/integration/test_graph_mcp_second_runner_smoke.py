@@ -8,11 +8,8 @@ This composes Tasks 4-6, each already unit-tested in isolation:
 - Task 6: build_graph_mcp_server (tested there only via mcp.call_tool
   in-process, never served over HTTP)
 
-Matches the existing rigor level this codebase already accepts for its
-shipped /mcp and /mcp-scoped mounts (see test_mcp_sse.py): confirms the
-route resolves and serves the SSE transport, not a full JSON-RPC
-handshake-and-call round trip (which none of the existing MCP integration
-tests in this repo attempt either).
+Confirms the route resolves and serves the SSE transport. The graph MCP
+tool protocol is covered separately by the graph tool tests.
 """
 
 from __future__ import annotations

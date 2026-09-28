@@ -40,7 +40,8 @@ graph-derived data through the existing API response.
 | 1 | `79d086e2` | `eb2500d3` | 65 → 48 | 0 | 0 | `make test`, Pyright, Ruff, boundary checker and pre-commit passed |
 | 2a | `eb2500d3` | `042a4a3b` | 48 → 41 | 0 | 2 | `make test`, Pyright, Ruff, graph qualification, and boundary checks passed |
 | 2b | `042a4a3b` | `91f391cd` | 41 → 41 | 0 | 0 | All required gates and 3 slow driver cases passed; pre-commit passed |
-| 2c | `91f391cd` | pending | 41 → 41 | 0 | 2 | `make test`, separate graph qualification, Pyright, Ruff and boundaries passed |
+| 2c | `91f391cd` | `cd9a2c6e` | 41 → 41 | 0 | 2 | `make test`, separate graph qualification, Pyright, Ruff and boundaries passed |
+| 3a (MCP) | `cd9a2c6e` | pending | 41 → 39 | 46 tests in 5 files, plus 1 test in a retained file | 1 file (3 tests) | `make test`, separate qualification, Pyright, Ruff and boundaries passed |
 
 ## Wave 1: shared modules moved
 
@@ -178,7 +179,38 @@ including full plans in list responses.
 `make test` passed 7,665 Python tests with 5 skips, 72 graph qualification
 tests, and 504 UI tests. Pyright reported zero errors; Ruff and boundary
 checks passed. The separate `make test-graph-qualification` passed 72 tests.
-The wave commit is pending.
+The wave commit is `cd9a2c6e7`.
+
+## Wave 3a: legacy MCP transport
+
+Starting commit: `cd9a2c6e7`. The legacy `/mcp` and `/mcp-scoped` mounts,
+session-per-call handler, server, tool definitions, and clarification tool
+schema were deleted. `api/mcp/graph_dispatcher.py`, the `/mcp-graph/{token}`
+mount, its bearer-token middleware, and the graph callback tools remain. The
+API public barrel no longer exports the removed legacy MCP symbols. The graph
+MCP auth tests now exercise the actual graph mount, including 401 for missing
+and invalid credentials and dispatcher readback after valid authentication.
+
+| Deleted test file | Tests | Reason category |
+|---|---:|---|
+| `tests/integration/test_mcp.py` | 24 | Legacy-only behaviour: `WorkflowService` MCP tools and mount |
+| `tests/integration/test_mcp_server.py` | 6 | Legacy-only behaviour: old FastMCP server |
+| `tests/integration/test_mcp_sse.py` | 5 | Legacy-only behaviour: `/mcp` and `/mcp-scoped` transports |
+| `tests/unit/mcp/test_phase_filtering.py` | 7 | Legacy-only behaviour: old server phase allow lists |
+| `tests/unit/test_mcp_tool_definitions.py` | 4 | Legacy-only behaviour: old tool catalog and clarification schema |
+
+One additional legacy-only prompt/catalog parity test was removed from the
+retained `tests/unit/test_cli_agent.py`. Three tests in
+`tests/integration/test_api_auth.py` were ported to graph MCP. The test count
+fell by 47, from 7,665 passed/5 skipped to 7,618 passed/5 skipped; graph
+qualification remained 72 passed and UI remained 504 passed. The dependency
+inventory fell from 41 to 39. The manual import-linter contract remains at
+57 indirect violations through the shared package barrels. API import smoke,
+Pyright (0 errors), Ruff, and module import boundaries passed. A restricted
+test run hit OS permission errors in process inspection and local socket tests;
+the full rerun with those permissions passed without code changes. No modules
+were moved in this wave. The separate `make test-graph-qualification` also
+passed all 72 cases.
 
 Wave 8 has an instruction conflict requiring an owner choice: `AGENTS.md`
 forbids migration frameworks, while the removal prompt requires an Alembic

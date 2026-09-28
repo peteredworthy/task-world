@@ -833,7 +833,7 @@ def _install_state(
     # Registry of live per-execution graph MCP ASGI apps, populated by
     # GraphDispatchExecutor for the lifetime of one graph-node execution and
     # read by the /mcp-graph dispatcher mounted below. Created here (not in
-    # _lifespan) because _mount_mcp_sse runs synchronously during create_app(),
+    # _lifespan) because _mount_graph_mcp runs synchronously during create_app(),
     # before _lifespan ever executes — and test fixtures using ASGITransport
     # skip lifespan entirely.
     app.state.graph_mcp_registry = GraphMcpExecutionRegistry()
@@ -1095,8 +1095,8 @@ def create_app(
                 route for route in app.router.routes if isinstance(route, APIRoute)
             ]
 
-    # Mount MCP SSE transport at /mcp (with auth middleware)
-    _mount_mcp_sse(app, auth_config, app.state.graph_mcp_registry)
+    # Mount per-execution graph MCP transport (with auth middleware)
+    _mount_graph_mcp(app, auth_config, app.state.graph_mcp_registry)
 
     @app.get("/health")
     async def health() -> dict[str, str]:  # type: ignore[reportUnusedFunction]
@@ -1119,126 +1119,26 @@ def create_app(
     return app
 
 
-class _SessionPerCallHandler:
-    """MCP tool handler that creates a fresh DB session per tool call.
-
-    Each MCP tool invocation gets its own session, repository, and
-    WorkflowService so that concurrent SSE connections don't share
-    mutable state.
-    """
-
-    def __init__(self, app: FastAPI) -> None:
-        self._app = app
-
-    async def handle(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        from orchestrator.api.mcp.tools import ToolHandler
-
-        session_factory = self._app.state.session_factory
-        service_factory = self._app.state.service_factory
-        settings = getattr(self._app.state, "settings", None)
-        repos_dir = settings.repos_dir if settings else None
-        async with session_factory() as session:
-            service = await service_factory(session)
-            handler = ToolHandler(service, repos_dir=repos_dir)
-            return await handler.handle(tool_name, arguments)
-
-
-def _mount_mcp_sse(
+def _mount_graph_mcp(
     app: FastAPI,
     auth_config: AuthConfig,
     graph_mcp_registry: GraphMcpExecutionRegistry,
 ) -> None:
-    """Create and mount the MCP SSE transport.
-
-    Creates an OrchestratorMCPServer backed by a session-per-call handler
-    and mounts it at ``/mcp``, exposing ``/mcp/sse`` and ``/mcp/messages``.
-
-    When auth is enabled, wraps the MCP sub-app with middleware that checks
-    for a valid Bearer token.
-    """
+    """Mount the per-execution graph MCP dispatcher with bearer-token auth."""
     from starlette.requests import Request as StarletteRequest
     from starlette.responses import JSONResponse
     from starlette.types import ASGIApp, Receive, Scope, Send
 
     from orchestrator.api.auth import InvalidTokenError, validate_token
     from orchestrator.api.mcp.graph_dispatcher import GraphMcpDispatcher
-    from orchestrator.api.mcp.server import ALL_TOOLS, OrchestratorMCPServer
 
-    handler = _SessionPerCallHandler(app)
-    mcp_server = OrchestratorMCPServer(handler=handler)  # type: ignore[arg-type]
-    app.state.mcp_server = mcp_server
-
-    mcp_asgi = mcp_server.sse_app
-
-    class _ScopedMcpDispatcher:
-        """Serve per-tool-allowlist orchestrator MCP servers under /mcp-scoped."""
-
-        def __init__(self, inner_handler: _SessionPerCallHandler) -> None:
-            self._handler = inner_handler
-            self._apps: dict[str, ASGIApp] = {}
-
-        async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-            if scope["type"] != "http":
-                response = JSONResponse(
-                    status_code=404,
-                    content={"detail": "Scoped MCP only supports HTTP transport"},
-                )
-                await response(scope, receive, send)
-                return
-
-            from urllib.parse import unquote
-
-            raw_path = str(scope.get("path", "")).strip("/")
-            if raw_path.startswith("mcp-scoped/"):
-                raw_path = raw_path.removeprefix("mcp-scoped/")
-            scope_key, _, rest = raw_path.partition("/")
-            decoded_scope_key = unquote(scope_key)
-            tool_names = {name for name in decoded_scope_key.split(",") if name}
-            if not rest or not tool_names or not tool_names.issubset(ALL_TOOLS):
-                response = JSONResponse(
-                    status_code=404,
-                    content={"detail": "Unknown scoped MCP tool set"},
-                )
-                await response(scope, receive, send)
-                return
-
-            scoped_app = self._apps.get(decoded_scope_key)
-            if scoped_app is None:
-                scoped_server = OrchestratorMCPServer(
-                    handler=self._handler,  # type: ignore[arg-type]
-                    allowed_tools=tool_names,
-                )
-                scoped_app = scoped_server.mcp.sse_app(mount_path="/")
-                self._apps[decoded_scope_key] = scoped_app
-
-            root_path = str(scope.get("root_path") or "").rstrip("/")
-            if root_path.endswith("/mcp-scoped"):
-                scoped_root_path = f"{root_path}/{decoded_scope_key}"
-            else:
-                scoped_root_path = f"{root_path}/mcp-scoped/{decoded_scope_key}"
-            scoped_scope = dict(scope)
-            if rest == "messages":
-                scoped_scope["root_path"] = ""
-                scoped_scope["path"] = "/messages/"
-            elif rest.startswith("messages/"):
-                scoped_scope["root_path"] = ""
-                scoped_scope["path"] = f"/{rest}"
-            else:
-                scoped_scope["root_path"] = scoped_root_path
-                scoped_scope["path"] = f"{scoped_root_path}/{rest}"
-            await scoped_app(scoped_scope, receive, send)
-
-    scoped_mcp_asgi = _ScopedMcpDispatcher(handler)
     graph_mcp_asgi = GraphMcpDispatcher(graph_mcp_registry)
-
     if auth_config.auth_disabled:
-        app.mount("/mcp", mcp_asgi)  # type: ignore[arg-type]
-        app.mount("/mcp-scoped", scoped_mcp_asgi)  # type: ignore[arg-type]
         app.mount("/mcp-graph", graph_mcp_asgi)  # type: ignore[arg-type]
     else:
 
-        class _McpAuthMiddleware:
-            """ASGI middleware that enforces Bearer token auth on MCP routes."""
+        class _GraphMcpAuthMiddleware:
+            """Authorize HTTP requests before dispatching graph MCP sessions."""
 
             def __init__(self, inner_app: ASGIApp) -> None:
                 self.app = inner_app
@@ -1267,9 +1167,7 @@ def _mount_mcp_sse(
 
                 await self.app(scope, receive, send)
 
-        app.mount("/mcp", _McpAuthMiddleware(mcp_asgi))  # type: ignore[arg-type]
-        app.mount("/mcp-scoped", _McpAuthMiddleware(scoped_mcp_asgi))  # type: ignore[arg-type]
-        app.mount("/mcp-graph", _McpAuthMiddleware(graph_mcp_asgi))  # type: ignore[arg-type]
+        app.mount("/mcp-graph", _GraphMcpAuthMiddleware(graph_mcp_asgi))  # type: ignore[arg-type]
 
     # Serve architecture documentation site as static files
     _docs_dir = Path(__file__).resolve().parent.parent.parent.parent / "docs" / "architecture-site"

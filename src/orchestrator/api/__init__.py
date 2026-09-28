@@ -21,7 +21,6 @@ from orchestrator.api.deps import (
     get_runner_executor,
 )
 from orchestrator.api.metrics import PRICING, CostEstimate, estimate_cost
-from orchestrator.api.mcp.clarification_tools import validate_clarification_question_payloads
 from orchestrator.api.presenters import (
     build_expired_lease_rows as _present_expired_lease_rows,
     build_graph_health_response as _present_graph_health_response,
@@ -185,7 +184,6 @@ __all__ = [
     "is_clarification_pause_reason",
     "run_to_trace_response",
     "token_usage_to_schema",
-    "validate_clarification_question_payloads",
     "is_supported_repository_url",
     "is_supported_model_base_url",
 ]
@@ -200,8 +198,6 @@ _TASKS_ROUTER_SYMBOLS = {
     "_parse_action_log_from_raw",
 }
 
-_MCP_SYMBOLS = {"ORCHESTRATOR_TOOLS", "ToolHandler"}
-_MCP_SERVER_SYMBOLS = {"OrchestratorMCPServer", "ALL_TOOLS"}
 _MCP_GRAPH_DISPATCHER_SYMBOLS = {"GraphMcpDispatcher"}
 
 # Pure helpers from graph router + runs router, exposed here so tests don't
@@ -322,14 +318,6 @@ def __getattr__(name: str) -> object:
         import orchestrator.api.routers.tasks as _tasks  # noqa: PLC0415
 
         return getattr(_tasks, name)
-    if name in _MCP_SYMBOLS:
-        import orchestrator.api.mcp.tools as _mcp_tools  # noqa: PLC0415
-
-        return getattr(_mcp_tools, name)
-    if name in _MCP_SERVER_SYMBOLS:
-        import orchestrator.api.mcp.server as _mcp_server  # noqa: PLC0415
-
-        return getattr(_mcp_server, name)
     if name in _MCP_GRAPH_DISPATCHER_SYMBOLS:
         import orchestrator.api.mcp.graph_dispatcher as _mcp_graph_dispatcher  # noqa: PLC0415
 

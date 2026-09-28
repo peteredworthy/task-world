@@ -70,8 +70,7 @@ npm run dev   # starts on port 5173
 | API Server | http://localhost:8000 | FastAPI backend |
 | Health Check | http://localhost:8000/health | Server health endpoint |
 | WebSocket | ws://localhost:8000/ws/runs/{run_id} | Real-time run updates |
-| MCP SSE | http://localhost:8000/mcp/sse | MCP server-sent events |
-| Scoped MCP SSE | http://localhost:8000/mcp-scoped/{tools}/sse | MCP endpoint limited to comma-separated orchestrator tool names |
+| Graph MCP SSE | http://localhost:8000/mcp-graph/{token}/sse | Per-execution graph tool transport |
 | API Docs | http://localhost:8000/docs | OpenAPI/Swagger docs |
 
 ### Environment Setup
@@ -135,10 +134,8 @@ task-world/
 │   │   ├── errors.py          # Exception handlers
 │   │   ├── metrics.py         # Token counting and USD cost estimation
 │   │   ├── websocket.py       # WebSocket connection manager
-│   │   ├── mcp/               # MCP server (alternative transport to REST)
-│   │   │   ├── server.py      # FastMCP SSE server
-│   │   │   ├── tools.py       # Tool definitions (ORCHESTRATOR_TOOLS)
-│   │   │   └── clarification_tools.py
+│   │   ├── mcp/               # Per-execution graph MCP transport
+│   │   │   └── graph_dispatcher.py # Token-scoped graph MCP dispatcher
 │   │   ├── routers/           # API endpoints (12 routers)
 │   │   │   ├── agents.py      # GET/POST/PUT/DELETE /api/agents
 │   │   │   ├── runners.py     # GET /api/agent-runners
@@ -1009,8 +1006,9 @@ Agent runners communicate completion back to the orchestrator through **async cl
 | `on_output(lines)` | Both | Emits `AgentOutputEvent` via `EventBroadcaster` |
 | `on_agent_metadata(metadata)` | Both | Persists PID and other agent metadata |
 
-External clients may call the orchestrator REST/MCP APIs directly, but this is
-not an active agent-runner backend.
+External clients may call the orchestrator REST API directly, but this is
+not an active agent-runner backend. Graph runners use the per-execution MCP
+transport for scoped callbacks.
 
 ---
 
@@ -1277,10 +1275,8 @@ retryable 409 so the complete three-view read can restart from a new anchor.
 | Protocol | Path | Description |
 |----------|------|-------------|
 | WebSocket | `/ws/runs/{id}` | Real-time run updates |
-| SSE | `/mcp/sse` | MCP server-sent events |
-| HTTP | `/mcp/messages` | MCP message endpoint |
-| SSE | `/mcp-scoped/{tools}/sse` | MCP server-sent events with a comma-separated orchestrator tool allowlist |
-| HTTP | `/mcp-scoped/{tools}/messages` | MCP message endpoint for the scoped MCP server |
+| SSE | `/mcp-graph/{token}/sse` | Per-execution graph MCP server-sent events |
+| HTTP | `/mcp-graph/{token}/messages` | Per-execution graph MCP messages |
 
 ---
 
