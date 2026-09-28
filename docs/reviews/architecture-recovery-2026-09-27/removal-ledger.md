@@ -1031,3 +1031,17 @@ the manual import-linter count remains 33 indirect barrel paths. The full gate
 passed 6,990 Python tests with five skips, 71 graph qualification cases, and
 504 UI tests. Pyright reported zero errors and Ruff passed.
 The standalone qualifier passed eight projection timing and 63 joined cases.
+
+Wave 6l starts at `3288c4926`. The zero-production-caller legacy
+`WorkflowService.execute_script_task`, `check_submission`, `apply_submission`,
+`check_verification`, and `apply_verification` methods were deleted (557 lines).
+No test file or test case was deleted. Focused workflow, signal-consumer, and
+transition-boundary tests passed 497 cases. The production legacy importer
+count remains 16 → 16; the manual import-linter contract still reports 33
+indirect barrel paths. The first full gate passed 6,990 Python tests with five
+skips, but the joined decision-v1 qualification fixture hit its 180-second
+guard under parallel load. The exact public qualification case passed alone
+in 80.52 seconds. The unchanged full gate rerun passed 6,990 Python tests
+with five skips, 71 graph qualification cases, and 504 UI tests. Pyright
+reported zero errors and Ruff passed.
+The standalone qualifier passed eight projection timing and 63 joined cases.
