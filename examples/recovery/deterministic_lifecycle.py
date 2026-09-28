@@ -44,6 +44,7 @@ from orchestrator.graph_runtime import (
     GraphDispatchContext,
     GraphDispatchExecutor,
     GraphEventStore,
+    GraphRunLifecycleService,
     OutboxDispatcher,
     RunnerOwnedProcessRegistry,
     SelectedRunnerGraphToolCatalog,
@@ -486,7 +487,7 @@ async def run_lifecycle(workspace: Path) -> LifecycleEvidence:
         async with sessions() as session:
             service = WorkflowService(session)
             await service.create_run(run)
-            await service.start_run(run_id)
+            await GraphRunLifecycleService(session).start_run(run_id)
         await seed_run(
             sessions,
             routine,

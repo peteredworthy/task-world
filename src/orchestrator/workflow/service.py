@@ -690,13 +690,7 @@ class WorkflowService:
         """
         run = await self._repo.get(run_id)
         if _is_graph_run(run):
-            view = await read_graph_lifecycle_view(self._session, run_id)
-            if "start" not in view.available_actions:
-                raise InvalidTransitionError(view.status, "start")
-            ensure_executable_agent_runner(run.agent_runner_type)
-            await self._get_signal_queue().enqueue(run_id, WorkflowSignal.RUN_START)
-            await commit_with_event_outbox(self._session)
-            return run
+            raise InvalidTransitionError("graph lifecycle", "start")
         ensure_executable_agent_runner(run.agent_runner_type)
         decision = decide_legacy_run_request(self._legacy_run_facts(run), LegacyRunAction.START)
         if not decision.accepted or decision.no_op:

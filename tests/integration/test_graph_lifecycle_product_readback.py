@@ -102,7 +102,7 @@ async def test_accepted_graph_start_hides_duplicate_start_action_until_applied(
     await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
 
     async with sessions() as session:
-        await WorkflowService(session).start_run(run_id)
+        await GraphRunLifecycleService(session).start_run(run_id)
     async with sessions() as session:
         view = await read_graph_lifecycle_view(session, run_id)
         row = await WorkflowService(session).get_run(run_id)
@@ -112,7 +112,27 @@ async def test_accepted_graph_start_hides_duplicate_start_action_until_applied(
     assert row.status == RunStatus.DRAFT
     async with sessions() as session:
         with pytest.raises(InvalidTransitionError):
+            await GraphRunLifecycleService(session).start_run(run_id)
+
+
+@pytest.mark.asyncio
+async def test_legacy_workflow_service_rejects_graph_start(
+    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = graph_file_db
+    repo = tmp_path / "graph-start-boundary"
+    _init_repo(repo)
+    run_id = "graph-start-boundary"
+    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
+
+    async with sessions() as session:
+        with pytest.raises(InvalidTransitionError):
             await WorkflowService(session).start_run(run_id)
+    async with sessions() as session:
+        view = await read_graph_lifecycle_view(session, run_id)
+    assert "start" in view.available_actions
+    assert view.pending_activation is False
 
 
 @pytest.mark.asyncio
@@ -690,7 +710,7 @@ async def test_graph_start_worktree_preparation_failure_does_not_change_legacy_s
         return False
 
     async with sessions() as session:
-        await WorkflowService(session).start_run(run_id)
+        await GraphRunLifecycleService(session).start_run(run_id)
     consumer = SignalConsumer(sessions, _create_service, workflow_preparer=failed_preparation)
     await consumer._process_run(run_id)
     async with sessions() as session:
@@ -1267,7 +1287,7 @@ async def test_graph_start_remains_pending_while_armed_driver_has_not_started_gr
 
     consumer = SignalConsumer(sessions, _create_service, graph_runner=held_graph_runner)
     async with sessions() as session:
-        await WorkflowService(session).start_run(run_id)
+        await GraphRunLifecycleService(session).start_run(run_id)
     await consumer._process_run(run_id)
     await asyncio.wait_for(started.wait(), timeout=2)
     try:
@@ -1277,7 +1297,7 @@ async def test_graph_start_remains_pending_while_armed_driver_has_not_started_gr
             assert view.pending_activation is True
             assert view.available_actions == ()
             with pytest.raises(InvalidTransitionError):
-                await WorkflowService(session).start_run(run_id)
+                await GraphRunLifecycleService(session).start_run(run_id)
     finally:
         release.set()
         owned_task = consumer._graph_driver_tasks.get(run_id)
@@ -1322,7 +1342,7 @@ async def test_queued_graph_start_rearms_after_seed_crash_without_accepting_paus
     routine = _routine()
     await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
     async with sessions() as session:
-        await WorkflowService(session).start_run(run_id)
+        await GraphRunLifecycleService(session).start_run(run_id)
     clock, ids = FixedClock(), SequentialIds()
     await seed_run(sessions, routine, run_id=run_id, clock=clock, id_gen=ids)
     controller = GraphController(sessions, clock, ids, auto_dispatch=False)
@@ -1388,7 +1408,7 @@ async def test_historical_active_row_without_graph_history_requires_operator_rep
     assert waited.terminal is False
     async with sessions() as session:
         with pytest.raises(InvalidTransitionError):
-            await WorkflowService(session).start_run(run_id)
+            await GraphRunLifecycleService(session).start_run(run_id)
 
 
 @pytest.mark.asyncio
@@ -1591,7 +1611,7 @@ async def test_blocked_start_obligation_retries_to_graph_completion(
         workflow_preparer=prepare,
     )
     async with sessions() as session:
-        await WorkflowService(session).start_run(run_id)
+        await GraphRunLifecycleService(session).start_run(run_id)
     await consumer._process_run(run_id)
     async with sessions() as session:
         blocked = await read_graph_lifecycle_view(session, run_id)

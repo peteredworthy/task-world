@@ -29,6 +29,7 @@ from orchestrator.graph_runtime import (
     GraphController,
     GraphDispatchContext,
     GraphDispatchExecutor,
+    GraphRunLifecycleService,
     OutboxDispatcher,
     RunnerOwnedProcessRegistry,
     read_graph_lifecycle_view,
@@ -890,7 +891,7 @@ async def _exercise_manual_pause_recovery(tmp_path: Path, *, stage_submission: b
             liveness_clock=graph_clock,
         )
         async with session_factory() as session:
-            await WorkflowService(session).start_run(run_id)
+            await GraphRunLifecycleService(session).start_run(run_id)
         await consumer._process_run(run_id)
         await agent.reached.wait()
         projection = await GraphController(
@@ -1093,7 +1094,7 @@ async def _exercise_manual_cancel_recovery(tmp_path: Path, *, stage_submission: 
             liveness_clock=graph_clock,
         )
         async with session_factory() as session:
-            await WorkflowService(session).start_run(run_id)
+            await GraphRunLifecycleService(session).start_run(run_id)
         await consumer._process_run(run_id)
         await agent.reached.wait()
         projection = await GraphController(
@@ -1265,7 +1266,7 @@ async def test_manual_pause_isolated_to_exact_run_owner_and_lease(tmp_path: Path
         )
         for run_id in run_ids:
             async with session_factory() as session:
-                await WorkflowService(session).start_run(run_id)
+                await GraphRunLifecycleService(session).start_run(run_id)
             await consumer._process_run(run_id)
             await agents[run_id].reached.wait()
         assert all(process_registry.run_owner_count(run_id) == 1 for run_id in run_ids)

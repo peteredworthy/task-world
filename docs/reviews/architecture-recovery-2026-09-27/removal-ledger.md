@@ -1228,3 +1228,17 @@ or a missing pause. The isolated decision-v1 case, the final full gate
 (6,787 Python tests, five skips, 71 graph qualification cases, 502 UI
 tests), pyright, Ruff, transition-ownership checker, and standalone qualifier
 (eight projection timing and 63 joined cases) passed.
+
+Wave 6y starts at `98ff13f49`. Eleven graph integration-test start calls and
+the deterministic graph recovery smoke moved from `WorkflowService.start_run`
+to `GraphRunLifecycleService.start_run`. The graph branch of the legacy
+service method now rejects graph starts; a new integration counterexample
+proves the rejection leaves the graph start action available. No test file
+or case was deleted. The first full gate exposed the deterministic smoke's
+remaining legacy start call; its exact case passed after that call was
+ported. Fifty focused graph lifecycle and liveness cases passed. The
+production legacy importer count remains 8 → 8; manual import-linter
+violations remain 25. The final full gate passed 6,788 Python tests with
+five skips, 71 graph qualification cases, and 502 UI tests. Pyright, Ruff,
+and the standalone qualifier (eight projection timing and 63 joined cases)
+passed.
