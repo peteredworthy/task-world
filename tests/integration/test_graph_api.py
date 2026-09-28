@@ -555,6 +555,11 @@ async def test_graph_pending_clarification_ignores_legacy_step_pointer(
     actions = await client.get(f"/api/runs/{run_id}/pending-actions")
     assert actions.status_code == 200
     assert [action["task_id"] for action in actions.json()] == [task_id]
+    create_from_legacy_task = await client.post(
+        f"/api/runs/{run_id}/tasks/{task_id}/clarifications",
+        json={"questions": []},
+    )
+    assert create_from_legacy_task.status_code == 405
     detail = await client.get(f"/api/runs/{run_id}")
     assert detail.status_code == 200
     assert detail.json()["pending_action_count"] == 1

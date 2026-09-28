@@ -1204,8 +1204,8 @@ retryable 409 so the complete three-view read can restart from a new anchor.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/runs/{id}/tasks/{tid}/clarifications` | Submit questions |
 | GET | `/api/runs/{id}/tasks/{tid}/clarifications/pending` | Get pending request |
+| GET | `/api/runs/{id}/tasks/{tid}/clarifications` | Get graph clarification history |
 | POST | `/api/runs/{id}/tasks/{tid}/clarifications/{rid}/respond` | Answer questions |
 | GET | `/api/runs/{id}/pending-actions` | List pending user actions |
 

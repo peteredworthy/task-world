@@ -62,12 +62,6 @@ class ClarificationAnswerSchema(ApiModel):
         return self
 
 
-class CreateClarificationRequest(ApiModel):
-    """Request to create a clarification from the builder."""
-
-    questions: list[ClarificationQuestionSchema] = Field(min_length=1)
-
-
 class ClarificationRequestResponse(ApiModel):
     """Response containing a clarification request."""
 

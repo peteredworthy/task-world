@@ -2193,21 +2193,6 @@ async def test_clarification_resume_does_not_reopen_recovered_failed_graph(
     )
 
 
-def test_is_clarification_pause_reason_classification() -> None:
-    """The clarification-resume guard admits only user-action pause reasons."""
-    from orchestrator.api import is_clarification_pause_reason
-
-    assert is_clarification_pause_reason("awaiting_user_input") is True
-    assert is_clarification_pause_reason("awaiting_clarification") is True
-    # Fan-out children carry a parent_ prefix over the underlying reason.
-    assert is_clarification_pause_reason("parent_awaiting_user_input") is True
-    # Unrelated pause reasons must not trigger an auto-resume.
-    assert is_clarification_pause_reason("recovered") is False
-    assert is_clarification_pause_reason("manual_gate") is False
-    assert is_clarification_pause_reason("agent_execution_error") is False
-    assert is_clarification_pause_reason(None) is False
-
-
 class NoOpDispatcher:
     """Suppresses ALL outbox delivery (decision D8, chunk 6).
 

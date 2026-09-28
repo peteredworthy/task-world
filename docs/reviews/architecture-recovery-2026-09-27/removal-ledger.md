@@ -954,3 +954,19 @@ legacy importer count fell 19 → 18; the manual import-linter count remains
 skips, 71 graph qualification cases, and 504 UI tests. Pyright reported zero
 errors; Ruff and formatting passed. The standalone qualifier passed eight
 projection timing and 63 joined cases.
+
+Wave 6g starts at `2f2798ffb`. The clarification API now serves only graph
+pending, history, answer, and pending-action routes. The legacy task-side
+clarification creation route, legacy service branches, historical pause-reason
+helper, unused creation request schema, and corresponding public export were
+removed. The architecture route table now reflects the actual GET and POST
+routes. One slow test case for the deleted legacy pause-reason helper was
+removed; no whole test file was deleted. Sixty-eight graph API and activity
+integration cases passed, including the canonical answer and duplicate-answer
+conflict path. An API assertion confirms the removed creation route returns
+405. The production legacy importer count remains 18 → 18 because the
+clarification methods still exist inside `WorkflowService`; the manual
+import-linter count remains 33 indirect barrel paths. The full gate passed
+6,991 Python tests with five skips, 71 graph qualification cases, and 504 UI
+tests. Pyright reported zero errors; Ruff and formatting passed. The standalone
+qualifier passed eight projection timing and 63 joined cases.
