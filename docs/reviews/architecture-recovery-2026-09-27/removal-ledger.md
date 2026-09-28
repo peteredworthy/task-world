@@ -43,7 +43,8 @@ graph-derived data through the existing API response.
 | 2c | `91f391cd` | `cd9a2c6e` | 41 → 41 | 0 | 2 | `make test`, separate graph qualification, Pyright, Ruff and boundaries passed |
 | 3a (MCP) | `cd9a2c6e` | `686153fd` | 41 → 39 | 46 tests in 5 files, plus 1 test in a retained file | 1 file (3 tests) | `make test`, separate qualification, Pyright, Ruff and boundaries passed |
 | 3b (routines) | `686153fd` | `db434a42` | 39 → 39 | 12 tests in 1 file, plus 2 tests in retained files | 0 | `make test`, standalone qualification, Pyright and Ruff passed |
-| 3c (CLI start) | `db434a42` | pending | 39 → 39 | 0 | 1 test | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
+| 3c (CLI start) | `db434a42` | `65c1d4e4` | 39 → 39 | 0 | 1 test | `make test`, standalone qualification, Pyright and Ruff passed |
+| 3d (task prompt) | `65c1d4e4` | pending | 39 → 35 | 7 tests in 1 file, 22 in retained files | 0 (1 new route check) | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
 
 ## Wave 1: shared modules moved
 
@@ -264,6 +265,34 @@ and manual import-linter violations stayed 39 and 57. The default suite stayed
 504 passed. Pyright reported zero errors and Ruff passed. The first standalone
 qualification attempt hit the same joined-case 180-second timeout observed in
 Wave 3b; the unchanged retry passed all 71 cases in about 100 seconds.
+The wave commit is `65c1d4e4b`.
+
+## Wave 3d: legacy task prompt API
+
+Starting commit: `65c1d4e4b`. The legacy task prompt route and its private
+callback-instruction, clarification-line, and clarification-context helpers
+were deleted from `api/routers/tasks.py`. The old route had advertised the
+already removed `/mcp/sse` server. Agent profile roundtrip through the public
+agents API remains in `test_agent_overrides.py`; its 16 legacy prompt and
+lifecycle tests were removed. The full lifecycle tests retain their task
+progression assertions after removal of prompt readbacks. An active legacy
+task now receives 404 from the removed route, proved through the HTTP API.
+
+| Deleted test file | Tests | Reason category |
+|---|---:|---|
+| `tests/integration/test_prompt_agent_system_prompt.py` | 7 | Legacy-only behaviour: builder/verifier task prompt endpoint |
+
+The retained `tests/integration/test_agent_overrides.py` lost 16 legacy
+prompt/lifecycle tests while keeping the agent-profile API test;
+`test_api_tasks.py` lost five prompt-only tests; `test_api_clarifications.py`
+lost one prompt-only test. All 22 are legacy-only behaviour. One new route
+removal test replaced part of that coverage. No graph test was deleted or
+ported. The affected integration files passed 50 tests, and the full gate
+passed 7,578 Python tests with five skips, 71 graph qualification cases, and
+504 UI tests (7,606 → 7,578 passed is 29 deleted plus one added). The
+dependency count fell 39 → 35; import-linter remained at 57 indirect
+violations. Pyright reported zero errors; Ruff passed. The standalone
+`make test-graph-qualification` passed all 71 cases. No modules were moved.
 
 Wave 8 has an instruction conflict requiring an owner choice: `AGENTS.md`
 forbids migration frameworks, while the removal prompt requires an Alembic

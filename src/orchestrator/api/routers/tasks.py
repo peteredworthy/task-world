@@ -4,26 +4,16 @@ import glob as glob_mod
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select
 from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orchestrator.runners import (
-    get_agent_system_prompt,
-    resolve_agent_name,
-    resolve_model_for_profile,
-    resolve_verifier_config,
-)
 from orchestrator.api.deps import (
     get_current_user,
-    get_routine_dirs,
-    get_run_repository,
     get_runner_executor,
     get_session,
     get_signal_transport,
-    get_summary_caches,
     get_workflow_service,
 )
 from orchestrator.api.schemas.tasks import (
@@ -33,11 +23,9 @@ from orchestrator.api.schemas.tasks import (
     ApproveTaskRequest,
     ForceAcceptTaskRequest,
     AttemptSchema,
-    CallbackInstructions,
     ChecklistItemSchema,
     GradeSnapshotItemSchema,
     ModelTokenUsageSchema,
-    PromptResponse,
     RejectTaskRequest,
     SetGradeRequest,
     TaskDetailResponse,
@@ -48,31 +36,18 @@ from orchestrator.api.schemas.tasks import (
     TransitionResponse,
     UpdateChecklistRequest,
 )
-from orchestrator.config.enums import ChecklistStatus, RoutineSource, RunStatus, TaskStatus
-from orchestrator.config.models import MCPServerConfig, RoutineConfig
+from orchestrator.config.enums import ChecklistStatus, RunStatus, TaskStatus
+from orchestrator.config.models import RoutineConfig
 from orchestrator.db import (
-    AgentRunnerModelProfileDefaultModel,
-    RunRepository,
     commit_with_event_outbox,
 )
 from orchestrator.git import WorktreeCommitError
-from orchestrator.config import discover_routines, RoutineNotFoundError
 from orchestrator.state.errors import ChecklistItemNotFoundError, TaskNotFoundError
 from orchestrator.workflow import (
-    ArtifactRegistry,
-    ClarificationRequest,
-    ClarificationResponse,
-    decisions_from_config,
-    ClarificationValidationError,
     GateBlockedError,
     InvalidTransitionError,
-    TaskContextBuilder,
-    generate_builder_prompt,
-    generate_verifier_prompt,
-    SummaryCache,
     derive_output_path,
     resolve_template,
-    resolve_worktree_artifact_path,
     SignalTransport,
     WorkflowSignal,
 )
@@ -531,321 +506,6 @@ async def set_grade(
         grade=item.grade,
         grade_reason=item.grade_reason,
     )
-
-
-def _build_callback_instructions(
-    request: Request,
-    run_id: str,
-    task_id: str,
-    mcp_servers: list[MCPServerConfig] | None = None,
-) -> CallbackInstructions:
-    """Build callback instructions for external agents."""
-    # Determine base URL from request
-    base_url = str(request.base_url).rstrip("/")
-
-    rest_instructions = f"""## Orchestrator REST API
-Base URL: {base_url}
-Run ID: {run_id}, Task ID: {task_id}
-
-Endpoints:
-- GET  {base_url}/api/runs/{run_id}/tasks/{task_id}          → Get current task state
-- PATCH {base_url}/api/runs/{run_id}/tasks/{task_id}/checklist/{{req_id}}  → Mark requirement done/blocked
-  Body: {{"status": "done"}} or {{"status": "blocked", "note": "reason"}}
-- POST {base_url}/api/runs/{run_id}/tasks/{task_id}/submit   → Submit task for verification
-- PUT  {base_url}/api/runs/{run_id}/tasks/{task_id}/checklist/{{req_id}}/grade → Set grade on requirement
-  Body: {{"grade": "A", "grade_reason": "optional reason"}}
-- POST {base_url}/api/runs/{run_id}/tasks/{task_id}/complete-verification → Complete verification phase
-- POST {base_url}/api/runs/{run_id}/tasks/{task_id}/escalate → Flag a requirement as unfulfillable (pauses run)
-  Body: {{"requirement_id": "R1", "reason": "explanation of why it cannot be fulfilled"}}"""
-
-    mcp_instructions = f"""## Orchestrator MCP Server
-Connect to: {base_url}/mcp/sse
-Run ID: {run_id}, Task ID: {task_id}
-
-Available MCP tools:
-- orchestrator_get_requirements(run_id, task_id) → Get checklist items
-- orchestrator_update_checklist(run_id, task_id, req_id, status, note?) → Mark requirement done/blocked
-- orchestrator_escalate_requirement(run_id, task_id, requirement_id, reason) → Flag requirement as unfulfillable (pauses run)
-- orchestrator_submit(run_id, task_id) → Submit task for verification"""
-
-    return CallbackInstructions(
-        run_id=run_id,
-        task_id=task_id,
-        api_base_url=base_url,
-        rest_instructions=rest_instructions,
-        mcp_instructions=mcp_instructions,
-        mcp_servers=mcp_servers,
-    )
-
-
-def _find_clarification_line_range(
-    clarifications_path: str, clarification_number: int
-) -> tuple[str, int, int] | None:
-    """Find the line range for a clarification section in the artifact file."""
-    path = Path(clarifications_path)
-    if not path.exists():
-        return None
-
-    lines = path.read_text().splitlines()
-    section_prefix = f"## Clarification {clarification_number} "
-    start_line: int | None = None
-
-    for idx, line in enumerate(lines, start=1):
-        if line.startswith(section_prefix):
-            start_line = idx
-            break
-
-    if start_line is None:
-        return None
-
-    end_line = len(lines)
-    for idx, line in enumerate(lines[start_line:], start=start_line + 1):
-        if line.startswith("## Clarification "):
-            end_line = idx - 1
-            break
-
-    return (clarifications_path, start_line, end_line)
-
-
-async def _get_builder_clarification_context(
-    repo: RunRepository,
-    run_id: str,
-    task_id: str,
-    routine_config: RoutineConfig,
-    run_config: dict[str, str],
-    worktree_path: str | None,
-) -> tuple[str | None, tuple[str, int, int] | None, list[str] | None, str | None]:
-    """Resolve clarification context for resumed builder prompts."""
-    clarifications_path: str | None = None
-    if routine_config.clarifications is not None and worktree_path is not None:
-        try:
-            clarifications_path = str(
-                resolve_worktree_artifact_path(
-                    Path(worktree_path),
-                    routine_config.clarifications.artifact_path,
-                    run_config,
-                )
-            )
-        except ClarificationValidationError:
-            clarifications_path = None
-
-    history = await repo.get_clarification_history(run_id, task_id)
-    latest_with_response: tuple[int, ClarificationRequest, ClarificationResponse] | None = None
-    for idx, pair in enumerate(history, start=1):
-        req, resp = pair
-        if resp is not None:
-            latest_with_response = (idx, req, resp)
-
-    if latest_with_response is None:
-        return clarifications_path, None, None, None
-
-    clarification_number, request, response = latest_with_response
-    skipped_ids = {answer.question_id for answer in response.answers if answer.skipped}
-    skipped_questions = (
-        [question.question for question in request.questions if question.id in skipped_ids]
-        if skipped_ids
-        else None
-    )
-
-    skip_reason: str | None = None
-    for answer in response.answers:
-        if answer.skipped and answer.skip_reason:
-            skip_reason = answer.skip_reason
-            break
-
-    clarification_line_range: tuple[str, int, int] | None = None
-    if clarifications_path is not None:
-        clarification_line_range = _find_clarification_line_range(
-            clarifications_path, clarification_number
-        )
-
-    return clarifications_path, clarification_line_range, skipped_questions, skip_reason
-
-
-@router.get("/{run_id}/tasks/{task_id}/prompt", response_model=PromptResponse)
-async def get_task_prompt(
-    request: Request,
-    run_id: str,
-    task_id: str,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
-    repo: Annotated[RunRepository, Depends(get_run_repository)],
-    routine_dirs: Annotated[list[tuple[Path, RoutineSource]], Depends(get_routine_dirs)],
-    session: Annotated[AsyncSession, Depends(get_session)],
-    summary_caches: Annotated[dict[str, Any], Depends(get_summary_caches)],
-    _legacy: Annotated[None, Depends(require_legacy_execution_mode)] = None,
-) -> PromptResponse:
-    """Get the appropriate prompt for a task based on its current status.
-
-    Returns the builder prompt when the task is in BUILDING state,
-    or the verifier prompt when the task is in VERIFYING state.
-    Includes callback instructions for external agents.
-    Raises InvalidTransitionError for other states.
-    """
-    run = await service.get_run(run_id)
-    task_state = await service.get_task(run_id, task_id)
-
-    # Only BUILDING and VERIFYING states have prompts
-    if task_state.status not in (TaskStatus.BUILDING, TaskStatus.VERIFYING):
-        raise InvalidTransitionError(task_state.status.value, "prompt_generation")
-
-    # Resolve routine config: prefer embedded, fall back to discovery
-    routine_config: RoutineConfig | None = None
-    if run.routine_embedded is not None:
-        routine_config = RoutineConfig.model_validate(run.routine_embedded)
-    else:
-        if run.routine_id is None:
-            raise RoutineNotFoundError("unknown")
-        found = discover_routines(routine_dirs)
-        for routine in found:
-            if routine.config.id == run.routine_id:
-                routine_config = routine.config
-                break
-    if routine_config is None:
-        raise RoutineNotFoundError(run.routine_id or "unknown")
-
-    # Find the task config and its step context
-    # First, find which step contains this task to disambiguate config lookup
-    step_config_id: str | None = None
-    for step in run.steps:
-        for task in step.tasks:
-            if task.id == task_state.id:
-                step_config_id = step.config_id
-                break
-        if step_config_id is not None:
-            break
-
-    task_config = None
-    step_context: str | None = None
-    mcp_servers: list[MCPServerConfig] | None = None
-    step_builder_agent: str | None = None
-    step_verifier_agent: str | None = None
-    for step in routine_config.steps:
-        if step_config_id is not None and step.id != step_config_id:
-            continue
-        for task in step.tasks:
-            if task.id == task_state.config_id:
-                task_config = task
-                step_context = step.step_context
-                mcp_servers = task.mcp_servers if task.mcp_servers is not None else step.mcp_servers
-                step_builder_agent = step.builder_agent
-                step_verifier_agent = step.verifier_agent
-                break
-        if task_config is not None:
-            break
-    if task_config is None:
-        raise TaskNotFoundError(run_id, task_id)
-
-    callback = _build_callback_instructions(request, run_id, task_id, mcp_servers=mcp_servers)
-
-    # Build artifact context if the task has context_from entries
-    run_config = dict(run.config)
-    if task_config.context_from:
-        worktree_path = Path(run.worktree_path) if run.worktree_path else None
-        context_builder = TaskContextBuilder(ArtifactRegistry(), worktree_path=worktree_path)
-        # Use a run-scoped SummaryCache so repeated prompt calls for the same
-        # run reuse cached summaries instead of re-generating them each time.
-        if run_id not in summary_caches:
-            summary_caches[run_id] = SummaryCache()
-        summary_cache = summary_caches[run_id]
-        artifact_context = await context_builder.build_context(
-            run_id=run_id,
-            context_sources=task_config.context_from,
-            variables=run.config,
-            summary_cache=summary_cache,
-        )
-        # Merge artifact context into run config so {{var}} substitution picks it up.
-        # Also expose keys under "context.<name>" namespace for templates using {{context.foo}}.
-        run_config.update(artifact_context)
-        run_config.update({f"context.{k}": v for k, v in artifact_context.items()})
-
-    if task_state.status == TaskStatus.BUILDING:
-        (
-            clarifications_path,
-            clarification_line_range,
-            skipped_questions,
-            skip_reason,
-        ) = await _get_builder_clarification_context(
-            repo=repo,
-            run_id=run_id,
-            task_id=task_id,
-            routine_config=routine_config,
-            run_config=run.config,
-            worktree_path=run.worktree_path,
-        )
-        decisions = decisions_from_config(run.config, task_id=task_id)
-        prompt = generate_builder_prompt(
-            task_config,
-            task_state,
-            run_config,
-            step_context=step_context,
-            clarifications_path=clarifications_path,
-            clarification_line_range=clarification_line_range,
-            skipped_questions=skipped_questions,
-            skip_reason=skip_reason,
-            decisions=decisions,
-        )
-        agent_name = resolve_agent_name(
-            "builder",
-            task_config.builder_agent,
-            step_builder_agent,
-            routine_config.builder_agent,
-        )
-        agent_system_prompt = await get_agent_system_prompt(session, agent_name)
-        system = (
-            agent_system_prompt + "\n\n---\n\n" + prompt.system
-            if agent_system_prompt
-            else prompt.system
-        )
-        return PromptResponse(system=system, user=prompt.user, phase="building", callback=callback)
-    else:
-        # TaskStatus.VERIFYING
-        verifier_config = dict(run.agent_runner_config)
-        if task_config.profile is not None and run.agent_runner_type is not None:
-            profile_rows = (
-                (
-                    await session.execute(
-                        select(AgentRunnerModelProfileDefaultModel).where(
-                            AgentRunnerModelProfileDefaultModel.runner_type
-                            == run.agent_runner_type.value
-                        )
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            profile_defaults = {row.profile: row.model for row in profile_rows}
-            resolved_profile_model = resolve_model_for_profile(
-                task_config.profile,
-                profile_defaults,
-                fallback_model=run.agent_runner_config.get("model"),
-            )
-            if resolved_profile_model is not None:
-                verifier_config["model"] = resolved_profile_model
-        verifier_model = resolve_verifier_config(
-            verifier_config,
-            run.verifier_model,
-            task_has_profile=task_config.profile is not None,
-        ).get("model")
-        prompt = generate_verifier_prompt(
-            task_config,
-            task_state,
-            step_context=step_context,
-            run_config=run_config,
-            model=verifier_model,
-        )
-        agent_name = resolve_agent_name(
-            "verifier",
-            task_config.verifier_agent,
-            step_verifier_agent,
-            routine_config.verifier_agent,
-        )
-        agent_system_prompt = await get_agent_system_prompt(session, agent_name)
-        system = (
-            agent_system_prompt + "\n\n---\n\n" + prompt.system
-            if agent_system_prompt
-            else prompt.system
-        )
-        return PromptResponse(system=system, user=prompt.user, phase="verifying", callback=callback)
 
 
 @router.get("/{run_id}/tasks/{task_id}/attempts/{attempt_num}/logs")

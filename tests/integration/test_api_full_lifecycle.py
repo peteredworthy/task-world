@@ -202,36 +202,18 @@ async def test_full_lifecycle_builder_verifier_pass(
     assert len(task_data["attempts"]) == 1, "Should have one attempt"
     assert task_data["current_attempt"] == 1, "Should be on attempt 1"
 
-    # 7. Get builder prompt
-    prompt_resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}/prompt")
-    assert prompt_resp.status_code == 200
-    prompt_data = prompt_resp.json()
-    assert prompt_data["phase"] == "building", "Prompt phase should be building"
-    assert "software developer" in prompt_data["system"].lower(), "Builder system prompt expected"
-    assert "## Task" in prompt_data["user"], "Builder user prompt should contain task section"
-
-    # 8. Mark checklist item done
+    # 7. Mark checklist item done
     checklist_resp = await _mark_checklist_done(client, run_id, task_id, "R1")
     assert checklist_resp["status"] == "done", "Checklist item should be done"
 
-    # 9. Submit task (202 async) then drain
+    # 8. Submit task (202 async) then drain
     await _submit_task(client, run_id, task_id, drain=drain)
 
-    # 10. Verify task is in verifying state
+    # 9. Verify task is in verifying state
     task_resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
     assert task_resp.json()["status"] == "verifying"
 
-    # 11. Get verifier prompt
-    prompt_resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}/prompt")
-    assert prompt_resp.status_code == 200
-    prompt_data = prompt_resp.json()
-    assert prompt_data["phase"] == "verifying", "Prompt phase should be verifying"
-    assert "code reviewer" in prompt_data["system"].lower(), "Verifier system prompt expected"
-    assert "## Requirements to Verify" in prompt_data["user"], (
-        "Verifier prompt should list requirements"
-    )
-
-    # 12. Grade checklist item
+    # 10. Grade checklist item
     grade_resp = await _grade_item(client, run_id, task_id, "R1", "A", "Well done")
     assert grade_resp["grade"] == "A"
     assert grade_resp["grade_reason"] == "Well done"
@@ -536,19 +518,9 @@ async def test_embedded_routine_full_lifecycle(
     # 3. Start task
     await _start_task(client, run_id, task_id)
 
-    # Verify prompt works with embedded routine
-    prompt_resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}/prompt")
-    assert prompt_resp.status_code == 200
-    assert prompt_resp.json()["phase"] == "building"
-
     # 4. Complete the full workflow
     await _mark_checklist_done(client, run_id, task_id, "R1")
     await _submit_task(client, run_id, task_id, drain=drain)
-
-    # Verify verifier prompt works with embedded routine
-    prompt_resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}/prompt")
-    assert prompt_resp.status_code == 200
-    assert prompt_resp.json()["phase"] == "verifying"
 
     await _grade_item(client, run_id, task_id, "R1", "A", "Perfect")
     await _complete_verification(client, run_id, task_id, drain=drain)

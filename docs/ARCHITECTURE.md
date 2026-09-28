@@ -143,7 +143,7 @@ task-world/
 │   │   │   ├── routines.py    # /api/routines CRUD + validate
 │   │   │   ├── cost_rollup.py # GET /api/runs/cost-rollup graph usage aggregation
 │   │   │   ├── runs.py        # /api/runs CRUD + lifecycle
-│   │   │   ├── tasks.py       # Task operations, checklist, grades, prompts
+│   │   │   ├── tasks.py       # Legacy task operations, checklist, grades, logs
 │   │   │   ├── repos.py       # /api/repos (repository browser)
 │   │   │   ├── config.py      # GET /api/config
 │   │   │   ├── clarifications.py
@@ -1218,7 +1218,6 @@ retryable 409 so the complete three-view read can restart from a new anchor.
 | POST | `/api/runs/{id}/tasks/{tid}/start` | Start building |
 | POST | `/api/runs/{id}/tasks/{tid}/submit` | Submit for verification |
 | POST | `/api/runs/{id}/tasks/{tid}/complete-verification` | Complete verification |
-| GET | `/api/runs/{id}/tasks/{tid}/prompt` | Get builder/verifier prompt |
 | PATCH | `/api/runs/{id}/tasks/{tid}/checklist/{req}` | Update checklist item |
 | PUT | `/api/runs/{id}/tasks/{tid}/checklist/{req}/grade` | Set grade |
 | POST | `/api/runs/{id}/tasks/{tid}/approve` | Human approves task |

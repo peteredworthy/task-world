@@ -723,55 +723,6 @@ async def test_fast_clarification_response_queues_resume_behind_pending_pause(
     assert statuses[-1] == "active"
 
 
-async def test_respond_with_skipped_true_includes_skip_message_in_builder_prompt(
-    client_and_drain: tuple[AsyncClient, DrainFn],
-) -> None:
-    """Respond with skipped=True; task prompt includes declined-to-answer context."""
-    client, drain = client_and_drain
-    run_id, task_id = await _setup_building_task(
-        client, drain, routine_id="routine-with-clarifications"
-    )
-
-    create_resp = await client.post(
-        f"/api/runs/{run_id}/tasks/{task_id}/clarifications",
-        json={
-            "questions": [
-                {
-                    "id": "q1",
-                    "question": "Optional preference?",
-                    "context": "This can be skipped",
-                    "options": ["Yes", "No"],
-                    "required": False,
-                }
-            ]
-        },
-    )
-    assert create_resp.status_code == 200
-    request_id = create_resp.json()["id"]
-
-    resp = await client.post(
-        f"/api/runs/{run_id}/tasks/{task_id}/clarifications/{request_id}/respond",
-        json={
-            "answers": [
-                {
-                    "question_id": "q1",
-                    "skipped": True,
-                    "skip_reason": "Too vague",
-                }
-            ],
-            "skipped": True,
-            "skip_reason": "Too vague",
-        },
-    )
-    assert resp.status_code == 200
-
-    prompt_resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}/prompt")
-    assert prompt_resp.status_code == 200
-    user_prompt = prompt_resp.json()["user"]
-    assert "declined to answer" in user_prompt
-    assert "Too vague" in user_prompt
-
-
 # --- GET .../clarifications history endpoint tests ---
 
 
