@@ -547,6 +547,38 @@ async def test_graph_cancel_applies_graph_terminal_state_only_during_signal_drai
     data = (await client.get(f"/api/runs/{run_id}")).json()
     assert data["status"] == "cancelled"
 
+    repeated = await client.post(f"/api/runs/{run_id}/cancel")
+    assert repeated.status_code == 202
+    assert repeated.json()["status"] == "cancelled"
+
+
+async def test_graph_cancel_paused_run_through_signal_drain(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    app.state.signal_transport = None
+    run_id = "graph-cancel-paused-api-run"
+    session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
+    await _create_run(
+        session_factory,
+        run_id,
+        execution_mode="graph",
+        status=RunStatus.PAUSED,
+    )
+    await _seed_graph_state(session_factory, run_id, "paused")
+
+    response = await client.post(f"/api/runs/{run_id}/cancel")
+    assert response.status_code == 202, response.text
+    assert response.json()["status"] == "stopping"
+
+    async def create_service(session: AsyncSession) -> WorkflowService:
+        return WorkflowService(session)
+
+    await SignalConsumer(session_factory, create_service)._process_run(run_id)
+    readback = await client.get(f"/api/runs/{run_id}")
+    assert readback.status_code == 200
+    assert readback.json()["status"] == "cancelled"
+
 
 @pytest.mark.asyncio
 async def test_server_shutdown_cancellation_pauses_graph_run_and_revokes_lease(

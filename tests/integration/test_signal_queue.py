@@ -3,9 +3,7 @@
 These tests verify:
 - R4: Full lifecycle via queue: RUN_START consumed → DRAFT→ACTIVE
 - R5: STOPPING state path: pause active run → STOPPING → PAUSED
-- Concurrent runs: two runs process signals independently
 - RESUME functional: PAUSED → ACTIVE via queue
-- CANCEL via queue: ACTIVE/PAUSED → FAILED
 """
 
 from __future__ import annotations
@@ -208,75 +206,3 @@ async def test_pause_active_run_enters_stopping_then_paused(
         f"After PAUSE signal consumed, run must be PAUSED; got {run_paused['status']!r}"
     )
     assert run_paused["pause_reason"] == "manual_pause"
-
-
-async def test_cancel_active_run_via_queue(
-    client_and_drain: tuple[AsyncClient, DrainFn],
-) -> None:
-    """Cancel an active run via queue: enqueued CANCEL → ACTIVE/PAUSED → FAILED after drain."""
-    client, drain = client_and_drain
-
-    run_data = await _create_run(client, repo_name="r5-cancel-active")
-    run_id = run_data["id"]
-    await client.post(f"/api/runs/{run_id}/start")
-    await drain(run_id)
-    assert (await _get_run(client, run_id))["status"] == "active"
-
-    # Cancel — 202 response
-    cancel_resp = await client.post(f"/api/runs/{run_id}/cancel")
-    assert cancel_resp.status_code == 202
-
-    # Drain processes CANCEL signal → FAILED
-    await drain(run_id)
-    run_after = await _get_run(client, run_id)
-    assert run_after["status"] == "cancelled", (
-        f"After CANCEL signal consumed, run must be CANCELLED; got {run_after['status']!r}"
-    )
-    assert run_after["completed_at"] is not None
-
-
-# ---------------------------------------------------------------------------
-# Concurrent runs: two runs process signals independently
-# ---------------------------------------------------------------------------
-
-
-async def test_concurrent_runs_process_signals_independently(
-    client_and_drain: tuple[AsyncClient, DrainFn],
-) -> None:
-    """Two runs enqueue signals independently and transition correctly when drained.
-
-    Verifies [I-12]: per-run FIFO, concurrent across runs.
-    """
-    client, drain = client_and_drain
-
-    # Create two independent runs
-    run_a = (await _create_run(client, repo_name="concurrent-run-a"))["id"]
-    run_b = (await _create_run(client, repo_name="concurrent-run-b"))["id"]
-
-    # Enqueue RUN_START for both (no drain yet)
-    assert (await client.post(f"/api/runs/{run_a}/start")).status_code == 202
-    assert (await client.post(f"/api/runs/{run_b}/start")).status_code == 202
-
-    # Both are still DRAFT
-    assert (await _get_run(client, run_a))["status"] == "draft"
-    assert (await _get_run(client, run_b))["status"] == "draft"
-
-    # Drain run A only
-    await drain(run_a)
-    assert (await _get_run(client, run_a))["status"] == "active", "Run A should be ACTIVE"
-    assert (await _get_run(client, run_b))["status"] == "draft", "Run B not yet drained"
-
-    # Drain run B
-    await drain(run_b)
-    assert (await _get_run(client, run_b))["status"] == "active", "Run B should now be ACTIVE"
-
-    # Pause run A, cancel run B simultaneously
-    assert (await client.post(f"/api/runs/{run_a}/pause")).status_code == 202
-    assert (await client.post(f"/api/runs/{run_b}/cancel")).status_code == 202
-
-    # Drain both
-    await drain(run_a)
-    await drain(run_b)
-
-    assert (await _get_run(client, run_a))["status"] == "paused"
-    assert (await _get_run(client, run_b))["status"] == "cancelled"

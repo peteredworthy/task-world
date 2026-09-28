@@ -822,56 +822,23 @@ async def test_create_run_agent_runner_config_defaults_to_empty(
     assert data["agent_runner_config"] == {}
 
 
-# --- B2: cancel_run and recent_hours tests ---
-
-
-async def test_cancel_run_from_active(
-    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
-) -> None:
-    """Cancel an active run -> CANCELLED."""
-    client, drain = client_and_drain
-    created = await _create_run(client, repo_name)
-    run_id = created["id"]
-
-    resp = await client.post(f"/api/runs/{run_id}/start")
-    assert resp.status_code == 202
-    await drain(run_id)
-
-    response = await client.post(f"/api/runs/{run_id}/cancel")
-    assert response.status_code == 202
-    await drain(run_id)
-    data = (await client.get(f"/api/runs/{run_id}")).json()
-    assert data["status"] == "cancelled"
-    assert data["completed_at"] is not None
-
-
-async def test_cancel_run_from_paused(
-    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
-) -> None:
-    """Cancel a paused run -> CANCELLED."""
-    client, drain = client_and_drain
-    created = await _create_run(client, repo_name)
-    run_id = created["id"]
-
-    resp = await client.post(f"/api/runs/{run_id}/start")
-    assert resp.status_code == 202
-    await drain(run_id)
-    resp = await client.post(f"/api/runs/{run_id}/pause")
-    assert resp.status_code == 202
-    await drain(run_id)
-
-    response = await client.post(f"/api/runs/{run_id}/cancel")
-    assert response.status_code == 202
-    await drain(run_id)
-    data = (await client.get(f"/api/runs/{run_id}")).json()
-    assert data["status"] == "cancelled"
-    assert data["completed_at"] is not None
+# --- B2: graph cancel guards and recent_hours tests ---
 
 
 async def test_cancel_run_from_draft_invalid(client: AsyncClient, repo_name: str) -> None:
-    """Cancel from DRAFT returns 409."""
-    created = await _create_run(client, repo_name)
-    run_id = created["id"]
+    """Cancel from a draft graph run returns 409."""
+    created = await client.post(
+        "/api/runs",
+        json={
+            "execution_mode": "graph",
+            "agent_runner_type": "cli_subprocess",
+            "routine_id": "simple-routine",
+            "repo_name": repo_name,
+            "branch": "main",
+        },
+    )
+    assert created.status_code == 201, created.text
+    run_id = created.json()["id"]
 
     response = await client.post(f"/api/runs/{run_id}/cancel")
     assert response.status_code == 409

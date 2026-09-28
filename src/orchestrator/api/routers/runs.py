@@ -1214,31 +1214,19 @@ async def start_run(
 @router.post("/{run_id}/cancel", response_model=RunResponse, status_code=202)
 async def cancel_run(
     run_id: str,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
     graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
-    executor: Annotated[AgentRunnerExecutor, Depends(get_runner_executor)],
     graph_store: Annotated[Any, Depends(get_graph_store)],
-    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> RunResponse:
     """Cancel a run (ACTIVE/PAUSED -> CANCELLED).
 
     Enqueues a CANCEL signal and returns 202 Accepted.
     """
     run = await graph_service.get_run(run_id)
-    if getattr(run, "execution_mode", "legacy") == "graph":
-        run = await graph_service.cancel_run(run_id)
-        graph_position = await graph_store.current_position(run_id)
-        return await _graph_run_to_response(run, graph_service, is_graph_backed=graph_position > 0)
-
-    decision = decide_legacy_run_request(LegacyRunFacts(status=run.status), LegacyRunAction.CANCEL)
-    if not decision.accepted:
-        raise HTTPException(status_code=409, detail=decision.reason)
-
-    # Cancel any running agent first
-    await executor.cancel_run(run_id)
-    await _cancel_active_child_executors(run_id, service, executor)
-    run = await service.cancel_run(run_id)
-    return _run_to_response(run)
+    if run.execution_mode != "graph":
+        raise HTTPException(status_code=409, detail="Cancel requires a graph run")
+    run = await graph_service.cancel_run(run_id)
+    graph_position = await graph_store.current_position(run_id)
+    return await _graph_run_to_response(run, graph_service, is_graph_backed=graph_position > 0)
 
 
 @router.post("/{run_id}/pause", response_model=RunResponse, status_code=202)

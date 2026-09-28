@@ -51,7 +51,8 @@ graph-derived data through the existing API response.
 | 3h (verification route) | `873b59e3` | `d99352ad` | 33 → 33 | 15 tests in 4 files, 16 in retained files | 4 | `make test`, standalone qualification, Pyright and Ruff passed |
 | 3i (submit route) | `d99352ad` | `f84c2940` | 33 → 33 | 2 tests in 2 files, 17 in retained files (one opt-in e2e) | 11 | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
 | 3j (back-merge route) | `f84c2940` | `74dc0218` | 33 → 33 | 1 superseded legacy-only test in a retained file | 22 | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
-| 3k (merge-back route) | `74dc0218` | pending | 33 → 33 | 0 | 4 (plus 1 new case) | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
+| 3k (merge-back route) | `74dc0218` | `79308362` | 33 → 33 | 0 | 4 (plus 1 new case) | `make test`, standalone qualification, Pyright, Ruff and pre-commit passed |
+| 3l (cancel route) | `79308362` | pending | 33 → 33 | 11 legacy-only cases (1 whole file) | 1 (plus 1 new graph case) | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
 
 ## Wave 1: shared modules moved
 
@@ -495,5 +496,32 @@ cases; the combined merge-readiness and conflict API run passed 23 tests.
 The default suite passed 7,485 Python tests with five skips, 71 graph
 qualification cases, and 504 UI tests. The standalone graph qualification
 also passed all 71 cases. Pyright and Ruff passed. The importer count stayed
-at 33 and no production module moved. Commit checks are pending at this ledger
-edit.
+at 33 and no production module moved. The Wave 3k commit is `79308362a` and
+its hooks passed.
+
+## Wave 3l: legacy cancel route branch
+
+Starting commit: `79308362a`. `POST /api/runs/{run_id}/cancel` now requires a
+graph run, enqueues through `GraphRunLifecycleService`, and returns graph
+lifecycle readback. It no longer pre-cancels the legacy executor, calls
+`WorkflowService.cancel_run`, or consults the legacy run decision. The
+existing graph signal-drain acceptance case now verifies a second cancel is
+idempotent. A new graph case verifies cancel from paused through the real
+signal consumer. The draft guard in `test_api_runs.py` now creates a graph run.
+
+| Deleted test file or retained-file cases | Tests | Reason category |
+|---|---:|---|
+| `tests/integration/test_idempotency.py` | 1 | Legacy-only cancel; idempotency is checked in the graph signal-drain test |
+| `tests/integration/test_api_clarifications.py` | 2 | Legacy task clarification rows after legacy cancellation; graph clarifications have separate coverage |
+| `tests/integration/test_api_runs.py` | 2 | Legacy active/paused run cancellation; graph active and paused paths have signal-drain coverage |
+| `tests/integration/test_codex_lifecycle.py` | 1 | Legacy Codex-run cancellation helper; graph runner cancellation has dedicated product coverage |
+| `tests/integration/test_parity_pause_resume.py` | 2 | Legacy cancel parity against the retired lifecycle |
+| `tests/integration/test_signal_queue.py` | 2 | Legacy run-status signal projection and two-run cancel flow |
+| `tests/integration/test_api_full_lifecycle.py` | 1 | Legacy task start followed by legacy run cancellation |
+
+No graph test was deleted. The default integration suite passed 1,058 tests
+with four skips after these reductions. The full gate passed 7,475 Python
+tests with five skips, 71 graph qualification cases, and 504 UI tests.
+Pyright and Ruff passed. The importer count remains 33 because the production
+module still contains other legacy branches. Standalone graph qualification
+passed all 71 cases. Commit checks are pending at this ledger edit.

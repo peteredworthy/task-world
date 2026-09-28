@@ -138,59 +138,6 @@ async def test_create_clarification_rejects_empty_questions(
     assert response.status_code == 422
 
 
-async def test_cancelled_run_rejects_new_clarification_without_task_transition(
-    client_and_drain: tuple[AsyncClient, DrainFn],
-) -> None:
-    client, drain = client_and_drain
-    run_id, task_id = await _setup_building_task(client, drain)
-    cancelled = await client.post(f"/api/runs/{run_id}/cancel")
-    assert cancelled.status_code == 202
-    await drain(run_id)
-    assert (await client.get(f"/api/runs/{run_id}")).json()["status"] == "cancelled"
-
-    response = await client.post(
-        f"/api/runs/{run_id}/tasks/{task_id}/clarifications",
-        json={
-            "questions": [
-                {"id": "q1", "question": "Choose?", "context": "Need it", "options": ["A"]}
-            ]
-        },
-    )
-
-    assert response.status_code == 409
-    assert (await client.get(f"/api/runs/{run_id}/tasks/{task_id}")).json()["status"] == "building"
-
-
-async def test_cancelled_run_rejects_clarification_response_without_task_transition(
-    client_and_drain: tuple[AsyncClient, DrainFn],
-) -> None:
-    client, drain = client_and_drain
-    run_id, task_id = await _setup_building_task(client, drain)
-    created = await client.post(
-        f"/api/runs/{run_id}/tasks/{task_id}/clarifications",
-        json={
-            "questions": [
-                {"id": "q1", "question": "Choose?", "context": "Need it", "options": ["A"]}
-            ]
-        },
-    )
-    assert created.status_code == 200
-    cancelled = await client.post(f"/api/runs/{run_id}/cancel")
-    assert cancelled.status_code == 202
-    await drain(run_id)
-    request_id = created.json()["id"]
-
-    response = await client.post(
-        f"/api/runs/{run_id}/tasks/{task_id}/clarifications/{request_id}/respond",
-        json={"answers": [{"question_id": "q1", "selected_option": "A"}]},
-    )
-
-    assert response.status_code == 409
-    assert (await client.get(f"/api/runs/{run_id}/tasks/{task_id}")).json()[
-        "status"
-    ] == "pending_user_action"
-
-
 async def test_response_rejects_answer_outside_question_contract(
     client_and_drain: tuple[AsyncClient, DrainFn],
 ) -> None:

@@ -1,4 +1,4 @@
-"""Integration tests for retained legacy task API and run cancellation behavior."""
+"""Integration tests for the retained task-lock API behavior."""
 
 from collections.abc import AsyncGenerator
 from pathlib import Path
@@ -76,61 +76,6 @@ async def _start_run(
     resp2 = await client.get(f"/api/runs/{run_id}")
     assert resp2.status_code == 200
     return resp2.json()
-
-
-async def _start_task(client: AsyncClient, run_id: str, task_id: str) -> dict[str, Any]:
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
-    assert resp.status_code == 200, f"Failed to start task: {resp.text}"
-    data = resp.json()
-    assert data["success"] is True, f"start_task returned success=False: {data}"
-    return data
-
-
-async def _mark_checklist_done(
-    client: AsyncClient, run_id: str, task_id: str, req_id: str
-) -> dict[str, Any]:
-    resp = await client.patch(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/{req_id}",
-        json={"status": "done"},
-    )
-    assert resp.status_code == 200, f"Failed to update checklist: {resp.text}"
-    return resp.json()
-
-
-async def test_full_lifecycle_cancel_active_run(
-    client_and_drain: tuple[AsyncClient, DrainFn],
-) -> None:
-    """Create, start, begin a task, then cancel the run."""
-    client, drain = client_and_drain
-    # 1. Create and start run
-    run_data = await _create_run(client)
-    run_id = run_data["id"]
-    task_id = run_data["steps"][0]["tasks"][0]["id"]
-    await _start_run(client, run_id, drain=drain)
-
-    # 2. Start a task (put it in building state)
-    await _start_task(client, run_id, task_id)
-
-    # Verify task is building
-    task_resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
-    assert task_resp.json()["status"] == "building"
-
-    # 3. Cancel the run
-    cancel_resp = await client.post(f"/api/runs/{run_id}/cancel")
-    assert cancel_resp.status_code == 202
-    await drain(run_id)
-
-    # 4. Verify via GET
-    run_resp = await client.get(f"/api/runs/{run_id}")
-    cancel_data = run_resp.json()
-    assert cancel_data["status"] == "cancelled", "Cancelled run should be in cancelled status"
-    assert cancel_data["completed_at"] is not None, "completed_at should be set on cancel"
-
-    # 5. Verify activity includes the cancellation event
-    activity_resp = await client.get(f"/api/runs/{run_id}/activity")
-    assert activity_resp.status_code == 200
-    event_types = [e["event_type"] for e in activity_resp.json()["events"]]
-    assert "run_status_changed" in event_types
 
 
 async def test_lock_manager_prevents_concurrent_task_start(

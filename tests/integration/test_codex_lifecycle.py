@@ -100,13 +100,6 @@ async def _resume(
     return (await client.get(f"/api/runs/{run_id}")).json()
 
 
-async def _cancel(client: AsyncClient, run_id: str, drain: DrainFn) -> dict[str, Any]:
-    resp = await client.post(f"/api/runs/{run_id}/cancel")
-    assert resp.status_code == 202, resp.text
-    await drain(run_id)
-    return (await client.get(f"/api/runs/{run_id}")).json()
-
-
 # ===========================================================================
 # codex_server lifecycle
 # ===========================================================================
@@ -154,18 +147,6 @@ async def test_codex_server_lifecycle_resume(
     await _pause(client, run_id, drain)
     resumed = await _resume(client, run_id, drain)
     assert resumed["status"] == "active"
-
-
-async def test_codex_server_lifecycle_cancel(
-    client_and_drain: tuple[AsyncClient, DrainFn],
-) -> None:
-    """codex_server run transitions ACTIVE → FAILED on cancel."""
-    client, drain = client_and_drain
-    data = await _create_codex_run(client, "codex_server", repo_name="proj-cs-cancel")
-    run_id = data["id"]
-    await _start(client, run_id, drain)
-    cancelled = await _cancel(client, run_id, drain)
-    assert cancelled["status"] == "cancelled"
 
 
 async def test_codex_server_lifecycle_resume_preserves_agent_runner_config(
