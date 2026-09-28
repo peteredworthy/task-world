@@ -39,6 +39,7 @@ from orchestrator.graph_runtime import (
     GraphController,
     GraphDispatchContext,
     GraphDispatchExecutor,
+    GraphRunLifecycleService,
     MANAGED_LEASE_TTL_SECONDS,
     read_graph_lifecycle_view,
     seed_run,
@@ -2184,7 +2185,7 @@ async def test_clarification_resume_does_not_reopen_recovered_failed_graph(
         session_factory, routine, run_id=run_id, clock=clock, ids=ids
     )
     async with session_factory() as session:
-        resumed = await WorkflowService(session).enqueue_clarification_resume(run_id)
+        resumed = await GraphRunLifecycleService(session).enqueue_clarification_resume(run_id)
     assert resumed is False
     assert await _graph_status(session_factory, run_id) == "failed"
     assert not any(

@@ -22,6 +22,7 @@ from orchestrator.graph import FakeClock, SequentialIdGenerator
 from orchestrator.graph_runtime import (
     GraphController,
     GraphLifecycleSignalAcceptor,
+    GraphRunLifecycleService,
     GraphEventStore,
     graph_aggregate_id,
     read_graph_continuation_facts,
@@ -299,7 +300,9 @@ async def test_fast_answer_behind_unconsumed_clarification_pause_resumes_exact_p
         )
         await commit_with_event_outbox(session)
     async with factory() as session:
-        assert await WorkflowService(session).enqueue_clarification_resume(run_id, request_id)
+        assert await GraphRunLifecycleService(session).enqueue_clarification_resume(
+            run_id, request_id
+        )
 
     driver = _driver(
         factory,
@@ -758,7 +761,9 @@ async def _assert_graph_clarification_resume_preserves_newer_operator_pause(
         async with factory() as session:
             await acceptor.mark_applied(session, pause_obligation_id)
             await session.commit()
-            assert await WorkflowService(session).enqueue_clarification_resume(run_id, request_id)
+            assert await GraphRunLifecycleService(session).enqueue_clarification_resume(
+                run_id, request_id
+            )
         if intervention == "before":
             await operator_pause()
 

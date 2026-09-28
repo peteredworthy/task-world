@@ -96,12 +96,10 @@ from orchestrator.runners.types import (
 )
 from orchestrator.state import Run
 from orchestrator.workflow import (
-    ClarificationQuestion,
     GraphRunnerCloseDeliveryObserved,
     GraphRunnerRuntimeObserved,
     WorkflowService,
 )
-from orchestrator.workflow import WorkflowSignal
 
 pytestmark = pytest.mark.slow
 
@@ -471,47 +469,27 @@ async def test_stale_execution_cannot_write_clarification_after_stage_interleavi
 
     mutation_called = False
 
-    async def mutate_workflow(session: AsyncSession) -> None:
+    async def mutate_graph(_session: AsyncSession) -> None:
         nonlocal mutation_called
         mutation_called = True
-        service = WorkflowService(session)
-        await service.start_task(run_id, "task-1", _commit=False)
-        await service.request_clarification(
-            run_id,
-            "task-1",
-            [
-                ClarificationQuestion(
-                    id="question", question="Need input?", question_type="free_text"
-                )
-            ],
-            pause_run=True,
-            _commit=False,
-        )
 
     with pytest.raises(ValueError, match="submission is already staged"):
         await controller.run_agent_mutation_with_admission(
             run_id=run_id,
             **identity,
             operation="clarification",
-            mutation=mutate_workflow,
+            mutation=mutate_graph,
         )
 
     assert mutation_called is False
     async with session_factory() as session:
         service = WorkflowService(session)
-        assert await service.get_pending_clarification(run_id, "task-1") is None
         persisted = await service.get_run(run_id)
         # The compatibility workflow row remains draft; graph lifecycle is
         # authoritative for this run and was already active above.
         assert persisted.status == RunStatus.DRAFT
         assert persisted.steps == []
         assert await GraphEventStore(session).read_clarification_events(run_id) == []
-        signals = await service._get_signal_queue().pending(run_id)
-        assert not any(
-            signal.signal_type == WorkflowSignal.PAUSE
-            and (signal.payload or {}).get("reason") == "awaiting_user_input"
-            for signal in signals
-        )
 
 
 @pytest.mark.asyncio

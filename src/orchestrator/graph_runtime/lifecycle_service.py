@@ -12,7 +12,11 @@ from orchestrator.db import (
     create_wired_event_store_v2,
     commit_with_event_outbox,
 )
-from orchestrator.graph_runtime.clarifications import read_pending_graph_clarifications
+from orchestrator.graph_runtime.clarifications import (
+    enqueue_graph_clarification_resume,
+    read_latest_graph_clarification_answer_id,
+    read_pending_graph_clarifications,
+)
 from orchestrator.graph_runtime.store import GraphEventStore
 from orchestrator.graph_runtime.lifecycle_view import (
     GraphRunLifecycleView,
@@ -139,6 +143,25 @@ class GraphRunLifecycleService:
             and (signal.payload or {}).get("reason") == "awaiting_user_input"
             for signal in signals
         )
+
+    async def enqueue_clarification_resume(
+        self, run_id: str, clarification_request_id: str | None = None
+    ) -> bool:
+        """Request continuation for an identified accepted graph answer."""
+        await self.get_run(run_id)
+        if clarification_request_id is None:
+            clarification_request_id = await read_latest_graph_clarification_answer_id(
+                self._session, run_id
+            )
+        if not clarification_request_id:
+            return False
+        accepted = await enqueue_graph_clarification_resume(
+            self._session, self._signals, run_id, clarification_request_id
+        )
+        if not accepted:
+            return False
+        await commit_with_event_outbox(self._session)
+        return True
 
     async def get_pending_actions(self, run_id: str) -> list[dict[str, Any]]:
         """Read graph clarification actions in the existing API response shape."""

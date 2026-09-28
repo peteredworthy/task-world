@@ -64,6 +64,36 @@ async def read_latest_graph_clarification_answer_id(
     )
 
 
+async def enqueue_graph_clarification_resume(
+    session: AsyncSession,
+    signal_queue: SignalQueue,
+    run_id: str,
+    request_id: str,
+) -> bool:
+    """Enqueue continuation only for the identified accepted graph answer."""
+    facts = await read_graph_continuation_facts(
+        session, run_id, clarification_request_id=request_id
+    )
+    decision = decide_graph_continuation_request(
+        facts,
+        GraphContinuationIdentity(source="clarification_response", request_id=request_id),
+    )
+    if decision.disposition == "reject":
+        return False
+    await signal_queue.enqueue(
+        run_id,
+        WorkflowSignal.RESUME,
+        {
+            "source": "clarification_response",
+            "clarification_request_id": request_id,
+            "clarification_pause_position": decision.expected_pause_position,
+            "clarification_pause_obligation_id": decision.identity.pause_obligation_id,
+            "expected_pause_reason": decision.expected_pause_reason,
+        },
+    )
+    return True
+
+
 async def request_graph_clarification(
     session: AsyncSession,
     signal_queue: SignalQueue,
@@ -230,24 +260,4 @@ async def answer_graph_clarification(
         payload=serialize_event_payload("clarification_answered", payload),
     )
     await store.append_events(run_id, position, [event], authoritative_projection=projection)
-    facts = await read_graph_continuation_facts(
-        session, run_id, clarification_request_id=request_id
-    )
-    decision = decide_graph_continuation_request(
-        facts,
-        GraphContinuationIdentity(source="clarification_response", request_id=request_id),
-    )
-    if decision.disposition == "reject":
-        return False
-    await signal_queue.enqueue(
-        run_id,
-        WorkflowSignal.RESUME,
-        {
-            "source": "clarification_response",
-            "clarification_request_id": request_id,
-            "clarification_pause_position": decision.expected_pause_position,
-            "clarification_pause_obligation_id": decision.identity.pause_obligation_id,
-            "expected_pause_reason": decision.expected_pause_reason,
-        },
-    )
-    return True
+    return await enqueue_graph_clarification_resume(session, signal_queue, run_id, request_id)

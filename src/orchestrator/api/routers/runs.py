@@ -1057,7 +1057,6 @@ async def _pending_control_signal_facts(
 @router.get("/{run_id}/evidence-digest", response_model=RunEvidenceDigestResponse)
 async def get_run_evidence_digest(
     run_id: str,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
     graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     graph_store: Annotated[Any, Depends(get_graph_store)],
     session: Annotated[AsyncSession, Depends(get_session)],
@@ -1086,11 +1085,7 @@ async def get_run_evidence_digest(
         evidence_by_node = bounded_evidence.events_by_node
         associated_lease_ids_by_node = bounded_evidence.lease_ids_by_node
         partial_evidence_node_ids = bounded_evidence.truncated_node_ids
-    pending_actions = (
-        await graph_service.get_pending_actions(run_id)
-        if run.execution_mode == "graph"
-        else await service.get_pending_actions(run_id)
-    )
+    pending_actions = await graph_service.get_pending_actions(run_id)
     pending_signal_limit = 20
     pending_signals, pending_signals_truncated = await _pending_control_signal_facts(
         session, run_id, limit=pending_signal_limit

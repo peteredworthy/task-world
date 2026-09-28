@@ -18,7 +18,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from orchestrator.config.enums import (
     AgentRunnerType,
     ChecklistStatus,
-    GateType,
     RunStatus,
     TaskStatus,
 )
@@ -36,7 +35,6 @@ from orchestrator.db import (
     TaskModel,
     commit_with_event_outbox,
     create_wired_event_store_v2,
-    rollback_with_event_outbox,
 )
 from orchestrator.workflow import (
     CompleteRunWorktreeCommitCommand,
@@ -44,7 +42,6 @@ from orchestrator.workflow import (
     DeleteRunCommand,
     FailRunWorktreeCommitCommand,
     FailRunWorktreeResetCommand,
-    RecordClarificationRequestCommand,
     RecordTaskRevertedCommand,
     RequestRunWorktreeCommitCommand,
     RequestRunWorktreeCreationCommand,
@@ -64,7 +61,6 @@ from orchestrator.workflow import (
     handle_fail_run_worktree_commit,
     handle_fail_run_worktree_creation,
     handle_fail_run_worktree_reset,
-    handle_record_clarification_request,
     handle_record_task_reverted,
     handle_request_run_worktree_commit,
     handle_request_run_worktree_creation,
@@ -93,16 +89,13 @@ from orchestrator.workflow.commands.status_mutations import (
 )
 from orchestrator.workflow.commands.clarifications import (
     RecordApprovalDecisionCommand,
-    RecordClarificationResponseCommand,
     handle_record_approval_decision,
-    handle_record_clarification_response,
 )
 from orchestrator.workflow.worktree_mutations import WorktreeMutationCoordinator
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.state.session import SessionStateManager
 from orchestrator.state.errors import (
     ChecklistItemNotFoundError,
-    RunNotFoundError,
     TaskNotFoundError,
 )
 from orchestrator.workflow.agent.auto_verify import (
@@ -112,24 +105,8 @@ from orchestrator.workflow.agent.auto_verify import (
     has_crashes,
     run_auto_verify,
 )
-from orchestrator.workflow.clarifications import (
-    ClarificationAnswer,
-    ClarificationConflictError,
-    ClarificationQuestion,
-    ClarificationRequest,
-    ClarificationResponse,
-    ClarificationValidationError,
-    CompressedDecisions,
-    build_artifact_header,
-    compress_clarifications,
-    decisions_from_config,
-    format_clarification_artifact,
-    resolve_worktree_artifact_path,
-    validate_clarification_answers,
-    validate_clarification_questions,
-)
 from orchestrator.workflow.engine import Clock, WorkflowEngine, decide_actionable_task
-from orchestrator.workflow.agent.prompts import generate_builder_prompt, generate_recovery_prompt
+from orchestrator.workflow.agent.prompts import generate_recovery_prompt
 from orchestrator.workflow.agent.templates import resolve_template
 from orchestrator.workflow.errors import (
     GateBlockedError,
@@ -4739,473 +4716,6 @@ class WorkflowService:
 
     # --- Human interaction methods ---
 
-    async def request_clarification(
-        self,
-        run_id: str,
-        task_id: str,
-        questions: list[ClarificationQuestion],
-        *,
-        pause_run: bool = False,
-        _commit: bool = True,
-        _graph_admitted: bool = False,
-    ) -> ClarificationRequest:
-        """Request clarification from human.
-
-        Transitions task to PENDING_USER_ACTION and creates ClarificationRequest.
-        Emits ClarificationRequested event.
-        """
-        import uuid
-
-        validate_clarification_questions(questions)
-
-        run = await self._repo.get(run_id)
-        task = self._find_task(run, task_id)
-        if not _graph_admitted:
-            self._require_task_action_admission(run, LegacyTaskRunAction.REQUEST_CLARIFICATION)
-
-        # Create clarification request
-        request = ClarificationRequest(
-            id=str(uuid.uuid4()),
-            run_id=run_id,
-            task_id=task_id,
-            attempt_num=task.current_attempt,
-            questions=questions,
-            created_at=self._clock.now(),
-        )
-
-        events = await handle_record_clarification_request(
-            RecordClarificationRequestCommand(
-                run_id=run_id,
-                task_id=task_id,
-                request_id=request.id,
-                questions=[q.model_dump(mode="json") for q in questions],
-                requested_at=request.created_at,
-                execution_mode=run.execution_mode,
-            ),
-            self._store_v2,
-            self._session,
-        )
-
-        self._event_emitter.notify_persisted(events[0])
-        if pause_run:
-            await self._get_signal_queue().enqueue(
-                run_id,
-                WorkflowSignal.PAUSE,
-                {
-                    "reason": "awaiting_user_input",
-                    "clarification_request_id": request.id,
-                },
-            )
-        if _commit:
-            await commit_with_event_outbox(self._session)
-
-        return request
-
-    async def respond_to_clarification(
-        self,
-        run_id: str,
-        task_id: str,
-        request_id: str,
-        answers: list[ClarificationAnswer],
-        responded_by: str,
-        *,
-        skipped: bool = False,
-        skip_reason: str | None = None,
-    ) -> TransitionResult:
-        """Submit answers to clarification request.
-
-        Writes to artifact file, transitions task back to BUILDING.
-        Emits ClarificationResponded event.
-        """
-        from sqlalchemy import func, select as sa_select
-
-        from orchestrator.db import ClarificationRequestModel
-
-        run = await self._repo.get(run_id)
-        task = self._find_task(run, task_id)
-        if not _is_graph_run(run):
-            self._require_task_action_admission(run, LegacyTaskRunAction.RESPOND_CLARIFICATION)
-
-        # Get the request
-        request = await self._repo.get_clarification_request(request_id)
-        if request is None:
-            raise RunNotFoundError(f"Clarification request {request_id} not found")
-        if request.run_id != run_id or request.task_id != task_id:
-            raise ClarificationConflictError(
-                f"Clarification request {request_id} does not belong to run {run_id} task {task_id}"
-            )
-        if request.responded_at is not None:
-            raise ClarificationConflictError(
-                f"Clarification request {request_id} has already been answered"
-            )
-        if task.pending_clarification_id != request_id:
-            raise ClarificationConflictError(
-                f"Clarification request {request_id} is not the task's current pending request"
-            )
-        if (
-            task.status != TaskStatus.PENDING_USER_ACTION
-            or task.pending_action_type != "clarification"
-        ):
-            raise ClarificationConflictError(
-                f"Clarification request {request_id} is stale because the task is no longer "
-                "awaiting clarification"
-            )
-        now = self._clock.now()
-        if skipped:
-            if skip_reason is None or not skip_reason.strip():
-                raise ClarificationValidationError(
-                    "A skipped clarification requires a non-empty skip reason"
-                )
-            if any(not answer.skipped for answer in answers):
-                raise ClarificationValidationError(
-                    "A skipped clarification cannot also contain answered questions"
-                )
-            answered_ids = [answer.question_id for answer in answers]
-            if len(set(answered_ids)) != len(answered_ids):
-                raise ClarificationValidationError(
-                    "A skipped clarification contains duplicate question answers"
-                )
-            known_ids = {question.id for question in request.questions}
-            unknown_ids = set(answered_ids) - known_ids
-            if unknown_ids:
-                raise ClarificationValidationError(
-                    "A skipped clarification references unknown question(s): "
-                    + ", ".join(sorted(unknown_ids))
-                )
-            answers_by_id = {answer.question_id: answer for answer in answers}
-            answers = [
-                answers_by_id[question.id].model_copy(update={"skip_reason": skip_reason})
-                if question.id in answers_by_id
-                else ClarificationAnswer(
-                    question_id=question.id,
-                    answered_by=responded_by,
-                    answered_at=now,
-                    skipped=True,
-                    skip_reason=skip_reason,
-                )
-                for question in request.questions
-            ]
-        elif skip_reason is not None:
-            raise ClarificationValidationError(
-                "skip_reason is only valid when the clarification is skipped"
-            )
-        validate_clarification_answers(request.questions, answers)
-
-        # Create response
-        response = ClarificationResponse(
-            request_id=request_id,
-            answers=answers,
-            responded_at=now,
-        )
-
-        # --- Write clarification Q&A to artifact file ---
-        # Determine artifact path from routine config
-        artifact_path: Path | None = None
-        if run.routine_embedded is not None and run.worktree_path:
-            routine_config = RoutineConfig.model_validate(run.routine_embedded)
-            clarifications_config = routine_config.clarifications
-            if clarifications_config is not None:
-                artifact_path = resolve_worktree_artifact_path(
-                    Path(run.worktree_path),
-                    clarifications_config.artifact_path,
-                    run.config,
-                )
-
-        clarification_line_range: tuple[str, int, int] | None = None
-
-        # Determine skipped questions
-        skipped_question_texts: list[str] | None = None
-        skipped_prompt_reason: str | None = None
-        skipped_ids = {a.question_id for a in answers if a.skipped}
-        if skipped_ids:
-            skipped_question_texts = [q.question for q in request.questions if q.id in skipped_ids]
-            for a in answers:
-                if a.skipped and a.skip_reason:
-                    skipped_prompt_reason = a.skip_reason
-                    break
-
-        # Transition back to building only from the durable pending state that
-        # owns this request. Stale markers on tasks that already advanced must
-        # not accept a late answer or mutate task state.
-        task_decision = decide_task_transition(
-            task,
-            TaskAction.RESUME_CLARIFICATION,
-            TaskDecisionContext(now=now),
-        )
-        if not task_decision.accepted:
-            raise InvalidTransitionError(task.status.value, task_decision.reason or "clarification")
-        task = task_decision.task
-        result = task_decision.result
-
-        # Compress Q&A into compact decisions (pure function, always available).
-        # Raw Q&A is archived in the artifact file; decisions are the compact form
-        # passed downstream to prompt assembly and persisted as a run config delta.
-        compressed: CompressedDecisions = compress_clarifications(request, response)
-        run_config_delta: dict[str, Any] = {}
-        if compressed.decisions:
-            serialized_decisions = [
-                {
-                    "question": decision.question,
-                    "decision": decision.decision,
-                    "rationale": decision.rationale,
-                }
-                for decision in compressed.decisions
-            ]
-            raw_scoped: object = run.config.get("_compressed_decisions_by_task")
-            scoped: dict[str, Any] = (
-                {str(key): value for key, value in cast(dict[object, object], raw_scoped).items()}
-                if isinstance(raw_scoped, dict)
-                else {}
-            )
-            if not scoped:
-                legacy_decisions: object = run.config.get("_compressed_decisions")
-                legacy_request_id: object = run.config.get("_compressed_decisions_request_id")
-                if isinstance(legacy_decisions, list) and isinstance(legacy_request_id, str):
-                    legacy_request = await self._repo.get_clarification_request(legacy_request_id)
-                    if legacy_request is not None:
-                        scoped[legacy_request.task_id] = {
-                            "request_ids": [legacy_request_id],
-                            "decisions": list(cast(list[object], legacy_decisions)),
-                        }
-            raw_task_entry: object = scoped.get(task_id)
-            task_entry: dict[object, object] = (
-                cast(dict[object, object], raw_task_entry)
-                if isinstance(raw_task_entry, dict)
-                else {}
-            )
-            raw_existing_decisions: object = task_entry.get("decisions")
-            existing_decisions: list[object] = (
-                list(cast(list[object], raw_existing_decisions))
-                if isinstance(raw_existing_decisions, list)
-                else []
-            )
-            raw_request_ids: object = task_entry.get("request_ids")
-            request_ids: list[object] = (
-                list(cast(list[object], raw_request_ids))
-                if isinstance(raw_request_ids, list)
-                else []
-            )
-            existing_decisions.extend(serialized_decisions)
-            request_ids.append(compressed.source_request_id)
-            scoped[task_id] = {
-                "request_ids": request_ids,
-                "decisions": existing_decisions,
-            }
-            run_config_delta = {
-                # This event owns only one task's entry. The run projector
-                # merges entries so concurrent responses for different tasks
-                # cannot overwrite one another with stale whole-map snapshots.
-                "_compressed_decisions_by_task": {
-                    legacy_task_id: legacy_entry
-                    for legacy_task_id, legacy_entry in scoped.items()
-                    if legacy_task_id == task_id or not isinstance(raw_scoped, dict)
-                },
-                # Continue writing the historical mirror for old readers. New
-                # readers prefer the task-scoped collection above.
-                "_compressed_decisions": serialized_decisions,
-                "_compressed_decisions_request_id": compressed.source_request_id,
-            }
-
-        events = await handle_record_clarification_response(
-            RecordClarificationResponseCommand(
-                run_id=run_id,
-                task_id=task_id,
-                request_id=request_id,
-                response_id=str(uuid4()),
-                answers=[answer.model_dump(mode="json") for answer in answers],
-                responded_by=responded_by,
-                responded_at=now,
-                run_config_delta=run_config_delta,
-                execution_mode=run.execution_mode,
-            ),
-            self._store_v2,
-            self._session,
-        )
-        self._event_emitter.notify_persisted(events[0])
-
-        # The durable conditional claim above decides the sole winner before
-        # any process-external artifact mutation. The artifact is written before
-        # commit so an I/O failure can roll back the claim and event. A stable
-        # marker makes retry idempotent if a later database commit fails.
-        if artifact_path is not None:
-            try:
-                step_id = self._find_step_for_task(run, task_id).id
-                count_result = await self._session.execute(
-                    sa_select(func.count())
-                    .select_from(ClarificationRequestModel)
-                    .where(
-                        ClarificationRequestModel.run_id == run_id,
-                        ClarificationRequestModel.task_id == task_id,
-                    )
-                )
-                clarification_number = count_result.scalar_one()
-                artifact_path.parent.mkdir(parents=True, exist_ok=True)
-                existing_text = artifact_path.read_text() if artifact_path.exists() else ""
-                marker = f"<!-- clarification-request:{request.id} -->"
-                if marker in existing_text:
-                    lines = existing_text.splitlines()
-                    start_line = lines.index(marker) + 1
-                    end_line = len(lines)
-                    for index, line in enumerate(lines[start_line:], start=start_line + 1):
-                        if line.startswith("<!-- clarification-request:"):
-                            end_line = index - 1
-                            break
-                else:
-                    text, _, section_line_count = format_clarification_artifact(
-                        request, response, step_id, clarification_number
-                    )
-                    current_line_count = len(existing_text.splitlines())
-                    if not existing_text:
-                        header = build_artifact_header()
-                        artifact_path.write_text(header)
-                        current_line_count = len(header.splitlines())
-                    with open(artifact_path, "a") as artifact_file:
-                        artifact_file.write(text)
-                        if not text.endswith("\n"):
-                            artifact_file.write("\n")
-                    start_line = current_line_count + 1
-                    end_line = current_line_count + section_line_count
-                clarification_line_range = (str(artifact_path), start_line, end_line)
-            except OSError:
-                await rollback_with_event_outbox(self._session)
-                raise
-
-        await commit_with_event_outbox(self._session)
-
-        # Build builder prompt with clarification context for downstream use
-        task_config_obj: TaskConfig | None = None
-        step_context_str: str | None = None
-        if run.routine_embedded is not None:
-            routine_config = RoutineConfig.model_validate(run.routine_embedded)
-            for step in routine_config.steps:
-                for tc in step.tasks:
-                    if tc.id == task.config_id:
-                        task_config_obj = tc
-                        step_context_str = step.step_context
-                        break
-                if task_config_obj is not None:
-                    break
-
-        if task_config_obj is not None:
-            clarifications_path: str | None = (
-                str(artifact_path) if artifact_path is not None else None
-            )
-            prompt_config = dict(run.config)
-            prompt_config.update(run_config_delta)
-            accumulated_decisions = decisions_from_config(prompt_config, task_id=task_id)
-            generate_builder_prompt(
-                task_config_obj,
-                task,
-                prompt_config,
-                step_context=step_context_str,
-                clarifications_path=clarifications_path,
-                clarification_line_range=clarification_line_range,
-                skipped_questions=skipped_question_texts,
-                skip_reason=skipped_prompt_reason,
-                decisions=accumulated_decisions,
-            )
-
-        return result
-
-    async def enqueue_clarification_resume(
-        self, run_id: str, clarification_request_id: str | None = None
-    ) -> bool:
-        """Queue resume after an accepted answer, including before PAUSE is consumed."""
-
-        run = await self._repo.get(run_id)
-        if _is_graph_run(run):
-            from orchestrator.graph import (
-                GraphContinuationIdentity,
-                decide_graph_continuation_request,
-            )
-            from orchestrator.graph_runtime import read_graph_continuation_facts
-
-            if clarification_request_id is None:
-                from orchestrator.graph_runtime import read_latest_graph_clarification_answer_id
-
-                clarification_request_id = await read_latest_graph_clarification_answer_id(
-                    self._session, run_id
-                )
-            if not clarification_request_id:
-                return False
-            facts = await read_graph_continuation_facts(
-                self._session,
-                run_id,
-                clarification_request_id=clarification_request_id,
-            )
-            decision = decide_graph_continuation_request(
-                facts,
-                GraphContinuationIdentity(
-                    source="clarification_response",
-                    request_id=clarification_request_id,
-                ),
-            )
-            if decision.disposition == "reject":
-                return False
-            await self._get_signal_queue().enqueue(
-                run_id,
-                WorkflowSignal.RESUME,
-                {
-                    "source": "clarification_response",
-                    "clarification_request_id": clarification_request_id,
-                    "clarification_pause_position": decision.expected_pause_position,
-                    "clarification_pause_obligation_id": (decision.identity.pause_obligation_id),
-                    "expected_pause_reason": decision.expected_pause_reason,
-                },
-            )
-            await commit_with_event_outbox(self._session)
-            return True
-        if not decide_legacy_clarification_continuation(self._legacy_run_facts(run)).accepted:
-            return False
-        await self._get_signal_queue().enqueue(
-            run_id,
-            WorkflowSignal.RESUME,
-            {"source": "clarification_response"},
-        )
-        await commit_with_event_outbox(self._session)
-        return True
-
-    async def has_pending_clarification_lifecycle(self, run_id: str) -> bool:
-        """Whether clarification owns the run's next lifecycle transition.
-
-        The pending-action check covers the ordinary waiting state. Inspecting
-        the durable signal queue also covers a fast answer that clears the
-        action before the queued PAUSE and RESUME have been consumed.
-        """
-
-        run = await self._repo.get(run_id)
-        if _is_graph_run(run):
-            from orchestrator.graph_runtime import read_pending_graph_clarifications
-
-            if await read_pending_graph_clarifications(self._session, run_id):
-                return True
-        else:
-            actions = await self.get_pending_actions(run_id)
-            if any(action.get("action_type") == "clarification" for action in actions):
-                return True
-        signals = await self._get_signal_queue().pending(run_id)
-        return any(
-            signal.signal_type == WorkflowSignal.PAUSE
-            and (signal.payload or {}).get("reason") == "awaiting_user_input"
-            for signal in signals
-        )
-
-    async def get_pending_clarification(
-        self,
-        run_id: str,
-        task_id: str,
-    ) -> ClarificationRequest | None:
-        """Get pending clarification request for a task."""
-        return await self._repo.get_pending_clarification(run_id, task_id)
-
-    async def get_clarification_history(
-        self,
-        run_id: str,
-        task_id: str,
-    ) -> list[tuple[ClarificationRequest, ClarificationResponse | None]]:
-        """Get all clarification rounds for a task in ascending creation order."""
-        return await self._repo.get_clarification_history(run_id, task_id)
-
     async def approve_task(
         self,
         run_id: str,
@@ -5356,89 +4866,6 @@ class WorkflowService:
             raise
 
         return result
-
-    async def get_pending_actions(
-        self,
-        run_id: str,
-    ) -> list[dict[str, Any]]:
-        """Get all pending user actions for a run."""
-        run = await self._repo.get(run_id)
-
-        if _is_graph_run(run):
-            from orchestrator.graph_runtime import read_pending_graph_clarifications
-
-            return [
-                {
-                    "task_id": item.task_id,
-                    "step_id": item.step_id or item.task_id,
-                    "action_type": "clarification",
-                    "is_gate_approval": False,
-                    "clarification_request": {
-                        "id": item.request_id,
-                        "run_id": run_id,
-                        "task_id": item.task_id,
-                        "attempt_num": item.attempt_num,
-                        "questions": [
-                            question.model_dump(mode="json") for question in item.questions
-                        ],
-                        "created_at": item.requested_at,
-                        "responded_at": None,
-                    },
-                }
-                for item in await read_pending_graph_clarifications(self._session, run_id)
-            ]
-
-        actions: list[dict[str, Any]] = []
-        current_step_index = run.current_step_index
-
-        # Be resilient to stale indices by skipping completed steps.
-        while current_step_index < len(run.steps) and run.steps[current_step_index].completed:
-            current_step_index += 1
-        if current_step_index >= len(run.steps):
-            return actions
-        current_step = run.steps[current_step_index]
-
-        # Check step-level human_approval gates for the current step
-        if run.routine_embedded is not None:
-            routine_config = RoutineConfig.model_validate(run.routine_embedded)
-            if current_step.human_approval is None:
-                for step_config in routine_config.steps:
-                    if step_config.id == current_step.config_id:
-                        if (
-                            step_config.gate is not None
-                            and step_config.gate.type == GateType.HUMAN_APPROVAL
-                        ):
-                            task_id = current_step.tasks[0].id if current_step.tasks else ""
-                            actions.append(
-                                {
-                                    "task_id": task_id,
-                                    "step_id": current_step.id,
-                                    "action_type": "approval",
-                                    "approval_prompt": step_config.gate.approval_prompt,
-                                    "summary_artifact": step_config.gate.summary_artifact,
-                                    "is_gate_approval": True,
-                                }
-                            )
-                        break
-
-        # Check task-level PENDING_USER_ACTION in the current step only.
-        for task in current_step.tasks:
-            if task.status == TaskStatus.PENDING_USER_ACTION:
-                action: dict[str, Any] = {
-                    "task_id": task.id,
-                    "step_id": current_step.id,
-                    "action_type": task.pending_action_type,
-                    "is_gate_approval": False,
-                }
-
-                if task.pending_action_type == "clarification":
-                    clarification = await self._repo.get_pending_clarification(run_id, task.id)
-                    if clarification:
-                        action["clarification_request"] = clarification.model_dump(mode="json")
-
-                actions.append(action)
-
-        return actions
 
     # --- Recovery methods ---
 

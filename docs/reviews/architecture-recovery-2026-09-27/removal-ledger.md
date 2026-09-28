@@ -970,3 +970,24 @@ import-linter count remains 33 indirect barrel paths. The full gate passed
 6,991 Python tests with five skips, 71 graph qualification cases, and 504 UI
 tests. Pyright reported zero errors; Ruff and formatting passed. The standalone
 qualifier passed eight projection timing and 63 joined cases.
+
+Wave 6h starts at `3dfc8a1bd`. The graph clarification continuation request
+moved from `WorkflowService` to `GraphRunLifecycleService`; the accepted
+continuation decision and signal payload now share one helper with the
+production graph answer path. The legacy service's task clarification,
+answer, readback, and pending-action methods were deleted (550 method lines),
+and the evidence-digest API now reads pending actions from the graph lifecycle
+service. Three graph continuation call sites and the staged-submission fence
+test were ported off the legacy service. No test file or test case was deleted.
+Seventeen focused graph continuation and activity cases passed. The production
+legacy importer count remains 18 → 18 because other legacy service methods
+remain; the manual import-linter count remains 33 indirect barrel paths.
+
+The first full gate passed 6,991 Python tests with five skips but its parallel
+joined decision-v1 qualification fixture exceeded the 180-second timeout.
+That exact fixture passed alone in 80.77 seconds. The unchanged wave then
+passed a full `make test` rerun; after deduplicating the graph continuation
+helper, its final full gate passed 6,991 Python tests with five skips, 71 graph
+qualification cases, and 504 UI tests. Pyright reported zero errors; Ruff
+and formatting passed. The final standalone qualifier passed eight projection
+timing and 63 joined cases.
