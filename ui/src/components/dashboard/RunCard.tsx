@@ -459,7 +459,6 @@ function CollapsedRow(props: RunCardProps) {
         {/* Step badges */}
         <div className="w-0 flex-1 overflow-x-auto scrollbar-dark">
           <StepTimeline
-            runId={run.id}
             steps={run.steps}
             currentStepIndex={run.current_step_index}
             pendingCount={totalPendingActions}

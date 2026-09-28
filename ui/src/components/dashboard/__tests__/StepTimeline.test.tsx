@@ -36,10 +36,8 @@ function renderTimeline(
   return render(
     <QueryClientProvider client={queryClient}>
       <StepTimeline
-        runId="run-1"
         steps={steps}
         currentStepIndex={currentStepIndex}
-        showRevert
         pendingCount={pendingCount}
         onPendingClick={onPendingClick}
       />
@@ -48,36 +46,9 @@ function renderTimeline(
 }
 
 describe('StepTimeline', () => {
-  it('shows revert action only on completed steps before current', () => {
-    renderTimeline(
-      [
-        makeStep('step-1', true),
-        makeStep('step-2', false),
-        makeStep('step-3', false),
-      ],
-      1,
-    );
-
-    expect(screen.getByRole('button', { name: 'Revert to step 1' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Revert to step 2' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Revert to step 3' })).not.toBeInTheDocument();
-  });
-
-  it('opens confirmation dialog on revert click', async () => {
-    renderTimeline(
-      [
-        makeStep('step-1', true),
-        makeStep('step-2', false),
-      ],
-      1,
-    );
-
-    await userEvent.click(screen.getByRole('button', { name: 'Revert to step 1' }));
-
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByText('Revert to this step?')).toBeInTheDocument();
-    expect(screen.getByText('This will reset all tasks from step 1 onward to PENDING')).toBeInTheDocument();
-    expect(screen.getByLabelText('Reason (optional)')).toBeInTheDocument();
+  it('does not offer legacy step rewind for graph-derived progress', () => {
+    renderTimeline([makeStep('step-1', true), makeStep('step-2', false)], 1);
+    expect(screen.queryByRole('button', { name: 'Revert to step 1' })).not.toBeInTheDocument();
   });
 
   describe('Skipped step rendering', () => {

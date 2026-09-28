@@ -99,14 +99,12 @@ from orchestrator.workflow.legacy_policy import (
     LegacyRunFacts,
     LegacyNoTaskReason,
     LegacyRuntimeObservation,
-    LegacyTaskRunAction,
     decide_legacy_run,
     decide_legacy_run_request,
     decide_legacy_clarification_continuation,
     decide_legacy_runtime_observation,
     legacy_run_event_from_decision,
 )
-from orchestrator.workflow.commands.task_run_admission import reserve_legacy_task_run
 from orchestrator.workflow.completion import handle_run_completion
 from orchestrator.graph_runtime import (
     GraphEventStore,
@@ -1705,26 +1703,6 @@ class WorkflowService:
         await commit_with_event_outbox(self._session)
         return result.head_after
 
-    async def transition_backward(
-        self, run_id: str, target_step_index: int, reason: str | None = None
-    ) -> Run:
-        """Transition backward to an earlier step.
-
-        Args:
-            run_id: The run ID
-            target_step_index: The step index to transition to (must be < current_step_index)
-            reason: Optional reason for the backward transition
-
-        Returns:
-            The updated run
-        """
-        run = await self._reserve_and_reload_task_action(
-            run_id, LegacyTaskRunAction.TRANSITION_BACKWARD
-        )
-        engine, state, buffer = self._build_engine(run)
-        engine.transition_backward(run_id, target_step_index, reason)
-        return await self._persist(state, run_id, buffer)
-
     # --- Direct state operations ---
 
     async def get_run(self, run_id: str) -> Run:
@@ -2173,14 +2151,6 @@ class WorkflowService:
         )
 
     # --- Helper methods ---
-
-    async def _reserve_and_reload_task_action(
-        self, run_id: str, action: LegacyTaskRunAction
-    ) -> Run:
-        """Reserve the writer, then load every decision input from current rows."""
-        await reserve_legacy_task_run(self._session, run_id, action)
-        self._session.expire_all()
-        return await self._repo.get(run_id)
 
     async def _reserve_and_reload_legacy_run(self, run_id: str) -> Run:
         """Acquire the legacy run writer reservation before loading decision facts."""

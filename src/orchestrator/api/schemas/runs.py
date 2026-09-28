@@ -384,13 +384,6 @@ class RunEvidenceDigestResponse(ApiModel):
     metrics: RunEvidenceDigestMetrics
 
 
-class BackwardTransitionRequest(ApiModel):
-    """Request to transition backward to an earlier step."""
-
-    target_step_index: int = Field(ge=0)
-    reason: str | None = None
-
-
 class ResumeRunRequest(ApiModel):
     """Request to resume a paused run, optionally changing the agent."""
 

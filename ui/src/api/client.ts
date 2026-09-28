@@ -440,13 +440,6 @@ export const api = {
     return fetchApi('/api/runs/' + runId + '/cancel', { method: 'POST' });
   },
 
-  transitionBack(runId: string, data: { target_step_index: number; reason?: string }): Promise<RunResponse> {
-    return fetchApi('/api/runs/' + runId + '/transition-back', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  },
-
   skipStep(runId: string, stepId: string): Promise<RunResponse> {
     return fetchApi('/api/runs/' + runId + '/steps/' + stepId + '/skip', {
       method: 'POST',
@@ -866,10 +859,6 @@ export function recoverRun(runId: string, data: RecoverRequest): Promise<Recover
 
 export function approveStep(runId: string, stepId: string, data: { approved_by: string; comment?: string }): Promise<unknown> {
   return api.approveStep(runId, stepId, data);
-}
-
-export function transitionBack(runId: string, data: { target_step_index: number; reason?: string }): Promise<RunResponse> {
-  return api.transitionBack(runId, data);
 }
 
 export function getBranchStatus(runId: string): Promise<BranchStatusResponse> {

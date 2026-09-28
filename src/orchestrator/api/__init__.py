@@ -69,7 +69,6 @@ from orchestrator.api.schemas.review import (
     RevertFileRequest,
 )
 from orchestrator.api.schemas.runs import (
-    BackwardTransitionRequest,
     CreateRunRequest,
     EvidenceBundleSchema,
     InvalidEvidenceItem,
@@ -102,7 +101,6 @@ __all__ = [
     "ActionLogSchema",
     "AgentResolveConflictsRequest",
     "AgentRunnerModelProfileDefaultsSchema",
-    "BackwardTransitionRequest",
     "CallbackInstructions",
     "CopyBackRequest",
     "CostEstimate",

@@ -1087,3 +1087,21 @@ indirect barrel paths. The full gate passed 6,988 Python tests with five
 skips, 71 graph qualification cases, and 504 UI tests. Pyright reported zero
 errors and Ruff passed.
 The standalone qualifier passed eight projection timing and 63 joined cases.
+
+Wave 6p starts at `cb901e7ba`. The legacy `transition-back` API route,
+request schema, service rewind method, UI client/hook, and both dashboard
+Revert controls were deleted. Graph-derived step and task progress display
+remains. Before the edit, the API retirement case observed 409 and the UI case
+found a Revert button; after the edit, the route returns 404 and completed
+steps display without the unsupported action. Two legacy API route cases, two
+request validation cases, one legacy service rewind race case, and four UI
+Revert/action-menu cases were removed or replaced with route and display
+acceptance assertions. No whole test file was deleted. Focused checks passed
+55 Python and 57 UI cases. The production legacy importer count fell 10 → 9;
+the manual import-linter count remains 33 indirect barrel paths. The first
+full gate passed 6,984 Python tests with five skips and 71 graph qualification
+cases, then exposed two obsolete RunCard menu expectations. After replacing
+those assertions, the full gate passed 6,984 Python tests with five skips, 71
+graph qualification cases, and 502 UI tests. Pyright reported zero errors;
+Ruff, UI lint, and UI type checking passed.
+The standalone qualifier passed eight projection timing and 63 joined cases.

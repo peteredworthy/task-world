@@ -8,7 +8,6 @@ from pydantic import ValidationError
 from orchestrator.api import (
     AgentResolveConflictsRequest,
     AgentRunnerModelProfileDefaultsSchema,
-    BackwardTransitionRequest,
     CreateRunRequest,
     MergeBackRequest,
     ResumeRunRequest,
@@ -201,23 +200,6 @@ def test_null_merge_strategy_accepted() -> None:
     """None merge_strategy is accepted."""
     req = CreateRunRequest(routine_id="r", repo_name="proj", branch="main")
     assert req.merge_strategy is None
-
-
-# ---------------------------------------------------------------------------
-# BackwardTransitionRequest.target_step_index  (ge=0 Field constraint)
-# ---------------------------------------------------------------------------
-
-
-def test_backward_transition_negative_index_rejected() -> None:
-    """Negative target_step_index raises ValidationError."""
-    with pytest.raises(ValidationError):
-        BackwardTransitionRequest(target_step_index=-1)
-
-
-def test_backward_transition_zero_index_accepted() -> None:
-    """Zero target_step_index is valid."""
-    req = BackwardTransitionRequest(target_step_index=0)
-    assert req.target_step_index == 0
 
 
 # ---------------------------------------------------------------------------

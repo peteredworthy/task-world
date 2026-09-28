@@ -41,7 +41,6 @@ from orchestrator.api.schemas.activity import ActivityEvent, ActivityResponse
 from orchestrator.api.schemas.runs import (
     AttemptOutcome,
     BackMergeResponse,
-    BackwardTransitionRequest,
     BranchStatusResponse,
     CreateRunRequest,
     EvidenceBundleSchema,
@@ -1483,20 +1482,6 @@ async def stream_activity(
             "X-Accel-Buffering": "no",  # Disable nginx buffering
         },
     )
-
-
-@router.post("/{run_id}/transition-back", response_model=RunResponse)
-async def transition_back(
-    run_id: str,
-    request: BackwardTransitionRequest,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
-) -> RunResponse:
-    """Transition backward to an earlier step.
-
-    Resets tasks in skipped steps (from target to current) to PENDING status.
-    """
-    run = await service.transition_backward(run_id, request.target_step_index, request.reason)
-    return _run_to_response(run)
 
 
 @router.get("/{run_id}/branch-status", response_model=BranchStatusResponse)

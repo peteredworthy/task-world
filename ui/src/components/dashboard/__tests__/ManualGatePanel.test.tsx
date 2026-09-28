@@ -188,12 +188,6 @@ describe('Manual Gate Panel', () => {
       error: null,
     } as any);
 
-    vi.spyOn(useApiModule, 'useTransitionBack').mockReturnValue({
-      mutateAsync: vi.fn(),
-      isPending: false,
-      isError: false,
-      error: null,
-    } as any);
   });
 
   it('shows manual gate panel when run is paused at manual gate', () => {
