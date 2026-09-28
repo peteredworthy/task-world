@@ -135,7 +135,7 @@ async def test_consumer_start_redelivers_pending_graph_pause(tmp_path: Path) -> 
         await _create_run(sessions, run_id, execution_mode="graph", status=RunStatus.ACTIVE)
         await _seed_graph_state(sessions, run_id, "active")
         async with sessions() as session:
-            await WorkflowService(session).pause_run(run_id, reason="manual_pause")
+            await GraphRunLifecycleService(session).pause_run(run_id, reason="manual_pause")
             pending = list(
                 await session.scalars(
                     select(EventV2Model).where(
@@ -258,7 +258,7 @@ async def test_graph_runner_escape_durably_pauses_and_cleans_up_without_duplicat
         # The public lifecycle boundary makes STOPPING observable before the
         # consumer owns the STOPPING -> PAUSED transition.
         async with session_factory() as session:
-            await WorkflowService(session).pause_run(
+            await GraphRunLifecycleService(session).pause_run(
                 stopping_run_id,
                 reason="graph_driver_crashed",
                 error_detail=errors[stopping_run_id],

@@ -1382,7 +1382,7 @@ async def test_driver_keeps_run_recoverable_when_finalization_commit_fails(
     # Retry through the operator-facing service signal and the real consumer.
     # The graph is already completed, so RESUME re-arms only finalization.
     async with session_factory() as session:
-        await WorkflowService(session).resume_run(run_id)
+        await GraphRunLifecycleService(session).resume_run(run_id)
     consumer = SignalConsumer(session_factory, _create_service, graph_runner=driver.run)
     await consumer._process_run(run_id)
     owned_task = consumer._graph_driver_tasks.get(run_id)
@@ -1994,7 +1994,7 @@ async def _accept_operator_resume(
         return
 
     async with session_factory() as session:
-        await WorkflowService(session).resume_run(
+        await GraphRunLifecycleService(session).resume_run(
             run_id, resume_strategy="continue", operator_request_id=request_id
         )
     consumer = SignalConsumer(

@@ -136,6 +136,39 @@ async def test_legacy_workflow_service_rejects_graph_start(
 
 
 @pytest.mark.asyncio
+async def test_legacy_workflow_service_rejects_graph_pause_cancel_and_resume(
+    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = graph_file_db
+    repo = tmp_path / "graph-lifecycle-boundary"
+    _init_repo(repo)
+    run_id = "graph-lifecycle-boundary"
+    routine = _routine()
+    await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
+    await _seed_active_run(sessions, run_id, FixedClock(), SequentialIds(), routine=routine)
+
+    async with sessions() as session:
+        legacy_service = WorkflowService(session)
+        with pytest.raises(InvalidTransitionError):
+            await legacy_service.pause_run(run_id)
+        with pytest.raises(InvalidTransitionError):
+            await legacy_service.cancel_run(run_id)
+        view = await read_graph_lifecycle_view(session, run_id)
+        assert "pause" in view.available_actions
+        assert "cancel" in view.available_actions
+        await GraphRunLifecycleService(session).pause_run(run_id, reason="manual_pause")
+    await SignalConsumer(sessions, _create_service)._process_run(run_id)
+
+    async with sessions() as session:
+        with pytest.raises(InvalidTransitionError):
+            await WorkflowService(session).resume_run(run_id)
+        view = await read_graph_lifecycle_view(session, run_id)
+    assert view.status == "paused"
+    assert "resume" in view.available_actions
+
+
+@pytest.mark.asyncio
 async def test_graph_lifecycle_service_preserves_accepted_start_readback(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
@@ -218,7 +251,7 @@ async def _assert_graph_resume_selection(
         row.runner_config = {"model": "old-model"}
         await session.commit()
     async with sessions() as session:
-        await WorkflowService(session).pause_run(run_id, reason="manual_pause")
+        await GraphRunLifecycleService(session).pause_run(run_id, reason="manual_pause")
     await SignalConsumer(sessions, _create_service)._process_run(run_id)
 
     observed: list[tuple[AgentRunnerType | None, dict[str, object] | None]] = []
@@ -346,7 +379,7 @@ async def test_graph_resume_duplicate_pending_rest_request_is_a_stable_noop(
         row.runner_type = AgentRunnerType.RETIRED.value
         row.runner_config = {"legacy": "unchanged-until-delivery"}
         await session.commit()
-        await WorkflowService(session).pause_run(run_id, reason="manual_pause")
+        await GraphRunLifecycleService(session).pause_run(run_id, reason="manual_pause")
     await SignalConsumer(sessions, _create_service)._process_run(run_id)
 
     app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
@@ -515,7 +548,7 @@ async def test_graph_resume_runner_selection_replays_after_consumer_restart(
     await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
     await _seed_active_run(sessions, run_id, FixedClock(), SequentialIds(), routine=routine)
     async with sessions() as session:
-        await WorkflowService(session).pause_run(run_id)
+        await GraphRunLifecycleService(session).pause_run(run_id)
     await SignalConsumer(sessions, _create_service)._process_run(run_id)
 
     app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
@@ -586,7 +619,7 @@ async def test_graph_resume_requested_model_reaches_scripted_runner_dispatch(
     await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
     await _seed_active_run(sessions, run_id, FixedClock(), SequentialIds(), routine=routine)
     async with sessions() as session:
-        await WorkflowService(session).pause_run(run_id)
+        await GraphRunLifecycleService(session).pause_run(run_id)
     await SignalConsumer(sessions, _create_service)._process_run(run_id)
 
     app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
@@ -675,7 +708,7 @@ async def test_graph_resume_rejects_worktree_reset_at_rest_boundary(
     await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
     await _seed_active_run(sessions, run_id, FixedClock(), SequentialIds(), routine=routine)
     async with sessions() as session:
-        await WorkflowService(session).pause_run(run_id)
+        await GraphRunLifecycleService(session).pause_run(run_id)
     await SignalConsumer(sessions, _create_service)._process_run(run_id)
 
     app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
@@ -734,7 +767,7 @@ async def test_graph_resume_preparation_blocks_before_runner_change_then_retries
     await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
     await _seed_active_run(sessions, run_id, FixedClock(), SequentialIds(), routine=routine)
     async with sessions() as session:
-        await WorkflowService(session).pause_run(run_id)
+        await GraphRunLifecycleService(session).pause_run(run_id)
     await SignalConsumer(sessions, _create_service)._process_run(run_id)
     attempts = 0
 
@@ -750,7 +783,7 @@ async def test_graph_resume_preparation_blocks_before_runner_change_then_retries
             observed.append((await WorkflowService(session).get_run(run_id)).agent_runner_type)
 
     async with sessions() as session:
-        await WorkflowService(session).resume_run(
+        await GraphRunLifecycleService(session).resume_run(
             run_id,
             agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
             agent_runner_config={"command": "claude"},
@@ -799,7 +832,7 @@ async def test_graph_resume_continue_recovers_missing_git_checkout_before_dispat
         await session.commit()
     await _seed_active_run(sessions, run_id, FixedClock(), SequentialIds(), routine=routine)
     async with sessions() as session:
-        await WorkflowService(session).pause_run(run_id)
+        await GraphRunLifecycleService(session).pause_run(run_id)
     await SignalConsumer(sessions, _create_service)._process_run(run_id)
     await asyncio.to_thread(manager.delete_path, checkout.path, force=True)
     assert not checkout.path.exists()
@@ -917,7 +950,9 @@ async def test_graph_pause_diagnostics_survive_fresh_session_and_clear_on_resume
     assert "Error detail: runner transport disconnected" in cli_output
 
     async with sessions() as session:
-        await WorkflowService(session).resume_run(run_id, operator_request_id="resume-diagnostics")
+        await GraphRunLifecycleService(session).resume_run(
+            run_id, operator_request_id="resume-diagnostics"
+        )
 
     async def held_graph_runner(_run_id: str) -> None:
         return None
@@ -954,7 +989,9 @@ async def test_graph_pause_diagnostics_survive_fresh_session_and_clear_on_resume
     assert second_readback.json()["last_error"] == "subprocess exited 9"
 
     async with sessions() as session:
-        await WorkflowService(session).resume_run(run_id, operator_request_id="resume-again")
+        await GraphRunLifecycleService(session).resume_run(
+            run_id, operator_request_id="resume-again"
+        )
     second_consumer = SignalConsumer(sessions, _create_service, graph_runner=held_graph_runner)
     await second_consumer._process_run(run_id)
     second_task = second_consumer._graph_driver_tasks.get(run_id)
@@ -962,7 +999,7 @@ async def test_graph_pause_diagnostics_survive_fresh_session_and_clear_on_resume
         await asyncio.wait_for(second_task, timeout=2)
     await controller.handle_command(run_id, await controller.current_position(run_id), "resume")
     async with sessions() as session:
-        await WorkflowService(session).pause_run(run_id, reason="manual_pause")
+        await GraphRunLifecycleService(session).pause_run(run_id, reason="manual_pause")
     await SignalConsumer(sessions, _create_service)._process_run(run_id)
     async with sessions() as session:
         manual = await read_graph_lifecycle_view(session, run_id)
@@ -1043,7 +1080,7 @@ async def test_startup_retention_preserves_reopened_graph_worktree_with_old_fail
         row.status = RunStatus.FAILED.value
         row.completed_at = datetime.now(timezone.utc) - timedelta(days=60)
         await session.commit()
-        await WorkflowService(session).resume_run(
+        await GraphRunLifecycleService(session).resume_run(
             run_id, operator_request_id="operator-reopens-failed-graph"
         )
 
@@ -1101,7 +1138,7 @@ async def test_startup_retention_rechecks_after_reopen_during_cleanup(
 
     async def reopen_before_recheck(_run_id: str) -> None:
         async with sessions() as session:
-            await WorkflowService(session).resume_run(
+            await GraphRunLifecycleService(session).resume_run(
                 run_id, operator_request_id="reopen-while-cleanup-is-listing"
             )
 
@@ -1355,7 +1392,7 @@ async def test_queued_graph_start_rearms_after_seed_crash_without_accepting_paus
         assert queued.pending_activation is True
         assert queued.available_actions == ()
         with pytest.raises(InvalidTransitionError):
-            await WorkflowService(session).pause_run(run_id)
+            await GraphRunLifecycleService(session).pause_run(run_id)
 
     driver = _shared_driver(
         sessions,
@@ -1540,7 +1577,7 @@ async def test_operator_resume_retries_only_missing_accepted_tree_finalization_r
         before = await read_graph_continuation_facts(session, run_id)
         assert before.state == "completed"
         assert before.finalization_receipt is False
-        await WorkflowService(session).resume_run(
+        await GraphRunLifecycleService(session).resume_run(
             run_id, operator_request_id="retry-finalization-receipt"
         )
 
@@ -1651,7 +1688,7 @@ async def test_restart_applies_pending_pause_without_rearming_stale_active_row(
         row.status = RunStatus.ACTIVE.value
         await session.commit()
     async with sessions() as session:
-        await WorkflowService(session).pause_run(run_id, reason="operator_pause")
+        await GraphRunLifecycleService(session).pause_run(run_id, reason="operator_pause")
 
     armed: list[str] = []
 
@@ -1740,7 +1777,7 @@ async def test_failed_graph_rejects_automatic_clarification_but_operator_resume_
         row.runner_config = {"command": "scripted", "model": "operator-selected"}
         await session.commit()
     async with sessions() as session:
-        await WorkflowService(session).resume_run(
+        await GraphRunLifecycleService(session).resume_run(
             run_id, operator_request_id="operator-reopen-failed"
         )
     operator = SignalConsumer(sessions, _create_service, graph_runner=run_driver)

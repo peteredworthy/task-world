@@ -1242,3 +1242,16 @@ violations remain 25. The final full gate passed 6,788 Python tests with
 five skips, 71 graph qualification cases, and 502 UI tests. Pyright, Ruff,
 and the standalone qualifier (eight projection timing and 63 joined cases)
 passed.
+
+Wave 6z starts at `4dad5aa6c`. Twenty-eight graph pause, resume, and cancel
+calls across four integration-test files moved from `WorkflowService` to
+`GraphRunLifecycleService`. The legacy service's graph branches for those
+three methods now reject graph requests. A new integration counterexample
+checks that the legacy service cannot enqueue these requests while graph
+lifecycle readback still offers the actions, and confirms the graph service
+can pause the run. No test file or case was deleted. The production legacy
+importer count remains 8 → 8 and manual import-linter violations remain 25.
+Sixty-seven focused graph lifecycle and routing cases passed. The full gate
+passed 6,789 Python tests with five skips, 71 graph qualification cases, and
+502 UI tests. Pyright reported zero errors, Ruff passed, and the standalone
+qualifier passed eight projection timing and 63 joined cases.

@@ -530,15 +530,7 @@ class WorkflowService:
         """
         run = await self._repo.get(run_id)
         if _is_graph_run(run):
-            view = await read_graph_lifecycle_view(self._session, run_id)
-            if view.status == "cancelled":
-                return run
-            if "cancel" not in view.available_actions:
-                raise InvalidTransitionError(view.status, "cancelled")
-            payload = {"reason": reason} if reason else None
-            await self._get_signal_queue().enqueue(run_id, WorkflowSignal.CANCEL, payload)
-            await commit_with_event_outbox(self._session)
-            return run
+            raise InvalidTransitionError("graph lifecycle", "cancel")
         decision = decide_legacy_run_request(self._legacy_run_facts(run), LegacyRunAction.CANCEL)
         if not decision.accepted:
             raise InvalidTransitionError(run.status.value, decision.reason or "cancel")
@@ -790,15 +782,7 @@ class WorkflowService:
         """
         run = await self._repo.get(run_id)
         if _is_graph_run(run):
-            view = await read_graph_lifecycle_view(self._session, run_id)
-            if "pause" not in view.available_actions:
-                raise InvalidTransitionError(view.status, "paused")
-            payload: dict[str, Any] = {"reason": reason}
-            if error_detail:
-                payload["error_detail"] = error_detail
-            await self._get_signal_queue().enqueue(run_id, WorkflowSignal.PAUSE, payload)
-            await commit_with_event_outbox(self._session)
-            return run
+            raise InvalidTransitionError("graph lifecycle", "pause")
         decision = decide_legacy_run_request(self._legacy_run_facts(run), LegacyRunAction.PAUSE)
         if not decision.accepted or decision.no_op:
             raise InvalidTransitionError(run.status.value, decision.reason or "pause")
@@ -971,35 +955,10 @@ class WorkflowService:
         Returns the run in its current (pre-transition) state.
         Raises InvalidTransitionError if the run is not in a resumable state.
 
-        A failed graph may be reopened only by an identified operator request.
-        The consumer applies that request to the graph kernel.
         """
         run = await self._repo.get(run_id)
         if _is_graph_run(run):
-            view = await read_graph_lifecycle_view(self._session, run_id)
-            if resume_strategy not in {None, "continue"}:
-                raise InvalidTransitionError(
-                    view.status, "graph resume supports only continue strategy"
-                )
-            if "resume" not in view.available_actions:
-                raise InvalidTransitionError(view.status, "resume")
-            if view.run_state == "failed" and not operator_request_id:
-                raise InvalidTransitionError(
-                    view.status, "operator resume requires request identity"
-                )
-            ensure_executable_agent_runner(run.agent_runner_type, agent_runner_type)
-            payload: dict[str, Any] = {}
-            if agent_runner_type is not None:
-                payload["agent_runner_type"] = agent_runner_type.value
-            if agent_runner_config is not None:
-                payload["agent_runner_config"] = agent_runner_config
-            if resume_strategy is not None:
-                payload["resume_strategy"] = resume_strategy
-            if operator_request_id is not None:
-                payload["operator_request_id"] = operator_request_id
-            await self._get_signal_queue().enqueue(run_id, WorkflowSignal.RESUME, payload or None)
-            await commit_with_event_outbox(self._session)
-            return run
+            raise InvalidTransitionError("graph lifecycle", "resume")
         run = await self._reserve_and_reload_legacy_run(run_id)
         ensure_executable_agent_runner(run.agent_runner_type, agent_runner_type)
         if expected_pause_reason is not None and (

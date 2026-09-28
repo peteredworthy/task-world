@@ -904,7 +904,7 @@ async def _exercise_manual_pause_recovery(tmp_path: Path, *, stage_submission: b
         assert agent.execution_unwound_count == 0
 
         async with session_factory() as session:
-            stopping = await WorkflowService(session).pause_run(
+            stopping = await GraphRunLifecycleService(session).pause_run(
                 run_id,
                 reason="manual_pause",
             )
@@ -966,7 +966,7 @@ async def _exercise_manual_pause_recovery(tmp_path: Path, *, stage_submission: b
         assert agent.cancel_count == 1
 
         async with session_factory() as session:
-            resume_source = await WorkflowService(session).resume_run(run_id)
+            resume_source = await GraphRunLifecycleService(session).resume_run(run_id)
         assert resume_source.status == RunStatus.DRAFT
         await restarted._process_run(run_id)
         await _wait_for_owner_count(process_registry, run_id, 1)
@@ -984,7 +984,9 @@ async def _exercise_manual_pause_recovery(tmp_path: Path, *, stage_submission: b
         )
 
         async with session_factory() as session:
-            await WorkflowService(session).pause_run(run_id, reason="resume_proof_complete")
+            await GraphRunLifecycleService(session).pause_run(
+                run_id, reason="resume_proof_complete"
+            )
         await restarted._process_run(run_id)
         await _wait_for_owner_count(process_registry, run_id, 0)
         async with session_factory() as session:
@@ -1107,7 +1109,7 @@ async def _exercise_manual_cancel_recovery(tmp_path: Path, *, stage_submission: 
         assert agent.execution_unwound_count == 0
 
         async with session_factory() as session:
-            stopping = await WorkflowService(session).cancel_run(
+            stopping = await GraphRunLifecycleService(session).cancel_run(
                 run_id,
                 reason="manual_cancel",
             )
@@ -1274,7 +1276,7 @@ async def test_manual_pause_isolated_to_exact_run_owner_and_lease(tmp_path: Path
         paused_run, unaffected_run = run_ids
         unaffected_agent = agents[unaffected_run]
         async with session_factory() as session:
-            await WorkflowService(session).pause_run(paused_run, reason="manual_pause")
+            await GraphRunLifecycleService(session).pause_run(paused_run, reason="manual_pause")
         await consumer._process_run(paused_run)
 
         async with session_factory() as session:
@@ -1305,7 +1307,7 @@ async def test_manual_pause_isolated_to_exact_run_owner_and_lease(tmp_path: Path
         )
 
         async with session_factory() as session:
-            await WorkflowService(session).pause_run(
+            await GraphRunLifecycleService(session).pause_run(
                 unaffected_run,
                 reason="isolation_proof_complete",
             )
@@ -1593,7 +1595,9 @@ async def test_quiescence_failure_keeps_stop_visible_and_signal_retryable(
         assert await consumer.arm_graph_run(run_id) is True
         await driver_started.wait()
         async with session_factory() as session:
-            stopping = await WorkflowService(session).pause_run(run_id, reason="manual_pause")
+            stopping = await GraphRunLifecycleService(session).pause_run(
+                run_id, reason="manual_pause"
+            )
             stopping_view = await read_graph_lifecycle_view(session, run_id)
         assert stopping.status == RunStatus.DRAFT
         assert stopping_view.status == "stopping"
