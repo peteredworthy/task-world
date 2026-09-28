@@ -79,6 +79,20 @@ async def _setup_active_run(client: AsyncClient, drain: DrainFn) -> tuple[str, s
     return run_id, task_id
 
 
+async def _create_graph_run(client: AsyncClient) -> str:
+    response = await client.post(
+        "/api/runs",
+        json={
+            "execution_mode": "graph",
+            "routine_id": "simple-routine",
+            "repo_name": "proj-1",
+            "branch": "main",
+        },
+    )
+    assert response.status_code == 201
+    return response.json()["id"]
+
+
 def _graph_event(
     run_id: str,
     event_id: str,
@@ -174,50 +188,17 @@ async def test_activity_for_new_run_includes_run_created_event(client: AsyncClie
     assert data["has_more"] is False
 
 
-async def test_activity_after_task_lifecycle(
-    client_and_drain: tuple[AsyncClient, DrainFn],
-) -> None:
-    """Starting a run and progressing a task produces the expected events."""
-    client, drain = client_and_drain
-    run_id, task_id = await _setup_active_run(client, drain)
-
-    # Start task (pending -> building)
-    await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
-
-    # Update the checklist while the task is building.
-    await client.patch(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1",
-        json={"status": "done"},
-    )
-
-    resp = await client.get(f"/api/runs/{run_id}/activity")
-    assert resp.status_code == 200
-    data = resp.json()
-
-    event_types = [e["event_type"] for e in data["events"]]
-    assert "run_created" in event_types
-    assert "task_status_changed" in event_types
-    assert data["has_more"] is False
-
-    # Events should be ordered by id ascending
-    ids = [e["id"] for e in data["events"]]
-    assert ids == sorted(ids)
-    assert all(e["timestamp"].endswith("Z") for e in data["events"])
-
-
 async def test_activity_event_type_filter(
     client_and_drain: tuple[AsyncClient, DrainFn],
 ) -> None:
     """Filtering by event_type returns only matching events."""
-    client, drain = client_and_drain
-    run_id, task_id = await _setup_active_run(client, drain)
-    await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
+    client, _ = client_and_drain
+    run_id = await _create_graph_run(client)
 
-    # Filter to only task_status_changed events
-    resp = await client.get(f"/api/runs/{run_id}/activity?event_type=task_status_changed")
+    resp = await client.get(f"/api/runs/{run_id}/activity?event_type=run_created")
     assert resp.status_code == 200
     data = resp.json()
-    assert all(e["event_type"] == "task_status_changed" for e in data["events"])
+    assert all(e["event_type"] == "run_created" for e in data["events"])
     assert len(data["events"]) >= 1
 
 
@@ -331,25 +312,6 @@ async def test_activity_defaults_to_summary_payload_for_agent_output(
     assert event["payload"]["omitted_lines"] == 1
 
     await cleanup_runs_for_repo(client, repo_name)
-
-
-async def test_activity_enrichment(
-    client_and_drain: tuple[AsyncClient, DrainFn],
-) -> None:
-    """Task and step titles are populated in activity events."""
-    client, drain = client_and_drain
-    run_id, task_id = await _setup_active_run(client, drain)
-    await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
-
-    resp = await client.get(f"/api/runs/{run_id}/activity")
-    data = resp.json()
-
-    # Find a task_status_changed event — it should have task_title and step_title
-    task_events = [e for e in data["events"] if e["event_type"] == "task_status_changed"]
-    assert len(task_events) >= 1
-    event = task_events[0]
-    assert event["task_title"] is not None
-    assert event["step_title"] is not None
 
 
 async def test_activity_includes_compact_graph_patch_decision_summaries(
@@ -712,49 +674,21 @@ async def test_sse_stream_event_type_filter(
     client_and_drain: tuple[AsyncClient, DrainFn],
 ) -> None:
     """SSE stream respects event_type filter."""
-    client, drain = client_and_drain
-    run_id, task_id = await _setup_active_run(client, drain)
-
-    # Start task to generate events
-    await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
+    client, _ = client_and_drain
+    run_id = await _create_graph_run(client)
 
     events_received: list[dict[str, Any]] = []
     async with client.stream(
-        "GET", f"/api/runs/{run_id}/activity/stream?event_type=task_status_changed&once=true"
+        "GET", f"/api/runs/{run_id}/activity/stream?event_type=run_created&once=true"
     ) as response:
         async for line in response.aiter_lines():
             if line.startswith("data: "):
                 event_data = json.loads(line[6:])
                 events_received.append(event_data)
 
-    # All received events should be task_status_changed
+    # All received events should be run_created.
     assert len(events_received) >= 1
-    assert all(e["event_type"] == "task_status_changed" for e in events_received)
-
-
-async def test_sse_stream_enrichment(
-    client_and_drain: tuple[AsyncClient, DrainFn],
-) -> None:
-    """SSE stream events include task_title and step_title."""
-    client, drain = client_and_drain
-    run_id, task_id = await _setup_active_run(client, drain)
-    await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
-
-    events_received: list[dict[str, Any]] = []
-    async with client.stream("GET", f"/api/runs/{run_id}/activity/stream?once=true") as response:
-        async for line in response.aiter_lines():
-            if line.startswith("data: "):
-                event_data = json.loads(line[6:])
-                events_received.append(event_data)
-
-    # Find a task event
-    task_events = [e for e in events_received if e["event_type"] == "task_status_changed"]
-    assert len(task_events) >= 1
-
-    # Task events should have enrichment
-    event = task_events[0]
-    assert event.get("task_title") is not None
-    assert event.get("step_title") is not None
+    assert all(e["event_type"] == "run_created" for e in events_received)
 
 
 async def test_sse_stream_run_not_found(client: AsyncClient) -> None:

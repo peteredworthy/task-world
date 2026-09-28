@@ -823,3 +823,42 @@ new API assertion passed separately. The full gate passed 7,258 Python tests
 with five skips, 71 graph qualification cases, and 504 UI tests. Pyright
 reported zero errors; Ruff, formatting, and API import smoke passed. The
 standalone graph qualifier passed eight projection timing and 63 joined cases.
+
+The Wave 6a commit is `7b205e77c`; all hooks passed.
+
+An attempted Wave 6b deletion of `TaskStateProjector` was rolled back before
+commit. Focused tests were reduced from 60 task-projection failures to 80
+passing retained cases, but the full suite still had 129 failures across
+legacy default run creation and task fixtures (7,011 passed, five skipped).
+The task projection writer is coupled to the still-live legacy default API
+path and many legacy service tests. This exceeded the planned wave scope, so
+all Wave 6b code and test edits were restored by exact file paths. The next
+slice first makes run creation graph-only and ports its shared API assertions;
+the task projector can then be removed alongside the remaining legacy test
+fixtures. No graph behavior was deleted in the rolled-back cut.
+
+Wave 6b starts at `7b205e77c` and removes the legacy task-phase HTTP router
+and its app/barrel wiring. This retires task detail, start, recovery, retry,
+checklist, grade, attempt logs, escalation, approval, and rejection routes;
+graph node detail and graph clarification routes remain. A route-table and
+HTTP 404 integration test failed before deletion and passed afterward.
+
+Six legacy-only test files were deleted: `test_api_tasks.py`,
+`test_api_approval.py`, `test_api_escalation.py`, and
+`test_api_full_lifecycle.py` (legacy task route behavior),
+`test_api_clarifications.py` (legacy task clarification lifecycle), and
+`test_api_task_logs_reparse.py` (legacy attempt-log route helper). Seven
+legacy route cases were removed from the mixed activity, agent log, and run
+API files, plus one legacy repeat-admission case from
+`test_legacy_progression_persistence.py`. The activity feed and SSE
+event-type filter tests were ported to graph-created runs; 64 focused retained
+API cases passed, and the repeat-progression file passed its eight remaining
+cases. The graph activity stream suite remains intact.
+
+The production legacy importer count fell 23 → 22; the manual import-linter
+count remained 37 indirect barrel paths. The first full run had one remaining
+legacy task-route test (7,209 passed, one failed, five skipped); that case was
+removed after classification. The final full gate passed 7,209 Python cases
+with five skips, 71 graph qualification cases, and 504 UI tests. Pyright
+reported zero errors; Ruff, formatting, and API import smoke passed. The
+standalone graph qualifier passed eight projection timing and 63 joined cases.

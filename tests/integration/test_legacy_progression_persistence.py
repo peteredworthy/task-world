@@ -3,10 +3,8 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
-from httpx import ASGITransport, AsyncClient
 import pytest
 
-from orchestrator.api import create_app
 from orchestrator.config import AgentRunnerType, ChecklistStatus, Priority, RunStatus, TaskStatus
 from orchestrator.db import (
     create_engine,
@@ -18,100 +16,7 @@ from orchestrator.db import (
     TaskStateProjector,
 )
 from orchestrator.state import Attempt, ChecklistItem, Run, StepState, TaskState
-from orchestrator.workflow import WorkflowService, InMemorySignalTransport, deserialize_event
-from tests.integration.signal_helpers import make_drain_fn
-
-
-@pytest.mark.asyncio
-async def test_rest_repeat_expansion_admission_and_fresh_replay() -> None:
-    app = create_app(db_path=":memory:")
-    transport = InMemorySignalTransport()
-    app.state.signal_transport = transport
-    await init_db(app.state.engine)
-    drain = make_drain_fn(app, transport)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        condition = {"repeat_for": "item in context.items", "when": "{{item}} == 'two'"}
-        response = await client.post(
-            "/api/runs",
-            json={
-                "execution_mode": "legacy",
-                "agent_runner_type": "cli_subprocess",
-                "repo_name": "disposable",
-                "branch": "main",
-                "config": {"items": ["one", "two"]},
-                "routine_embedded": {
-                    "id": "repeat",
-                    "name": "Repeat",
-                    "steps": [
-                        {
-                            "id": "skipped-repeat",
-                            "title": "Skipped",
-                            "condition": {"repeat_for": "item in context.items", "when": "false"},
-                            "tasks": [
-                                {
-                                    "id": "skipped-task",
-                                    "title": "Skipped",
-                                    "task_context": "Skipped",
-                                }
-                            ],
-                        },
-                        {
-                            "id": "s",
-                            "title": "Repeat",
-                            "condition": condition,
-                            "tasks": [{"id": "t", "title": "Task", "task_context": "Task"}],
-                        },
-                        {
-                            "id": "tail",
-                            "title": "Tail",
-                            "tasks": [{"id": "tail-task", "title": "Tail", "task_context": "Tail"}],
-                        },
-                    ],
-                },
-            },
-        )
-        assert response.status_code == 201, response.text
-        initial = response.json()
-        run_id = initial["id"]
-        original_task_id = initial["steps"][0]["tasks"][0]["id"]
-        assert (await client.post(f"/api/runs/{run_id}/start")).status_code == 202
-        await drain(run_id)
-        current = (await client.get(f"/api/runs/{run_id}")).json()
-        assert len(current["steps"]) == 5
-        assert current["current_step_index"] == 3
-        assert [step["skipped"] for step in current["steps"]] == [True, True, True, False, False]
-        assert (
-            await client.post(f"/api/runs/{run_id}/tasks/{original_task_id}/start")
-        ).status_code == 409
-        future = current["steps"][4]["tasks"][0]["id"]
-        assert (await client.post(f"/api/runs/{run_id}/tasks/{future}/start")).status_code == 409
-        task_id = current["steps"][3]["tasks"][0]["id"]
-        assert (await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")).status_code == 200
-    factory = create_session_factory(app.state.engine)
-    async with factory() as session:
-        service = WorkflowService(session)
-        before = await service.get_run(run_id)
-        assert original_task_id not in {task.id for step in before.steps for task in step.tasks}
-        assert [
-            step.condition["injected_vars"]["item"] for step in before.steps[:4] if step.condition
-        ] == ["one", "two", "one", "two"]
-        stored = await SqliteEventStore(session).get_stream(run_id)
-        events = [deserialize_event(event.event_type, event.payload) for event in stored]
-        assert sum(event.event_type == "step_repeated" for event in events) == 2
-    replay_engine = create_engine(":memory:")
-    await init_db(replay_engine)
-    replay_factory = create_session_factory(replay_engine)
-    async with replay_factory() as session:
-        registry = ProjectionRegistry()
-        registry.register(RunStateProjector())
-        registry.register(TaskStateProjector())
-        await registry.rebuild_all(events, session)
-        await session.commit()
-        replayed = await WorkflowService(session).get_run(run_id)
-        assert replayed.steps == before.steps
-        assert replayed.current_step_index == before.current_step_index
-    await replay_engine.dispose()
-    await app.state.engine.dispose()
+from orchestrator.workflow import WorkflowService, deserialize_event
 
 
 @pytest.mark.asyncio

@@ -190,16 +190,6 @@ __all__ = [
     "is_supported_model_base_url",
 ]
 
-# Symbols in this dict are lazy-loaded from routers.tasks to avoid circular
-# imports at module-load time (routers.tasks imports from api.deps etc.).
-_TASKS_ROUTER_SYMBOLS = {
-    "router",
-    "get_attempt_logs",
-    "get_task",
-    "_looks_like_ndjson_agent_stream",
-    "_parse_action_log_from_raw",
-}
-
 _MCP_GRAPH_DISPATCHER_SYMBOLS = {"GraphMcpDispatcher"}
 
 # Pure helpers from graph router + runs router, exposed here so tests don't
@@ -316,10 +306,6 @@ async def load_cost_rollup_facts(
 
 
 def __getattr__(name: str) -> object:
-    if name in _TASKS_ROUTER_SYMBOLS:
-        import orchestrator.api.routers.tasks as _tasks  # noqa: PLC0415
-
-        return getattr(_tasks, name)
     if name in _MCP_GRAPH_DISPATCHER_SYMBOLS:
         import orchestrator.api.mcp.graph_dispatcher as _mcp_graph_dispatcher  # noqa: PLC0415
 

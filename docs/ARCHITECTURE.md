@@ -143,7 +143,6 @@ task-world/
 │   │   │   ├── routines.py    # /api/routines CRUD + validate
 │   │   │   ├── cost_rollup.py # GET /api/runs/cost-rollup graph usage aggregation
 │   │   │   ├── runs.py        # /api/runs CRUD + lifecycle
-│   │   │   ├── tasks.py       # Legacy task operations, checklist, grades, logs
 │   │   │   ├── repos.py       # /api/repos (repository browser)
 │   │   │   ├── config.py      # GET /api/config
 │   │   │   ├── clarifications.py
@@ -1172,17 +1171,6 @@ publishes all three owners atomically. While maintenance is catching up, reads
 return a structured retryable 503 and never replay history. Clients may pass
 `expected_position`; a different current position returns a structured
 retryable 409 so the complete three-view read can restart from a new anchor.
-
-### Tasks
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/runs/{id}/tasks/{tid}` | Get task with checklist |
-| POST | `/api/runs/{id}/tasks/{tid}/start` | Start building |
-| PATCH | `/api/runs/{id}/tasks/{tid}/checklist/{req}` | Update checklist item |
-| PUT | `/api/runs/{id}/tasks/{tid}/checklist/{req}/grade` | Set grade |
-| POST | `/api/runs/{id}/tasks/{tid}/approve` | Human approves task |
-| POST | `/api/runs/{id}/tasks/{tid}/reject` | Human rejects task |
 
 ### Review & Merge Workbench
 

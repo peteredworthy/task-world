@@ -661,7 +661,6 @@ def _register_api_routers(app: FastAPI, require_auth: Any) -> None:
     from orchestrator.api.routers.routines import router as routines_router
     from orchestrator.api.routers.runners import router as agent_runners_router
     from orchestrator.api.routers.runs import router as runs_router
-    from orchestrator.api.routers.tasks import router as tasks_router
 
     auth_deps = [Depends(require_auth)]
     app.include_router(agents_router, dependencies=auth_deps)
@@ -677,7 +676,6 @@ def _register_api_routers(app: FastAPI, require_auth: Any) -> None:
     # This static route must precede the dynamic ``/api/runs/{run_id}`` routes.
     app.include_router(cost_rollup_router, dependencies=auth_deps)
     app.include_router(runs_router, dependencies=auth_deps)
-    app.include_router(tasks_router, dependencies=auth_deps)
 
 
 def _route_cache_key(auth_config: AuthConfig) -> tuple[object, ...]:
