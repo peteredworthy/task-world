@@ -93,14 +93,3 @@ async def test_one_file_dynamic_lifecycle_reaches_clean_terminal_completion(
     assert "stage3-smoke.txt" in readback.explanation
     assert "passed" in readback.explanation
     assert lifecycle.LifecycleEvidence.model_validate_json(evidence.model_dump_json()) == evidence
-
-
-@pytest.mark.asyncio
-@pytest.mark.timeout(300)
-async def test_legacy_lifecycle_remains_a_separate_compatibility_entry(tmp_path: Path) -> None:
-    evidence = await lifecycle.run_legacy_lifecycle(tmp_path)
-
-    assert evidence.status == "passed"
-    assert evidence.qualification_contract_identity.interaction_contract == "legacy"
-    assert evidence.graph_state == "completed"
-    assert evidence.exact_candidate is True

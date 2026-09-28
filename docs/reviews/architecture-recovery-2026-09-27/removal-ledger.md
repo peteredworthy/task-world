@@ -41,7 +41,8 @@ graph-derived data through the existing API response.
 | 2a | `eb2500d3` | `042a4a3b` | 48 → 41 | 0 | 2 | `make test`, Pyright, Ruff, graph qualification, and boundary checks passed |
 | 2b | `042a4a3b` | `91f391cd` | 41 → 41 | 0 | 0 | All required gates and 3 slow driver cases passed; pre-commit passed |
 | 2c | `91f391cd` | `cd9a2c6e` | 41 → 41 | 0 | 2 | `make test`, separate graph qualification, Pyright, Ruff and boundaries passed |
-| 3a (MCP) | `cd9a2c6e` | pending | 41 → 39 | 46 tests in 5 files, plus 1 test in a retained file | 1 file (3 tests) | `make test`, separate qualification, Pyright, Ruff and boundaries passed |
+| 3a (MCP) | `cd9a2c6e` | `686153fd` | 41 → 39 | 46 tests in 5 files, plus 1 test in a retained file | 1 file (3 tests) | `make test`, separate qualification, Pyright, Ruff and boundaries passed |
+| 3b (routines) | `686153fd` | pending | 39 → 39 | 12 tests in 1 file, plus 2 tests in retained files | 0 | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
 
 ## Wave 1: shared modules moved
 
@@ -211,6 +212,40 @@ test run hit OS permission errors in process inspection and local socket tests;
 the full rerun with those permissions passed without code changes. No modules
 were moved in this wave. The separate `make test-graph-qualification` also
 passed all 72 cases.
+The wave commit is `686153fdf`.
+
+## Wave 3b: retired routines and legacy smoke
+
+Starting commit: `686153fdf`. The five owner-retired routine directories were
+deleted: `integration-smoke`, `recovery-bounded-task`, `idea-to-plan-scoped`,
+`idea-to-plan-yaml-steps`, and `super-parent`. Two planning experiment scripts
+that invoked or read the retired idea-to-plan routine were deleted as well:
+`scripts/run_phase1_planning_experiment.py` and
+`scripts/evaluate_phase1_oversight.py`. The deterministic recovery smoke now
+has one graph decision-v1 path; `run_legacy_lifecycle`, its scripted legacy
+submission branch, and its private planner helper were removed. The active
+routine corpus test no longer expects rejected legacy definitions.
+
+| Deleted test file | Tests | Reason category |
+|---|---:|---|
+| `tests/unit/test_idea_to_plan_routine.py` | 12 | Legacy routine: exact content of the deleted `idea-to-plan-scoped` routine |
+
+One legacy routine creation test was removed from
+`tests/integration/test_graph_routine_compile.py`; its active graph compile
+test remains. One legacy smoke test was removed from
+`tests/integration/test_recovery_deterministic_lifecycle.py`; its graph smoke
+qualification test remains. The focused corpus and graph smoke run passed 14
+tests. The default count fell from 7,618 passed/5 skipped to 7,606 passed/5
+skipped; graph qualification fell from 72 to 71 by removal of the legacy smoke;
+UI stayed at 504 passed. The importer count stayed 39 and the manual
+import-linter contract stayed at 57 indirect violations. Pyright reported
+zero errors and Ruff passed. No modules were moved.
+
+The first combined `make test` run passed the default Python suite but one
+parallel joined qualification fixture timed out at the 180-second test limit.
+That exact fixture passed alone in 81 seconds, and an unchanged full `make
+test` rerun passed 7,606 Python, 71 graph qualification, and 504 UI tests.
+The separate `make test-graph-qualification` also passed all 71 cases.
 
 Wave 8 has an instruction conflict requiring an owner choice: `AGENTS.md`
 forbids migration frameworks, while the removal prompt requires an Alembic

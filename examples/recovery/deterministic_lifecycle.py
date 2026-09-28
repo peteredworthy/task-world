@@ -280,64 +280,8 @@ class _ScriptedRunner:
         on_agent_metadata: AgentMetadataCallback | None = None,
         on_escalation: EscalationCallback | None = None,
     ) -> ExecutionResult:
-        del on_checklist_update, on_output, on_agent_metadata, on_escalation
-        if (
-            context.submission_contract is not None
-            and context.submission_contract.interaction_contract == "decision-v1"
-        ):
-            await self._decision_v1(context, on_submit)
-            return ExecutionResult(
-                success=True,
-                completion_cause="terminal_answer_completed",
-                completion_close_request_id=self._close_request_id,
-            )
-        submit_without_args = cast(Callable[[], Awaitable[Any]], on_submit)
-        submit_with_args = cast(Callable[[dict[str, Any]], Awaitable[Any]], on_submit)
-        self._factory.execution_contexts.append(context)
-        if self._dispatch.node_kind == "planner":
-            await self._plan(context, on_submit)
-        elif (
-            self._dispatch.node_kind == "worker"
-            and self._dispatch.node_payload.get("semantic_stage") == "discovery"
-        ):
-            await submit_with_args(
-                {
-                    "outputs": {
-                        "semantic_artifact": {
-                            "summary": "One exact Stage 3 smoke batch.",
-                            "batches": [
-                                {
-                                    "batch_id": "stage3-smoke",
-                                    "objective": "Create the exact smoke file.",
-                                    "scope": ["stage3-smoke.txt"],
-                                    "requirement_ids": ["dynamic_feature_acceptance"],
-                                    "acceptance": ["the independent oracle passes"],
-                                    "checks": [str(self._factory.oracle)],
-                                }
-                            ],
-                        }
-                    }
-                }
-            )
-        elif self._dispatch.node_kind == "worker":
-            (Path(context.working_dir) / "stage3-smoke.txt").write_bytes(EXPECTED_BYTES)
-            await submit_without_args()
-        elif self._dispatch.node_kind == "verifier":
-            if on_grade is None:
-                raise LifecycleProbeFailure("verifier dispatch did not receive grade callback")
-            for requirement in context.requirements:
-                requirement_id = requirement.partition(":")[0]
-                await on_grade(requirement_id, "A", "Bound candidate and check receipts pass.")
-            await submit_without_args()
-        else:
-            raise LifecycleProbeFailure(f"unexpected scripted node kind {self._dispatch.node_kind}")
-        if (
-            self._dispatch.execution_id not in self._close_requested
-            or self._close_request_id is None
-        ):
-            raise LifecycleProbeFailure(
-                "legacy staged submission did not receive its exact execution close request"
-            )
+        del on_checklist_update, on_output, on_grade, on_agent_metadata, on_escalation
+        await self._decision_v1(context, on_submit)
         return ExecutionResult(
             success=True,
             completion_cause="terminal_answer_completed",
@@ -424,46 +368,6 @@ class _ScriptedRunner:
     async def request_terminal_answer_completion(self) -> None:
         return None
 
-    async def _plan(self, context: ExecutionContext, on_submit: SubmitCallback) -> None:
-        if context.graph_patch_callback is None:
-            raise LifecycleProbeFailure("planner dispatch is missing graph patch callback")
-        initial = context.node_id == "planner-s-01"
-        payload = {
-            "patch_id": "stage3-initial-plan" if initial else "stage3-effectful-plan",
-            "base_graph_position": self._dispatch.graph_position,
-            "macro_invocations": [
-                {
-                    "macro": "construct_reliable_plan_region",
-                    "args": {
-                        "operation_key": "stage3-discovery" if initial else "stage3-smoke",
-                        "scope": "SMOKE_SPEC.md" if initial else "stage3-smoke",
-                        "objective": (
-                            "Discover one exact smoke batch."
-                            if initial
-                            else "Create stage3-smoke.txt with the required exact bytes."
-                        ),
-                        "requirement_ids": ["dynamic_feature_acceptance"],
-                        "dependencies": [],
-                        "acceptance": ["the independent Stage 3 oracle passes"],
-                        "checks": [
-                            {
-                                "name": "stage3 exact-file oracle",
-                                "command_definition": {
-                                    "id": "stage3-exact-file-oracle",
-                                    "cmd": str(self._factory.oracle),
-                                },
-                            }
-                        ],
-                        "rubric": ["Only stage3-smoke.txt changes and its bytes are exact."],
-                    },
-                }
-            ],
-        }
-        feedback = await context.graph_patch_callback(payload)
-        if "accepted" not in feedback.lower():
-            raise LifecycleProbeFailure(feedback)
-        await cast(Callable[[], Awaitable[Any]], on_submit)()
-
     async def cancel(self) -> None:
         return None
 
@@ -476,7 +380,6 @@ class ScriptedLifecycleFactory:
     def __init__(self, oracle: Path) -> None:
         self.oracle = oracle
         self.dispatch_contexts: list[GraphDispatchContext] = []
-        self.execution_contexts: list[ExecutionContext] = []
         self.instance_ids: list[str] = []
         self.verifier_instance_ids: list[str] = []
         self._building_context: GraphDispatchContext | None = None
@@ -525,11 +428,7 @@ class ScriptedLifecycleFactory:
         return _ScriptedRunner(self, self._building_context)
 
 
-async def run_lifecycle(
-    workspace: Path,
-    *,
-    interaction_contract: Literal["legacy", "decision-v1"] = "decision-v1",
-) -> LifecycleEvidence:
+async def run_lifecycle(workspace: Path) -> LifecycleEvidence:
     workspace = workspace.resolve(strict=True)
     source_commit, source_tree, source_status = await asyncio.to_thread(
         lambda: (
@@ -555,8 +454,7 @@ async def run_lifecycle(
     consumer: SignalConsumer | None = None
     try:
         routine = load_routine_from_path(ROUTINE_PATH)
-        if interaction_contract == "decision-v1":
-            routine = routine.model_copy(update={"agent_interaction_contract": "decision-v1"})
+        routine = routine.model_copy(update={"agent_interaction_contract": "decision-v1"})
         run_config = {
             "feature_spec_path": "SMOKE_SPEC.md",
             "feature_spec_content": (worktree / "SMOKE_SPEC.md").read_text(),
@@ -787,7 +685,7 @@ async def run_lifecycle(
         )
         evidence = LifecycleEvidence(
             qualification_contract_identity=ReliablePlanContractIdentity.for_interaction(
-                interaction_contract
+                "decision-v1"
             ),
             status="passed" if accepted else "failed",
             run_id=run_id,
@@ -836,11 +734,6 @@ async def run_lifecycle(
                 if executor is not None:
                     await executor.wait_for_all()
             await engine.dispose()
-
-
-async def run_legacy_lifecycle(workspace: Path) -> LifecycleEvidence:
-    """Retain the source-bound pre-decision compatibility smoke."""
-    return await run_lifecycle(workspace, interaction_contract="legacy")
 
 
 def main(argv: list[str] | None = None) -> int:
