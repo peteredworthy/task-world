@@ -1146,3 +1146,18 @@ The first standalone qualifier run hit the joined fixture timing guard under
 parallel workers. Its affected decision-v1 case passed alone in 78.05
 seconds, and the unchanged standalone rerun passed eight projection timing
 and 63 joined cases.
+
+Wave 6t starts at `8c598c775`. The `workflow/delegation/` package had no
+production caller beyond the workflow export barrel, so its six files and
+exports were deleted. The package-owned delegation boundary script had no
+remaining state owner and was deleted with its test. Three test files (28
+cases: `test_delegation_boundaries.py`, `test_delegation_fan_out.py`, and
+`test_delegation_models.py`) were classified as legacy-only delegation and
+fan-out behavior. No graph test was deleted or ported. The architecture map,
+dependency inventory, and manual import-linter contract were updated for the
+removed module. The production legacy importer count remains 9 → 9; the
+manual import-linter violation count fell 33 → 29. The API import smoke and
+11 focused graph parent/child and transition cases passed. The full gate
+passed 6,955 Python tests with five skips, 71 graph qualification cases, and
+502 UI tests; pyright reported zero errors and Ruff passed. The standalone
+qualifier passed eight projection timing and 63 joined cases.

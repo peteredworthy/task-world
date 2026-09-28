@@ -276,28 +276,6 @@ if TYPE_CHECKING:
     from orchestrator.workflow.graph_finalization import GraphRunFinalizer
     from orchestrator.workflow.service import WorkflowService, find_step_config, find_task_config
 from orchestrator.workflow.completion import handle_run_completion
-from orchestrator.workflow.delegation import (
-    DELEGATION_OVERSIGHT_FACT_KEYS,
-    DelegateCommand,
-    DelegateCommandKind,
-    DelegateResultEnvelope,
-    DelegatedWork,
-    DelegatedWorkStatus,
-    DelegationDecision,
-    DelegationDecisionKind,
-    DelegationPolicy,
-    DelegationRecord,
-    DelegationResultRecord,
-    DelegationReviewStateRecord,
-    DelegationRecorder,
-    DelegationStableState,
-    DelegationState,
-    FanOutDelegationPolicy,
-    FanOutFacts,
-    apply_delegate_command,
-    build_fan_out_facts,
-    work_from_fan_out_child,
-)
 from orchestrator.workflow.legacy_run_facts import (
     APPEND_ONLY_OVERSIGHT_LIST_KEYS,
     DURABLE_PARENT_OVERSIGHT_FACT_KEYS,
@@ -312,7 +290,6 @@ from orchestrator.workflow.merge_readiness import (
 
 __all__ = [
     "ensure_executable_agent_runner",
-    "DELEGATION_OVERSIGHT_FACT_KEYS",
     "LegacyRunAction",
     "decide_legacy_run_request",
     "decide_legacy_run_request_availability",
@@ -582,26 +559,6 @@ __all__ = [
     "find_step_config",
     "find_task_config",
     "handle_run_completion",
-    # Delegation
-    "DelegateCommand",
-    "DelegateCommandKind",
-    "DelegateResultEnvelope",
-    "DelegatedWork",
-    "DelegatedWorkStatus",
-    "DelegationDecision",
-    "DelegationDecisionKind",
-    "DelegationPolicy",
-    "DelegationRecord",
-    "DelegationResultRecord",
-    "DelegationReviewStateRecord",
-    "DelegationRecorder",
-    "DelegationStableState",
-    "DelegationState",
-    "FanOutDelegationPolicy",
-    "FanOutFacts",
-    "apply_delegate_command",
-    "build_fan_out_facts",
-    "work_from_fan_out_child",
     # Oversight reducer
     "APPEND_ONLY_OVERSIGHT_LIST_KEYS",
     "DURABLE_PARENT_OVERSIGHT_FACT_KEYS",

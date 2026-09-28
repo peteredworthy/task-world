@@ -21,7 +21,6 @@ LEGACY_PREFIXES = (
     "orchestrator.workflow.engine",
     "orchestrator.workflow.legacy_policy",
     "orchestrator.workflow.commands",
-    "orchestrator.workflow.delegation",
     "orchestrator.workflow.agent",
     "orchestrator.workflow.artifacts",
     "orchestrator.workflow.completion",
@@ -66,7 +65,9 @@ for m, t in trees.items():
         if isinstance(n, ast.ImportFrom):
             src = abs_from(m, n)
             for a in n.names:
-                reexport[(m, a.asname or a.name)] = f"{src}.{a.name}" if f"{src}.{a.name}" in files else src
+                reexport[(m, a.asname or a.name)] = (
+                    f"{src}.{a.name}" if f"{src}.{a.name}" in files else src
+                )
 
 
 def origin(mod: str, name: str | None, depth: int = 0) -> str:
@@ -106,7 +107,9 @@ show_names = "--names" in sys.argv
 legacy = sorted(m for m in files if is_legacy(m) and m.startswith("orchestrator"))
 blocking = 0
 for m in legacy:
-    ext = sorted(u for u in users[m] if not is_legacy(u) and files.get(u, Path()).name != "__init__.py")
+    ext = sorted(
+        u for u in users[m] if not is_legacy(u) and files.get(u, Path()).name != "__init__.py"
+    )
     src_ext = [u for u in ext if u.startswith("orchestrator") or u.startswith("scripts")]
     test_ext = [u for u in ext if u.startswith("tests")]
     blocking += len(src_ext)
@@ -120,8 +123,17 @@ for m in legacy:
 
 print(f"\nnon-legacy production importers of legacy modules: {blocking}")
 legacy_needs = {m: {u for u in users[m] if is_legacy(u) and u != m} for m in legacy}
-leaves = [m for m in legacy if not legacy_needs[m] and not any(
-    not is_legacy(u) and u.startswith("orchestrator") and files.get(u, Path()).name != "__init__.py" for u in users[m])]
+leaves = [
+    m
+    for m in legacy
+    if not legacy_needs[m]
+    and not any(
+        not is_legacy(u)
+        and u.startswith("orchestrator")
+        and files.get(u, Path()).name != "__init__.py"
+        for u in users[m]
+    )
+]
 print("leaf legacy modules (no importer outside barrels):")
 for m in leaves:
     print("   ", m)

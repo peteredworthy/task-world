@@ -371,11 +371,6 @@ task-world/
 │       ├── events/            # Event models + persistence
 │       │   ├── types.py       # All WorkflowEvent subclasses
 │       │   └── logger.py      # PersistentEventEmitter: event persistence + listener fan-out
-│       ├── delegation/        # Delegated-work commands, reducers, and recording helpers
-│       │   ├── coordinator.py # Immutable delegation state value object
-│       │   ├── recorder.py    # Shared DelegationState recording helper
-│       │   ├── fan_out.py     # Fan-out delegation policy and work mapping
-│       │   └── super_parent.py # Super-parent child command validation and work mapping
 │       └── signals/           # Durable signal transport and graph lifecycle consumer
 │           ├── signals.py     # WorkflowSignal enum, SignalTransport ABC, EventSignalTransport
 │           └── consumer.py    # Graph lifecycle signal acceptance and delivery
@@ -510,7 +505,7 @@ classified separately as `no_static_default`, so runtime discovery is not
 mistaken for a zero-cost provider. Budget blocking, alert thresholds, and
 per-profile effort configuration remain Phase-2 work.
 
-### Graph Planning and Legacy Delegation
+### Graph Planning
 
 Graph-mode runs are the default execution carrier. `GraphRunDriver` seeds a
 routine into graph events, drives scheduler ticks, dispatches leased executable
@@ -522,11 +517,6 @@ generations and horizon regions inside one run, not as separate child runs.
 The old live parent/child oversight API and UI have been removed. Historical
 fields such as `parent_run_id` and `oversight_state` remain read-only so archived
 runs and event logs can still be replayed.
-
-The remaining `workflow/delegation/` code is generic fan-out task bookkeeping,
-not the super-parent carrier. Delegation command fencing, idempotency records,
-result records, and review blockers are recorded through `DelegationRecorder`,
-which wraps the immutable `DelegationState` value object.
 
 ### Managed graph submission protocol
 
