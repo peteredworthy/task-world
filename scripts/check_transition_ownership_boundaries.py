@@ -156,7 +156,7 @@ EVENT_OWNERS: dict[str, dict[str, frozenset[str]]] = {
         "handle_skip_manual_gate": frozenset({"StepSkipped"}),
         "handle_start_fan_out_parent": frozenset({"TaskStatusChanged"}),
     },
-    "src/orchestrator/workflow/commands/run_lifecycle.py": {
+    "src/orchestrator/workflow/run_lifecycle.py": {
         # Initial run snapshots are historical/creation facts, not a command
         # advancing an existing task.
         "handle_create_run": frozenset({"TaskStatusChanged", "TaskAttemptCreated"}),
@@ -1597,7 +1597,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
         )
         status_fields = STATUS_BEARING_EVENTS.get(call_name, frozenset())
         creation_fact = (
-            self.relative == "src/orchestrator/workflow/commands/run_lifecycle.py"
+            self.relative == "src/orchestrator/workflow/run_lifecycle.py"
             and owner_function == "handle_create_run"
         )
         for keyword in node.keywords:

@@ -1211,3 +1211,20 @@ three blocked cases when graph lifecycle readback confirms the durable
 decision-v1 case, the final full gate (6,787 Python tests, five skips, 71
 graph qualification cases, 502 UI tests), pyright, Ruff, and the standalone
 qualifier (eight projection timing and 63 joined cases) passed.
+
+Wave 6x starts at `c19d1aa14`. The graph-shared run creation/deletion command
+module moved from `workflow/commands/run_lifecycle.py` to
+`workflow/run_lifecycle.py` without changing its handlers or tests. Its
+existing transition-ownership and historical codemod path entries were
+relocated with it; no new checker exemption was added. No test file or case
+was deleted or ported. Sixty-two focused command, workflow, and graph
+readback cases passed. The production legacy importer count fell 9 → 8;
+manual import-linter violations remain 25. The first standalone qualifier
+exposed a remaining race in the joined fixture: a graph-blocked pause had
+been accepted, but the public lifecycle had not yet become `paused` when
+the driver was quiesced. The fixture now waits up to five seconds for the
+durable `graph_blocked` pause and still fails for unrelated cancellation
+or a missing pause. The isolated decision-v1 case, the final full gate
+(6,787 Python tests, five skips, 71 graph qualification cases, 502 UI
+tests), pyright, Ruff, transition-ownership checker, and standalone qualifier
+(eight projection timing and 63 joined cases) passed.

@@ -18,7 +18,7 @@ from orchestrator.workflow.commands.attempt_and_fanout import (
     handle_update_parent_oversight_facts,
     handle_update_run_metadata,
 )
-from orchestrator.workflow.commands.run_lifecycle import (
+from orchestrator.workflow.run_lifecycle import (
     CreateRunCommand,
     CreateTaskCommand,
     DeleteRunCommand,

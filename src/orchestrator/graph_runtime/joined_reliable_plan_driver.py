@@ -892,16 +892,28 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
                 outcome = await asyncio.wait_for(outcome_ready, timeout=CASE_HANG_GUARD_SECONDS)
             except asyncio.CancelledError:
                 # A graph-blocked PAUSE can quiesce the driver after its durable
-                # pause is accepted but before driver.run() returns. The final
-                # evidence below is read from the durable graph state.
-                async with sessions() as session:
-                    paused_view = await read_graph_lifecycle_view(session, run_id)
-                if (
-                    case_id not in {"blocked", "defective-candidate", "defective-verifier"}
-                    or paused_view.status != "paused"
-                    or paused_view.pause_reason != "graph_blocked"
-                ):
+                # pause is accepted but before driver.run() returns. Wait for
+                # its public lifecycle readback, then use the durable evidence
+                # below. An unrelated cancellation still fails.
+                if case_id not in {"blocked", "defective-candidate", "defective-verifier"}:
                     raise
+                paused_status = "unknown"
+                for _ in range(500):
+                    async with sessions() as session:
+                        paused_view = await read_graph_lifecycle_view(session, run_id)
+                    paused_status = paused_view.status
+                    if paused_view.status == "paused":
+                        if paused_view.pause_reason != "graph_blocked":
+                            raise JoinedQualificationError(
+                                f"unexpected joined pause: {paused_view.pause_reason}"
+                            )
+                        break
+                    await asyncio.sleep(0.01)
+                else:
+                    raise JoinedQualificationError(
+                        f"cancelled joined driver did not reach graph-blocked pause: "
+                        f"status={paused_status}"
+                    )
                 outcome = None
             if outcome is not None and not outcome.completed:
                 status = "unknown"

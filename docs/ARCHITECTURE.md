@@ -339,6 +339,7 @@ task-world/
 │       ├── service.py         # WorkflowService (async wrapper; owns DB session)
 │       ├── errors.py          # Shared workflow and graph finalization errors
 │       ├── worktree_commands.py # Shared worktree creation, commit, and reset events
+│       ├── run_lifecycle.py # Shared run creation and deletion commands
 │       ├── clarifications.py # Shared clarification models, validation, and formatting
 │       ├── legacy_policy.py   # Pure legacy run and manual-gate action decisions
 │       ├── completion.py      # Run completion logic
@@ -359,7 +360,6 @@ task-world/
 │       │   ├── transitions.py # State transition functions
 │       │   └── errors.py      # Compatibility exports during legacy removal
 │       ├── commands/          # Semantic legacy application and typed fact recording
-│       │   ├── run_lifecycle.py # Legacy run snapshot and task creation commands
 │       │   ├── status_mutations.py # Guarded legacy run/manual-gate acceptance
 │       │   └── task_run_admission.py # Guarded run prerequisite for task actions
 │       ├── events/            # Event models + persistence

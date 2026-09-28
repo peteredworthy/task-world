@@ -142,7 +142,7 @@ INTERNAL_FLAT_METRIC_FUNCTIONS = {
     "src/orchestrator/workflow/commands/attempt_and_fanout.py": frozenset(
         {"handle_update_latest_attempt"}
     ),
-    "src/orchestrator/workflow/commands/run_lifecycle.py": frozenset(
+    "src/orchestrator/workflow/run_lifecycle.py": frozenset(
         {"build_create_run_command", "handle_create_run"}
     ),
     "scripts/compare_carriers.py": frozenset({"run_metrics", "aggregate_bucket"}),
@@ -171,7 +171,7 @@ RAW_METRIC_CALLEES = frozenset(
 INTERNAL_MAPPING_RECEIVERS = frozenset({"result", "r", "turn_usage"})
 RAW_STORAGE_LITERAL_CONTEXTS = {
     "scripts/compare_carriers.py": frozenset({"_fetch_aggregates", "_merge_token_metrics"}),
-    "src/orchestrator/workflow/commands/run_lifecycle.py": frozenset(
+    "src/orchestrator/workflow/run_lifecycle.py": frozenset(
         {"_snapshot_attempt_needs_update", "expand_run_snapshot_for_projection"}
     ),
 }
