@@ -1216,7 +1216,6 @@ retryable 409 so the complete three-view read can restart from a new anchor.
 | GET | `/api/runs/{id}/tasks/{tid}` | Get task with checklist |
 | POST | `/api/runs/{id}/tasks/{tid}/start` | Start building |
 | POST | `/api/runs/{id}/tasks/{tid}/submit` | Submit for verification |
-| POST | `/api/runs/{id}/tasks/{tid}/complete-verification` | Complete verification |
 | PATCH | `/api/runs/{id}/tasks/{tid}/checklist/{req}` | Update checklist item |
 | PUT | `/api/runs/{id}/tasks/{tid}/checklist/{req}/grade` | Set grade |
 | POST | `/api/runs/{id}/tasks/{tid}/approve` | Human approves task |

@@ -135,49 +135,6 @@ async def test_resume_clears_paused_state(
     assert run["pause_reason"] is None
 
 
-async def test_pause_resume_then_complete(
-    client_and_drain: tuple[AsyncClient, DrainFn],
-) -> None:
-    """Full workflow: start → pause → resume → complete task → run completed."""
-    client, drain = client_and_drain
-    run_id = await _create_and_start_run(client, drain, repo="parity-full-pause-repo")
-    run_data = await _get_run(client, run_id)
-    task_id = run_data["steps"][0]["tasks"][0]["id"]
-
-    # Pause
-    resp = await client.post(f"/api/runs/{run_id}/pause")
-    assert resp.status_code == 202
-    await drain(run_id)
-    assert (await _get_run(client, run_id))["status"] == "paused"
-
-    # Resume
-    resp = await client.post(f"/api/runs/{run_id}/resume")
-    assert resp.status_code == 202
-    await drain(run_id)
-    assert (await _get_run(client, run_id))["status"] == "active"
-
-    # Complete the task
-    await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
-    await client.patch(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1",
-        json={"status": "done"},
-    )
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
-    assert resp.status_code == 200
-    await drain(run_id)
-
-    await client.put(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1/grade",
-        json={"grade": "A"},
-    )
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/complete-verification")
-    assert resp.status_code == 200
-    await drain(run_id)
-
-    run = await _get_run(client, run_id)
-    assert run["status"] == "completed"
-
-
 async def test_pause_events_recorded(
     client_and_drain: tuple[AsyncClient, DrainFn],
 ) -> None:

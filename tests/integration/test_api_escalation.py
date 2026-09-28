@@ -130,45 +130,6 @@ async def test_escalation_resume_after_human_intervention(
     assert patch_resp.json()["status"] == "not_applicable"
 
 
-async def test_escalation_on_completed_run_returns_409(
-    client_and_drain: tuple[AsyncClient, DrainFn],
-) -> None:
-    """Escalation on a completed run returns 409 InvalidTransition."""
-    client, drain = client_and_drain
-    run_id, task_id = await _setup_building_task(client, drain)
-
-    # Complete the full lifecycle: building -> verifying -> completed
-    await client.patch(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1",
-        json={"status": "done"},
-    )
-    submit_resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
-    assert submit_resp.status_code == 200
-    await drain(run_id)
-    await client.put(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1/grade",
-        json={"grade": "A"},
-    )
-    complete_resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/complete-verification")
-    assert complete_resp.status_code == 200
-    await drain(run_id)
-
-    # Run is now completed (or at minimum the task is completed and run may be too)
-    # Cancel the run to put it in a terminal state we can test
-    # Actually let's verify the run completed naturally after the task completed
-    run_resp = await client.get(f"/api/runs/{run_id}")
-    run_status = run_resp.json()["status"]
-    # The run should be in a non-ACTIVE state (completed or similar)
-    assert run_status != "active"
-
-    # Now try to escalate — should fail since run is not ACTIVE
-    resp = await client.post(
-        f"/api/runs/{run_id}/tasks/{task_id}/escalate",
-        json={"requirement_id": "R1", "reason": "Too late"},
-    )
-    assert resp.status_code == 409
-
-
 async def test_escalation_on_nonexistent_task_returns_404(
     client_and_drain: tuple[AsyncClient, DrainFn],
 ) -> None:

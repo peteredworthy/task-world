@@ -6,7 +6,6 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.api.deps import (
@@ -319,56 +318,6 @@ async def submit_task(
         await signal_transport.enqueue(
             run_id,
             WorkflowSignal.ACTIVITY_COMPLETED,
-            payload={"task_id": task_id},
-        )
-        await commit_with_event_outbox(session)
-
-    return TransitionResponse(
-        success=result.success,
-        new_status=result.new_status.value,
-        error=result.error,
-    )
-
-
-@router.post(
-    "/{run_id}/tasks/{task_id}/complete-verification",
-    response_model=TransitionResponse,
-)
-async def complete_verification_endpoint(
-    run_id: str,
-    task_id: str,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
-    signal_transport: Annotated[SignalTransport, Depends(get_signal_transport)],
-    session: Annotated[AsyncSession, Depends(get_session)],
-    _legacy: Annotated[None, Depends(require_legacy_execution_mode)] = None,
-) -> TransitionResponse:
-    """Complete verification phase and transition task to its outcome state.
-
-    Validates that the run and task are in states that allow completing
-    verification.  On success, enqueues an ACTIVITY_VERIFIED signal; the actual
-    grade evaluation and VERIFYING → outcome transition happen when the signal
-    is processed.
-    """
-    try:
-        result = await service.check_verification(run_id, task_id)
-    except StaleDataError:
-        raise HTTPException(status_code=409, detail="Concurrent modification — please retry")
-    except InvalidTransitionError as e:
-        raise HTTPException(status_code=409, detail=str(e))
-    except TaskNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-
-    if not result.success:
-        raise HTTPException(
-            status_code=422,
-            detail=result.error or "Verification check failed",
-        )
-
-    # Enqueue signal only if task is still awaiting verification outcome
-    if result.new_status == TaskStatus.VERIFYING:
-        await signal_transport.enqueue(
-            run_id,
-            WorkflowSignal.ACTIVITY_VERIFIED,
             payload={"task_id": task_id},
         )
         await commit_with_event_outbox(session)

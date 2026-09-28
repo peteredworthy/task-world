@@ -1,7 +1,6 @@
 """Integration tests for idempotency of key activity boundary endpoints.
 
-Duplicate API calls to submit, complete-verification, and cancel must be
-safe no-ops — not errors or state corruption.
+Duplicate API calls to submit and cancel must be safe no-ops.
 """
 
 from collections.abc import AsyncGenerator
@@ -86,25 +85,6 @@ async def _drive_to_verifying(
     assert resp.json()["status"] == "verifying"
 
 
-async def _drive_to_completed(
-    client: AsyncClient, run_id: str, task_id: str, drain: DrainFn
-) -> None:
-    """Drive task from VERIFYING to COMPLETED (verifier phase complete)."""
-    resp = await client.put(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1/grade",
-        json={"grade": "A", "grade_reason": "Looks good"},
-    )
-    assert resp.status_code == 200
-
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/complete-verification")
-    assert resp.status_code == 200
-    await drain(run_id)
-
-    # Verify task is now completed
-    resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
-    assert resp.json()["status"] == "completed"
-
-
 # ---------------------------------------------------------------------------
 # R1: Idempotent submit
 # ---------------------------------------------------------------------------
@@ -139,46 +119,6 @@ async def test_submit_twice(
     )
     assert len(task_data["attempts"]) == attempts_after_first, (
         "Duplicate submit must not create a second attempt"
-    )
-
-
-# ---------------------------------------------------------------------------
-# R2: Idempotent complete-verification
-# ---------------------------------------------------------------------------
-
-
-async def test_verify_twice(
-    client_and_drain: tuple[AsyncClient, DrainFn],
-) -> None:
-    """Calling complete-verification twice must not create a second attempt or error."""
-    client, drain = client_and_drain
-    run_id, task_id = await _create_and_start_run(client, drain)
-
-    # Drive to VERIFYING
-    await _drive_to_verifying(client, run_id, task_id, drain)
-
-    # First complete-verification: task moves VERIFYING -> COMPLETED
-    await _drive_to_completed(client, run_id, task_id, drain)
-
-    # Check attempt count after first completion
-    resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
-    assert resp.status_code == 200
-    task_data = resp.json()
-    assert task_data["status"] == "completed"
-    attempts_after_first = len(task_data["attempts"])
-
-    # Second complete-verification: idempotent, returns 200 with new_status=completed
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/complete-verification")
-    assert resp.status_code == 200
-    await drain(run_id)
-
-    # Attempt count and status must be unchanged
-    resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
-    assert resp.status_code == 200
-    task_data = resp.json()
-    assert task_data["status"] == "completed", "Task must still be completed"
-    assert len(task_data["attempts"]) == attempts_after_first, (
-        "Duplicate complete-verification must not create a new attempt"
     )
 
 

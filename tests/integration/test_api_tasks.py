@@ -131,176 +131,6 @@ async def test_get_task_not_found(client: AsyncClient, repo_name: str) -> None:
     assert response.status_code == 404
 
 
-async def test_full_task_lifecycle(
-    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
-) -> None:
-    """Full lifecycle: start -> checklist update -> submit -> grade -> complete."""
-    client, drain = client_and_drain
-    run_id, task_id = await _setup_active_run(client, repo_name, drain)
-
-    # Start task
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
-    assert resp.status_code == 200
-    assert resp.json()["success"] is True
-    assert resp.json()["new_status"] == "building"
-
-    # Verify task is now building
-    resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
-    assert resp.json()["status"] == "building"
-    assert len(resp.json()["attempts"]) == 1
-
-    # Update checklist item
-    resp = await client.patch(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1",
-        json={"status": "done", "note": "Completed"},
-    )
-    assert resp.status_code == 200
-    assert resp.json()["status"] == "done"
-    assert resp.json()["note"] == "Completed"
-
-    # Submit for verification (200 sync)
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
-    assert resp.status_code == 200
-    await drain(run_id)
-
-    # Verify task is now verifying
-    resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
-    assert resp.json()["status"] == "verifying"
-
-    # Set grade
-    resp = await client.put(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1/grade",
-        json={"grade": "A", "grade_reason": "Well done"},
-    )
-    assert resp.status_code == 200
-    assert resp.json()["grade"] == "A"
-
-    # Complete verification (200 sync)
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/complete-verification")
-    assert resp.status_code == 200
-    await drain(run_id)
-
-    # Verify task is now completed
-    resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
-    assert resp.json()["status"] == "completed"
-
-
-async def test_force_accept_reopens_failed_run_through_task_route(
-    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
-) -> None:
-    client, drain = client_and_drain
-    routine = {
-        "id": "single-attempt-force-accept",
-        "name": "Single attempt force accept",
-        "steps": [
-            {
-                "id": "S-01",
-                "title": "Only step",
-                "tasks": [
-                    {
-                        "id": "T-01",
-                        "title": "Only task",
-                        "task_context": "Build",
-                        "requirements": [{"id": "R1", "desc": "Works"}],
-                    }
-                ],
-            }
-        ],
-    }
-    created = await client.post(
-        "/api/runs",
-        json={
-            "repo_name": repo_name,
-            "branch": "main",
-            "execution_mode": "legacy",
-            "agent_runner_type": "cli_subprocess",
-            "routine_embedded": routine,
-        },
-    )
-    assert created.status_code == 201
-    run_id = created.json()["id"]
-    task_id = created.json()["steps"][0]["tasks"][0]["id"]
-    assert (await client.post(f"/api/runs/{run_id}/start")).status_code == 202
-    await drain(run_id)
-    assert (await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")).status_code == 200
-    for _ in range(3):
-        assert (
-            await client.patch(
-                f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1",
-                json={"status": "done"},
-            )
-        ).status_code == 200
-        assert (await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")).status_code == 200
-        await drain(run_id)
-        assert (
-            await client.put(
-                f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1/grade",
-                json={"grade": "F", "grade_reason": "Failed"},
-            )
-        ).status_code == 200
-        assert (
-            await client.post(f"/api/runs/{run_id}/tasks/{task_id}/complete-verification")
-        ).status_code == 200
-        await drain(run_id)
-    failed_run = (await client.get(f"/api/runs/{run_id}")).json()
-    failed_task = (await client.get(f"/api/runs/{run_id}/tasks/{task_id}")).json()
-    assert failed_run["status"] == "failed", (
-        failed_task["status"],
-        failed_task["max_attempts"],
-        failed_run["steps"][0]["completed"],
-    )
-    forced = await client.post(
-        f"/api/runs/{run_id}/tasks/{task_id}/force-accept",
-        json={"comment": "operator override"},
-    )
-    assert forced.status_code == 200, forced.text
-    assert (await client.get(f"/api/runs/{run_id}")).json()["status"] == "completed"
-
-
-async def test_db_backed_activity_signals_are_persisted(
-    db_backed_client_and_consumer: tuple[AsyncClient, SignalConsumer],
-    repo_name: str,
-) -> None:
-    """Task activity signals must survive the request session for the DB consumer."""
-    client, consumer = db_backed_client_and_consumer
-
-    run_id, task_id = await _setup_active_run(client, repo_name)
-    await consumer._process_run(run_id)
-
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
-    assert resp.status_code == 200
-
-    resp = await client.patch(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1",
-        json={"status": "done", "note": "Completed"},
-    )
-    assert resp.status_code == 200
-
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
-    assert resp.status_code == 200
-    assert resp.json()["new_status"] == "building"
-
-    await consumer._process_run(run_id)
-    resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
-    assert resp.status_code == 200
-    assert resp.json()["status"] == "verifying"
-
-    resp = await client.put(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1/grade",
-        json={"grade": "A", "grade_reason": "Well done"},
-    )
-    assert resp.status_code == 200
-
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/complete-verification")
-    assert resp.status_code == 200
-    assert resp.json()["new_status"] == "verifying"
-
-    await consumer._process_run(run_id)
-    resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
-    assert resp.status_code == 200
-    assert resp.json()["status"] == "completed"
-
-
 async def test_gate_failure_response(
     client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
 ) -> None:
@@ -318,56 +148,6 @@ async def test_gate_failure_response(
     # Run should remain active (no drain needed, no pause)
     run_resp = await client.get(f"/api/runs/{run_id}")
     assert run_resp.json()["status"] == "active"
-
-
-async def test_revision_cycle(
-    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
-) -> None:
-    """Fail verification with bad grade, then retry and pass."""
-    client, drain = client_and_drain
-    run_id, task_id = await _setup_active_run(client, repo_name, drain)
-
-    # Attempt 1: start, submit, fail verification
-    await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
-    await client.patch(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1",
-        json={"status": "done"},
-    )
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
-    assert resp.status_code == 200
-    await drain(run_id)
-
-    await client.put(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1/grade",
-        json={"grade": "D", "grade_reason": "Poor"},
-    )
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/complete-verification")
-    assert resp.status_code == 200
-    await drain(run_id)
-
-    # Task should be back in building (revision)
-    task_resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
-    assert task_resp.json()["status"] == "building"
-
-    # Attempt 2: submit again with better grade
-    await client.patch(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1",
-        json={"status": "done"},
-    )
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/submit")
-    assert resp.status_code == 200
-    await drain(run_id)
-
-    await client.put(
-        f"/api/runs/{run_id}/tasks/{task_id}/checklist/R1/grade",
-        json={"grade": "A"},
-    )
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/complete-verification")
-    assert resp.status_code == 200
-    await drain(run_id)
-
-    task_resp = await client.get(f"/api/runs/{run_id}/tasks/{task_id}")
-    assert task_resp.json()["status"] == "completed"
 
 
 async def test_checklist_not_found(
@@ -508,7 +288,6 @@ async def test_legacy_task_endpoints_reject_graph_execution_mode(
         ("GET", f"/api/runs/{run_id}/tasks/{task_id}", None),
         ("POST", f"/api/runs/{run_id}/tasks/{task_id}/start", None),
         ("POST", f"/api/runs/{run_id}/tasks/{task_id}/submit", None),
-        ("POST", f"/api/runs/{run_id}/tasks/{task_id}/complete-verification", None),
         (
             "POST",
             f"/api/runs/{run_id}/tasks/{task_id}/complete-recovery",
@@ -544,3 +323,6 @@ async def test_legacy_task_endpoints_reject_graph_execution_mode(
         resp = await client.request(method, url, json=json_body)
         assert resp.status_code == 409, f"{method} {url} -> {resp.status_code}: {resp.text}"
         assert "execution_mode='graph'" in resp.json()["detail"]
+
+    removed = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/complete-verification")
+    assert removed.status_code == 404

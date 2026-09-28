@@ -1073,10 +1073,8 @@ async def api_client(client_and_drain: tuple[AsyncClient, DrainFn]) -> AsyncClie
     return client
 
 
-async def _create_run_with_manual_gate_for_api(
-    client: AsyncClient, drain: DrainFn
-) -> tuple[str, str]:
-    """Create a run with a manual gate condition on step 2."""
+async def _create_graph_run_for_step_response(client: AsyncClient) -> tuple[str, str]:
+    """Create a graph run and read its steps through the existing API shape."""
     routine_config = {
         "id": "test-manual-gate-api",
         "name": "test-manual-gate-api",
@@ -1096,7 +1094,6 @@ async def _create_run_with_manual_gate_for_api(
             {
                 "id": "step2",
                 "title": "Step 2",
-                "condition": {"when": "manual"},
                 "tasks": [
                     {
                         "id": "task2",
@@ -1112,78 +1109,34 @@ async def _create_run_with_manual_gate_for_api(
     create_resp = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
-            "agent_runner_type": "cli_subprocess",
+            "execution_mode": "graph",
             "repo_name": "test-repo",
             "branch": "main",
             "routine_embedded": routine_config,
         },
     )
-    assert create_resp.status_code == 201
+    assert create_resp.status_code == 201, create_resp.text
     run_id = create_resp.json()["id"]
 
-    # Start run (async — enqueues RUN_START signal, returns 202)
-    start_resp = await client.post(f"/api/runs/{run_id}/start")
-    assert start_resp.status_code == 202
-    await drain(run_id)
-
-    # Complete step 1
-    task1_id = create_resp.json()["steps"][0]["tasks"][0]["id"]
-
-    # Start task 1
-    task_start_resp = await client.post(f"/api/runs/{run_id}/tasks/{task1_id}/start")
-    assert task_start_resp.status_code == 200
-    checklist_resp = await client.patch(
-        f"/api/runs/{run_id}/tasks/{task1_id}/checklist/R1",
-        json={"status": "done"},
-    )
-    assert checklist_resp.status_code == 200
-
-    # Submit task 1
-    submit_resp = await client.post(
-        f"/api/runs/{run_id}/tasks/{task1_id}/submit",
-        json={
-            "artifacts": [],
-            "completion_reason": "Completed task",
-        },
-    )
-    assert submit_resp.status_code == 200
-    await drain(run_id)
-
-    grade_resp = await client.put(
-        f"/api/runs/{run_id}/tasks/{task1_id}/checklist/R1/grade",
-        json={"grade": "A"},
-    )
-    assert grade_resp.status_code == 200
-    complete_resp = await client.post(
-        f"/api/runs/{run_id}/tasks/{task1_id}/complete-verification",
-    )
-    assert complete_resp.status_code == 200
-    await drain(run_id)
-
-    # Now check that run is paused at manual gate
     run_resp = await client.get(f"/api/runs/{run_id}")
     assert run_resp.status_code == 200
     run_data = run_resp.json()
-    assert run_data["status"] == "paused"
-    assert run_data["pause_reason"] == "manual_gate"
-
-    # Get step2 ID
+    assert run_data["execution_mode"] == "graph"
     step2_id = run_data["steps"][1]["id"]
 
     return run_id, step2_id
 
 
 @pytest.mark.asyncio
-class TestSkipStepAPISurface:
-    """API-level tests for skip-step endpoint and response schema."""
+class TestGraphStepAPISurface:
+    """API-level tests for graph-derived step response fields."""
 
     async def test_get_run_response_includes_skipped_field_on_steps(
         self, client_and_drain: tuple[AsyncClient, DrainFn]
     ) -> None:
         """Verify GET /runs/{id} response includes skipped field on steps."""
-        api_client, drain = client_and_drain
-        run_id, _ = await _create_run_with_manual_gate_for_api(api_client, drain)
+        api_client, _ = client_and_drain
+        run_id, _ = await _create_graph_run_for_step_response(api_client)
 
         # Get the run
         run_resp = await api_client.get(f"/api/runs/{run_id}")
@@ -1201,8 +1154,8 @@ class TestSkipStepAPISurface:
         self, client_and_drain: tuple[AsyncClient, DrainFn]
     ) -> None:
         """Verify GET /runs/{id} response includes skip_reason field on steps."""
-        api_client, drain = client_and_drain
-        run_id, _ = await _create_run_with_manual_gate_for_api(api_client, drain)
+        api_client, _ = client_and_drain
+        run_id, _ = await _create_graph_run_for_step_response(api_client)
 
         # Get the run
         run_resp = await api_client.get(f"/api/runs/{run_id}")
@@ -1219,8 +1172,8 @@ class TestSkipStepAPISurface:
         self, client_and_drain: tuple[AsyncClient, DrainFn]
     ) -> None:
         """Verify GET /runs/{id} response includes condition field on steps."""
-        api_client, drain = client_and_drain
-        run_id, _ = await _create_run_with_manual_gate_for_api(api_client, drain)
+        api_client, _ = client_and_drain
+        run_id, _ = await _create_graph_run_for_step_response(api_client)
 
         # Get the run
         run_resp = await api_client.get(f"/api/runs/{run_id}")

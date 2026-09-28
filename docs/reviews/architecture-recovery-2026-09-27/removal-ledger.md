@@ -47,7 +47,8 @@ graph-derived data through the existing API response.
 | 3d (task prompt) | `65c1d4e4` | `504382a1` | 39 → 35 | 7 tests in 1 file, 22 in retained files | 0 (1 new route check) | `make test`, standalone qualification, Pyright and Ruff passed |
 | 3e (step approval) | `504382a1` | `b8e19c87` | 35 → 34 | 11 tests in 2 retained files | 1 route test | `make test`, standalone qualification, Pyright and Ruff passed |
 | 3f (manual skip) | `b8e19c87` | `93f99011` | 34 → 33 | 19 tests in 2 files, 10 in retained files | 0 (1 new route check) | `make test`, standalone qualification, Pyright and Ruff passed |
-| 3g (recover route) | `93f99011` | pending | 33 → 33 | 4 tests in 1 file, 9 tests in retained files, 2 parameterized cases | 0 (1 new route check) | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
+| 3g (recover route) | `93f99011` | `873b59e3` | 33 → 33 | 4 tests in 1 file, 9 tests in retained files, 2 parameterized cases | 0 (1 new route check) | `make test`, standalone qualification, Pyright and Ruff passed |
+| 3h (verification route) | `873b59e3` | pending | 33 → 33 | 15 tests in 4 files, 16 in retained files | 4 | `make test`, standalone qualification, Pyright and Ruff passed; commit pending |
 
 ## Wave 1: shared modules moved
 
@@ -375,3 +376,38 @@ The UI is on hold under D4, but `RecoveryPanel` and `InspectorPanel` still
 call this retired route. Those controls will receive 404 until the graph UI
 redesign replaces them with graph resume. This is a known product limitation
 of the explicitly required route deletion, not a graph runtime regression.
+
+## Wave 3h: legacy complete-verification route
+
+Starting commit: `873b59e3e`. The legacy `POST
+/api/runs/{run_id}/tasks/{task_id}/complete-verification` route and its stale
+API route-table entry were deleted. The retained graph task-boundary test now
+asserts 404 for that path. No production module moved.
+
+| Deleted test file | Tests | Reason category |
+|---|---:|---|
+| `tests/integration/test_parity_linear.py` | 5 | Legacy-only behaviour: step/task state progression through legacy verification |
+| `tests/integration/test_parity_revision.py` | 2 | Legacy-only behaviour: revision attempts through legacy verification |
+| `tests/integration/test_parity_skip.py` | 6 | Legacy-only behaviour: conditional step skip state and verification |
+| `tests/integration/test_workflow_smoke.py` | 2 | Legacy-only behaviour: task verification and activity race paths |
+
+Sixteen legacy-route tests were removed from retained files: two in
+`test_api_backward_transitions.py`, one in `test_api_escalation.py`, seven in
+`test_api_full_lifecycle.py`, four in `test_api_tasks.py`, one in
+`test_idempotency.py`, and one in `test_parity_pause_resume.py`. Four tests
+were ported to graph fixtures: three step-response field tests in
+`test_conditional_steps.py`, and a two-run graph lifecycle independence test
+in `test_mixed_lifecycle_independence.py`. The latter preserves the important
+graph assertions after the removed parity helper made the old coexistence
+test unimportable. The focused slow conditional-step suite passed 42 cases.
+No graph test was deleted.
+
+The default count fell 7,533 → 7,502 passed with five skips unchanged. Graph
+qualification stayed at 71 and UI at 504. The importer count remained 33,
+and the manual import-linter contract remained at 57 indirect violations.
+Pyright reported zero errors, Ruff passed, and the full `make test` gate
+passed. The standalone graph qualification gate passed all 71 cases. Remaining
+legacy verifier prompts in the shared CLI runner still mention the retired
+route; their legacy callback branch needs removal when the runner integration
+is collapsed. The UI is on hold under D4 and still has a legacy
+complete-verification client method.

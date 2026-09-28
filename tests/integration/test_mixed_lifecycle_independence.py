@@ -1,4 +1,4 @@
-"""Graph and legacy lifecycle owners coexist in one disposable application."""
+"""Graph lifecycle views stay independent across runs in one database."""
 
 from collections.abc import AsyncGenerator
 from pathlib import Path
@@ -12,34 +12,47 @@ from orchestrator.config import RoutineSource, RunStatus
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import RunRepository, SqliteEventStore, init_db
 from orchestrator.graph_runtime import GraphController, seed_run
-from orchestrator.workflow import InMemorySignalTransport, WorkflowService
+from orchestrator.workflow import InMemorySignalTransport
 
-from tests.integration.signal_helpers import DrainFn, make_drain_fn
 from tests.integration.test_graph_run_driver import FixedClock, SequentialIds
-from tests.integration.test_parity_linear import LINEAR_ROUTINE, _complete_task
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "routines"
+GRAPH_ROUTINE = {
+    "id": "graph-lifecycle-independence",
+    "name": "Graph Lifecycle Independence",
+    "steps": [
+        {
+            "id": "S-01",
+            "title": "One step",
+            "tasks": [
+                {
+                    "id": "T-01",
+                    "title": "One task",
+                    "requirements": [{"id": "R1", "desc": "Complete the task"}],
+                }
+            ],
+        }
+    ],
+}
 
 
 @pytest.fixture
-async def mixed_app() -> AsyncGenerator[tuple[AsyncClient, DrainFn, Any], None]:
+async def mixed_app() -> AsyncGenerator[tuple[AsyncClient, Any], None]:
     transport = InMemorySignalTransport()
     app = create_app(db_path=":memory:", routine_dirs=[(FIXTURES, RoutineSource.LOCAL)])
     app.state.signal_transport = transport
     await init_db(app.state.engine)
-    drain = make_drain_fn(app, transport)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        yield client, drain, app
+        yield client, app
     await app.state.engine.dispose()
 
 
-async def _create(client: AsyncClient, mode: str, suffix: str) -> dict[str, Any]:
+async def _create(client: AsyncClient, suffix: str) -> dict[str, Any]:
     response = await client.post(
         "/api/runs",
         json={
-            "execution_mode": mode,
-            **({"agent_runner_type": "cli_subprocess"} if mode == "legacy" else {}),
-            "routine_embedded": LINEAR_ROUTINE,
+            "execution_mode": "graph",
+            "routine_embedded": GRAPH_ROUTINE,
             "repo_name": f"mixed-{suffix}",
             "branch": "main",
         },
@@ -48,77 +61,40 @@ async def _create(client: AsyncClient, mode: str, suffix: str) -> dict[str, Any]
     return response.json()
 
 
-async def _transition(
-    client: AsyncClient, drain: DrainFn, run_id: str, action: str
-) -> dict[str, Any]:
-    response = await client.post(f"/api/runs/{run_id}/{action}")
-    assert response.status_code == 202, response.text
-    await drain(run_id)
-    readback = await client.get(f"/api/runs/{run_id}")
-    assert readback.status_code == 200
-    return readback.json()
-
-
 @pytest.mark.asyncio
-async def test_graph_and_legacy_lifecycles_progress_independently_in_one_database(
-    mixed_app: tuple[AsyncClient, DrainFn, Any],
+async def test_graph_lifecycles_progress_independently_in_one_database(
+    mixed_app: tuple[AsyncClient, Any],
 ) -> None:
-    client, drain, app = mixed_app
-    graph = await _create(client, "graph", "graph")
-    graph_id = graph["id"]
+    client, app = mixed_app
+    active_run = await _create(client, "active")
+    paused_run = await _create(client, "paused")
+    active_id = active_run["id"]
+    paused_id = paused_run["id"]
     clock, ids = FixedClock(), SequentialIds()
-    await seed_run(
-        app.state.session_factory,
-        RoutineConfig.model_validate(LINEAR_ROUTINE),
-        run_id=graph_id,
-        clock=clock,
-        id_gen=ids,
-    )
+    routine = RoutineConfig.model_validate(GRAPH_ROUTINE)
+    for run_id in (active_id, paused_id):
+        await seed_run(app.state.session_factory, routine, run_id=run_id, clock=clock, id_gen=ids)
     controller = GraphController(app.state.session_factory, clock, ids, auto_dispatch=False)
-    for command in ("accept_run", "start"):
+    for run_id in (active_id, paused_id):
+        for command in ("accept_run", "start"):
+            await controller.handle_command(
+                run_id, await controller.current_position(run_id), command
+            )
+    for _ in range(2):
         await controller.handle_command(
-            graph_id, await controller.current_position(graph_id), command
+            paused_id, await controller.current_position(paused_id), "pause"
         )
 
-    active = await client.get(f"/api/runs/{graph_id}")
-    assert active.status_code == 200
+    active = await client.get(f"/api/runs/{active_id}")
+    paused = await client.get(f"/api/runs/{paused_id}")
+    assert active.status_code == paused.status_code == 200
     assert active.json()["status"] == "active"
+    assert paused.json()["status"] == "paused"
     async with app.state.session_factory() as session:
-        graph_row = await RunRepository(session).get(graph_id)
-        assert graph_row.status == RunStatus.DRAFT
-
-    completed = await _create(client, "legacy", "complete")
-    completed_id = completed["id"]
-    assert (await _transition(client, drain, completed_id, "start"))["status"] == "active"
-    for step in completed["steps"]:
-        for task in step["tasks"]:
-            await _complete_task(client, completed_id, task["id"], drain)
-    completed_result = await client.get(f"/api/runs/{completed_id}")
-    assert completed_result.json()["status"] == "completed"
-
-    stopped = await _create(client, "legacy", "stopped")
-    stopped_id = stopped["id"]
-    assert (await _transition(client, drain, stopped_id, "start"))["status"] == "active"
-    assert (await _transition(client, drain, stopped_id, "pause"))["status"] == "paused"
-    assert (await _transition(client, drain, stopped_id, "resume"))["status"] == "active"
-    assert (await _transition(client, drain, stopped_id, "cancel"))["status"] == "cancelled"
-
-    failed = await _create(client, "legacy", "failed")
-    failed_id = failed["id"]
-    assert (await _transition(client, drain, failed_id, "start"))["status"] == "active"
-    async with app.state.session_factory() as session:
-        await WorkflowService(session).apply_fail_run(failed_id, reason="scripted_failure")
-    failed_result = await client.get(f"/api/runs/{failed_id}")
-    assert failed_result.json()["status"] == "failed"
-
-    graph_readback = await client.get(f"/api/runs/{graph_id}")
-    assert graph_readback.json()["status"] == "active"
-    async with app.state.session_factory() as session:
-        graph_row = await RunRepository(session).get(graph_id)
-        assert graph_row.status == RunStatus.DRAFT
+        active_row = await RunRepository(session).get(active_id)
+        paused_row = await RunRepository(session).get(paused_id)
+        assert active_row.status == paused_row.status == RunStatus.DRAFT
         store = SqliteEventStore(session)
-        graph_events = await store.get_stream(graph_id)
-        assert not any(event.event_type == "run_status_changed" for event in graph_events)
-        for legacy_id in (completed_id, stopped_id, failed_id):
-            legacy_events = await store.get_stream(legacy_id)
-            assert any(event.event_type == "run_status_changed" for event in legacy_events)
+        for run_id in (active_id, paused_id):
+            graph_events = await store.get_stream(run_id)
+            assert not any(event.event_type == "run_status_changed" for event in graph_events)
