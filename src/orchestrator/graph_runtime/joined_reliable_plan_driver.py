@@ -52,6 +52,7 @@ from orchestrator.graph_runtime.dispatch import (
     StaticGraphAgentFactory,
 )
 from orchestrator.graph_runtime.seeding import seed_run
+from orchestrator.graph_runtime.lifecycle_service import GraphRunLifecycleService
 from orchestrator.graph_runtime.store import GraphEventStore
 from orchestrator.graph_runtime.lifecycle_view import read_graph_lifecycle_view
 from orchestrator.graph_runtime.reliable_plan_qualification_fixtures import (
@@ -830,7 +831,7 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
         async with sessions() as session:
             service = WorkflowService(session)
             await service.create_run(run)
-            await service.start_run(run_id)
+            await GraphRunLifecycleService(session).start_run(run_id)
         await seed_run(
             sessions,
             routine,
@@ -851,7 +852,9 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
             await consumer.stop()
             consumer_started = False
             async with sessions() as session:
-                await WorkflowService(session).cancel_run(run_id, reason="joined restart fence")
+                await GraphRunLifecycleService(session).cancel_run(
+                    run_id, reason="joined restart fence"
+                )
             before_restart_attempts = len(
                 execution_attempts_view(await controller.read_projection(run_id))
             )
