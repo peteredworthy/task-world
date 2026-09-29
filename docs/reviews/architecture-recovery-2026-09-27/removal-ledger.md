@@ -1724,3 +1724,42 @@ qualification cases, and 502 UI tests. The standalone qualifier passed eight
 projection timing and 63 joined cases.
 The live dry run still reports 58 legacy runs, 12,037 legacy workflow
 events, and zero progressed graph rows. No live database changed.
+
+Wave 8g starts at `70d61b3fc` and applies the one-time cleanup to the live
+SQLite database, following the owner's explicit decision to modify it directly
+without a migration. No production module moved, no code or test was deleted,
+and the production legacy importer count and import-linter violations remain
+0 → 0. Before the live application, a consistent copy of `orchestrator.db` was
+cleaned as a disposable rehearsal: its 58 legacy runs were removed, its 225
+graph runs remained, all five retired tables were absent, and SQLite reported
+zero foreign-key violations and `quick_check = ok`. The live API showed no
+active runs. The main-checkout development service and its orphaned backend
+and frontend processes were stopped; ports 8000 and 5173 were closed.
+
+The command created a SQLite backup at
+`/Users/peter/code/task-world/orchestrator.db.bak-20260929T074150Z`
+(7,196,573,696 bytes; 283 original runs; `quick_check = ok`), then deleted
+the 58 legacy run records, 12,037 legacy workflow SQL events, 73 legacy
+steps, 105 legacy tasks, 114 legacy attempts, 108 cost rows, 108 interaction
+rows, and 2 legacy clarification request/response records. It also removed 241
+empty graph step rows and 94 empty graph task rows that Wave 2c no longer
+uses. The result has 225 graph runs and 104,721 SQL events, zero rows in all
+cleanup inventory categories, none of the five retired tables, zero
+foreign-key violations, and `quick_check = ok`. The cleanup does not operate
+on git branches or worktrees, satisfying D10. A post-application dry run
+reported zero legacy or obsolete graph rows. The deterministic decision-v1
+graph lifecycle smoke completed with seven finalized executions, passed
+checks, zero active leases, and zero pending outbox messages. Wave 8f's full
+gate remains the code gate: 6,235 Python tests passed with five skips, 71
+graph qualification cases, 502 UI tests, zero Pyright errors, and clean Ruff
+and pre-commit checks.
+
+The service remains stopped. Its main-checkout code has not yet incorporated
+this branch and still expects the retired tables; restarting that old code
+against the cleaned database would be unsafe. In particular, its old startup
+cleanup could delete a worktree whose run row was removed, whereas Wave 7q
+preserves those worktrees. The secondary JSONL history file remains intact:
+663 entries refer to the deleted legacy run IDs. An empty-database bootstrap
+from that unfiltered historical journal could recreate legacy records; this
+handoff must preserve the backup and avoid that bootstrap until the archive
+policy is decided. No journal, branch, or worktree was deleted.
