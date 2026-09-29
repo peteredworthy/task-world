@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.api import create_app
 from orchestrator.config import RunStatus
-from orchestrator.db import RunModel, StepModel, TaskModel, init_db
+from orchestrator.db import RunModel, init_db
 from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock, PatchCommandContext
 from orchestrator.graph_runtime import GraphController, GraphEventStore
 
@@ -283,26 +283,6 @@ async def _save_graph_run(
         created_at=now,
         updated_at=now,
         current_step_index=0,
-        steps=[
-            StepModel(
-                id=f"{run_id}-step-1",
-                run_id=run_id,
-                config_id="step-1",
-                title="Step 1",
-                order_index=0,
-                tasks=[
-                    TaskModel(
-                        id=f"{run_id}-task-1",
-                        step_id=f"{run_id}-step-1",
-                        config_id="task-1",
-                        title="Prove FR-06 bindings",
-                        order_index=0,
-                        status="pending",
-                        checklist=[],
-                    )
-                ],
-            )
-        ],
     )
     async with session_factory() as session:
         session.add(run)

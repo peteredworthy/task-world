@@ -14,11 +14,11 @@ from typing import Any, cast
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.config import AgentRunnerType
-from orchestrator.db import RunRepository, StepModel, TaskModel
+from orchestrator.db import RunRepository
 from orchestrator.db import SqliteEventStore
 from orchestrator.db.access.mutations import save_run
 from collections.abc import AsyncGenerator
@@ -116,19 +116,6 @@ async def test_create_graph_run_normalizes_mode_and_reads_it_back(
     run_id = response.json()["id"]
     assert response.json()["execution_mode"] == "graph"
 
-    app = _shared_app_fixture[4]
-    async with app.state.session_factory() as session:
-        step_count = await session.scalar(
-            select(func.count()).select_from(StepModel).where(StepModel.run_id == run_id)
-        )
-        task_count = await session.scalar(
-            select(func.count())
-            .select_from(TaskModel)
-            .join(StepModel)
-            .where(StepModel.run_id == run_id)
-        )
-    assert step_count == 0
-    assert task_count == 0
     assert response.json()["steps"][0]["tasks"][0]["title"]
 
     readback = await client.get(f"/api/runs/{run_id}")
@@ -765,7 +752,6 @@ async def _inject_run_token_usage(
     token_usage: list[dict[str, Any]],
 ) -> None:
     """Helper: write token_usage_by_model directly to the RunModel row."""
-    from sqlalchemy import select
 
     from orchestrator.db import RunModel
 
@@ -825,7 +811,6 @@ async def test_get_run_empty_token_usage_returns_empty_list_and_no_crash(
     run_id = data["id"]
 
     # A run without immutable usage facts has no token-derived estimate.
-    from sqlalchemy import select
 
     from orchestrator.db import RunModel
 

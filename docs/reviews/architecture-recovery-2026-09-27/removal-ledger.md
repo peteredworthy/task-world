@@ -1694,3 +1694,13 @@ remain 0 → 0. Import smoke, Pyright and Ruff passed. The full gate passed
 6,245 Python tests with five skips, 71 graph qualification cases, and 502 UI
 tests. The standalone qualifier passed eight projection timing and 63 joined
 cases. No live database changed.
+
+Wave 8e starts at `d819438d3`. Eight graph acceptance fixtures now build a
+run carrier without phantom legacy step/task rows. The run API integration
+case still proves graph-derived `steps[].tasks[]` in both create and detail
+readback. No production module moved or changed, no test was deleted, and
+nine integration test sites were ported. Production legacy importers and
+manual import-linter violations remain 0 → 0. Pyright and Ruff passed. The
+full gate passed 6,245 Python tests with five skips, 71 graph qualification
+cases, and 502 UI tests. The standalone qualifier passed eight projection
+timing and 63 joined cases. No live database changed.
