@@ -1499,3 +1499,35 @@ gate passed 6,667 Python tests with five skips, 71 graph qualification cases,
 and 502 UI tests. Pyright reported zero errors, Ruff passed, and the
 standalone qualifier passed eight projection timing and 63 joined cases. No
 live database changed.
+
+Wave 7l starts at `d3e9b914a`. The remaining legacy
+`workflow/engine/{condition_evaluator,errors,gates,grades,transitions}.py`
+package and `workflow/legacy_policy.py` were deleted. Shared workflow errors
+now export directly from `workflow/errors.py`. The transition ownership checker
+lost the retired policy-copy and event-factory exceptions while retaining its
+producer/writer rules and the retired-adapter reintroduction check.
+
+Seventeen deleted test files had the single reason category **legacy-only
+behavior**: `test_repeat_for_edge_cases.py`, `test_checklist_gates.py`,
+`test_condition_evaluator.py`, `test_grade_evaluation.py`,
+`test_human_gates.py`, `test_human_interaction_transitions.py`,
+`test_legacy_progression_facts.py`, `test_legacy_recover_to_task_decision.py`,
+`test_legacy_step_decisions.py`, `test_legacy_task_decisions.py`,
+`test_legacy_task_run_admission.py`, `test_legacy_transition_policy.py`,
+`test_repeat_for_expansion.py`, `test_revert_task_to_phase_start.py`,
+`test_task_transitions.py`, `test_transitions_fan_out.py`, and
+`test_transitions_recovering_force_accept.py`. Their
+`tests/legacy_decision_helpers.py` support file was also deleted. The legacy
+sections of `test_conditional_steps.py` were removed while its three graph API
+cases remain; six shared transition-tracker model cases remain in
+`test_backward_transitions.py`; the shared config cases remain in
+`test_config_models.py`. Four checker cases tied to the deleted policy owner
+were removed. No graph test was deleted or ported.
+
+The production legacy importer count remains 0 → 0 and manual import-linter
+violations fell 8 → 0; the import-linter contract is kept. Focused retained
+coverage passed 505 unit and three graph API cases. The full gate passed 6,266
+Python tests with five skips, 71 graph qualification cases, and 502 UI tests,
+401 fewer Python cases than the preceding wave. Pyright reported zero errors,
+Ruff passed, and the standalone qualifier passed eight projection timing and
+63 joined cases. No live database changed.

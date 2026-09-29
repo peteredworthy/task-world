@@ -71,8 +71,6 @@ source_modules = [
     "orchestrator.api.routers.graph",
 ]
 forbidden_modules = [
-    "orchestrator.workflow.engine",
-    "orchestrator.workflow.legacy_policy",
     "orchestrator.api.mcp.server",
     "orchestrator.api.mcp.tools",
     "orchestrator.api.mcp.clarification_tools",

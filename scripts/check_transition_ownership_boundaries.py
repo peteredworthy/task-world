@@ -170,14 +170,6 @@ INITIAL_STATE_FILES = frozenset(
     }
 )
 
-TASK_POLICY_FILE = "src/orchestrator/workflow/engine/transitions.py"
-COPY_POLICY_INPUTS = {
-    "decide_task_transition": "task",
-    "decide_step_progression": "run",
-    "decide_step_rewind": "run",
-    "decide_recover_to_task": "run",
-    "decide_transition_conditions": "run",
-}
 RETIRED_TRANSITION_ADAPTERS = frozenset(
     {
         "_apply_task_decision_to_legacy_object",
@@ -194,16 +186,6 @@ RETIRED_TRANSITION_ADAPTERS = frozenset(
         "transition_force_accept",
     }
 )
-ACCEPTED_EVENT_FACTORIES = {
-    TASK_POLICY_FILE: {
-        "legacy_task_event_from_decision": "decision.accepted",
-        "task_reverted_event_from_decision": "decision.accepted",
-    },
-    "src/orchestrator/workflow/legacy_policy.py": {
-        "legacy_run_event_from_decision": "decision.accepted",
-        "legacy_fan_out_reset_event_from_decision": "decision.accepted",
-    },
-}
 
 
 @dataclass(frozen=True)
@@ -367,113 +349,7 @@ def _is_lifecycle_target(node: ast.expr, known_entities: set[str]) -> bool:
     )
 
 
-def _is_proven_copy_target(node: ast.Attribute, owner_function: str) -> bool:
-    entity = _entity_name(node.value)
-    return bool(
-        entity is not None
-        and (
-            entity.startswith(("candidate", "copy_", "rewound_"))
-            or (owner_function == "_reset_step_for_loop" and entity == "task")
-        )
-    )
-
-
-def _has_explicit_copy(
-    function: ast.FunctionDef | ast.AsyncFunctionDef,
-    input_name: str,
-    copy_name: str = "candidate",
-) -> bool:
-    return any(
-        isinstance(statement, ast.Assign)
-        and len(statement.targets) == 1
-        and isinstance(statement.targets[0], ast.Name)
-        and statement.targets[0].id == copy_name
-        and isinstance(statement.value, ast.Call)
-        and isinstance(statement.value.func, ast.Attribute)
-        and statement.value.func.attr == "model_copy"
-        and isinstance(statement.value.func.value, ast.Name)
-        and statement.value.func.value.id == input_name
-        and any(
-            keyword.arg == "deep"
-            and isinstance(keyword.value, ast.Constant)
-            and keyword.value.value is True
-            for keyword in statement.value.keywords
-        )
-        for statement in function.body
-    )
-
-
-def _copy_argument(node: ast.Call) -> bool:
-    if not node.args:
-        return False
-    first = node.args[0]
-    while isinstance(first, (ast.Attribute, ast.Subscript)):
-        first = first.value
-    return isinstance(first, ast.Name) and first.id.startswith(("candidate", "copy_", "rewound_"))
-
-
-def _policy_copy_proofs(tree: ast.AST, relative: str) -> tuple[set[str], list[Violation]]:
-    if relative != TASK_POLICY_FILE:
-        return set(), []
-    functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
-    trusted: set[str] = set()
-    violations: list[Violation] = []
-    for name, input_name in COPY_POLICY_INPUTS.items():
-        function = functions.get(name)
-        if function is None:
-            continue
-        if _has_explicit_copy(function, input_name):
-            trusted.add(name)
-        else:
-            violations.append(Violation(relative, function.lineno, "unproven-policy-copy", name))
-    callers: dict[str, list[tuple[str, ast.Call]]] = {}
-    for caller_name, function in functions.items():
-        for call in ast.walk(function):
-            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
-                callers.setdefault(call.func.id, []).append((caller_name, call))
-    changed = True
-    while changed:
-        changed = False
-        for name in functions:
-            sites = callers.get(name, [])
-            if (
-                name.startswith("_")
-                and name not in trusted
-                and sites
-                and all(caller in trusted and _copy_argument(call) for caller, call in sites)
-            ):
-                trusted.add(name)
-                changed = True
-    return trusted, violations
-
-
-def _accepted_guard(function: ast.FunctionDef) -> bool:
-    return any(
-        isinstance(statement, ast.If)
-        and any(
-            isinstance(node, ast.UnaryOp)
-            and isinstance(node.op, ast.Not)
-            and isinstance(node.operand, ast.Attribute)
-            and node.operand.attr == "accepted"
-            and isinstance(node.operand.value, ast.Name)
-            and node.operand.value.id == "decision"
-            for node in ast.walk(statement.test)
-        )
-        and any(isinstance(node, ast.Raise) for body in statement.body for node in ast.walk(body))
-        for statement in function.body
-    )
-
-
-def _event_status_comes_from_decision(node: ast.expr) -> bool:
-    return isinstance(node, ast.Attribute) and ast.unparse(node) == "decision.task.status"
-
-
-def _proven_adapters_and_factories(
-    tree: ast.AST, relative: str
-) -> tuple[set[str], set[str], list[Violation]]:
-    functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
-    adapters: set[str] = set()
-    factories: set[str] = set()
+def _retired_adapter_violations(tree: ast.AST, relative: str) -> list[Violation]:
     violations: list[Violation] = []
     seen: set[tuple[int, str]] = set()
     for node in ast.walk(tree):
@@ -498,15 +374,7 @@ def _proven_adapters_and_factories(
             violations.append(
                 Violation(relative, node.lineno, "retired-transition-adapter", retired_name)
             )
-    for name in ACCEPTED_EVENT_FACTORIES.get(relative, {}):
-        function = functions.get(name)
-        if function is None:
-            continue
-        if _accepted_guard(function):
-            factories.add(name)
-        else:
-            violations.append(Violation(relative, function.lineno, "unguarded-event-factory", name))
-    return adapters, factories, violations
+    return violations
 
 
 def _targets(node: ast.expr) -> tuple[ast.expr, ...]:
@@ -537,14 +405,7 @@ def _graph_lifecycle_construction(node: ast.Call) -> bool:
 
 
 class _BoundaryVisitor(ast.NodeVisitor):
-    def __init__(
-        self,
-        relative: str,
-        policy_copy_functions: set[str],
-        in_memory_adapters: set[str],
-        accepted_factories: set[str],
-        semantic_task_event_handlers: set[str],
-    ) -> None:
+    def __init__(self, relative: str) -> None:
         self.relative = relative
         self.violations: list[Violation] = []
         self.event_aliases = {name: name for name in EVENT_NAMES}
@@ -574,10 +435,6 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.select_statement_bindings: list[dict[str, tuple[str | None, ...] | None]] = [{}]
         self.iterated_key_bindings: list[dict[str, frozenset[str] | None]] = [{}]
         self.function_names: list[str] = []
-        self.policy_copy_functions = policy_copy_functions
-        self.in_memory_adapters = in_memory_adapters
-        self.accepted_factories = accepted_factories
-        self.semantic_task_event_handlers = semantic_task_event_handlers
 
     def _violate(self, node: ast.AST, code: str, detail: str) -> None:
         self.violations.append(Violation(self.relative, node.lineno, code, detail))
@@ -1567,16 +1424,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
             and owner_function == "handle_create_run"
         )
         for keyword in node.keywords:
-            if (
-                keyword.arg in status_fields
-                and not creation_fact
-                and owner_function not in self.policy_copy_functions
-                and owner_function not in self.accepted_factories
-                and not (
-                    owner_function in self.semantic_task_event_handlers
-                    and _event_status_comes_from_decision(keyword.value)
-                )
-            ):
+            if keyword.arg in status_fields and not creation_fact:
                 self._violate(
                     node,
                     "unauthorized-transition-producer",
@@ -1628,12 +1476,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
                     break
         constructor = self._event_name(node.func)
         allowed = EVENT_OWNERS.get(self.relative, {}).get(owner_function, frozenset())
-        if (
-            constructor is not None
-            and constructor not in allowed
-            and owner_function not in self.policy_copy_functions
-            and owner_function not in self.accepted_factories
-        ):
+        if constructor is not None and constructor not in allowed:
             self._violate(node, "unauthorized-transition-producer", constructor)
         self.generic_visit(node)
         if (
@@ -1662,11 +1505,6 @@ class _BoundaryVisitor(ast.NodeVisitor):
                 )
                 and isinstance(node, ast.Attribute)
                 and node.attr not in allowed_fields
-                and not (
-                    owner_function in self.policy_copy_functions
-                    and _is_proven_copy_target(node, owner_function)
-                )
-                and owner_function not in self.in_memory_adapters
             ):
                 self._violate(node, "unauthorized-lifecycle-write", ast.unparse(node))
 
@@ -1957,31 +1795,8 @@ def check_transition_ownership_boundaries(
                         function.name,
                     )
                 )
-        policy_copy_functions, copy_violations = _policy_copy_proofs(tree, relative)
-        in_memory_adapters, accepted_factories, proof_violations = _proven_adapters_and_factories(
-            tree, relative
-        )
-        semantic_task_event_handlers = {
-            function.name
-            for function in tree.body
-            if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef)
-            and "decide_task_transition"
-            in {
-                call.func.id
-                for call in ast.walk(function)
-                if isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
-            }
-            and _accepted_guard(function)
-        }
-        violations.extend(copy_violations)
-        violations.extend(proof_violations)
-        visitor = _BoundaryVisitor(
-            relative,
-            policy_copy_functions,
-            in_memory_adapters,
-            accepted_factories,
-            semantic_task_event_handlers,
-        )
+        violations.extend(_retired_adapter_violations(tree, relative))
+        visitor = _BoundaryVisitor(relative)
         visitor.visit(tree)
         violations.extend(visitor.violations)
     return violations

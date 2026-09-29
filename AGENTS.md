@@ -40,14 +40,11 @@ and backward-reset events. See
 `docs/reviews/centralize-transition-decisions-ownership.md` for current owners,
 physical-stop evidence, retained exceptions, and protected integration contracts.
 
-The completion contracts are: conditional progression persists the pure
-decision's exact tracker snapshot; manual skip returns one typed
-terminal/stay-paused/rearm disposition fenced by accepted progression identity;
-graph automatic clarification continuation is bound to canonical identified
-obligations; resume input readback requires an explicit operator-selected runner
-when replacement is necessary; and retired mutable `transition_*`/`check_*`
-adapters must not return to production. The transition-ownership checker is the
-permanent gate for these producer and writer boundaries.
+Graph automatic clarification continuation is bound to canonical identified
+obligations. Resume input readback requires an explicit operator-selected runner
+when replacement is necessary. Retired mutable `transition_*`/`check_*`
+adapters must not return to production. The transition-ownership checker
+remains the permanent gate for producer and writer boundaries.
 
 ## Working Directory Discipline
 

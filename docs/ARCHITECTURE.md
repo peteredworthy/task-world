@@ -340,18 +340,11 @@ task-world/
 │       ├── worktree_commands.py # Shared worktree creation, commit, and reset events
 │       ├── run_lifecycle.py # Shared run creation and deletion commands
 │       ├── clarifications.py # Shared clarification models, validation, and formatting
-│       ├── legacy_policy.py   # Pure legacy run and manual-gate action decisions
 │       ├── dry_run.py         # Dry run execution
 │       ├── locks.py           # Task-level pessimistic locking
 │       ├── worktree_mutations.py # Process-external checkout ownership; drains cancelled Git work
 │       ├── graph_driver.py    # Production driver for graph-mode runs
 │       ├── graph_finalization.py # Graph accepted-tree commit request and receipt owner
-│       ├── engine/            # Pure state machine (no I/O)
-│       │   ├── condition_evaluator.py # Step/task condition expression evaluator
-│       │   ├── gates.py       # Checklist gate evaluation
-│       │   ├── grades.py      # Grade threshold evaluation
-│       │   ├── transitions.py # State transition functions
-│       │   └── errors.py      # Compatibility exports during legacy removal
 │       ├── events/            # Event models + persistence
 │       │   ├── types.py       # All WorkflowEvent subclasses
 │       │   └── logger.py      # PersistentEventEmitter: event persistence + listener fan-out
@@ -806,8 +799,8 @@ Graph run lifecycle belongs to `graph/commands/lifecycle.py`. A queued signal re
 events record a decision, projections show its applied facts, and runner
 quiescence or accepted-tree receipts establish physical completion. The graph
 workflow row is historical compatibility data and cannot authorize graph work.
-The pure `decide_transition_conditions` owner consumes observed facts and returns a copied
-tracker/result; historical replay applies accepted repeat/jump/reset payloads without reading files.
+Historical replay applies accepted repeat, jump, and reset payloads without
+reading files.
 The [transition ownership inventory](reviews/centralize-transition-decisions-ownership.md)
 defines the completed P/M/G/O/A contracts; the integration handoff is historical setup evidence.
 
@@ -1278,7 +1271,7 @@ Both Codex Server agent variants (`codex_server.py` and `codex_server_remote.py`
 |---------|---------|
 | Understand the domain | `docs/intent/03-PRD.md`, `docs/intent/10-SLICES-OVERVIEW.md` |
 | API structure | `src/orchestrator/api/app.py`, `api/routers/*.py`, `api/presenters/*.py` |
-| Core workflow logic | `src/orchestrator/workflow/legacy_policy.py`, `workflow/engine/transitions.py`, `workflow/service.py` |
+| Core workflow logic | `src/orchestrator/workflow/service.py`, `workflow/run_lifecycle.py`, `workflow/worktree_commands.py` |
 | Data models | `src/orchestrator/state/models.py`, `config/models.py` |
 | Database schema | `src/orchestrator/db/models.py` |
 | Agent implementations | `src/orchestrator/runners/agents/*/` |

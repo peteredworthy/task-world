@@ -2450,61 +2450,6 @@ def test_unrelated_event_module_and_untyped_row_are_not_flagged(tmp_path: Path) 
     assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
 
 
-def test_copy_policy_writer_requires_an_explicit_deep_copy(tmp_path: Path) -> None:
-    path = tmp_path / "src/orchestrator/workflow/engine/transitions.py"
-    path.parent.mkdir(parents=True)
-    path.write_text(
-        "def decide_step_progression(run):\n"
-        "    candidate = run\n"
-        "    return _progress_step_copy(candidate)\n"
-        "def _progress_step_copy(candidate):\n"
-        "    candidate_step = candidate.steps[0]\n"
-        "    candidate_step.completed = True\n"
-    )
-
-    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
-
-    assert "unproven-policy-copy" in {violation.code for violation in violations}
-    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
-
-
-def test_copy_policy_writer_is_scoped_to_the_proven_policy(tmp_path: Path) -> None:
-    path = tmp_path / "src/orchestrator/workflow/engine/transitions.py"
-    path.parent.mkdir(parents=True)
-    path.write_text(
-        "def decide_step_progression(run):\n"
-        "    candidate = run.model_copy(deep=True)\n"
-        "    return _progress_step_copy(candidate)\n"
-        "def _progress_step_copy(candidate):\n"
-        "    candidate_step = candidate.steps[0]\n"
-        "    candidate_step.completed = True\n"
-        "def bypass(step):\n"
-        "    step.completed = True\n"
-    )
-
-    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
-
-    assert [(violation.code, violation.line) for violation in violations] == [
-        ("unauthorized-lifecycle-write", 8)
-    ]
-
-
-def test_copy_policy_cannot_mutate_its_original_input(tmp_path: Path) -> None:
-    path = tmp_path / "src/orchestrator/workflow/engine/transitions.py"
-    path.parent.mkdir(parents=True)
-    path.write_text(
-        "def decide_step_progression(run):\n"
-        "    candidate = run.model_copy(deep=True)\n"
-        "    run.status = 'completed'\n"
-    )
-
-    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
-
-    assert [(violation.code, violation.line) for violation in violations] == [
-        ("unauthorized-lifecycle-write", 3)
-    ]
-
-
 @pytest.mark.parametrize(
     "source",
     [
@@ -2525,22 +2470,6 @@ def test_removed_transition_adapter_cannot_be_reintroduced(tmp_path: Path, sourc
     violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
 
     assert "retired-transition-adapter" in {violation.code for violation in violations}
-
-
-def test_accepted_event_factory_must_raise_on_rejected_decision(tmp_path: Path) -> None:
-    path = tmp_path / "src/orchestrator/workflow/legacy_policy.py"
-    path.parent.mkdir(parents=True)
-    path.write_text(
-        "def legacy_run_event_from_decision(decision):\n"
-        "    if not decision.accepted:\n"
-        "        pass\n"
-        "    return RunStatusChanged(new_status='completed')\n"
-    )
-
-    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
-
-    assert "unguarded-event-factory" in {violation.code for violation in violations}
-    assert "unauthorized-transition-producer" in {violation.code for violation in violations}
 
 
 def test_status_bearing_event_requires_policy_provenance(tmp_path: Path) -> None:
