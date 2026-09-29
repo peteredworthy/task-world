@@ -1548,3 +1548,19 @@ import-linter violations remain 0 → 0. The full gate passed 6,265 Python
 tests with five skips, 71 graph qualification cases, and 502 UI tests.
 Pyright reported zero errors, Ruff passed, and the standalone qualifier passed
 eight projection timing and 63 joined cases. No live database changed.
+
+Wave 7n starts at `1077bba44`. Shared run creation now emits only a graph
+`RunCreated` event. The initial legacy step, task, and attempt event fanout,
+its command snapshot models, and the zero-caller `CreateTaskCommand` handler
+were deleted from `workflow/run_lifecycle.py`; there were no module moves.
+Four shared tests were ported: one run creation test now asserts graph
+metadata and no step/task rows even when handed a legacy-shaped `Run`, and
+three historical-row integration fixtures now mark test-only rows as legacy
+after creation so their protective boundary and retention assertions remain.
+No test file or graph test was deleted. The counterexample failed before the
+implementation and passed afterward. The production legacy importer count
+and manual import-linter violations remain 0 → 0. Import smoke passed. The
+full gate passed 6,265 Python tests with five skips, 71 graph qualification
+cases, and 502 UI tests. Pyright reported zero errors, Ruff passed, and the
+standalone qualifier passed eight projection timing and 63 joined cases. No
+live database changed.

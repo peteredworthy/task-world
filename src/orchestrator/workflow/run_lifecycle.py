@@ -6,90 +6,15 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
-from orchestrator.config.enums import RunStatus, TaskStatus
+from orchestrator.config import ExecutionMode, RunStatus
 from orchestrator.state import Run
-from orchestrator.workflow.events import (
-    AttemptUpdated,
-    RunCreated,
-    RunDeleted,
-    StepCreated,
-    TaskAttemptCreated,
-    TaskCreated,
-    TaskStatusChanged,
-)
+from orchestrator.workflow.events import RunCreated, RunDeleted
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from orchestrator.db.access.event_store_v2 import SqliteEventStore
     from orchestrator.workflow.events.types import WorkflowEvent
-
-
-class InitialStepForRunCreate(BaseModel):
-    step_id: str
-    config_id: str
-    title: str
-    order_index: int = 0
-    condition: dict[str, Any] | None = None
-    step_index: int | None = None
-    completed: bool = False
-    human_approval: dict[str, Any] | None = None
-    skipped: bool = False
-    skip_reason: str | None = None
-
-
-class InitialAttemptForRunCreate(BaseModel):
-    task_id: str
-    attempt_id: str
-    attempt_num: int
-    started_at: str | None = None
-    completed_at: str | None = None
-    paused_at: str | None = None
-    outcome: str | None = None
-    error: str | None = None
-    builder_prompt: str | None = None
-    verifier_prompt: str | None = None
-    verifier_comment: str | None = None
-    grade_snapshot: list[dict[str, Any]] | None = None
-    auto_verify_results: list[dict[str, Any]] | None = None
-    agent_output: str | None = None
-    action_log: Any | None = None
-    token_usage_by_model: list[dict[str, Any]] | None = None
-    runner_type: str | None = None
-    agent_model: str | None = None
-    agent_settings: dict[str, Any] | None = None
-    start_commit: str | None = None
-    end_commit: str | None = None
-    gen_ai_usage_input_tokens: int = 0
-    gen_ai_usage_output_tokens: int = 0
-    gen_ai_usage_cache_read_input_tokens: int = 0
-    duration_ms: int = 0
-    num_actions: int = 0
-
-
-class InitialTaskForRunCreate(BaseModel):
-    task_id: str
-    step_id: str
-    step_index: int = 0
-    config_id: str
-    title: str
-    complexity: str | None = None
-    order_index: int = 0
-    max_attempts: int = 3
-    checklist: list[dict[str, Any]] = Field(default_factory=list[dict[str, Any]])
-    parent_task_id: str | None = None
-    fan_out_index: int | None = None
-    fan_out_input: str | None = None
-    fan_out_output: str | None = None
-    child_id: str | None = None
-    status: TaskStatus = TaskStatus.PENDING
-    current_attempt: int = 0
-    has_verification: bool = True
-    pending_action_type: str | None = None
-    pending_clarification_id: str | None = None
-    attempts: list[InitialAttemptForRunCreate] = Field(
-        default_factory=list[InitialAttemptForRunCreate]
-    )
 
 
 class CreateRunCommand(BaseModel):
@@ -99,7 +24,7 @@ class CreateRunCommand(BaseModel):
     repo_name: str
     pause_reason: str | None = None
     last_error: str | None = None
-    execution_mode: str = "graph"
+    execution_mode: ExecutionMode = "graph"
     config: dict[str, Any] = Field(default_factory=dict)
     parent_run_id: str | None = None
     parent_task_id: str | None = None
@@ -132,14 +57,6 @@ class CreateRunCommand(BaseModel):
     total_num_actions: int = 0
     token_usage_by_model: list[dict[str, Any]] | None = None
     transition_tracker: dict[str, Any] | None = None
-    aggregate_metrics_are_authoritative: bool = False
-    run_snapshot: dict[str, Any] = Field(default_factory=dict)
-    initial_steps: list[InitialStepForRunCreate] = Field(
-        default_factory=list[InitialStepForRunCreate]
-    )
-    initial_tasks: list[InitialTaskForRunCreate] = Field(
-        default_factory=list[InitialTaskForRunCreate]
-    )
 
 
 class DeleteRunCommand(BaseModel):
@@ -150,99 +67,6 @@ class DeleteRunCommand(BaseModel):
 
 def build_create_run_command(run: Run, *, project_path: str = "") -> CreateRunCommand:
     """Translate a runtime Run into explicit event-sourced creation metadata."""
-    initial_steps: list[InitialStepForRunCreate] = []
-    initial_tasks: list[InitialTaskForRunCreate] = []
-    # Graph routines retain their task plan in the embedded routine and graph
-    # events. Their legacy step/task projection rows are never created.
-    initial_run_steps = run.steps if run.execution_mode != "graph" else ()
-    for step_index, step in enumerate(initial_run_steps):
-        initial_steps.append(
-            InitialStepForRunCreate(
-                step_id=step.id,
-                config_id=step.config_id,
-                title=step.title,
-                order_index=step_index,
-                condition=step.condition,
-                step_index=step_index,
-                completed=step.completed,
-                human_approval=step.human_approval.model_dump(mode="json")
-                if step.human_approval
-                else None,
-                skipped=step.skipped,
-                skip_reason=step.skip_reason,
-            )
-        )
-        for task_index, task in enumerate(step.tasks):
-            initial_tasks.append(
-                InitialTaskForRunCreate(
-                    task_id=task.id,
-                    step_id=step.id,
-                    step_index=step_index,
-                    config_id=task.config_id,
-                    title=task.title,
-                    complexity=task.complexity,
-                    order_index=task_index,
-                    max_attempts=task.max_attempts,
-                    checklist=[item.model_dump(mode="json") for item in task.checklist],
-                    parent_task_id=task.parent_task_id,
-                    fan_out_index=task.fan_out_index,
-                    fan_out_input=task.fan_out_input,
-                    fan_out_output=task.fan_out_output,
-                    child_id=task.child_id,
-                    status=task.status,
-                    current_attempt=task.current_attempt,
-                    has_verification=task.has_verification,
-                    pending_action_type=task.pending_action_type,
-                    pending_clarification_id=task.pending_clarification_id,
-                    attempts=[
-                        InitialAttemptForRunCreate(
-                            task_id=task.id,
-                            attempt_id=attempt.id,
-                            attempt_num=attempt.attempt_num,
-                            started_at=attempt.started_at.isoformat()
-                            if attempt.started_at
-                            else None,
-                            completed_at=attempt.completed_at.isoformat()
-                            if attempt.completed_at
-                            else None,
-                            paused_at=attempt.paused_at.isoformat() if attempt.paused_at else None,
-                            outcome=attempt.outcome,
-                            error=attempt.error,
-                            builder_prompt=attempt.builder_prompt,
-                            verifier_prompt=attempt.verifier_prompt,
-                            verifier_comment=attempt.verifier_comment,
-                            grade_snapshot=[
-                                item.model_dump(mode="json") for item in attempt.grade_snapshot
-                            ]
-                            or None,
-                            auto_verify_results=attempt.auto_verify_results or None,
-                            agent_output=attempt.agent_output,
-                            action_log=attempt.action_log.model_dump(mode="json")
-                            if attempt.action_log
-                            else None,
-                            token_usage_by_model=[
-                                usage.model_dump(mode="json")
-                                for usage in attempt.token_usage_by_model
-                            ]
-                            or None,
-                            runner_type=attempt.agent_runner_type.value
-                            if attempt.agent_runner_type
-                            else None,
-                            agent_model=attempt.agent_model,
-                            agent_settings=attempt.agent_settings or None,
-                            start_commit=attempt.start_commit,
-                            end_commit=attempt.end_commit,
-                            gen_ai_usage_input_tokens=attempt.metrics.gen_ai_usage_input_tokens,
-                            gen_ai_usage_output_tokens=attempt.metrics.gen_ai_usage_output_tokens,
-                            gen_ai_usage_cache_read_input_tokens=attempt.metrics.gen_ai_usage_cache_read_input_tokens,
-                            duration_ms=attempt.metrics.duration_ms,
-                            num_actions=attempt.metrics.num_actions,
-                        )
-                        for attempt in task.attempts
-                    ],
-                )
-            )
-
     return CreateRunCommand(
         run_id=run.id,
         routine_id=run.routine_id or "",
@@ -250,7 +74,7 @@ def build_create_run_command(run: Run, *, project_path: str = "") -> CreateRunCo
         repo_name=run.repo_name,
         pause_reason=run.pause_reason,
         last_error=run.last_error,
-        execution_mode=run.execution_mode,
+        execution_mode="graph",
         config=run.config,
         parent_run_id=run.parent_run_id,
         parent_task_id=run.parent_task_id,
@@ -288,9 +112,6 @@ def build_create_run_command(run: Run, *, project_path: str = "") -> CreateRunCo
         transition_tracker=run.transition_tracker.model_dump(mode="json")
         if run.transition_tracker
         else None,
-        aggregate_metrics_are_authoritative=True,
-        initial_steps=initial_steps,
-        initial_tasks=initial_tasks,
     )
 
 
@@ -299,9 +120,6 @@ async def handle_create_run(
     event_store: "SqliteEventStore",
     session: "AsyncSession",
 ) -> "list[WorkflowEvent]":
-    legacy_snapshot_only = bool(
-        cmd.run_snapshot and not cmd.initial_steps and not cmd.initial_tasks
-    )
     event = RunCreated(
         run_id=cmd.run_id,
         routine_id=cmd.routine_id,
@@ -343,138 +161,10 @@ async def handle_create_run(
         total_num_actions=cmd.total_num_actions,
         token_usage_by_model=cmd.token_usage_by_model,
         transition_tracker=cmd.transition_tracker,
-        run_snapshot=cmd.run_snapshot if legacy_snapshot_only else {},
     )
 
-    if legacy_snapshot_only:
-        await event_store.append([event])
-        return [event]
-
-    events: list[WorkflowEvent] = [event]
-    for step in cmd.initial_steps:
-        events.append(
-            StepCreated(
-                run_id=cmd.run_id,
-                step_id=step.step_id,
-                config_id=step.config_id,
-                title=step.title,
-                order_index=step.order_index,
-                condition=step.condition,
-                step_index=step.step_index,
-                completed=step.completed,
-                human_approval=step.human_approval,
-                skipped=step.skipped,
-                skip_reason=step.skip_reason,
-            )
-        )
-    for task in cmd.initial_tasks:
-        events.append(
-            TaskCreated(
-                run_id=cmd.run_id,
-                task_id=task.task_id,
-                step_id=task.step_id,
-                step_index=task.step_index,
-                config_id=task.config_id,
-                title=task.title,
-                complexity=task.complexity,
-                order_index=task.order_index,
-                max_attempts=task.max_attempts,
-                checklist=task.checklist,
-                parent_task_id=task.parent_task_id,
-                fan_out_index=task.fan_out_index,
-                fan_out_input=task.fan_out_input,
-                fan_out_output=task.fan_out_output,
-                child_id=task.child_id,
-                status=task.status,
-                current_attempt=task.current_attempt,
-                has_verification=task.has_verification,
-                pending_action_type=task.pending_action_type,
-                pending_clarification_id=task.pending_clarification_id,
-            )
-        )
-        for attempt in task.attempts:
-            events.append(
-                TaskAttemptCreated(
-                    run_id=cmd.run_id,
-                    task_id=attempt.task_id,
-                    attempt_id=attempt.attempt_id,
-                    attempt_num=attempt.attempt_num,
-                    runner_type=attempt.runner_type,
-                    agent_model=attempt.agent_model,
-                    started_at=attempt.started_at,
-                    new_task_status=task.status,
-                )
-            )
-            if (
-                attempt.outcome is not None
-                or attempt.error is not None
-                or attempt.completed_at is not None
-                or attempt.paused_at is not None
-                or attempt.builder_prompt is not None
-                or attempt.verifier_prompt is not None
-                or attempt.verifier_comment is not None
-                or attempt.grade_snapshot is not None
-                or attempt.auto_verify_results is not None
-                or attempt.agent_output is not None
-                or attempt.action_log is not None
-                or attempt.token_usage_by_model is not None
-                or attempt.agent_settings is not None
-                or attempt.start_commit is not None
-                or attempt.end_commit is not None
-                or attempt.gen_ai_usage_input_tokens
-                or attempt.gen_ai_usage_output_tokens
-                or attempt.gen_ai_usage_cache_read_input_tokens
-                or attempt.duration_ms
-                or attempt.num_actions
-                or task.status != TaskStatus.BUILDING
-            ):
-                events.append(
-                    AttemptUpdated(
-                        run_id=cmd.run_id,
-                        task_id=attempt.task_id,
-                        attempt_id=attempt.attempt_id,
-                        error=attempt.error,
-                        outcome=attempt.outcome,
-                        output_lines=[attempt.agent_output]
-                        if attempt.agent_output is not None
-                        else None,
-                        builder_prompt=attempt.builder_prompt,
-                        verifier_prompt=attempt.verifier_prompt,
-                        verifier_comment=attempt.verifier_comment,
-                        grade_snapshot=attempt.grade_snapshot,
-                        auto_verify_results=attempt.auto_verify_results,
-                        action_log=attempt.action_log,
-                        token_usage_by_model=attempt.token_usage_by_model,
-                        completed_at=attempt.completed_at,
-                        paused_at=attempt.paused_at,
-                        gen_ai_usage_input_tokens=attempt.gen_ai_usage_input_tokens or None,
-                        gen_ai_usage_output_tokens=attempt.gen_ai_usage_output_tokens or None,
-                        gen_ai_usage_cache_read_input_tokens=attempt.gen_ai_usage_cache_read_input_tokens
-                        or None,
-                        duration_ms=attempt.duration_ms or None,
-                        num_actions=attempt.num_actions or None,
-                        agent_runner_type=attempt.runner_type,
-                        agent_model=attempt.agent_model,
-                        agent_settings=attempt.agent_settings,
-                        start_commit=attempt.start_commit,
-                        end_commit=attempt.end_commit,
-                        new_task_status=task.status if task.status != TaskStatus.BUILDING else None,
-                        apply_to_run_totals=not cmd.aggregate_metrics_are_authoritative,
-                    )
-                )
-        if not task.attempts and task.status != TaskStatus.PENDING:
-            events.append(
-                TaskStatusChanged(
-                    run_id=cmd.run_id,
-                    event_type="task_status_changed",
-                    task_id=task.task_id,
-                    old_status=TaskStatus.PENDING,
-                    new_status=task.status,
-                )
-            )
-
-    await event_store.append(events)
-    return events
+    await event_store.append([event])
+    return [event]
 
 
 async def handle_delete_run(
@@ -486,52 +176,6 @@ async def handle_delete_run(
         run_id=cmd.run_id,
         deleted_by=cmd.deleted_by,
         reason=cmd.reason,
-    )
-    await event_store.append([event])
-    return [event]
-
-
-class CreateTaskCommand(BaseModel):
-    run_id: str
-    task_id: str
-    step_id: str
-    step_index: int
-    config_id: str
-    title: str
-    complexity: str | None = None
-    order_index: int = 0
-    max_attempts: int = 3
-    checklist: list[dict[str, Any]] = Field(default_factory=list[dict[str, Any]])
-    parent_task_id: str | None = None
-    fan_out_index: int | None = None
-    fan_out_input: str | None = None
-    fan_out_output: str | None = None
-    child_id: str | None = None
-    has_verification: bool = True
-
-
-async def handle_create_task(
-    cmd: CreateTaskCommand,
-    event_store: "SqliteEventStore",
-    session: "AsyncSession",
-) -> "list[WorkflowEvent]":
-    event = TaskCreated(
-        run_id=cmd.run_id,
-        task_id=cmd.task_id,
-        step_id=cmd.step_id,
-        step_index=cmd.step_index,
-        config_id=cmd.config_id,
-        title=cmd.title,
-        complexity=cmd.complexity,
-        order_index=cmd.order_index,
-        max_attempts=cmd.max_attempts,
-        checklist=cmd.checklist,
-        parent_task_id=cmd.parent_task_id,
-        fan_out_index=cmd.fan_out_index,
-        fan_out_input=cmd.fan_out_input,
-        fan_out_output=cmd.fan_out_output,
-        child_id=cmd.child_id,
-        has_verification=cmd.has_verification,
     )
     await event_store.append([event])
     return [event]

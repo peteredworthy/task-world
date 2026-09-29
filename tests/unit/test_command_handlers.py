@@ -14,10 +14,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.db import SqliteEventStore, StoredEvent
-from orchestrator.db import EventV2Model, RunModel
+from orchestrator.db import EventV2Model, RunModel, StepModel, TaskModel
 from orchestrator.db import ProjectionRegistry, RunStateProjector
 from orchestrator.state import (
-    Attempt,
     ModelTokenUsage,
     Run,
     StepState,
@@ -124,9 +123,7 @@ async def _run_handler(
     ]
 
 
-async def _create_run(
-    harness: CommandHarness, run_id: str = "run-1", execution_mode: str = "graph"
-) -> None:
+async def _create_run(harness: CommandHarness, run_id: str = "run-1") -> None:
     await _run_handler(
         harness,
         handle_create_run,
@@ -135,8 +132,6 @@ async def _create_run(
             routine_id="routine-1",
             project_path="/tmp/project",
             repo_name="repo-1",
-            execution_mode=execution_mode,
-            runner_type="cli_subprocess" if execution_mode == "legacy" else None,
             config={"feature": "command-tests"},
         ),
     )
@@ -152,16 +147,9 @@ async def test_create_run_emits_event_and_projects_run(harness: CommandHarness) 
             project_path="/tmp/project",
             repo_name="repo-1",
             config={"slice": "S-03"},
-            run_snapshot={
-                "id": "run-1",
-                "repo_name": "repo-1",
-                "status": "draft",
-                "config": {"slice": "S-03"},
-                "agent_runner_type": "cli_subprocess",
-                "agent_runner_config": {"model": "gpt-5.3-codex"},
-                "source_branch": "main",
-                "steps": [],
-            },
+            runner_type="cli_subprocess",
+            runner_config={"model": "gpt-5.3-codex"},
+            source_branch="main",
         ),
     )
 
@@ -172,16 +160,8 @@ async def test_create_run_emits_event_and_projects_run(harness: CommandHarness) 
             "run_id": "run-1",
             "routine_id": "routine-1",
             "repo_name": "repo-1",
-            "run_snapshot": {
-                "id": "run-1",
-                "repo_name": "repo-1",
-                "status": "draft",
-                "config": {"slice": "S-03"},
-                "agent_runner_type": "cli_subprocess",
-                "agent_runner_config": {"model": "gpt-5.3-codex"},
-                "source_branch": "main",
-                "steps": [],
-            },
+            "execution_mode": "graph",
+            "run_snapshot": {},
         },
     )
     run = await _get_run(harness.session)
@@ -193,13 +173,9 @@ async def test_create_run_emits_event_and_projects_run(harness: CommandHarness) 
     assert run.current_step_index == 0
 
 
-def test_build_create_run_command_preserves_initial_attempt_replay_fields() -> None:
-    usage = ModelTokenUsage(
-        model="gpt-test",
-        gen_ai_usage_input_tokens=3,
-        gen_ai_usage_output_tokens=5,
-        cost_usd=0.00005375,
-    )
+async def test_create_run_normalizes_legacy_input_without_step_task_rows(
+    harness: CommandHarness,
+) -> None:
     run_usage = ModelTokenUsage(
         model="gpt-run",
         gen_ai_usage_input_tokens=30,
@@ -211,15 +187,6 @@ def test_build_create_run_command_preserves_initial_attempt_replay_fields() -> N
     started_at = datetime(2025, 1, 15, 10, 2, 0, tzinfo=timezone.utc)
     completed_at = datetime(2025, 1, 15, 10, 3, 0, tzinfo=timezone.utc)
     runner_started_at = datetime(2025, 1, 15, 10, 2, 30, tzinfo=timezone.utc)
-    attempt = Attempt(
-        id="attempt-1",
-        attempt_num=1,
-        builder_prompt="build this",
-        auto_verify_results=[{"id": "output_exists", "passed": True}],
-        agent_output="line one\nline two",
-        action_log={"session_id": "session-1", "entries": []},
-        token_usage_by_model=[usage],
-    )
     run = Run(
         id="run-1",
         execution_mode="legacy",
@@ -250,7 +217,6 @@ def test_build_create_run_command_preserves_initial_attempt_replay_fields() -> N
                         config_id="T-01",
                         title="Task 1",
                         has_verification=False,
-                        attempts=[attempt],
                     )
                 ],
             )
@@ -267,18 +233,15 @@ def test_build_create_run_command_preserves_initial_attempt_replay_fields() -> N
     assert command.total_duration_ms == 1500
     assert command.total_num_actions == 5
     assert command.token_usage_by_model == [run_usage.model_dump(mode="json")]
-    assert command.aggregate_metrics_are_authoritative is True
+    assert command.execution_mode == "graph"
     assert command.parent_run_id == "parent-run"
     assert command.parent_task_id == "parent-task"
     assert command.transition_tracker == {"counts": {"S-02->S-01": 2}}
-    assert command.initial_tasks[0].has_verification is False
-    initial_attempt = command.initial_tasks[0].attempts[0]
-    assert initial_attempt.builder_prompt == "build this"
-    assert initial_attempt.auto_verify_results == [{"id": "output_exists", "passed": True}]
-    assert initial_attempt.agent_output == "line one\nline two"
-    assert attempt.action_log is not None
-    assert initial_attempt.action_log == attempt.action_log.model_dump(mode="json")
-    assert initial_attempt.token_usage_by_model == [usage.model_dump(mode="json")]
+    emitted = await _run_handler(harness, handle_create_run, command)
+    assert [event.event_type for event in emitted] == ["run_created"]
+    assert (await _get_run(harness.session)).execution_mode == "graph"
+    assert (await harness.session.execute(select(StepModel))).scalars().all() == []
+    assert (await harness.session.execute(select(TaskModel))).scalars().all() == []
 
 
 async def test_create_child_run_emits_event_and_projects_parent_links(

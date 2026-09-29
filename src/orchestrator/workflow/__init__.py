@@ -95,14 +95,9 @@ from orchestrator.workflow.events import (
 )
 from orchestrator.workflow.run_lifecycle import (
     CreateRunCommand,
-    CreateTaskCommand,
     DeleteRunCommand,
-    InitialAttemptForRunCreate,
-    InitialStepForRunCreate,
-    InitialTaskForRunCreate,
     build_create_run_command,
     handle_create_run,
-    handle_create_task,
     handle_delete_run,
 )
 from orchestrator.workflow.worktree_commands import (
@@ -273,14 +268,10 @@ __all__ = [
     "CompleteRunWorktreeCommitCommand",
     "CompleteRunWorktreeResetCommand",
     "CreateRunCommand",
-    "CreateTaskCommand",
     "DeleteRunCommand",
     "FailRunWorktreeCommitCommand",
     "FailRunWorktreeResetCommand",
     "FailRunWorktreeCreationCommand",
-    "InitialAttemptForRunCreate",
-    "InitialStepForRunCreate",
-    "InitialTaskForRunCreate",
     "RequestRunWorktreeCommitCommand",
     "RequestRunWorktreeCreationCommand",
     "RequestRunWorktreeResetCommand",
@@ -289,7 +280,6 @@ __all__ = [
     "handle_complete_run_worktree_commit",
     "handle_complete_run_worktree_reset",
     "handle_create_run",
-    "handle_create_task",
     "handle_delete_run",
     "handle_fail_run_worktree_commit",
     "handle_fail_run_worktree_creation",

@@ -135,6 +135,10 @@ async def test_graph_start_route_rejects_historical_legacy_run(
 
     async with sessions() as session:
         await WorkflowService(session).create_run(legacy)
+        await session.execute(
+            update(RunModel).where(RunModel.id == run_id).values(execution_mode="legacy")
+        )
+        await session.commit()
 
     app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -874,6 +878,10 @@ async def test_worktree_preparation_rejects_historical_legacy_run_before_writing
     async with sessions() as session:
         service = WorkflowService(session)
         await service.create_run(legacy)
+        await session.execute(
+            update(RunModel).where(RunModel.id == run_id).values(execution_mode="legacy")
+        )
+        await session.commit()
         with pytest.raises(InvalidTransitionError):
             await service.fail_worktree_creation(run_id, "checkout unavailable")
 
@@ -1406,6 +1414,11 @@ async def test_startup_retention_expires_finalized_graph_with_draft_row_and_lega
         legacy.execution_mode = "legacy"
         legacy.worktree_path = str(legacy_checkout.path)
         await WorkflowService(session).create_run(legacy)
+        await session.execute(
+            update(RunModel)
+            .where(RunModel.id == "completed-legacy")
+            .values(execution_mode="legacy")
+        )
         old = datetime.now(timezone.utc) - timedelta(days=60)
         await session.execute(
             update(EventV2Model)
