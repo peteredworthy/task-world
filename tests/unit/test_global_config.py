@@ -65,7 +65,7 @@ nudger:
         assert len(config.routines.dirs) == 2
         assert config.agents.default_type == "cli_subprocess"
         assert config.dashboard.max_recent_runs == 100
-        assert config.execution.default_execution_mode == "legacy"
+        assert config.execution.default_execution_mode == "graph"
         assert config.nudger.nudge_after_seconds == 120
 
     def test_invalid_yaml_raises_config_load_error(self, tmp_path: Path) -> None:

@@ -245,8 +245,8 @@ def test_runs_create_defaults_to_graph_execution_mode(runner: CliRunner) -> None
         assert stored.routine_embedded["id"] == "cli-default-mode"
 
 
-def test_runs_create_explicit_legacy_opt_in(runner: CliRunner) -> None:
-    """--execution-mode legacy remains available as an explicit opt-in."""
+def test_runs_create_rejects_legacy_execution_mode(runner: CliRunner) -> None:
+    """The CLI cannot create a legacy run through the retired option."""
     with runner.isolated_filesystem():
         routines_dir = Path("routines")
         routines_dir.mkdir()
@@ -269,12 +269,9 @@ def test_runs_create_explicit_legacy_opt_in(runner: CliRunner) -> None:
                 "legacy",
             ],
         )
-        assert result.exit_code == 0, result.output
-        data = json.loads(result.output)
-        assert data["execution_mode"] == "legacy"
-        start = runner.invoke(cli, ["--db", "test.db", "runs", "start", data["id"]])
-        assert start.exit_code != 0
-        assert "Legacy run start is retired" in start.output
+        assert result.exit_code != 0
+        assert "Invalid value for '--execution-mode'" in result.output
+        assert "legacy" in result.output
 
 
 def test_cli_graph_start_enqueues_signal_and_keeps_draft_readback(runner: CliRunner) -> None:

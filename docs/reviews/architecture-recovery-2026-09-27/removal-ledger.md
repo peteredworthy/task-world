@@ -1531,3 +1531,20 @@ Python tests with five skips, 71 graph qualification cases, and 502 UI tests,
 401 fewer Python cases than the preceding wave. Pyright reported zero errors,
 Ruff passed, and the standalone qualifier passed eight projection timing and
 63 joined cases. No live database changed.
+
+Wave 7m starts at `4a789f8b3`. CLI run creation now offers only the graph
+carrier and always validates the routine for graph execution. Its retired
+`--execution-mode legacy` option is rejected; the integration counterexample
+failed before the change and passed afterward. The unused execution-mode
+precedence resolver and its one legacy-only test were deleted. Global config
+normalizes a historical `default_execution_mode: legacy` value to `graph`,
+and the API request schema normalizes its compatibility `execution_mode` input
+to `graph`; the API continues accepting the UI's current field while run
+creation ignores it. The five opt-in slow default-carrier tests passed after
+two obsolete legacy-mode assertions were ported to graph readback and one
+graph-derived task-status assertion was corrected from pending to completed.
+No graph test was deleted. The production legacy importer count and manual
+import-linter violations remain 0 → 0. The full gate passed 6,265 Python
+tests with five skips, 71 graph qualification cases, and 502 UI tests.
+Pyright reported zero errors, Ruff passed, and the standalone qualifier passed
+eight projection timing and 63 joined cases. No live database changed.

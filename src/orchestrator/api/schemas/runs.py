@@ -15,7 +15,7 @@ from orchestrator.graph_runtime import RunEffortAccounting
 
 
 _VALID_MERGE_STRATEGIES = [e.value for e in MergeStrategy]
-_VALID_EXECUTION_MODES: tuple[ExecutionMode, ...] = ("legacy", "graph")
+_VALID_EXECUTION_MODE_INPUTS = ("legacy", "graph")
 
 
 class EnvFileSpecSchema(ApiModel):
@@ -68,15 +68,15 @@ class CreateRunRequest(ApiModel):
 
     @field_validator("execution_mode", mode="before")
     @classmethod
-    def validate_execution_mode(cls, v: str | None) -> ExecutionMode | None:
+    def validate_execution_mode(cls, v: object) -> ExecutionMode | None:
         if v is None:
             return v
+        if not isinstance(v, str):
+            raise ValueError("Invalid execution_mode. Valid options: graph")
         lowered = v.lower()
-        if lowered not in _VALID_EXECUTION_MODES:
-            raise ValueError(
-                f"Invalid execution_mode '{v}'. Valid options: {', '.join(_VALID_EXECUTION_MODES)}"
-            )
-        return lowered
+        if lowered not in _VALID_EXECUTION_MODE_INPUTS:
+            raise ValueError(f"Invalid execution_mode '{v}'. Valid options: graph")
+        return "graph"
 
     @model_validator(mode="after")
     def validate_routine_source(self) -> "CreateRunRequest":

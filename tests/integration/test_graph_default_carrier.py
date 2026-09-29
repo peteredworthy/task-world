@@ -389,7 +389,7 @@ async def test_new_run_defaults_to_graph_mode(tmp_path: Path) -> None:
         assert response.json()["execution_mode"] == "graph"
 
 
-async def test_routine_pinned_legacy_still_runs_legacy(tmp_path: Path) -> None:
+async def test_retired_mode_inputs_still_create_graph_runs(tmp_path: Path) -> None:
     async for client, repo in _create_api_client(tmp_path):
         pinned = await client.post(
             "/api/runs",
@@ -422,14 +422,14 @@ async def test_routine_pinned_legacy_still_runs_legacy(tmp_path: Path) -> None:
         )
 
         assert pinned.status_code == 201
-        assert pinned.json()["execution_mode"] == "legacy"
+        assert pinned.json()["execution_mode"] == "graph"
         assert explicit.status_code == 201
-        assert explicit.json()["execution_mode"] == "legacy"
+        assert explicit.json()["execution_mode"] == "graph"
         assert override.status_code == 201
         assert override.json()["execution_mode"] == "graph"
 
 
-async def test_default_carrier_switch_round_trips(tmp_path: Path) -> None:
+async def test_retired_configured_default_still_creates_graph_runs(tmp_path: Path) -> None:
     async for client, repo in _create_api_client(tmp_path, default_execution_mode="legacy"):
         legacy_response = await client.post(
             "/api/runs",
@@ -452,7 +452,7 @@ async def test_default_carrier_switch_round_trips(tmp_path: Path) -> None:
         )
 
         assert legacy_response.status_code == 201
-        assert legacy_response.json()["execution_mode"] == "legacy"
+        assert legacy_response.json()["execution_mode"] == "graph"
         assert graph_response.status_code == 201
         assert graph_response.json()["execution_mode"] == "graph"
 
@@ -547,7 +547,7 @@ async def test_graph_run_observability_parity_through_run_apis(
         assert run_json["status"] == "completed"
         assert run_json["execution_mode"] == "graph"
         assert run_json["is_graph_backed"] is True
-        assert run_json["steps"][0]["tasks"][0]["status"] == "pending"
+        assert run_json["steps"][0]["tasks"][0]["status"] == "completed"
 
         assert activity_response.status_code == 200
         activity_json = activity_response.json()

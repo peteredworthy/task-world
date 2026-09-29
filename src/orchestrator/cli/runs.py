@@ -17,9 +17,7 @@ from orchestrator.config import (
     RoutineSource,
     RunStatus,
     is_selectable_agent_runner_type,
-    resolve_execution_mode,
 )
-from orchestrator.config.global_config import load_global_config
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.db import RunRepository
 from orchestrator.config import discover_routines
@@ -137,13 +135,9 @@ def list_runs(ctx: click.Context, repo: str | None, status: str | None) -> None:
 @click.option(
     "--execution-mode",
     "execution_mode",
-    type=click.Choice(["graph", "legacy"], case_sensitive=False),
+    type=click.Choice(["graph"], case_sensitive=False),
     default=None,
-    help=(
-        "Execution carrier for this run. Defaults to the routine's own"
-        " execution_mode if set, otherwise the configured default (graph)."
-        " Pass 'legacy' to explicitly opt into the legacy executor."
-    ),
+    help="Execution carrier for this run (graph only).",
 )
 @click.pass_context
 def create_run(
@@ -221,23 +215,12 @@ def create_run(
             if isinstance(matched_routine.path, Path):
                 run.routine_source_dir = str(matched_routine.path.parent)
 
-            # Resolve execution mode: explicit CLI flag wins, then the routine's
-            # own pinned execution_mode, then the global config default (graph).
-            # This mirrors the precedence used by POST /api/runs so the CLI
-            # never silently falls back to the legacy executor.
-            global_config = load_global_config()
-            routine_execution_mode = getattr(routine_config, "execution_mode", None)
-            run.execution_mode = resolve_execution_mode(
-                execution_mode,
-                routine_execution_mode,
-                global_config.execution.default_execution_mode,
-            )
-            if run.execution_mode == "graph":
-                try:
-                    validate_graph_routine(routine_config)
-                except ValueError as exc:
-                    click.echo(f"Error: {exc}", err=True)
-                    sys.exit(1)
+            run.execution_mode = execution_mode or "graph"
+            try:
+                validate_graph_routine(routine_config)
+            except ValueError as exc:
+                click.echo(f"Error: {exc}", err=True)
+                sys.exit(1)
 
             # Set agent if provided
             if agent:

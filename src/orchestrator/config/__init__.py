@@ -17,7 +17,6 @@ from orchestrator.config.enums import (
     TaskStatus,
     is_selectable_agent_runner_type,
     normalize_persisted_agent_runner_type,
-    resolve_execution_mode,
 )
 from orchestrator.config.failures import (
     FailureCategory,
@@ -130,6 +129,5 @@ __all__ = [
     "json_schema_declaration_error",
     "load_routine_from_path",
     "normalize_persisted_agent_runner_type",
-    "resolve_execution_mode",
     "resolve_plain_variables",
 ]
