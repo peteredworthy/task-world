@@ -190,6 +190,7 @@ class RunResponse(ApiModel):
     env_file_specs: list[EnvFileSpecSchema] = []
     env_source_dir: str | None = None
     steps: list[StepSummary] = []
+    graph_step_summary_available: bool = True
     current_step_index: int = 0
     created_at: datetime
     updated_at: datetime

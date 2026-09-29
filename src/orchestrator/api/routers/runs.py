@@ -85,6 +85,7 @@ from orchestrator.graph import (
 from orchestrator.graph_runtime import (
     GraphConflictResolutionJobs,
     GraphEventStore,
+    GraphReadModelUnavailable,
     GraphRunLifecycleService,
     GraphRunLifecycleView,
     read_graph_lifecycle_view,
@@ -407,6 +408,7 @@ def _run_to_response(
     graph_pending_actions: list[dict[str, Any]] | None = None,
     graph_task_states: dict[str, str] | None = None,
     graph_node_states: dict[str, str] | None = None,
+    graph_step_summary_available: bool = True,
 ) -> RunResponse:
     """Convert domain Run to API response."""
     # Parse routine config if available for gate information
@@ -420,12 +422,16 @@ def _run_to_response(
             # Degrade gracefully — gate info won't be available.
             pass
 
-    steps = graph_step_summaries(
-        routine_config,
-        task_states=graph_task_states or {},
-        node_states=graph_node_states or {},
-        pending_actions=graph_pending_actions or [],
-        run_status=graph_lifecycle.status,
+    steps = (
+        graph_step_summaries(
+            routine_config,
+            task_states=graph_task_states or {},
+            node_states=graph_node_states or {},
+            pending_actions=graph_pending_actions or [],
+            run_status=graph_lifecycle.status,
+        )
+        if graph_step_summary_available
+        else []
     )
 
     metrics = compute_run_metrics(run)
@@ -479,6 +485,7 @@ def _run_to_response(
         is_graph_backed=is_graph_backed,
         last_error=graph_lifecycle.last_error,
         execution_mode="graph",
+        graph_step_summary_available=graph_step_summary_available,
         routine_id=run.routine_id,
         routine_sha=run.routine_sha,
         routine_source=run.routine_source.value if run.routine_source else None,
@@ -536,7 +543,13 @@ async def _graph_run_to_response(
 ) -> RunResponse:
     """Assemble graph status and UI-compatible steps from graph-owned facts."""
     view = await service.lifecycle_view(run.id)
-    task_states, node_states = await service.summary_states(run.id)
+    graph_step_summary_available = True
+    try:
+        task_states, node_states = await service.summary_states(run.id)
+    except GraphReadModelUnavailable as exc:
+        logger.debug("Graph step summary unavailable for run %s: %s", run.id, exc)
+        task_states, node_states = {}, {}
+        graph_step_summary_available = False
     return _run_to_response(
         run,
         is_graph_backed=is_graph_backed,
@@ -544,6 +557,7 @@ async def _graph_run_to_response(
         graph_pending_actions=await service.get_pending_actions(run.id),
         graph_task_states=task_states,
         graph_node_states=node_states,
+        graph_step_summary_available=graph_step_summary_available,
     )
 
 

@@ -21,6 +21,7 @@ from orchestrator.config import AgentRunnerType, GlobalConfig, PathsConfig, Rout
 from orchestrator.artifacts import ArtifactStore
 from orchestrator.db import (
     EventV2Model,
+    GraphProjectionSnapshotModel,
     RunModel,
     commit_with_event_outbox,
     create_engine,
@@ -234,6 +235,44 @@ async def test_orphaned_graph_with_active_lease_remains_stopping(
         view = await read_graph_lifecycle_view(session, run_id)
     assert view.status == "stopping"
     assert "worktree path" in (view.last_error or "")
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_run_list_retains_other_graphs_when_one_summary_revision_is_stale(
+    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = graph_file_db
+    routine = _routine()
+    for run_id in ("stale-summary", "current-summary"):
+        repo = tmp_path / run_id
+        _init_repo(repo)
+        await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
+        await _seed_active_run(sessions, run_id, FixedClock(), SequentialIds(), routine=routine)
+    async with sessions() as session:
+        snapshot = await session.get(GraphProjectionSnapshotModel, "stale-summary")
+        assert snapshot is not None
+        snapshot.decisions = {}
+        await session.commit()
+
+    app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/api/runs?status=active&limit=10")
+        detail = await client.get("/api/runs/stale-summary")
+    await app.state.engine.dispose()
+
+    assert response.status_code == 200, response.text
+    listed = {run["id"]: run for run in response.json()["runs"]}
+    assert set(listed) == {"stale-summary", "current-summary"}
+    assert listed["stale-summary"]["graph_step_summary_available"] is False
+    assert listed["stale-summary"]["steps"] == []
+    assert listed["current-summary"]["graph_step_summary_available"] is True
+    assert listed["current-summary"]["steps"]
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["graph_step_summary_available"] is False
+    assert detail.json()["steps"] == []
+    assert detail.json()["routine_embedded"] is not None
 
 
 @pytest.mark.asyncio
