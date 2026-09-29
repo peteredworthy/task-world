@@ -1765,3 +1765,33 @@ Normal startup skips bootstrap because `events_v2` is populated; an
 empty-database bootstrap from those unfiltered journals could recreate legacy
 records. Preserve the database and backup, and avoid that bootstrap until the
 archive policy is decided. No journal, branch, or worktree was deleted.
+
+## Main-checkout integration, 2026-09-29
+
+The cleaned live database was copied again to
+`/Users/peter/code/task-world/orchestrator.db.bak-postcleanup-20260929T160724Z`
+before the new code started. SQLite verified `quick_check = ok`, zero foreign-key
+violations, 225 retained graph runs, 104,721 SQL events, and zero legacy runs
+in that copy. Three pre-existing untracked review files that collided with
+tracked files in this branch were preserved under
+`/Users/peter/code/task-world/.orchestrator/integration-preserved-20260929T160724Z/`.
+The main checkout then fast-forwarded to the legacy-removal branch.
+
+Live startup exposed two graph-history issues. A safely quiescent orphaned run
+whose source repository no longer exists prevented a pause from applying;
+`c47a905b0` permits that pause only when no active graph lease or unresolved
+outbox effect remains. An older projection schema made the whole run-list API
+return 500; `f96eb366b` retains run metadata and reports
+`graph_step_summary_available = false` for that run instead of fabricating a
+task summary. Both fixes passed failing-before/passing-after integration cases,
+the full pre-commit gate, and standalone graph qualification before the main
+checkout fast-forwarded to `f96eb366b`.
+
+The backend now serves `/health` and the React dashboard on ports 8000 and
+5173. `GET /api/runs?limit=300` returned all 225 distinct retained graph runs
+without a 500. Of these, 121 report unavailable old graph step summaries.
+Historical run obligations with missing worktrees or active leases remain
+blocked; they were not cancelled or removed. No new API-created run has yet
+been started or progressed. A live canary awaits the operator-selected agent
+runner required by `AGENTS.md`, even for an empty graph that dispatches no
+agent. The secondary JSONL remains intact, including its archived segments.
