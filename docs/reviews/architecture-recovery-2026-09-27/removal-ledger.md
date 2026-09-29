@@ -1758,8 +1758,10 @@ The service remains stopped. Its main-checkout code has not yet incorporated
 this branch and still expects the retired tables; restarting that old code
 against the cleaned database would be unsafe. In particular, its old startup
 cleanup could delete a worktree whose run row was removed, whereas Wave 7q
-preserves those worktrees. The secondary JSONL history file remains intact:
-663 entries refer to the deleted legacy run IDs. An empty-database bootstrap
-from that unfiltered historical journal could recreate legacy records; this
-handoff must preserve the backup and avoid that bootstrap until the archive
-policy is decided. No journal, branch, or worktree was deleted.
+preserves those worktrees. The active secondary JSONL history file remains
+intact: 663 entries in that file refer to the deleted legacy run IDs. Numerous
+archived JSONL segments also remain and were not audited for legacy records.
+Normal startup skips bootstrap because `events_v2` is populated; an
+empty-database bootstrap from those unfiltered journals could recreate legacy
+records. Preserve the database and backup, and avoid that bootstrap until the
+archive policy is decided. No journal, branch, or worktree was deleted.
