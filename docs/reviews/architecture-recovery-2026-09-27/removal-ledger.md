@@ -1390,6 +1390,7 @@ Python tests with five skips, 71 graph qualification cases, and 502 UI tests.
 Pyright reported zero errors, Ruff passed, and the standalone qualifier
 passed eight projection timing and 63 joined cases. No live database changed.
 
+
 Wave 7e starts at `b259cfeb2`. The legacy `WorkflowService.apply_pause_run`
 and `apply_resume_run` methods, their private attempt/reset and runner-config
 helpers, and the legacy writer and pause-position queries were deleted. The
@@ -1483,3 +1484,18 @@ boundary suite passed 468 cases after removing it. The full gate rerun passed
 6,683 Python tests with five skips, 71 graph qualification cases, and 502 UI
 tests. Pyright reported zero errors, Ruff passed, and the standalone qualifier
 passed eight projection timing and 63 joined cases. No live database changed.
+
+Wave 7k starts at `f26b8d73d`. The uncalled `state/session.py`
+`SessionStateManager` and the now-empty `workflow/commands` wrapper package
+were deleted. The workflow public barrel imports shared creation and worktree
+commands directly from `run_lifecycle.py` and `worktree_commands.py`; their
+public names remain available. `test_session_state.py` (ten cases) and
+`test_session_persistence.py` (six cases) were removed as legacy in-memory
+session behavior. No graph or shared command tests were deleted or ported.
+The two deleted module entries were removed from the dependency inventory and
+import-linter deny list. The production legacy importer count remains 0 → 0;
+manual import-linter violations fell 17 → 8. Import smoke passed. The full
+gate passed 6,667 Python tests with five skips, 71 graph qualification cases,
+and 502 UI tests. Pyright reported zero errors, Ruff passed, and the
+standalone qualifier passed eight projection timing and 63 joined cases. No
+live database changed.

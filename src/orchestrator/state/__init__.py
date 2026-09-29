@@ -21,7 +21,6 @@ from orchestrator.state.models import (
     TransitionTracker,
 )
 from orchestrator.state.factory import create_run_from_routine
-from orchestrator.state.session import SessionStateManager
 
 __all__ = [
     "Attempt",
@@ -34,7 +33,6 @@ __all__ = [
     "ModelTokenUsage",
     "Run",
     "RunNotFoundError",
-    "SessionStateManager",
     "StateError",
     "SubAgentLog",
     "StepState",

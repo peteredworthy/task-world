@@ -73,11 +73,9 @@ source_modules = [
 forbidden_modules = [
     "orchestrator.workflow.engine",
     "orchestrator.workflow.legacy_policy",
-    "orchestrator.workflow.commands",
     "orchestrator.api.mcp.server",
     "orchestrator.api.mcp.tools",
     "orchestrator.api.mcp.clarification_tools",
-    "orchestrator.state.session",
 ]
 
 [tool.pytest.ini_options]

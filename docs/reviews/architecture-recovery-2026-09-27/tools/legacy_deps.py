@@ -20,12 +20,10 @@ ROOT = Path.cwd()
 LEGACY_PREFIXES = (
     "orchestrator.workflow.engine",
     "orchestrator.workflow.legacy_policy",
-    "orchestrator.workflow.commands",
     "orchestrator.workflow.completion",
     "orchestrator.api.mcp.server",
     "orchestrator.api.mcp.tools",
     "orchestrator.api.mcp.clarification_tools",
-    "orchestrator.state.session",
 )
 
 

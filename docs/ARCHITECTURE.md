@@ -332,7 +332,6 @@ task-world/
 │   ├── state/                 # Runtime domain models (in-memory, not persisted by this module)
 │   │   ├── models.py          # Run, StepState, TaskState, ActionLog, ActionEntryKind
 │   │   ├── factory.py         # Create Run from RoutineConfig
-│   │   ├── session.py         # In-memory SessionStateManager
 │   │   └── errors.py
 │   │
 │   └── workflow/              # Workflow engine: state machine, signals, events, prompts
@@ -353,7 +352,6 @@ task-world/
 │       │   ├── grades.py      # Grade threshold evaluation
 │       │   ├── transitions.py # State transition functions
 │       │   └── errors.py      # Compatibility exports during legacy removal
-│       ├── commands/          # Public exports for shared run/worktree commands
 │       ├── events/            # Event models + persistence
 │       │   ├── types.py       # All WorkflowEvent subclasses
 │       │   └── logger.py      # PersistentEventEmitter: event persistence + listener fan-out
