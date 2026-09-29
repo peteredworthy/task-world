@@ -1434,3 +1434,20 @@ and boundary checker cases passed. The full gate passed 6,769 Python tests
 with five skips, 71 graph qualification cases, and 502 UI tests. Pyright
 reported zero errors, Ruff passed, and the standalone qualifier passed eight
 projection timing and 63 joined cases. No live database changed.
+
+Wave 7h starts at `72f558f7a`. The orphaned legacy command modules
+`workflow/commands/status_mutations.py`, `step_gates.py`, and
+`task_run_admission.py` were deleted with their barrel exports. The transition
+ownership checker no longer grants these removed producers and writers special
+ownership or applies their obsolete proof rules. Four cases in
+`test_command_handlers.py` and the ten cases in the deleted
+`test_step_human_approval_policy.py` were removed as legacy run action,
+fan-out, completion, and human step gate behavior. Six checker cases tied to
+the deleted owner files were removed; generic boundary checks remain. Shared
+run/worktree command and historical event replay tests remain; no graph test
+was deleted or ported. The production legacy importer count remains 0 → 0 and
+manual import-linter violations remain 21. The focused command and boundary
+suite passed 479 cases. The full gate passed 6,749 Python tests with five
+skips, 71 graph qualification cases, and 502 UI tests. Pyright reported zero
+errors, Ruff passed, and the standalone qualifier passed eight projection
+timing and 63 joined cases. No live database changed.

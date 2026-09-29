@@ -152,39 +152,16 @@ SQL_UPDATE_CHAIN_METHODS = frozenset(
 # Exact event owners; the accepted-history decoders and projectors construct no
 # new transitions. Additional owners require a documented responsibility here.
 EVENT_OWNERS: dict[str, dict[str, frozenset[str]]] = {
-    "src/orchestrator/workflow/commands/status_mutations.py": {
-        "handle_skip_manual_gate": frozenset({"StepSkipped"}),
-        "handle_start_fan_out_parent": frozenset({"TaskStatusChanged"}),
-    },
     "src/orchestrator/workflow/run_lifecycle.py": {
         # Initial run snapshots are historical/creation facts, not a command
         # advancing an existing task.
         "handle_create_run": frozenset({"TaskStatusChanged", "TaskAttemptCreated"}),
     },
-    "src/orchestrator/workflow/commands/step_gates.py": {
-        "handle_record_step_human_approval": frozenset({"StepHumanApprovalRecorded"}),
-    },
     "src/orchestrator/workflow/signals/runtime.py": {
         "_run_loop": frozenset({"ApprovalRequested"}),
     },
 }
-DIRECT_WRITE_OWNERS: dict[str, dict[str, frozenset[str]]] = {
-    "src/orchestrator/workflow/commands/status_mutations.py": {
-        # Mutations are made only to the deep copy used to derive one accepted
-        # manual skip/progression batch.
-        "handle_skip_manual_gate": frozenset(
-            {
-                "status",
-                "pause_reason",
-                "last_error",
-                "current_step_index",
-                "skipped",
-                "skip_reason",
-                "completed",
-            }
-        ),
-    },
-}
+DIRECT_WRITE_OWNERS: dict[str, dict[str, frozenset[str]]] = {}
 INITIAL_STATE_FILES = frozenset(
     {
         "src/orchestrator/state/factory.py",
@@ -567,7 +544,6 @@ class _BoundaryVisitor(ast.NodeVisitor):
         in_memory_adapters: set[str],
         accepted_factories: set[str],
         semantic_task_event_handlers: set[str],
-        manual_skip_copy_proven: bool,
     ) -> None:
         self.relative = relative
         self.violations: list[Violation] = []
@@ -602,7 +578,6 @@ class _BoundaryVisitor(ast.NodeVisitor):
         self.in_memory_adapters = in_memory_adapters
         self.accepted_factories = accepted_factories
         self.semantic_task_event_handlers = semantic_task_event_handlers
-        self.manual_skip_copy_proven = manual_skip_copy_proven
 
     def _violate(self, node: ast.AST, code: str, detail: str) -> None:
         self.violations.append(Violation(self.relative, node.lineno, code, detail))
@@ -1464,9 +1439,7 @@ class _BoundaryVisitor(ast.NodeVisitor):
                 "StepModel",
             }:
                 self.model_aliases[alias.asname or alias.name] = alias.name
-            if alias.name in GENERIC_SETTER_NAMES and self.relative != (
-                "src/orchestrator/workflow/commands/status_mutations.py"
-            ):
+            if alias.name in GENERIC_SETTER_NAMES:
                 self._violate(node, "public-generic-status-setter", alias.name)
         self.generic_visit(node)
 
@@ -1642,8 +1615,6 @@ class _BoundaryVisitor(ast.NodeVisitor):
             allowed_fields = DIRECT_WRITE_OWNERS.get(self.relative, {}).get(
                 owner_function, frozenset()
             )
-            if owner_function == "handle_skip_manual_gate" and not self.manual_skip_copy_proven:
-                allowed_fields = frozenset()
             known_entities = self._known_entity_names()
             for field in candidates:
                 target = ast.Attribute(value=node.args[0], attr=field, ctx=ast.Store())
@@ -1678,8 +1649,6 @@ class _BoundaryVisitor(ast.NodeVisitor):
             return
         owner_function = self.function_names[-1] if self.function_names else ""
         allowed_fields = DIRECT_WRITE_OWNERS.get(self.relative, {}).get(owner_function, frozenset())
-        if owner_function == "handle_skip_manual_gate" and not self.manual_skip_copy_proven:
-            allowed_fields = frozenset()
         for node in _targets(target):
             model = self._model_from_value(node.value) if isinstance(node, ast.Attribute) else None
             if (
@@ -2004,53 +1973,6 @@ def check_transition_ownership_boundaries(
             }
             and _accepted_guard(function)
         }
-        manual_skip = next(
-            (
-                function
-                for function in tree.body
-                if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef)
-                and function.name == "handle_skip_manual_gate"
-            ),
-            None,
-        )
-        manual_skip_copy_proven = manual_skip is not None and _has_explicit_copy(
-            manual_skip, "run", "run"
-        )
-        if (
-            relative == "src/orchestrator/workflow/commands/status_mutations.py"
-            and manual_skip is not None
-            and not manual_skip_copy_proven
-        ):
-            violations.append(
-                Violation(relative, manual_skip.lineno, "unproven-manual-copy", manual_skip.name)
-            )
-        if relative == "src/orchestrator/workflow/commands/step_gates.py":
-            approval_handler = next(
-                (
-                    function
-                    for function in tree.body
-                    if isinstance(function, ast.AsyncFunctionDef)
-                    and function.name == "handle_record_step_human_approval"
-                ),
-                None,
-            )
-            if approval_handler is not None and (
-                not _accepted_guard(approval_handler)
-                or not any(
-                    isinstance(call, ast.Call)
-                    and isinstance(call.func, ast.Name)
-                    and call.func.id == "decide_step_human_approval"
-                    for call in ast.walk(approval_handler)
-                )
-            ):
-                violations.append(
-                    Violation(
-                        relative,
-                        approval_handler.lineno,
-                        "unproven-step-approval",
-                        approval_handler.name,
-                    )
-                )
         violations.extend(copy_violations)
         violations.extend(proof_violations)
         visitor = _BoundaryVisitor(
@@ -2059,7 +1981,6 @@ def check_transition_ownership_boundaries(
             in_memory_adapters,
             accepted_factories,
             semantic_task_event_handlers,
-            manual_skip_copy_proven,
         )
         visitor.visit(tree)
         violations.extend(visitor.violations)

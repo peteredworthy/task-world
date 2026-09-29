@@ -32,28 +32,8 @@ from orchestrator.workflow.worktree_commands import (
     handle_request_run_worktree_reset,
     handle_update_run_worktree,
 )
-from orchestrator.workflow.commands.step_gates import (
-    RecordStepHumanApprovalCommand,
-    StepApprovalDecision,
-    StepApprovalFacts,
-    decide_step_human_approval,
-    handle_record_step_human_approval,
-)
-from orchestrator.workflow.commands.status_mutations import (
-    ApplyLegacyRunAction,
-    SkipManualGateCommand,
-    SkipManualGateResult,
-    StartFanOutParentCommand,
-    handle_legacy_run_action,
-    handle_skip_manual_gate,
-    handle_start_fan_out_parent,
-)
 
 __all__ = [
-    "ApplyLegacyRunAction",
-    "SkipManualGateCommand",
-    "SkipManualGateResult",
-    "StartFanOutParentCommand",
     "CompleteRunWorktreeCommitCommand",
     "CompleteRunWorktreeResetCommand",
     "CreateRunCommand",
@@ -65,10 +45,6 @@ __all__ = [
     "InitialAttemptForRunCreate",
     "InitialStepForRunCreate",
     "InitialTaskForRunCreate",
-    "RecordStepHumanApprovalCommand",
-    "StepApprovalDecision",
-    "StepApprovalFacts",
-    "decide_step_human_approval",
     "RequestRunWorktreeCommitCommand",
     "RequestRunWorktreeCreationCommand",
     "RequestRunWorktreeResetCommand",
@@ -82,12 +58,8 @@ __all__ = [
     "handle_fail_run_worktree_commit",
     "handle_fail_run_worktree_creation",
     "handle_fail_run_worktree_reset",
-    "handle_record_step_human_approval",
     "handle_request_run_worktree_commit",
     "handle_request_run_worktree_creation",
     "handle_request_run_worktree_reset",
-    "handle_legacy_run_action",
-    "handle_skip_manual_gate",
-    "handle_start_fan_out_parent",
     "handle_update_run_worktree",
 ]

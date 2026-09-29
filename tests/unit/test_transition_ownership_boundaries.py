@@ -844,41 +844,6 @@ def test_parameter_mapping_shadows_non_lifecycle_module_mapping(tmp_path: Path) 
 
 
 @pytest.mark.parametrize(
-    ("relative", "function", "model", "field", "value"),
-    (
-        (
-            "src/orchestrator/workflow/commands/status_mutations.py",
-            "handle_start_fan_out_parent",
-            "RunModel",
-            "pause_reason",
-            "'waiting'",
-        ),
-        (
-            "src/orchestrator/workflow/commands/attempt_and_fanout.py",
-            "handle_retry_fan_out_child",
-            "TaskModel",
-            "current_attempt",
-            "2",
-        ),
-    ),
-)
-def test_sql_reservation_owner_does_not_exempt_other_lifecycle_writes(
-    tmp_path: Path, relative: str, function: str, model: str, field: str, value: str
-) -> None:
-    path = tmp_path / relative
-    path.parent.mkdir(parents=True)
-    path.write_text(
-        "from sqlalchemy import update\n"
-        f"def {function}():\n"
-        f"    update({model}).values({field}={value})\n"
-    )
-
-    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
-
-    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
-
-
-@pytest.mark.parametrize(
     ("statement", "call", "table", "field", "expected"),
     (
         (
@@ -2492,67 +2457,6 @@ def test_unrelated_event_module_and_untyped_row_are_not_flagged(tmp_path: Path) 
     )
 
     assert not check_transition_ownership_boundaries(tmp_path, paths=(path,))
-
-
-def test_run_application_must_use_guarded_event_factory(tmp_path: Path) -> None:
-    path = tmp_path / "src/orchestrator/workflow/commands/status_mutations.py"
-    path.parent.mkdir(parents=True)
-    path.write_text(
-        "def handle_legacy_run_action():\n    RunStatusChanged(run_id='r')\n"
-        "def bypass():\n    RunStatusChanged(run_id='r')\n"
-    )
-
-    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
-
-    assert [(violation.code, violation.line) for violation in violations] == [
-        ("unauthorized-transition-producer", 2),
-        ("unauthorized-transition-producer", 4),
-    ]
-
-
-def test_step_approval_owner_must_call_policy_and_guard(tmp_path: Path) -> None:
-    path = tmp_path / "src/orchestrator/workflow/commands/step_gates.py"
-    path.parent.mkdir(parents=True)
-    path.write_text(
-        "async def handle_record_step_human_approval(cmd):\n"
-        "    event = StepHumanApprovalRecorded(run_id=cmd.run_id)\n"
-        "    return event\n"
-    )
-
-    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
-
-    assert "unproven-step-approval" in {violation.code for violation in violations}
-
-
-def test_manual_gate_copy_write_exception_is_function_scoped(tmp_path: Path) -> None:
-    path = tmp_path / "src/orchestrator/workflow/commands/status_mutations.py"
-    path.parent.mkdir(parents=True)
-    path.write_text(
-        "def handle_skip_manual_gate(run):\n"
-        "    run = run.model_copy(deep=True)\n"
-        "    step = run.steps[0]\n"
-        "    step.skipped = True\n"
-        "def bypass(step):\n    step.skipped = True\n"
-    )
-
-    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
-
-    assert len(violations) == 1
-    assert violations[0].code == "unauthorized-lifecycle-write"
-    assert violations[0].line == 6
-
-
-def test_manual_gate_writer_requires_copy_before_lifecycle_mutation(tmp_path: Path) -> None:
-    path = tmp_path / "src/orchestrator/workflow/commands/status_mutations.py"
-    path.parent.mkdir(parents=True)
-    path.write_text(
-        "def handle_skip_manual_gate(run):\n    step = run.steps[0]\n    step.skipped = True\n"
-    )
-
-    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
-
-    assert "unproven-manual-copy" in {violation.code for violation in violations}
-    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
 
 
 def test_copy_policy_writer_requires_an_explicit_deep_copy(tmp_path: Path) -> None:

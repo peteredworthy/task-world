@@ -358,9 +358,7 @@ task-world/
 │       │   ├── grades.py      # Grade threshold evaluation
 │       │   ├── transitions.py # State transition functions
 │       │   └── errors.py      # Compatibility exports during legacy removal
-│       ├── commands/          # Semantic legacy application and typed fact recording
-│       │   ├── status_mutations.py # Guarded legacy run/manual-gate acceptance
-│       │   └── task_run_admission.py # Guarded run prerequisite for task actions
+│       ├── commands/          # Public exports for shared run/worktree commands
 │       ├── events/            # Event models + persistence
 │       │   ├── types.py       # All WorkflowEvent subclasses
 │       │   └── logger.py      # PersistentEventEmitter: event persistence + listener fan-out
@@ -811,10 +809,7 @@ The system uses two separate mechanisms for communicating about workflow state: 
 
 ### Lifecycle decision ownership
 
-Graph run lifecycle belongs to `graph/commands/lifecycle.py`; legacy run
-lifecycle belongs to `workflow/legacy_policy.py` and its guarded application in
-`workflow/commands/status_mutations.py`. Legacy task and step/gate progression
-have their own policy boundary. A queued signal records a request, accepted
+Graph run lifecycle belongs to `graph/commands/lifecycle.py`. A queued signal records a request, accepted
 events record a decision, projections show its applied facts, and runner
 quiescence or accepted-tree receipts establish physical completion. The graph
 workflow row is historical compatibility data and cannot authorize graph work.
