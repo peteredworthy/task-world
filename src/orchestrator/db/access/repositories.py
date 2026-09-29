@@ -11,11 +11,8 @@ from sqlalchemy.orm import defer, selectinload
 
 from orchestrator.config.enums import (
     AgentRunnerType,
-    ChecklistStatus,
-    Priority,
     RoutineSource,
     RunStatus,
-    TaskStatus,
 )
 from orchestrator.config import normalize_persisted_agent_runner_type
 from orchestrator.db.orm.models import (
@@ -26,18 +23,11 @@ from orchestrator.db.orm.models import (
     TaskModel,
 )
 from orchestrator.state import TransitionTracker
-from orchestrator.state.errors import RunNotFoundError, TaskNotFoundError
+from orchestrator.state.errors import RunNotFoundError
 from orchestrator.state.models import (
-    ActionLog,
-    Attempt,
-    AttemptMetrics,
-    ChecklistItem,
-    GradeSnapshotItem,
-    HumanApproval,
     ModelTokenUsage,
     Run,
     StepState,
-    TaskState,
 )
 from orchestrator.workflow import (
     ClarificationAnswer,
@@ -68,18 +58,8 @@ def _usage_metrics(entries: list[dict[str, Any]] | None) -> tuple[int, int, int]
 
 
 def _run_usage_metrics(model: RunModel) -> tuple[int, int, int]:
-    """Use run facts when present, otherwise derive totals from attempt facts."""
-    if model.token_usage_by_model:
-        return _usage_metrics(model.token_usage_by_model)
-    return _usage_metrics(
-        [
-            entry
-            for step in model.steps
-            for task in step.tasks
-            for attempt in task.attempts
-            for entry in (attempt.token_usage_by_model or [])
-        ]
-    )
+    """Derive display totals from the run's canonical usage facts."""
+    return _usage_metrics(model.token_usage_by_model)
 
 
 @dataclass(frozen=True)
@@ -137,27 +117,11 @@ def _eager_run_query(
     """Build a select query with all relationships eagerly loaded.
 
     Args:
-        include_action_logs: If False, defers loading of large text/JSON
-            columns (action_log_json, builder/verifier prompts, agent_output)
-            that are not needed for list/summary views.
+        include_action_logs: Retained for public caller compatibility.
         include_routine_embedded: If False, defers the routine_embedded
-            column for list/summary endpoints where the full workflow
-            definition is not needed. Must be True for execution paths
-            (startup recovery, executor task lookup) — otherwise the
-            executor raises "Cannot execute task without routine config"
-            on embedded child runs.
+            column for list and summary endpoints.
     """
-    attempt_load = selectinload(TaskModel.attempts)
-    if not include_action_logs:
-        attempt_load = (
-            attempt_load.defer(AttemptModel.action_log_json)
-            .defer(AttemptModel.builder_prompt)
-            .defer(AttemptModel.verifier_prompt)
-            .defer(AttemptModel.agent_output)
-        )
-    query = select(RunModel).options(
-        selectinload(RunModel.steps).selectinload(StepModel.tasks).options(attempt_load)
-    )
+    query = select(RunModel)
     if not include_routine_embedded:
         query = query.options(defer(RunModel.routine_embedded))
     return query
@@ -171,143 +135,10 @@ def run_model_to_domain(
 ) -> Run:
     """Convert ORM model to domain Pydantic model.
 
-    When action_logs_loaded is False, deferred columns (action_log_json,
-    builder_prompt, verifier_prompt, agent_output, routine_embedded) are
-    not available and will be set to None.
+    The graph's step and task state comes from its event projection, so
+    historical step rows never enter the run domain model.
     """
     steps: list[StepState] = []
-    for step_model in model.steps:
-        tasks: list[TaskState] = []
-        for task_model in step_model.tasks:
-            attempts: list[Attempt] = []
-            for att_model in task_model.attempts:
-                snapshot_data: list[dict[str, Any]] = att_model.grade_snapshot or []
-                grade_snapshot = [
-                    GradeSnapshotItem(
-                        req_id=item["req_id"],
-                        grade=item.get("grade"),
-                        grade_reason=item.get("grade_reason"),
-                    )
-                    for item in snapshot_data
-                ]
-                # Deserialize action_log from JSON if present and loaded
-                action_log = None
-                if action_logs_loaded and att_model.action_log_json:
-                    try:
-                        action_log = ActionLog.model_validate(att_model.action_log_json)
-                    except Exception:
-                        pass  # Gracefully handle invalid data
-
-                # Deserialize per-model token usage
-                token_usage_list: list[ModelTokenUsage] = []
-                if att_model.token_usage_by_model:
-                    for item in att_model.token_usage_by_model:
-                        try:
-                            token_usage_list.append(ModelTokenUsage.model_validate(item))
-                        except Exception:
-                            pass
-                agent_settings = att_model.agent_settings or {}
-                if att_model.runner_type == "script":
-                    agent_settings = {**agent_settings, "execution_kind": "script"}
-
-                token_read, token_write, token_cache = _usage_metrics(
-                    att_model.token_usage_by_model
-                )
-                attempts.append(
-                    Attempt(
-                        id=att_model.id,
-                        attempt_num=att_model.attempt_num,
-                        started_at=_ensure_utc_optional(att_model.started_at),
-                        completed_at=_ensure_utc_optional(att_model.completed_at),
-                        paused_at=_ensure_utc_optional(att_model.paused_at),
-                        builder_prompt=att_model.builder_prompt if action_logs_loaded else None,
-                        verifier_prompt=att_model.verifier_prompt if action_logs_loaded else None,
-                        verifier_comment=att_model.verifier_comment,
-                        outcome=att_model.outcome,
-                        metrics=AttemptMetrics(
-                            gen_ai_usage_input_tokens=token_read,
-                            gen_ai_usage_output_tokens=token_write,
-                            gen_ai_usage_cache_read_input_tokens=token_cache,
-                            duration_ms=att_model.duration_ms,
-                            num_actions=att_model.num_actions,
-                        ),
-                        grade_snapshot=grade_snapshot,
-                        auto_verify_results=att_model.auto_verify_results or [],
-                        token_usage_by_model=token_usage_list,
-                        agent_runner_type=_agent_runner_type(att_model.runner_type),
-                        agent_model=att_model.agent_model,
-                        agent_settings=agent_settings,
-                        agent_output=att_model.agent_output if action_logs_loaded else None,
-                        error=att_model.error,
-                        action_log=action_log,
-                        start_commit=att_model.start_commit,
-                        end_commit=att_model.end_commit,
-                    )
-                )
-
-            checklist_data: list[dict[str, Any]] = task_model.checklist or []
-            checklist: list[ChecklistItem] = [
-                ChecklistItem(
-                    req_id=item["req_id"],
-                    desc=item["desc"],
-                    priority=Priority(item["priority"]),
-                    status=ChecklistStatus(item.get("status", "open")),
-                    note=item.get("note"),
-                    grade=item.get("grade"),
-                    grade_reason=item.get("grade_reason"),
-                )
-                for item in checklist_data
-            ]
-
-            tasks.append(
-                TaskState(
-                    id=task_model.id,
-                    config_id=task_model.config_id,
-                    title=task_model.title or "",
-                    status=TaskStatus(task_model.status),
-                    complexity=task_model.complexity or "standard",
-                    checklist=checklist,
-                    attempts=attempts,
-                    current_attempt=task_model.current_attempt,
-                    max_attempts=task_model.max_attempts,
-                    has_verification=bool(task_model.has_verification),
-                    pending_action_type=task_model.pending_action_type,
-                    pending_clarification_id=task_model.pending_clarification_id,
-                    parent_task_id=task_model.parent_task_id,
-                    fan_out_index=task_model.fan_out_index,
-                    fan_out_input=task_model.fan_out_input,
-                    fan_out_output=task_model.fan_out_output,
-                    child_id=task_model.child_id,
-                )
-            )
-
-        # Convert human_approval from JSON to HumanApproval model
-        human_approval = None
-        if step_model.human_approval:
-            approval_data = step_model.human_approval
-            human_approval = HumanApproval(
-                approved_by=approval_data["approved_by"],
-                approved_at=_ensure_utc(
-                    datetime.fromisoformat(approval_data["approved_at"].replace("Z", "+00:00"))
-                    if isinstance(approval_data["approved_at"], str)
-                    else approval_data["approved_at"]
-                ),
-                comment=approval_data.get("comment"),
-            )
-
-        steps.append(
-            StepState(
-                id=step_model.id,
-                config_id=step_model.config_id,
-                title=step_model.title or "",
-                tasks=tasks,
-                completed=bool(step_model.completed),
-                human_approval=human_approval,
-                skipped=bool(step_model.skipped),
-                skip_reason=step_model.skip_reason,
-                condition=step_model.condition,
-            )
-        )
 
     # Convert env_file_specs from JSON to EnvFileSpec models
     from orchestrator.config.models import EnvFileSpec
@@ -751,39 +582,6 @@ class RunRepository:
             select(distinct(RunModel.repo_name)).order_by(RunModel.repo_name)
         )
         return [row[0] for row in result.all()]
-
-    async def get_task_model(self, task_id: str) -> TaskModel:
-        """Load a task row with its attempts and owning run."""
-        result = await self._session.execute(
-            select(TaskModel)
-            .where(TaskModel.id == task_id)
-            .options(
-                selectinload(TaskModel.attempts),
-                selectinload(TaskModel.step).selectinload(StepModel.run),
-            )
-        )
-        model = result.scalar_one_or_none()
-        if model is None:
-            raise TaskNotFoundError("unknown", task_id)
-        return model
-
-    async def count_fan_out_children(self, parent_task_id: str) -> tuple[int, int]:
-        """Return (completed_count, failed_count) for a fan-out parent's children."""
-        from sqlalchemy import func
-
-        result = await self._session.execute(
-            select(TaskModel.status, func.count(TaskModel.id))
-            .where(TaskModel.parent_task_id == parent_task_id)
-            .group_by(TaskModel.status)
-        )
-        completed = 0
-        failed = 0
-        for status_val, count in result.all():
-            if status_val == TaskStatus.COMPLETED.value:
-                completed += count
-            elif status_val == TaskStatus.FAILED.value:
-                failed += count
-        return completed, failed
 
     async def get_clarification_request(self, request_id: str) -> ClarificationRequest | None:
         """Get a clarification request by ID."""

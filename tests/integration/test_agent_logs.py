@@ -7,25 +7,18 @@ from typing import Any
 from pathlib import Path
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orchestrator.api.app import create_app
-from orchestrator.config import AgentRunnerType, Priority, RoutineSource, RunStatus, TaskStatus
+from orchestrator.config import RoutineSource, RunStatus
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.db import RunRepository
 from orchestrator.db import SqliteEventStore
 from orchestrator.db import StoredEvent
 from orchestrator.db.access.mutations import save_run
 from orchestrator.state.models import (
-    Attempt,
-    ChecklistItem,
     Run,
-    StepState,
-    TaskState,
 )
-from orchestrator.workflow import AgentErrorEvent, AgentOutputEvent, InMemorySignalTransport
-from tests.integration.signal_helpers import DrainFn, make_drain_fn
+from orchestrator.workflow import AgentErrorEvent, AgentOutputEvent
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "routines"
 
@@ -50,38 +43,14 @@ def event_store(session: AsyncSession) -> SqliteEventStore:
     return SqliteEventStore(session)
 
 
-@pytest.fixture
-async def client_and_drain() -> AsyncGenerator[tuple[AsyncClient, DrainFn], None]:
-    signal_transport = InMemorySignalTransport()
-    app = create_app(
-        db_path=":memory:",
-        routine_dirs=[(FIXTURES, RoutineSource.LOCAL)],
-    )
-    app.state.signal_transport = signal_transport
-    await init_db(app.state.engine)
-    drain = make_drain_fn(app, signal_transport)
-    transport = ASGITransport(app=app)  # type: ignore[arg-type]
-    async with AsyncClient(transport=transport, base_url="http://test") as c:
-        yield c, drain
-    await app.state.engine.dispose()
-
-
 def _payload(event: StoredEvent) -> dict[str, Any]:
     payload = json.loads(event.payload)
     assert isinstance(payload, dict)
     return payload
 
 
-@pytest.fixture
-async def client(client_and_drain: tuple[AsyncClient, DrainFn]) -> AsyncClient:
-    return client_and_drain[0]
-
-
-def _make_run_with_attempt(
-    agent_output: str | None = None,
-    error: str | None = None,
-) -> Run:
-    """Create a run with one task that has one attempt."""
+def _make_run_with_attempt() -> Run:
+    """Create a graph run carrier for event-storage coverage."""
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     return Run(
         id="run-log-1",
@@ -90,84 +59,10 @@ def _make_run_with_attempt(
         status=RunStatus.ACTIVE,
         routine_id="simple-routine",
         routine_source=RoutineSource.LOCAL,
-        steps=[
-            StepState(
-                id="step-1",
-                config_id="S-01",
-                tasks=[
-                    TaskState(
-                        id="task-1",
-                        config_id="T-01",
-                        title="Test Task",
-                        status=TaskStatus.BUILDING,
-                        checklist=[
-                            ChecklistItem(
-                                req_id="R1",
-                                desc="Do something",
-                                priority=Priority.CRITICAL,
-                            )
-                        ],
-                        current_attempt=1,
-                        attempts=[
-                            Attempt(
-                                id="att-1",
-                                attempt_num=1,
-                                started_at=now,
-                                agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
-                                agent_output=agent_output,
-                                error=error,
-                            )
-                        ],
-                    )
-                ],
-            )
-        ],
         created_at=now,
         updated_at=now,
         started_at=now,
     )
-
-
-async def test_attempt_output_roundtrip(repo: RunRepository, session: AsyncSession) -> None:
-    """Agent output and error persist through save/load cycle."""
-    run = _make_run_with_attempt(
-        agent_output="line 1\nline 2\nline 3",
-        error=None,
-    )
-    await save_run(repo.session, run)
-    await session.commit()
-
-    loaded = await repo.get("run-log-1")
-    attempt = loaded.steps[0].tasks[0].attempts[0]
-    assert attempt.agent_output == "line 1\nline 2\nline 3"
-    assert attempt.error is None
-
-
-async def test_attempt_error_roundtrip(repo: RunRepository, session: AsyncSession) -> None:
-    """Error message persists through save/load cycle."""
-    run = _make_run_with_attempt(
-        agent_output="partial output",
-        error="Agent stuck after 3 nudges, killed",
-    )
-    await save_run(repo.session, run)
-    await session.commit()
-
-    loaded = await repo.get("run-log-1")
-    attempt = loaded.steps[0].tasks[0].attempts[0]
-    assert attempt.agent_output == "partial output"
-    assert attempt.error == "Agent stuck after 3 nudges, killed"
-
-
-async def test_attempt_no_output_roundtrip(repo: RunRepository, session: AsyncSession) -> None:
-    """Null output/error round-trips correctly."""
-    run = _make_run_with_attempt(agent_output=None, error=None)
-    await save_run(repo.session, run)
-    await session.commit()
-
-    loaded = await repo.get("run-log-1")
-    attempt = loaded.steps[0].tasks[0].attempts[0]
-    assert attempt.agent_output is None
-    assert attempt.error is None
 
 
 async def test_agent_output_event_stored(
@@ -227,32 +122,3 @@ async def test_agent_error_event_stored(
     payload = _payload(events[0])
     assert payload["error_type"] == "AgentExecutionError"
     assert payload["error_message"] == "Agent stuck after 3 nudges, killed"
-
-
-async def _setup_run_with_logs(client: AsyncClient, drain: DrainFn) -> tuple[str, str]:
-    """Create a run, start it, start the task, and store some output."""
-    # Create the run
-    resp = await client.post(
-        "/api/runs",
-        json={
-            "execution_mode": "legacy",
-            "agent_runner_type": "cli_subprocess",
-            "routine_id": "simple-routine",
-            "repo_name": "proj-1",
-            "branch": "main",
-        },
-    )
-    assert resp.status_code == 201
-    run_id = resp.json()["id"]
-    task_id = resp.json()["steps"][0]["tasks"][0]["id"]
-
-    # Start the run
-    resp = await client.post(f"/api/runs/{run_id}/start")
-    assert resp.status_code == 202
-    await drain(run_id)
-
-    # Start the task (creates attempt)
-    resp = await client.post(f"/api/runs/{run_id}/tasks/{task_id}/start")
-    assert resp.status_code == 200
-
-    return run_id, task_id

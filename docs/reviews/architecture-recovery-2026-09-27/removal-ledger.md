@@ -1663,3 +1663,20 @@ remain 0 → 0. Import smoke, Pyright and Ruff passed. The full gate passed
 6,253 Python tests with five skips, 71 graph qualification cases, and 502 UI
 tests. The standalone qualifier passed eight projection timing and 63 joined
 cases. No live database changed.
+
+Wave 8c starts at `7cb5c92a8`. `RunRepository` no longer eagerly loads or
+materializes legacy step/task/attempt rows into graph `Run` values; run token
+metrics now come only from run-level usage facts. Two zero-caller task-row
+repository readers were removed. The stale-row counterexample failed before
+the change and passed afterward in both repository test locations. Four
+legacy-only test cases were deleted: one task-verification field round trip
+and three attempt-output/error row round trips. Shared run metadata, usage,
+resave, routine references, and two agent event-store cases were ported to
+run-level graph fixtures. No module moved and no graph test was deleted.
+Production legacy importers and manual import-linter violations remain
+0 → 0. Import smoke, Pyright and Ruff passed. The full gate passed 6,249
+Python tests with five skips, 71 graph qualification cases, and 502 UI tests.
+The standalone qualifier passed eight projection timing and 63 joined cases.
+The test-only `save_run` helper still
+writes nested rows; the next schema wave removes that writer and its ORM
+metadata. No live database changed.

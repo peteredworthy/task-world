@@ -9,7 +9,6 @@ from collections.abc import AsyncGenerator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.config import (
-    ChecklistStatus,
     Priority,
     RoutineSource,
     RunStatus,
@@ -25,8 +24,6 @@ from orchestrator.db import (
     save_run,
 )
 from orchestrator.state import (
-    Attempt,
-    AttemptMetrics,
     ChecklistItem,
     ModelTokenUsage,
     Run,
@@ -101,14 +98,7 @@ async def test_save_and_get_simple_run(repo: RunRepository) -> None:
     assert loaded.routine_id == "simple-routine"
     assert loaded.routine_source == RoutineSource.LOCAL
     assert loaded.config == {"feature": "auth"}
-    assert len(loaded.steps) == 1
-    assert loaded.steps[0].config_id == "S-01"
-    assert len(loaded.steps[0].tasks) == 1
-    assert loaded.steps[0].tasks[0].config_id == "T-01"
-    assert len(loaded.steps[0].tasks[0].checklist) == 1
-    assert loaded.steps[0].tasks[0].checklist[0].req_id == "R1"
-    assert loaded.steps[0].tasks[0].checklist[0].priority == Priority.CRITICAL
-    assert loaded.steps[0].tasks[0].checklist[0].status == ChecklistStatus.OPEN
+    assert loaded.steps == []
 
 
 async def test_run_usage_provenance_survives_get_save_and_rebuild(repo: RunRepository) -> None:
@@ -137,7 +127,7 @@ async def test_run_usage_provenance_survives_get_save_and_rebuild(repo: RunRepos
 
 
 async def test_save_and_get_complex_run(repo: RunRepository) -> None:
-    """Test a run with attempts, metrics, and grades."""
+    """Run-level graph usage and timing survive a repository round trip."""
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     run = Run(
         id="run-complex",
@@ -147,104 +137,27 @@ async def test_save_and_get_complex_run(repo: RunRepository) -> None:
         routine_id="complete-routine",
         routine_source=RoutineSource.LOCAL,
         routine_sha="abc123",
-        steps=[
-            StepState(
-                id="step-1",
-                config_id="S-01",
-                tasks=[
-                    TaskState(
-                        id="task-1",
-                        config_id="T-01",
-                        status=TaskStatus.COMPLETED,
-                        checklist=[
-                            ChecklistItem(
-                                req_id="R1",
-                                desc="Do it",
-                                priority=Priority.CRITICAL,
-                                status=ChecklistStatus.DONE,
-                                grade="A",
-                                grade_reason="Well done",
-                            ),
-                            ChecklistItem(
-                                req_id="R2",
-                                desc="Check it",
-                                priority=Priority.EXPECTED,
-                                status=ChecklistStatus.DONE,
-                                note="Verified",
-                            ),
-                        ],
-                        attempts=[
-                            Attempt(
-                                id="att-1",
-                                attempt_num=1,
-                                started_at=now,
-                                completed_at=now,
-                                outcome="revision_needed",
-                                metrics=AttemptMetrics(
-                                    gen_ai_usage_input_tokens=500,
-                                    gen_ai_usage_output_tokens=200,
-                                    duration_ms=10000,
-                                ),
-                                token_usage_by_model=[
-                                    ModelTokenUsage(
-                                        model="model-a",
-                                        gen_ai_usage_input_tokens=500,
-                                        gen_ai_usage_output_tokens=200,
-                                    )
-                                ],
-                            ),
-                            Attempt(
-                                id="att-2",
-                                attempt_num=2,
-                                started_at=now,
-                                completed_at=now,
-                                outcome="passed",
-                                metrics=AttemptMetrics(
-                                    gen_ai_usage_input_tokens=300,
-                                    gen_ai_usage_output_tokens=100,
-                                    duration_ms=5000,
-                                ),
-                                token_usage_by_model=[
-                                    ModelTokenUsage(
-                                        model="model-b",
-                                        gen_ai_usage_input_tokens=300,
-                                        gen_ai_usage_output_tokens=100,
-                                    )
-                                ],
-                            ),
-                        ],
-                        current_attempt=2,
-                        max_attempts=3,
-                    )
-                ],
-            )
+        token_usage_by_model=[
+            ModelTokenUsage(
+                model="model-a", gen_ai_usage_input_tokens=500, gen_ai_usage_output_tokens=200
+            ),
+            ModelTokenUsage(
+                model="model-b", gen_ai_usage_input_tokens=300, gen_ai_usage_output_tokens=100
+            ),
         ],
         created_at=now,
         updated_at=now,
         started_at=now,
         total_duration_ms=15000,
     )
-
     await save_run(repo.session, run)
     loaded = await repo.get("run-complex")
-
     assert loaded.status == RunStatus.ACTIVE
     assert loaded.routine_sha == "abc123"
     assert loaded.total_tokens_read == 800
-
-    task = loaded.steps[0].tasks[0]
-    assert task.status == TaskStatus.COMPLETED
-    assert task.current_attempt == 2
-    assert len(task.checklist) == 2
-    assert task.checklist[0].grade == "A"
-    assert task.checklist[0].grade_reason == "Well done"
-    assert task.checklist[1].note == "Verified"
-
-    assert len(task.attempts) == 2
-    assert task.attempts[0].outcome == "revision_needed"
-    assert task.attempts[0].metrics.gen_ai_usage_input_tokens == 500
-    assert task.attempts[1].outcome == "passed"
-    assert task.attempts[1].metrics.duration_ms == 5000
+    assert loaded.total_tokens_write == 300
+    assert loaded.total_duration_ms == 15000
+    assert loaded.steps == []
 
 
 async def test_update_and_resave(repo: RunRepository) -> None:
@@ -254,16 +167,12 @@ async def test_update_and_resave(repo: RunRepository) -> None:
     loaded = await repo.get("run-1")
     loaded.status = RunStatus.ACTIVE
     loaded.started_at = datetime(2025, 1, 15, 11, 0, 0, tzinfo=timezone.utc)
-    loaded.steps[0].tasks[0].status = TaskStatus.BUILDING
-    loaded.steps[0].tasks[0].checklist[0].status = ChecklistStatus.DONE
 
     await save_run(repo.session, loaded)
     reloaded = await repo.get("run-1")
 
     assert reloaded.status == RunStatus.ACTIVE
     assert reloaded.started_at is not None
-    assert reloaded.steps[0].tasks[0].status == TaskStatus.BUILDING
-    assert reloaded.steps[0].tasks[0].checklist[0].status == ChecklistStatus.DONE
 
 
 async def test_list_all(repo: RunRepository) -> None:
@@ -337,13 +246,7 @@ async def test_factory_created_run_roundtrips(repo: RunRepository) -> None:
     assert loaded.routine_id == "complete-routine"
     assert loaded.routine_sha == "deadbeef"
     assert loaded.config == {"feature_name": "auth", "branch": "main"}
-    assert len(loaded.steps) == 2
-    assert loaded.steps[0].config_id == "S-01"
-    assert loaded.steps[1].config_id == "S-02"
-    assert len(loaded.steps[0].tasks) == 1  # T-01
-    assert len(loaded.steps[1].tasks) == 2  # T-02, T-03
-    assert loaded.steps[0].tasks[0].max_attempts == 3
-    assert loaded.steps[1].tasks[0].max_attempts == 2  # T-02 custom retry
+    assert loaded.steps == []
 
 
 async def test_list_empty(repo: RunRepository) -> None:
