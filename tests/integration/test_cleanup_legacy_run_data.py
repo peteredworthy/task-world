@@ -13,7 +13,7 @@ from scripts.cleanup_legacy_run_data import cleanup, inventory
 
 
 @pytest.mark.asyncio
-async def test_fresh_database_has_no_retired_cost_or_interaction_tables(tmp_path: Path) -> None:
+async def test_fresh_database_has_no_retired_run_tables(tmp_path: Path) -> None:
     path = tmp_path / "fresh.db"
     engine = create_engine(path)
     await init_db(engine)
@@ -25,6 +25,9 @@ async def test_fresh_database_has_no_retired_cost_or_interaction_tables(tmp_path
         }
     assert "cost_records" not in tables
     assert "interaction_log_artifacts" not in tables
+    assert "steps" not in tables
+    assert "tasks" not in tables
+    assert "attempts" not in tables
 
 
 @pytest.fixture
@@ -35,6 +38,21 @@ async def disposable_db(tmp_path: Path) -> Path:
     await engine.dispose()
     with closing(sqlite3.connect(path)) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute(
+            "CREATE TABLE steps (id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id), "
+            "config_id TEXT NOT NULL, title TEXT, order_index INTEGER, completed INTEGER, "
+            "skipped INTEGER)"
+        )
+        connection.execute(
+            "CREATE TABLE tasks (id TEXT PRIMARY KEY, step_id TEXT NOT NULL "
+            "REFERENCES steps(id), config_id TEXT NOT NULL, title TEXT, complexity TEXT, "
+            "order_index INTEGER, status TEXT, checklist TEXT, current_attempt INTEGER, "
+            "max_attempts INTEGER)"
+        )
+        connection.execute(
+            "CREATE TABLE attempts (id TEXT PRIMARY KEY, task_id TEXT NOT NULL "
+            "REFERENCES tasks(id), attempt_num INTEGER, duration_ms INTEGER, num_actions INTEGER)"
+        )
         connection.execute(
             "CREATE TABLE cost_records (id TEXT PRIMARY KEY, run_id TEXT NOT NULL "
             "REFERENCES runs(id), task_id TEXT NOT NULL REFERENCES tasks(id))"
@@ -98,11 +116,8 @@ def test_cleanup_removes_legacy_runs_and_graph_phantom_rows(disposable_db: Path)
         assert before["legacy_interaction_rows"] == 1
         assert cleanup(connection) == before
         assert connection.execute("SELECT id FROM runs").fetchall() == [("current",)]
-        assert connection.execute("SELECT count(*) FROM steps").fetchone()[0] == 0
-        assert connection.execute("SELECT count(*) FROM tasks").fetchone()[0] == 0
-        assert connection.execute("SELECT count(*) FROM attempts").fetchone()[0] == 0
         assert not any(
-            name in {"cost_records", "interaction_log_artifacts"}
+            name in {"cost_records", "interaction_log_artifacts", "steps", "tasks", "attempts"}
             for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
         )
         assert connection.execute(

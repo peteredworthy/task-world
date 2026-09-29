@@ -5,7 +5,6 @@ The canonical module is orchestrator.db.orm.models (importable when src/ is in s
 
 from orchestrator.db.orm.models import (  # noqa: F401
     AgentRunnerModelProfileDefaultModel,
-    AttemptModel,
     ClarificationRequestModel,
     ClarificationResponseModel,
     EventV2Model,
@@ -24,12 +23,9 @@ from orchestrator.db.orm.models import (  # noqa: F401
     ProjectionCheckpointModel,
     RunModel,
     RoutineMetaModel,
-    StepModel,
-    TaskModel,
 )
 
 __all__ = [
-    "AttemptModel",
     "ClarificationRequestModel",
     "ClarificationResponseModel",
     "EventV2Model",
@@ -49,6 +45,4 @@ __all__ = [
     "RunModel",
     "AgentRunnerModelProfileDefaultModel",
     "RoutineMetaModel",
-    "StepModel",
-    "TaskModel",
 ]

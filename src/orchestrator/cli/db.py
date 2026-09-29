@@ -150,7 +150,6 @@ def rebuild_projections_cmd(ctx: click.Context, db_path_override: Path | None) -
             RunModel,
             RunStateProjector,
             SqliteEventStore,
-            TaskModel,
             create_engine,
             create_session_factory,
         )
@@ -186,7 +185,6 @@ def rebuild_projections_cmd(ctx: click.Context, db_path_override: Path | None) -
 
                 click.echo("Clearing projection-owned tables...")
                 await session.execute(delete(ProjectionCheckpointModel))
-                await session.execute(delete(TaskModel))
                 await session.execute(delete(RunModel))
                 await session.flush()
 

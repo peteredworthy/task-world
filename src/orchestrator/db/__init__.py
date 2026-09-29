@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING
 from orchestrator.db.orm.base import Base
 from orchestrator.db.orm.models import (  # noqa: F401
     AgentRunnerModelProfileDefaultModel,
-    AttemptModel,
     ClarificationRequestModel,
     ClarificationResponseModel,
     EventV2Model,
@@ -33,8 +32,6 @@ from orchestrator.db.orm.models import (  # noqa: F401
     ReliablePlanQualificationModel,
     RunModel,
     RoutineMetaModel,
-    StepModel,
-    TaskModel,
 )
 from orchestrator.db.access.reliable_plan_qualifications import (
     ReliablePlanQualificationReferenceError,
@@ -193,7 +190,6 @@ __all__ = [
     # Bootstrap
     "bootstrap_from_jsonl",
     # ORM models (backward compat re-exports)
-    "AttemptModel",
     "Base",
     "ClarificationRequestModel",
     "ClarificationResponseModel",
@@ -222,8 +218,6 @@ __all__ = [
     "RunModel",
     "AgentRunnerModelProfileDefaultModel",
     "RoutineMetaModel",
-    "StepModel",
-    "TaskModel",
     # access
     "create_engine",
     "create_session_factory",

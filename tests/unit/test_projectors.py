@@ -7,12 +7,12 @@ from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.config.enums import AgentRunnerType, RunStatus
 from orchestrator.db import create_engine, create_session_factory, init_db
-from orchestrator.db import AttemptModel, RunModel, StepModel, TaskModel
+from orchestrator.db import RunModel
 from orchestrator.db import RunStateProjector
 from orchestrator.workflow import (
     AgentChangedEvent,
@@ -56,20 +56,7 @@ async def populated_session(session: AsyncSession) -> AsyncSession:
         created_at=NOW,
         updated_at=NOW,
     )
-    step = StepModel(id="s1", run_id="r1", config_id="S-01", order_index=0)
-    # Use text() to insert TaskModel bypassing ORM version_id_col issues in tests
     session.add(run)
-    session.add(step)
-    await session.flush()
-    # Insert task via raw SQL to avoid version_id_col conflicts
-    await session.execute(
-        text(
-            "INSERT INTO tasks (id, step_id, config_id, title, complexity, order_index,"
-            " status, checklist, current_attempt, max_attempts, version)"
-            " VALUES ('t1', 's1', 'T-01', '', 'standard', 0,"
-            " 'pending', '[]', 0, 3, 1)"
-        )
-    )
     await session.flush()
     return session
 
@@ -77,32 +64,6 @@ async def populated_session(session: AsyncSession) -> AsyncSession:
 async def _get_run(session: AsyncSession, run_id: str) -> RunModel:
     result = await session.execute(select(RunModel).where(RunModel.id == run_id))
     return result.scalar_one()
-
-
-async def _get_step(session: AsyncSession, step_id: str) -> StepModel:
-    result = await session.execute(select(StepModel).where(StepModel.id == step_id))
-    return result.scalar_one()
-
-
-async def _get_task(session: AsyncSession, task_id: str) -> TaskModel:
-    result = await session.execute(text(f"SELECT * FROM tasks WHERE id = '{task_id}'"))
-    row = result.fetchone()
-    assert row is not None
-    return row  # type: ignore[return-value]
-
-
-async def _get_task_model(session: AsyncSession, task_id: str) -> TaskModel:
-    result = await session.execute(select(TaskModel).where(TaskModel.id == task_id))
-    return result.scalar_one()
-
-
-async def _get_attempts(session: AsyncSession, task_id: str) -> list[AttemptModel]:
-    result = await session.execute(
-        select(AttemptModel)
-        .where(AttemptModel.task_id == task_id)
-        .order_by(AttemptModel.attempt_num)
-    )
-    return list(result.scalars())
 
 
 async def test_run_status_changed_updates_run_model(populated_session: AsyncSession) -> None:
@@ -612,18 +573,3 @@ async def test_run_state_projector_does_not_project_snapshot_tasks_or_attempts(
     assert run.transition_tracker == {"counts": {"S-02->S-01": 2}}
     assert run.env_file_specs == [{"name": "OPENAI_API_KEY", "source": "host"}]
     assert run.current_step_index == 1
-
-    step_count = await session.scalar(
-        select(func.count()).select_from(StepModel).where(StepModel.run_id == "snapshot-run")
-    )
-    task_count = await session.scalar(
-        select(func.count())
-        .select_from(TaskModel)
-        .where(TaskModel.id.in_(["task-snapshot", "task-snapshot-default"]))
-    )
-    attempt_count = await session.scalar(
-        select(func.count()).select_from(AttemptModel).where(AttemptModel.id == "attempt-snapshot")
-    )
-    assert step_count == 0
-    assert task_count == 0
-    assert attempt_count == 0

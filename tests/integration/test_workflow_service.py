@@ -456,9 +456,6 @@ async def _rebuild_run_from_events(
     run_id: str,
 ) -> Run:
     stored_events = await SqliteEventStore(session).get_stream(run_id)
-    await session.execute(text("DELETE FROM attempts"))
-    await session.execute(text("DELETE FROM tasks"))
-    await session.execute(text("DELETE FROM steps"))
     await session.execute(text("DELETE FROM runs"))
     await session.commit()
 

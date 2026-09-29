@@ -558,12 +558,15 @@ admission, supervision, and startup re-arm read graph facts and pending durable
 intent. `scripts/check_graph_lifecycle_boundaries.py` enforces this source
 boundary as a pre-commit hook.
 
-New graph runs store their plan in the embedded routine and graph events. The
-run creation command emits no legacy step or task events for graph mode, so
-graph runs create no `steps` or `tasks` rows. `api/presenters/graph_steps.py`
+Graph runs store their plan in the embedded routine and graph events. The
+current ORM schema has no `steps`, `tasks`, or `attempts` tables.
+`api/presenters/graph_steps.py`
 serves the existing `run.steps[].tasks[]` response shape from the embedded
 routine and current bounded graph task/node snapshot. Graph status, pause
 reason, and available actions continue to come from the lifecycle view.
+The guarded one-time `scripts/cleanup_legacy_run_data.py` command backs up an
+old SQLite database before deleting retired run records and dropping those
+tables. It never removes run git branches or worktrees.
 
 Graph lifecycle REST requests enqueue a durable signal and return `202 Accepted`.
 That response establishes requested intent, not an applied transition.

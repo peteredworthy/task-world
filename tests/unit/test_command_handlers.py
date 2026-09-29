@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.db import SqliteEventStore, StoredEvent
-from orchestrator.db import EventV2Model, RunModel, StepModel, TaskModel
+from orchestrator.db import EventV2Model, RunModel
 from orchestrator.db import ProjectionRegistry, RunStateProjector
 from orchestrator.state import (
     ModelTokenUsage,
@@ -239,8 +239,6 @@ async def test_create_run_normalizes_legacy_input_without_step_task_rows(
     emitted = await _run_handler(harness, handle_create_run, command)
     assert [event.event_type for event in emitted] == ["run_created"]
     assert (await _get_run(harness.session)).execution_mode == "graph"
-    assert (await harness.session.execute(select(StepModel))).scalars().all() == []
-    assert (await harness.session.execute(select(TaskModel))).scalars().all() == []
 
 
 async def test_create_child_run_emits_event_and_projects_parent_links(

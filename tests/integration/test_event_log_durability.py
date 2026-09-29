@@ -21,7 +21,6 @@ from orchestrator.config.enums import (
     TaskStatus,
 )
 from orchestrator.db import (
-    AttemptModel,
     CommittedSecondaryOutputError,
     EventV2Model,
     JsonlOutboxObserver,
@@ -30,9 +29,7 @@ from orchestrator.db import (
     RunModel,
     RunStateProjector,
     SqliteEventStore,
-    StepModel,
     SystemRotationOperations,
-    TaskModel,
     commit_with_event_outbox,
     create_engine,
     create_session_factory,
@@ -64,9 +61,6 @@ NOW = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
 
 PROJECTION_TABLES = {
     "runs": RunModel,
-    "steps": StepModel,
-    "tasks": TaskModel,
-    "attempts": AttemptModel,
 }
 
 
@@ -105,14 +99,11 @@ class FailFirstCheckpointTailSyncOperations:
         self._delegate.unlink(active)
 
 
-# Helper contract: no deterministic run/step/task/attempt read-model columns are
+# Helper contract: no deterministic run read-model columns are
 # omitted. If a future projector-owned column is intentionally skipped, name it
 # here with the domain reason it is non-deterministic.
 CANONICAL_PROJECTION_OMITTED_FIELDS: dict[str, dict[str, str]] = {
     "runs": {},
-    "steps": {},
-    "tasks": {},
-    "attempts": {},
 }
 
 
@@ -733,9 +724,6 @@ async def test_canonical_projection_snapshot_matches_after_events_v2_rebuild(
 
     before_rebuild = await canonical_projection_snapshot(session)
 
-    await session.execute(text("DELETE FROM attempts"))
-    await session.execute(text("DELETE FROM tasks"))
-    await session.execute(text("DELETE FROM steps"))
     await session.execute(text("DELETE FROM runs"))
     await session.execute(text("DELETE FROM projection_checkpoints"))
     await session.flush()
@@ -846,9 +834,6 @@ async def test_crash_retry_drill_keeps_accepted_events_unique_across_transaction
             run_id,
         )
         before_rebuild = await canonical_projection_snapshot(verify_duplicate_retry_session)
-        await verify_duplicate_retry_session.execute(text("DELETE FROM attempts"))
-        await verify_duplicate_retry_session.execute(text("DELETE FROM tasks"))
-        await verify_duplicate_retry_session.execute(text("DELETE FROM steps"))
         await verify_duplicate_retry_session.execute(text("DELETE FROM runs"))
         await verify_duplicate_retry_session.execute(text("DELETE FROM projection_checkpoints"))
         await verify_duplicate_retry_session.flush()

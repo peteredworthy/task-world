@@ -1704,3 +1704,23 @@ manual import-linter violations remain 0 → 0. Pyright and Ruff passed. The
 full gate passed 6,245 Python tests with five skips, 71 graph qualification
 cases, and 502 UI tests. The standalone qualifier passed eight projection
 timing and 63 joined cases. No live database changed.
+
+Wave 8f starts at `a72488be4`. `StepModel`, `TaskModel`, and `AttemptModel`
+and the run-to-step relationship were deleted from ORM metadata and public
+exports. The CLI projection rebuild no longer clears a task table. The
+one-time cleanup command now removes and drops historical copies of all
+three tables inside its guarded transaction, and handles a fresh database
+where they are absent. A fresh-schema counterexample failed before the
+change and passed afterward; disposable tests cover legacy rows, graph
+phantom rows, foreign keys, and refusal of progressed graph tasks. Five
+legacy-only database tests and five direct relationship checker cases were
+deleted; the remaining checker still rejects reintroduction of retired
+model and SQL names. Run projector, workflow replay, and slow event
+durability cases were ported to the run read model. No graph test was
+deleted and no module moved. Production legacy importers and manual
+import-linter violations remain 0 → 0. Import smoke, Pyright and Ruff
+passed. The full gate passed 6,235 Python tests with five skips, 71 graph
+qualification cases, and 502 UI tests. The standalone qualifier passed eight
+projection timing and 63 joined cases.
+The live dry run still reports 58 legacy runs, 12,037 legacy workflow
+events, and zero progressed graph rows. No live database changed.

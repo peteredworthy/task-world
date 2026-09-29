@@ -9,16 +9,12 @@ import pytest
 from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from orchestrator.db import Base, create_engine, create_session_factory, init_db
 from orchestrator.db import (
-    AttemptModel,
     EventV2Model,
     GraphProjectionCheckpointModel,
     RunModel,
-    StepModel,
-    TaskModel,
 )
 from orchestrator.db.models import (
     GraphProjectionCheckpointModel as CompatibilityGraphProjectionCheckpointModel,
@@ -60,9 +56,9 @@ async def test_init_db_creates_tables() -> None:
     async with engine.begin() as conn:
         tables = await conn.run_sync(lambda sync_conn: sync_conn.dialect.get_table_names(sync_conn))
     assert "runs" in tables
-    assert "steps" in tables
-    assert "tasks" in tables
-    assert "attempts" in tables
+    assert "steps" not in tables
+    assert "tasks" not in tables
+    assert "attempts" not in tables
     assert "events_v2" in tables
     await engine.dispose()
 
@@ -76,60 +72,6 @@ async def test_crud_run(session: AsyncSession) -> None:
     loaded = result.scalar_one()
     assert loaded.repo_name == "proj-1"
     assert loaded.status == "draft"
-
-
-async def test_crud_with_steps_and_tasks(session: AsyncSession) -> None:
-    run = _make_run()
-    step = StepModel(id="step-1", run_id="run-1", config_id="S-01", order_index=0)
-    task = TaskModel(
-        id="task-1",
-        step_id="step-1",
-        config_id="T-01",
-        order_index=0,
-        status="pending",
-        checklist=[{"req_id": "R1", "desc": "Do it", "priority": "critical", "status": "open"}],
-    )
-    attempt = AttemptModel(
-        id="att-1",
-        task_id="task-1",
-        attempt_num=1,
-        started_at=datetime(2025, 1, 15, 10, 31, 0, tzinfo=timezone.utc),
-    )
-
-    run.steps.append(step)
-    step.tasks.append(task)
-    task.attempts.append(attempt)
-    session.add(run)
-    await session.flush()
-
-    result = await session.execute(select(RunModel).where(RunModel.id == "run-1"))
-    loaded = result.scalar_one()
-    assert len(loaded.steps) == 1
-    assert loaded.steps[0].config_id == "S-01"
-    assert len(loaded.steps[0].tasks) == 1
-    assert loaded.steps[0].tasks[0].checklist[0]["req_id"] == "R1"
-    assert len(loaded.steps[0].tasks[0].attempts) == 1
-    assert loaded.steps[0].tasks[0].attempts[0].token_usage_by_model is None
-
-
-async def test_cascade_delete(session: AsyncSession) -> None:
-    run = _make_run()
-    step = StepModel(id="step-1", run_id="run-1", config_id="S-01", order_index=0)
-    task = TaskModel(id="task-1", step_id="step-1", config_id="T-01", order_index=0, checklist=[])
-    attempt = AttemptModel(id="att-1", task_id="task-1", attempt_num=1)
-
-    run.steps.append(step)
-    step.tasks.append(task)
-    task.attempts.append(attempt)
-    session.add(run)
-    await session.flush()
-
-    await session.delete(run)
-    await session.flush()
-
-    assert (await session.execute(select(StepModel))).scalars().all() == []
-    assert (await session.execute(select(TaskModel))).scalars().all() == []
-    assert (await session.execute(select(AttemptModel))).scalars().all() == []
 
 
 async def test_event_v2_insert_and_query(session: AsyncSession) -> None:
@@ -432,25 +374,6 @@ async def test_events_v2_retry_identity_is_aggregate_version_not_payload_identit
 
     assert [(row["version"], row["payload"]) for row in rows] == [(1, payload), (2, payload)]
     await engine.dispose()
-
-
-async def test_step_ordering(session: AsyncSession) -> None:
-    run = _make_run()
-    run.steps = [
-        StepModel(id="step-2", run_id="run-1", config_id="S-02", order_index=1),
-        StepModel(id="step-1", run_id="run-1", config_id="S-01", order_index=0),
-    ]
-    session.add(run)
-    await session.flush()
-
-    # Expire and reload with eager loading to verify DB ordering
-    session.expire_all()
-    result = await session.execute(
-        select(RunModel).where(RunModel.id == "run-1").options(selectinload(RunModel.steps))
-    )
-    loaded = result.scalar_one()
-    assert loaded.steps[0].config_id == "S-01"
-    assert loaded.steps[1].config_id == "S-02"
 
 
 async def test_run_fields_roundtrip(session: AsyncSession) -> None:

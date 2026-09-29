@@ -28,6 +28,10 @@ def _table_exists(connection: sqlite3.Connection, name: str) -> bool:
     )
 
 
+def _count_if_present(connection: sqlite3.Connection, table: str, sql: str) -> int:
+    return _count(connection, sql) if _table_exists(connection, table) else 0
+
+
 def inventory(connection: sqlite3.Connection) -> dict[str, int]:
     """Count the rows that this cleanup would remove."""
     legacy_runs = "SELECT id FROM runs WHERE execution_mode = 'legacy'"
@@ -41,14 +45,16 @@ def inventory(connection: sqlite3.Connection) -> dict[str, int]:
             connection,
             "SELECT count(*) FROM runs WHERE execution_mode NOT IN ('legacy', 'graph')",
         ),
-        "legacy_step_rows": _count(
-            connection, f"SELECT count(*) FROM steps WHERE id IN ({legacy_steps})"
+        "legacy_step_rows": _count_if_present(
+            connection, "steps", f"SELECT count(*) FROM steps WHERE id IN ({legacy_steps})"
         ),
-        "legacy_task_rows": _count(
-            connection, f"SELECT count(*) FROM tasks WHERE id IN ({legacy_tasks})"
+        "legacy_task_rows": _count_if_present(
+            connection, "tasks", f"SELECT count(*) FROM tasks WHERE id IN ({legacy_tasks})"
         ),
-        "legacy_attempt_rows": _count(
-            connection, f"SELECT count(*) FROM attempts WHERE task_id IN ({legacy_tasks})"
+        "legacy_attempt_rows": _count_if_present(
+            connection,
+            "attempts",
+            f"SELECT count(*) FROM attempts WHERE task_id IN ({legacy_tasks})",
         ),
         "legacy_cost_rows": (
             _count(connection, f"SELECT count(*) FROM cost_records WHERE run_id IN ({legacy_runs})")
@@ -71,11 +77,12 @@ def inventory(connection: sqlite3.Connection) -> dict[str, int]:
             connection,
             f"SELECT count(*) FROM clarification_responses WHERE request_id IN ({legacy_requests})",
         ),
-        "graph_step_rows": _count(
-            connection, f"SELECT count(*) FROM steps WHERE run_id IN ({graph_runs})"
+        "graph_step_rows": _count_if_present(
+            connection, "steps", f"SELECT count(*) FROM steps WHERE run_id IN ({graph_runs})"
         ),
-        "graph_task_rows": _count(
+        "graph_task_rows": _count_if_present(
             connection,
+            "tasks",
             f"SELECT count(*) FROM tasks WHERE step_id IN "
             f"(SELECT id FROM steps WHERE run_id IN ({graph_runs}))",
         ),
@@ -88,8 +95,9 @@ def inventory(connection: sqlite3.Connection) -> dict[str, int]:
             "SELECT count(*) FROM events_v2 WHERE aggregate_id IN "
             "(SELECT 'graph:' || id FROM runs WHERE execution_mode = 'legacy')",
         ),
-        "graph_attempt_rows": _count(
+        "graph_attempt_rows": _count_if_present(
             connection,
+            "attempts",
             f"SELECT count(*) FROM attempts WHERE task_id IN "
             f"(SELECT tasks.id FROM tasks JOIN steps ON tasks.step_id = steps.id "
             f"WHERE steps.run_id IN ({graph_runs}))",
@@ -107,8 +115,9 @@ def inventory(connection: sqlite3.Connection) -> dict[str, int]:
             if _table_exists(connection, "interaction_log_artifacts")
             else 0
         ),
-        "nonpending_graph_task_rows": _count(
+        "nonpending_graph_task_rows": _count_if_present(
             connection,
+            "tasks",
             f"SELECT count(*) FROM tasks WHERE status != 'pending' AND step_id IN "
             f"(SELECT id FROM steps WHERE run_id IN ({graph_runs}))",
         ),
@@ -151,9 +160,10 @@ def cleanup(connection: sqlite3.Connection) -> dict[str, int]:
             connection.execute("DROP TABLE interaction_log_artifacts")
         if _table_exists(connection, "cost_records"):
             connection.execute("DROP TABLE cost_records")
-        connection.execute("DELETE FROM attempts")
-        connection.execute("DELETE FROM tasks")
-        connection.execute("DELETE FROM steps")
+        for table in ("attempts", "tasks", "steps"):
+            if _table_exists(connection, table):
+                connection.execute(f"DELETE FROM {table}")
+                connection.execute(f"DROP TABLE {table}")
         for (table,) in connection.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
         ):

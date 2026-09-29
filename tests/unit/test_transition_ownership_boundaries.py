@@ -10,7 +10,7 @@ import yaml
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from orchestrator.db import RunModel, StepModel, TaskModel
+from orchestrator.db import RunModel
 from scripts.check_transition_ownership_boundaries import check_transition_ownership_boundaries
 
 
@@ -1436,82 +1436,6 @@ def test_orm_row_write_forms_are_rejected_and_execute_on_sqlite(tmp_path: Path, 
         row = session.get(RunModel, "r")
         assert row is not None
         assert row.status == "completed"
-
-
-@pytest.mark.parametrize(
-    ("body", "model", "field", "expected"),
-    (
-        ("session.get(StepModel,'s').run.status='completed'", RunModel, "status", "completed"),
-        ("session.get(RunModel,'r').steps[0].completed=True", StepModel, "completed", True),
-        (
-            "session.get(RunModel,'r').steps[0].tasks[0].status='done'",
-            TaskModel,
-            "status",
-            "done",
-        ),
-        (
-            "record=session.get(TaskModel,'t'); record.step.run.status='completed'",
-            RunModel,
-            "status",
-            "completed",
-        ),
-        (
-            "record=session.get(RunModel,'r')\n    for entry in record.steps:\n"
-            "        entry.skipped=True",
-            StepModel,
-            "skipped",
-            True,
-        ),
-    ),
-)
-def test_relationship_lifecycle_writes_are_rejected_and_execute_on_sqlite(
-    tmp_path: Path,
-    body: str,
-    model: type[RunModel] | type[StepModel] | type[TaskModel],
-    field: str,
-    expected: object,
-) -> None:
-    path = tmp_path / "src/orchestrator/api/routers/probe.py"
-    path.parent.mkdir(parents=True)
-    path.write_text(
-        "from orchestrator.db import RunModel, StepModel, TaskModel\n"
-        "def bypass(session):\n"
-        f"    {body}\n"
-    )
-    engine = create_engine("sqlite:///:memory:")
-    for table in (RunModel.__table__, StepModel.__table__, TaskModel.__table__):
-        table.create(engine)
-    moment = datetime(2026, 1, 1, tzinfo=UTC)
-    namespace: dict[str, object] = {}
-    exec(compile(path.read_text(), str(path), "exec"), namespace)
-    bypass = cast(Callable[[Session], None], namespace["bypass"])
-    with Session(engine) as session:
-        session.add(
-            RunModel(
-                id="r",
-                repo_name="demo",
-                status="cancelled",
-                created_at=moment,
-                updated_at=moment,
-                steps=[
-                    StepModel(
-                        id="s",
-                        config_id="s",
-                        order_index=0,
-                        tasks=[TaskModel(id="t", config_id="t", order_index=0, status="pending")],
-                    )
-                ],
-            )
-        )
-        session.commit()
-        bypass(session)
-        session.commit()
-        session.expire_all()
-        row = session.get(model, {RunModel: "r", StepModel: "s", TaskModel: "t"}[model])
-        assert row is not None
-        assert getattr(row, field) == expected
-    violations = check_transition_ownership_boundaries(tmp_path, paths=(path,))
-    assert "unauthorized-lifecycle-write" in {violation.code for violation in violations}
 
 
 @pytest.mark.parametrize(
