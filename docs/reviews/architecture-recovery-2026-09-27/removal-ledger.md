@@ -1564,3 +1564,22 @@ full gate passed 6,265 Python tests with five skips, 71 graph qualification
 cases, and 502 UI tests. Pyright reported zero errors, Ruff passed, and the
 standalone qualifier passed eight projection timing and 63 joined cases. No
 live database changed.
+
+Data cleanup preparation starts at `3a1f14b8f` while Wave 7 mode-branch
+collapse continues. The one-time `scripts/cleanup_legacy_run_data.py` command
+defaults to a read-only dry run and requires port 8000 to be stopped before
+`--apply`. Its apply path creates a timestamped SQLite backup, verifies the
+backup, rechecks the service and inventory, and deletes only database records;
+it does not touch git branches or worktrees. It refuses to delete progressed
+graph step/task data or runs with retained child references. Two disposable
+database tests cover deletion and refusal. The live dry run found 58 legacy
+runs, 12,037 workflow events, 73 legacy steps, 105 legacy tasks, 114 attempts,
+108 costs and interactions, two clarification requests and responses, plus
+241 graph steps and 94 graph tasks that never progressed. No live database
+changed. The first full gate timed out in an unrelated graph submission
+process-group cancellation case; that case passed in isolation, and the full
+gate rerun passed 6,267 Python tests with five skips, 71 graph qualification
+cases, and 502 UI tests. Pyright reported zero errors, Ruff passed, and the
+standalone qualifier passed eight projection timing and 63 joined cases.
+The production legacy importer count and manual import-linter violations
+remain 0 → 0. No test file was deleted; two integration cases were added.
