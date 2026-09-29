@@ -8,7 +8,6 @@ from collections.abc import Awaitable, Callable
 from typing import Any, cast
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict
 from sqlalchemy import update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -64,7 +63,7 @@ from orchestrator.workflow import (
 )
 from orchestrator.workflow.artifacts import observe_step_artifact_conditions
 from orchestrator.workflow.worktree_mutations import WorktreeMutationCoordinator
-from orchestrator.state.models import Run, TaskState
+from orchestrator.state.models import Run
 from orchestrator.state.session import SessionStateManager
 from orchestrator.workflow.engine import Clock, WorkflowEngine
 from orchestrator.workflow.errors import (
@@ -105,7 +104,6 @@ from orchestrator.workflow.legacy_policy import (
 from orchestrator.workflow.completion import handle_run_completion
 from orchestrator.graph_runtime import (
     GraphEventStore,
-    read_graph_lifecycle_view,
 )
 from orchestrator.git import (
     WorktreeCommitError,
@@ -119,19 +117,6 @@ from orchestrator.git import (
 )
 from orchestrator.git.worktree import WorktreeManager
 from orchestrator.envfiles.lifecycle import EnvFileLifecycle
-
-
-class RunLifecycleReadback(BaseModel):
-    """Mode-routed status returned by long-poll interaction surfaces."""
-
-    model_config = ConfigDict(frozen=True)
-
-    run_id: str
-    status: str
-    pause_reason: str | None = None
-    last_error: str | None = None
-    terminal: bool
-    meaningful_state: bool
 
 
 def find_task_config(
@@ -1461,44 +1446,6 @@ class WorkflowService:
             ),
             all_steps_complete=(decide_run_completion(run).action == LegacyRunAction.COMPLETE),
         )
-
-    async def wait_for_run_lifecycle(
-        self, run_id: str, timeout_seconds: float
-    ) -> RunLifecycleReadback:
-        """Wait on the lifecycle owner selected by the run's execution mode."""
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + timeout_seconds
-        while True:
-            run = await self._repo.get(run_id)
-            if _is_graph_run(run):
-                view = await read_graph_lifecycle_view(self._session, run_id)
-                status = view.status
-                pause_reason = view.pause_reason
-                last_error = view.last_error
-            else:
-                status = run.status.value
-                pause_reason = run.pause_reason
-                last_error = run.last_error
-            terminal = status in {"completed", "failed", "cancelled"}
-            meaningful = terminal or status in {"paused", "blocked", "finalization_failed"}
-            result = RunLifecycleReadback(
-                run_id=run_id,
-                status=status,
-                pause_reason=pause_reason,
-                last_error=last_error,
-                terminal=terminal,
-                meaningful_state=meaningful,
-            )
-            if meaningful or loop.time() >= deadline:
-                return result
-            await asyncio.sleep(0.25)
-
-    async def get_task(self, run_id: str, task_id: str) -> TaskState:
-        """Get a task by run ID and task ID."""
-        run = await self._repo.get(run_id)
-        state = SessionStateManager()
-        state.add_run(run)
-        return state.get_task(run_id, task_id)
 
     async def create_run(self, run: Run) -> Run:
         """Persist a new run.

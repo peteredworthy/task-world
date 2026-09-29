@@ -1300,3 +1300,17 @@ remain 25. The full gate passed 6,791 Python tests with five skips, 71 graph
 qualification cases, and 502 UI tests. Pyright reported zero errors, Ruff
 passed, and the standalone qualifier passed eight projection timing and 63
 joined cases.
+
+Wave 6ad starts at `b8a3199e2`. The zero-production-caller
+`WorkflowService.wait_for_run_lifecycle`, its private readback model, and the
+legacy-only `get_task` method were deleted. The graph test for a historical
+active compatibility row was ported from the service long poll to the public
+`GET /api/runs/{id}` response, retaining its blocked status and missing-history
+error assertions. The sole legacy task getter test in
+`test_workflow_service.py` was deleted as legacy-only behavior; no graph test
+was deleted. Forty-four focused service and graph cases passed. The
+production legacy importer count remains 8 → 8 and manual import-linter
+violations remain 25. The full gate passed 6,790 Python tests with five skips,
+71 graph qualification cases, and 502 UI tests. Pyright reported zero errors,
+Ruff passed, and the standalone qualifier passed eight projection timing and
+63 joined cases.

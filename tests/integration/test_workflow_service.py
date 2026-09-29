@@ -41,10 +41,7 @@ from orchestrator.db import (
     RunStateProjector,
     SqliteEventStore,
 )
-from orchestrator.state.errors import (
-    RunNotFoundError,
-    TaskNotFoundError,
-)
+from orchestrator.state.errors import RunNotFoundError
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow.service import WorkflowService
 from orchestrator.workflow import (
@@ -231,14 +228,6 @@ async def test_error_propagation(service: WorkflowService) -> None:
 
     with pytest.raises(RunNotFoundError):
         await service.apply_start_run("nonexistent")
-
-
-async def test_task_not_found(service: WorkflowService) -> None:
-    run = _make_simple_run()
-    await service.create_run(run)
-
-    with pytest.raises(TaskNotFoundError):
-        await service.get_task("run-1", "nonexistent-task")
 
 
 async def test_list_runs(service: WorkflowService) -> None:

@@ -1500,13 +1500,16 @@ async def test_historical_active_row_without_graph_history_requires_operator_rep
 
     async with sessions() as session:
         view = await read_graph_lifecycle_view(session, run_id)
-        waited = await WorkflowService(session).wait_for_run_lifecycle(run_id, 0)
+    app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get(f"/api/runs/{run_id}")
+    await app.state.engine.dispose()
     assert view.status == "blocked"
     assert view.available_actions == ()
     assert "Canonical graph history is missing" in (view.last_error or "")
-    assert waited.status == "blocked"
-    assert waited.meaningful_state is True
-    assert waited.terminal is False
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "blocked"
+    assert "Canonical graph history is missing" in (response.json()["last_error"] or "")
     async with sessions() as session:
         with pytest.raises(InvalidTransitionError):
             await GraphRunLifecycleService(session).start_run(run_id)
