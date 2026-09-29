@@ -1493,28 +1493,6 @@ class WorkflowService:
                 return result
             await asyncio.sleep(0.25)
 
-    async def collect_run_evidence(self, run_id: str) -> list[dict[str, Any]]:
-        """The retired super-parent evidence collector no longer scans worktrees."""
-        await self._repo.get(run_id)
-        return []
-
-    async def collect_validated_run_evidence(
-        self,
-        run_id: str,
-        *,
-        expected_slice_id: str | None = None,
-        expected_routine_id: str | None = None,
-    ) -> dict[str, Any]:
-        """Collect run evidence with valid bundles separated from validation failures."""
-        _ = (expected_slice_id, expected_routine_id)
-        evidence: list[dict[str, Any]] = await self.collect_run_evidence(run_id)
-        invalid_evidence: list[dict[str, Any]] = []
-        return {
-            "run_id": run_id,
-            "evidence": evidence,
-            "invalid_evidence": invalid_evidence,
-        }
-
     async def get_task(self, run_id: str, task_id: str) -> TaskState:
         """Get a task by run ID and task ID."""
         run = await self._repo.get(run_id)

@@ -43,9 +43,7 @@ from orchestrator.api.schemas.runs import (
     BackMergeResponse,
     BranchStatusResponse,
     CreateRunRequest,
-    EvidenceBundleSchema,
     GradeSummaryItem,
-    InvalidEvidenceItem,
     MergeBackRequest,
     MergeBackResponse,
     MergeDispositionSnapshot,
@@ -54,8 +52,6 @@ from orchestrator.api.schemas.runs import (
     ReliablePlanQualificationRequest,
     ResumeRunRequest,
     RunEvidenceDigestResponse,
-    RunEvidenceItem,
-    RunEvidenceResponse,
     RunListResponse,
     RunActionAvailability,
     RunResponse,
@@ -903,26 +899,6 @@ async def create_run(
     if created.execution_mode == "graph":
         return await _graph_run_to_response(created, graph_service)
     return _run_to_response(created)
-
-
-@router.get("/{run_id}/evidence", response_model=RunEvidenceResponse)
-async def get_run_evidence(
-    run_id: str,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
-) -> RunEvidenceResponse:
-    """Return structured run.evidence.v1 bundles produced by a run."""
-    validated = await service.collect_validated_run_evidence(run_id)
-    items = [
-        RunEvidenceItem(
-            path=item["path"],
-            bundle=EvidenceBundleSchema.model_validate(item["bundle"]),
-        )
-        for item in validated["evidence"]
-    ]
-    invalid_items = [
-        InvalidEvidenceItem.model_validate(item) for item in validated["invalid_evidence"]
-    ]
-    return RunEvidenceResponse(run_id=run_id, evidence=items, invalid_evidence=invalid_items)
 
 
 @router.get("", response_model=RunListResponse)

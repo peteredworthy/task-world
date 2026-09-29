@@ -1124,7 +1124,6 @@ The retired `RunWorkflow` and `AgentRunnerExecutor` were removed.
 | POST | `/api/runs/{id}/pause` | Pause run |
 | POST | `/api/runs/{id}/resume` | Resume run |
 | POST | `/api/runs/{id}/cancel` | Cancel run |
-| GET | `/api/runs/{id}/evidence` | Return structured `run.evidence.v1` bundles from the run worktree |
 | GET | `/api/runs/{id}/evidence-digest?max_nodes=3&include_node_evidence=true` | Bounded run digest from normalized graph read models; it never decodes a projection checkpoint or replays history. `graph_facts_status=partial` identifies facts unavailable from the compact model; per-node `evidence_status=partial` means the fixed evidence window omitted additional facts. |
 | GET | `/api/runs/{id}/trace` | Run trace data with attempts, phases, action logs, and token usage |
 | GET | `/api/runs/{id}/activity` | Activity log (paginated, compact `payload_mode=summary` by default; use `payload_mode=full` for transcript payloads) |

@@ -103,68 +103,6 @@ class ReliablePlanQualificationRequest(ApiModel):
     interaction_contract: Literal["legacy", "decision-v1"] = "legacy"
 
 
-class EvidenceCommandSchema(ApiModel):
-    command: str
-    exit_code: int
-    stdout_excerpt: str = ""
-    stderr_excerpt: str = ""
-
-
-class EvidenceTestResultSchema(ApiModel):
-    name: str
-    status: Literal["passed", "failed", "skipped", "not_run"]
-    details: str = ""
-
-
-class EvidenceBundleSchema(ApiModel):
-    """Planner-facing run.evidence.v1 bundle."""
-
-    schema_version: Literal["run.evidence.v1"]
-    slice_id: str
-    routine_id: str
-    assumption_tested: str
-    summary: str
-    commands_run: list[EvidenceCommandSchema]
-    test_results: list[EvidenceTestResultSchema]
-    target_bug_reproduced: Literal["reproduced", "not_reproduced", "not_targeted", "unknown"]
-    real_frontend_path_exercised: bool
-    real_execution_surface: str
-    files_changed: list[str]
-    evidence_files: list[str]
-    open_uncertainties: list[str]
-    next_recommendation: Literal["proceed", "replan", "stop", "environment_blocked"]
-    outcome: Literal[
-        "verified_fix",
-        "bug_not_reproduced",
-        "behavior_already_correct",
-        "environment_blocked",
-        "needs_revision",
-        "partial_progress",
-        "unrelated_failure",
-    ]
-
-
-class RunEvidenceItem(ApiModel):
-    path: str
-    bundle: EvidenceBundleSchema
-
-
-class EvidenceValidationIssueSchema(ApiModel):
-    field: str
-    message: str
-
-
-class InvalidEvidenceItem(ApiModel):
-    path: str
-    errors: list[EvidenceValidationIssueSchema]
-
-
-class RunEvidenceResponse(ApiModel):
-    run_id: str
-    evidence: list[RunEvidenceItem]
-    invalid_evidence: list[InvalidEvidenceItem] = Field(default_factory=list[InvalidEvidenceItem])
-
-
 class GradeSummaryItem(ApiModel):
     grade: str | None = None
     priority: str

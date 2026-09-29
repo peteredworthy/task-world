@@ -1286,3 +1286,17 @@ in isolation, and the unchanged standalone qualifier passed all 71 cases.
 The full gate rerun passed 6,790 Python tests with five skips, 71 graph
 qualification cases, and 502 UI tests. Pyright reported zero errors and Ruff
 passed.
+
+Wave 6ac starts at `29d910a8e`. The retired
+`GET /api/runs/{id}/evidence` route, its `run.evidence.v1` response schemas,
+public API exports, and empty `WorkflowService` evidence collector were
+deleted. The route had no UI caller and always returned an empty collection;
+the graph evidence digest remains available. A test-first graph API case
+observed HTTP 200 from the retired route before deletion, then HTTP 404 after
+deletion while `/evidence-digest` still returned 200. The architecture route
+table was updated. No test file or case was deleted or ported. The production
+legacy importer count remains 8 → 8 and manual import-linter violations
+remain 25. The full gate passed 6,791 Python tests with five skips, 71 graph
+qualification cases, and 502 UI tests. Pyright reported zero errors, Ruff
+passed, and the standalone qualifier passed eight projection timing and 63
+joined cases.

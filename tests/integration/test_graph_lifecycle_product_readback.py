@@ -212,6 +212,27 @@ async def test_graph_runner_selection_emits_once_through_graph_lifecycle_service
 
 
 @pytest.mark.asyncio
+async def test_retired_worktree_evidence_route_is_absent_while_graph_digest_remains(
+    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = graph_file_db
+    repo = tmp_path / "graph-evidence-route-boundary"
+    _init_repo(repo)
+    run_id = "graph-evidence-route-boundary"
+    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
+
+    app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        retired = await client.get(f"/api/runs/{run_id}/evidence")
+        digest = await client.get(f"/api/runs/{run_id}/evidence-digest")
+    await app.state.engine.dispose()
+
+    assert retired.status_code == 404
+    assert digest.status_code == 200, digest.text
+
+
+@pytest.mark.asyncio
 async def test_graph_lifecycle_service_preserves_accepted_start_readback(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
