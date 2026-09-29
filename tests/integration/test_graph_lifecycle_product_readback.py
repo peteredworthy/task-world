@@ -119,47 +119,7 @@ async def test_accepted_graph_start_hides_duplicate_start_action_until_applied(
 
 
 @pytest.mark.asyncio
-async def test_graph_start_route_rejects_historical_legacy_run(
-    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    _, sessions = graph_file_db
-    repo = tmp_path / "legacy-start-boundary"
-    _init_repo(repo)
-    run_id = "legacy-start-boundary"
-    routine = _routine()
-    legacy = create_run_from_routine(routine, repo_name=repo.name, source_branch="main")
-    legacy.id = run_id
-    legacy.execution_mode = "legacy"
-    legacy.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
-
-    async with sessions() as session:
-        await WorkflowService(session).create_run(legacy)
-        await session.execute(
-            update(RunModel).where(RunModel.id == run_id).values(execution_mode="legacy")
-        )
-        await session.commit()
-
-    app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.post(f"/api/runs/{run_id}/start")
-    await app.state.engine.dispose()
-
-    async with sessions() as session:
-        signals = list(
-            await session.scalars(
-                select(EventV2Model).where(
-                    EventV2Model.aggregate_id == run_id,
-                    EventV2Model.event_type == "signal_enqueued",
-                )
-            )
-        )
-    assert response.status_code == 409
-    assert signals == []
-
-
-@pytest.mark.asyncio
-async def test_graph_lifecycle_requests_reject_historical_mode_row_with_graph_history(
+async def test_graph_lifecycle_uses_graph_history_with_stale_mode_row(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
@@ -178,29 +138,14 @@ async def test_graph_lifecycle_requests_reject_historical_mode_row_with_graph_hi
         await session.commit()
 
     async with sessions() as session:
-        graph_service = GraphRunLifecycleService(session)
-        with pytest.raises(InvalidTransitionError):
-            await graph_service.pause_run(run_id)
-        with pytest.raises(InvalidTransitionError):
-            await graph_service.cancel_run(run_id)
-
-    async with sessions() as session:
-        await session.execute(
-            update(RunModel).where(RunModel.id == run_id).values(execution_mode="graph")
-        )
-        await session.commit()
-    async with sessions() as session:
         await GraphRunLifecycleService(session).pause_run(run_id, reason="manual_pause")
     await SignalConsumer(sessions, _create_service)._process_run(run_id)
-
     async with sessions() as session:
-        await session.execute(
-            update(RunModel).where(RunModel.id == run_id).values(execution_mode="legacy")
-        )
-        await session.commit()
+        assert (await read_graph_lifecycle_view(session, run_id)).status == "paused"
+        await GraphRunLifecycleService(session).cancel_run(run_id)
+    await SignalConsumer(sessions, _create_service)._process_run(run_id)
     async with sessions() as session:
-        with pytest.raises(InvalidTransitionError):
-            await GraphRunLifecycleService(session).resume_run(run_id)
+        assert (await read_graph_lifecycle_view(session, run_id)).status == "cancelled"
         signals = list(
             await session.scalars(
                 select(EventV2Model).where(
@@ -209,7 +154,7 @@ async def test_graph_lifecycle_requests_reject_historical_mode_row_with_graph_hi
                 )
             )
         )
-    assert len(signals) == 1
+    assert len(signals) == 2
 
 
 @pytest.mark.asyncio
@@ -307,6 +252,11 @@ async def test_graph_run_api_steps_follow_graph_completion_without_legacy_rows(
     _init_repo(repo)
     run_id = "graph-derived-steps"
     await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
+    async with sessions() as session:
+        await session.execute(
+            update(RunModel).where(RunModel.id == run_id).values(execution_mode="legacy")
+        )
+        await session.commit()
     driver = _driver(
         sessions,
         repo=repo,
@@ -319,10 +269,6 @@ async def test_graph_run_api_steps_follow_graph_completion_without_legacy_rows(
     async with sessions() as session:
         row = await GraphRunLifecycleService(session).get_run(run_id)
         assert row.steps == []
-        await session.execute(
-            update(RunModel).where(RunModel.id == run_id).values(execution_mode="legacy")
-        )
-        await session.commit()
 
     app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -845,7 +791,7 @@ async def test_graph_resume_rejects_worktree_reset_at_rest_boundary(
 
 
 @pytest.mark.asyncio
-async def test_graph_start_worktree_preparation_failure_does_not_change_legacy_status(
+async def test_graph_start_worktree_preparation_failure_preserves_compatibility_status(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
@@ -854,6 +800,11 @@ async def test_graph_start_worktree_preparation_failure_does_not_change_legacy_s
     _init_repo(repo)
     run_id = "start-preparation-failure"
     await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
+    async with sessions() as session:
+        await session.execute(
+            update(RunModel).where(RunModel.id == run_id).values(execution_mode="legacy")
+        )
+        await session.commit()
 
     async def failed_preparation(_run_id: str, _payload: dict[str, object] | None) -> bool:
         async with sessions() as session:
@@ -872,42 +823,6 @@ async def test_graph_start_worktree_preparation_failure_does_not_change_legacy_s
     assert row.status == RunStatus.DRAFT
     assert view.status == "blocked"
     assert "preparation did not complete" in (view.last_error or "")
-
-
-@pytest.mark.asyncio
-async def test_worktree_preparation_rejects_historical_legacy_run_before_writing_failure(
-    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    _, sessions = graph_file_db
-    repo = tmp_path / "legacy-preparation-failure"
-    _init_repo(repo)
-    run_id = "legacy-preparation-failure"
-    legacy = create_run_from_routine(_routine(), repo_name=repo.name, source_branch="main")
-    legacy.id = run_id
-    legacy.execution_mode = "legacy"
-    legacy.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
-
-    async with sessions() as session:
-        service = WorkflowService(session)
-        await service.create_run(legacy)
-        await session.execute(
-            update(RunModel).where(RunModel.id == run_id).values(execution_mode="legacy")
-        )
-        await session.commit()
-        with pytest.raises(InvalidTransitionError):
-            await service.fail_worktree_creation(run_id, "checkout unavailable")
-
-    async with sessions() as session:
-        failures = list(
-            await session.scalars(
-                select(EventV2Model).where(
-                    EventV2Model.aggregate_id == run_id,
-                    EventV2Model.event_type == "run_worktree_creation_failed",
-                )
-            )
-        )
-    assert failures == []
 
 
 @pytest.mark.asyncio

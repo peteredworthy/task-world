@@ -37,7 +37,6 @@ class ServiceRun:
     status: str = "active"
     pause_reason: str | None = None
     last_error: str | None = None
-    execution_mode: str = "legacy"
 
 
 class RecordingWorkflowService:
@@ -254,8 +253,8 @@ async def test_missing_run_signal_is_marked_processed(session_factory) -> None:
 
 
 @pytest.mark.asyncio
-async def test_processed_marker_is_exported_to_jsonl(tmp_path: Path) -> None:
-    """SignalConsumer uses a wired event store for SignalProcessed outbox export."""
+async def test_retired_signal_processed_marker_is_exported_to_jsonl(tmp_path: Path) -> None:
+    """Retired signals export their SignalProcessed marker through the outbox."""
     db_path = tmp_path / "orchestrator.db"
     engine = create_engine(db_path)
     await init_db(engine)
@@ -263,7 +262,7 @@ async def test_processed_marker_is_exported_to_jsonl(tmp_path: Path) -> None:
     try:
         service = RecordingWorkflowService()
         consumer = _consumer(factory, service)
-        pos = await _insert_signal_event(factory, "run-1", WorkflowSignal.PAUSE)
+        pos = await _insert_signal_event(factory, "run-1", WorkflowSignal.ACTIVITY_COMPLETED)
 
         await consumer._process_run("run-1")
 
@@ -293,7 +292,6 @@ async def test_cancel_graph_run_appends_graph_cancel_before_run_row_failure(
 ) -> None:
     run_id = "graph-cancel-run"
     service = RecordingWorkflowService()
-    service.run.execution_mode = "graph"
     consumer = _consumer(session_factory, service)
     consumer._active_graph_runs.add(run_id)
     async with session_factory() as session:
@@ -375,7 +373,6 @@ async def test_cancel_graph_run_blocks_stop_when_projection_checkpoint_is_unavai
 ) -> None:
     run_id = "graph-cancel-unavailable-projection"
     service = RecordingWorkflowService()
-    service.run.execution_mode = "graph"
     consumer = _consumer(session_factory, service)
     events = [
         _graph_event(
@@ -446,7 +443,6 @@ async def test_resume_graph_run_rebuilds_runtime_checkpoint_independently_of_pub
 ) -> None:
     run_id = "graph-resume-missing-runtime-checkpoint"
     service = RecordingWorkflowService()
-    service.run.execution_mode = "graph"
     service.run.status = "paused"
 
     async def graph_runner(_received_run_id: str) -> None:

@@ -1598,3 +1598,19 @@ passed 6,267 Python tests with five skips, 71 graph qualification cases, and
 502 UI tests. Pyright reported zero errors, Ruff passed, and the standalone
 qualifier passed eight projection timing and 63 joined cases. No live
 database changed.
+
+Wave 7p starts at `bb61300d4`. Graph lifecycle acceptance, signal delivery,
+driver execution and quiescence, finalization, worktree preparation failure,
+and graph conflict-resolution jobs no longer branch on the compatibility
+`execution_mode` row. Two historical legacy-row-only integration cases were
+deleted: start-route refusal and worktree-preparation refusal. Shared signal
+JSONL export coverage was ported to a retired signal, while its graph signal
+fixtures no longer set a mode. Graph integration cases now pin pause/cancel,
+complete driver/finalizer execution, failed preparation, API readback, and
+the graph-native conflict job with a stale row marker. The counterexamples
+failed before the relevant guard removals and passed afterward. No graph test
+was deleted. The production legacy importer count and manual import-linter
+violations remain 0 → 0. Import smoke passed. The full gate passed 6,265
+Python tests with five skips, 71 graph qualification cases, and 502 UI tests.
+Pyright reported zero errors, Ruff passed, and the standalone qualifier
+passed eight projection timing and 63 joined cases. No live database changed.

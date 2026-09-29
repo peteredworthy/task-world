@@ -504,13 +504,6 @@ class GraphRunDriver:
 
     async def run(self, run_id: str) -> GraphRunOutcome:
         run = await self._get_run(run_id)
-        if run.execution_mode != "graph":
-            return GraphRunOutcome(
-                run_id=run_id,
-                run_state=None,
-                completed=False,
-                blocked_reason="run is not graph execution_mode",
-            )
         if run.agent_runner_type == AgentRunnerType.RETIRED:
             return GraphRunOutcome(
                 run_id=run_id,
@@ -910,8 +903,6 @@ class GraphRunDriver:
     ) -> None:
         """Drain only recovery/snapshot effects after exact runner cancellation."""
         run = await self._get_run(run_id)
-        if run.execution_mode != "graph":
-            return
         if not run.worktree_path or run.agent_runner_type is None:
             raise ValueError("graph lifecycle quiescence requires a worktree and runner")
         runtime_kwargs: dict[str, Any] = {

@@ -102,10 +102,6 @@ class GraphConflictResolutionJobs:
             run = await session.get(RunModel, run_id)
             if run is None:
                 raise ConflictResolutionUnavailableError("Run not found")
-            if run.execution_mode != "graph":
-                raise ConflictResolutionUnavailableError(
-                    "Conflict-resolution jobs require a graph run"
-                )
             if (await read_graph_lifecycle_view(session, run_id)).status != "paused":
                 raise ConflictResolutionUnavailableError(
                     "Conflict resolution requires a paused graph run"

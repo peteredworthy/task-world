@@ -1161,7 +1161,7 @@ class SignalConsumer:
                 run = await service.get_run(run_id)
             except RunNotFoundError:
                 run = None
-            if run is None or run.execution_mode != "graph" or signal_type not in lifecycle_signals:
+            if run is None or signal_type not in lifecycle_signals:
                 logger.info(
                     "SignalConsumer: acknowledging retired or orphaned %s for %s",
                     signal_type.value,

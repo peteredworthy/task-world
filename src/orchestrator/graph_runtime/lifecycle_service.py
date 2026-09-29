@@ -84,8 +84,6 @@ class GraphRunLifecycleService:
 
     async def start_run(self, run_id: str) -> Run:
         run = await self.get_run(run_id)
-        if run.execution_mode != "graph":
-            raise InvalidTransitionError("legacy lifecycle", "graph start")
         view = await self.lifecycle_view(run_id)
         if "start" not in view.available_actions:
             raise InvalidTransitionError(view.status, "start")
@@ -98,8 +96,6 @@ class GraphRunLifecycleService:
         self, run_id: str, reason: str = "manual_pause", error_detail: str | None = None
     ) -> Run:
         run = await self.get_run(run_id)
-        if run.execution_mode != "graph":
-            raise InvalidTransitionError("legacy lifecycle", "graph pause")
         view = await self.lifecycle_view(run_id)
         if "pause" not in view.available_actions:
             raise InvalidTransitionError(view.status, "paused")
@@ -112,8 +108,6 @@ class GraphRunLifecycleService:
 
     async def cancel_run(self, run_id: str, reason: str | None = None) -> Run:
         run = await self.get_run(run_id)
-        if run.execution_mode != "graph":
-            raise InvalidTransitionError("legacy lifecycle", "graph cancel")
         view = await self.lifecycle_view(run_id)
         if view.status == "cancelled":
             return run
@@ -135,8 +129,6 @@ class GraphRunLifecycleService:
         operator_request_id: str | None = None,
     ) -> Run:
         run = await self.get_run(run_id)
-        if run.execution_mode != "graph":
-            raise InvalidTransitionError("legacy lifecycle", "graph resume")
         view = await self.lifecycle_view(run_id)
         if resume_strategy not in {None, "continue"}:
             raise InvalidTransitionError(
@@ -169,8 +161,6 @@ class GraphRunLifecycleService:
     ) -> Run:
         """Persist runner metadata before graph resume acceptance and driver arming."""
         run = await self.get_run(run_id)
-        if run.execution_mode != "graph":
-            raise InvalidTransitionError("legacy lifecycle", "graph runner selection")
         ensure_executable_agent_runner(run.agent_runner_type, agent_runner_type)
         old_type = run.agent_runner_type
         old_config = run.agent_runner_config or {}

@@ -58,8 +58,6 @@ class GraphRunFinalizer:
         """Accept the pre-execution worktree tree before graph events can run."""
         async with self._session_factory() as session:
             run = await RunRepository(session).get(run_id)
-            if run.execution_mode != "graph":
-                raise RunFinalizationError(run_id, "run is not graph execution mode")
             worktree_path = run.worktree_path
         if not worktree_path:
             raise RunFinalizationError(run_id, "graph run has no worktree path")
@@ -116,8 +114,6 @@ class GraphRunFinalizer:
     async def ensure_receipt(self, run_id: str) -> None:
         async with self._session_factory() as session:
             run = await RunRepository(session).get(run_id)
-            if run.execution_mode != "graph":
-                raise RunFinalizationError(run_id, "run is not graph execution mode")
             worktree_path = run.worktree_path
         if not worktree_path:
             reason = "graph run has no worktree path"

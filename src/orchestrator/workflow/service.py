@@ -45,9 +45,6 @@ from orchestrator.workflow import (
 )
 from orchestrator.workflow.worktree_mutations import WorktreeMutationCoordinator
 from orchestrator.state.models import Run
-from orchestrator.workflow.errors import (
-    InvalidTransitionError,
-)
 from orchestrator.workflow.events.logger import PersistentEventEmitter
 from orchestrator.workflow import (
     SignalTransport,
@@ -494,9 +491,7 @@ class WorkflowService:
 
     async def fail_worktree_creation(self, run_id: str, error: str) -> Run:
         """Record worktree setup failure and keep the run out of ACTIVE."""
-        run = await self._repo.get(run_id)
-        if run.execution_mode != "graph":
-            raise InvalidTransitionError("legacy lifecycle", "graph worktree setup failure")
+        await self._repo.get(run_id)
         message = f"Worktree setup failed before agent spawn: {error}"
         await handle_fail_run_worktree_creation(
             FailRunWorktreeCreationCommand(run_id=run_id, error=message),
