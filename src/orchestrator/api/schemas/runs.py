@@ -164,7 +164,7 @@ class RunResponse(ApiModel):
     pause_reason: str | None = None
     last_error: str | None = None
     is_graph_backed: bool = False
-    execution_mode: str = "graph"
+    execution_mode: ExecutionMode = "graph"
     routine_id: str | None = None
     routine_sha: str | None = None
     routine_source: str | None = None
@@ -302,7 +302,7 @@ def _empty_digest_control_signals() -> list[RunEvidenceDigestControlSignal]:
 class RunEvidenceDigestResponse(ApiModel):
     run_id: str
     status: str
-    execution_mode: str
+    execution_mode: ExecutionMode = "graph"
     is_graph_backed: bool
     graph_position: int = 0
     graph_state: str | None = None

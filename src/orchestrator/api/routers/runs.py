@@ -39,11 +39,9 @@ from orchestrator.git import BranchStatus, dirty_paths, get_head_tree
 from orchestrator.git import TestRunner
 from orchestrator.api.schemas.activity import ActivityEvent, ActivityResponse
 from orchestrator.api.schemas.runs import (
-    AttemptOutcome,
     BackMergeResponse,
     BranchStatusResponse,
     CreateRunRequest,
-    GradeSummaryItem,
     MergeBackRequest,
     MergeBackResponse,
     MergeDispositionSnapshot,
@@ -56,9 +54,6 @@ from orchestrator.api.schemas.runs import (
     RunActionAvailability,
     RunResponse,
     RunTraceResponse,
-    StepConditionSchema,
-    StepSummary,
-    TaskSummary,
     get_agent_runner_display_name,
     get_agent_runner_icon,
 )
@@ -71,7 +66,6 @@ from orchestrator.api.presenters.runs import token_usage_to_schema
 from orchestrator.api.presenters.evidence_digest import build_run_evidence_digest_response
 from orchestrator.config.enums import (
     AgentRunnerType,
-    GateType,
     RoutineSource,
     RunStatus,
 )
@@ -249,11 +243,7 @@ async def _get_merge_disposition(
         finalized_tree_matches = current_tree_sha == accepted_tree_sha
     uncommitted: set[str] = dirty_paths(run.worktree_path) if run.worktree_path else set()
     return _resolve_merge_disposition(
-        run_status=(
-            (await read_graph_lifecycle_view(session, run.id)).status
-            if run.execution_mode == "graph"
-            else run.status
-        ),
+        run_status=(await read_graph_lifecycle_view(session, run.id)).status,
         ahead_count=status.ahead_count,
         behind_count=status.behind_count,
         can_merge_cleanly=status.can_merge_cleanly,
@@ -413,7 +403,7 @@ def _run_to_response(
     run: Run,
     *,
     is_graph_backed: bool = False,
-    graph_lifecycle: GraphRunLifecycleView | None = None,
+    graph_lifecycle: GraphRunLifecycleView,
     graph_pending_actions: list[dict[str, Any]] | None = None,
     graph_task_states: dict[str, str] | None = None,
     graph_node_states: dict[str, str] | None = None,
@@ -430,97 +420,13 @@ def _run_to_response(
             # Degrade gracefully — gate info won't be available.
             pass
 
-    steps: list[StepSummary] = []
-    for step in run.steps:
-        # Find the corresponding step config to get condition info
-        step_config = None
-        if routine_config is not None:
-            for s in routine_config.steps:
-                if s.id == step.config_id:
-                    step_config = s
-                    break
-
-        # Build condition schema if step has a condition
-        condition = None
-        if step_config is not None and step_config.condition is not None:
-            condition = StepConditionSchema(
-                when=step_config.condition.when,
-                repeat_for=step_config.condition.repeat_for,
-            )
-
-        steps.append(
-            StepSummary(
-                id=step.id,
-                config_id=step.config_id,
-                title=step.title,
-                completed=step.completed,
-                tasks=[
-                    TaskSummary(
-                        id=task.id,
-                        config_id=task.config_id,
-                        title=task.title,
-                        status=task.status.value,
-                        current_attempt=task.current_attempt,
-                        max_attempts=task.max_attempts,
-                        grade_summary=[
-                            GradeSummaryItem(
-                                grade=item.grade,
-                                priority=item.priority.value,
-                            )
-                            for item in task.checklist
-                        ],
-                        attempts_summary=[
-                            AttemptOutcome(
-                                attempt_num=att.attempt_num,
-                                outcome=att.outcome,
-                            )
-                            for att in task.attempts
-                        ],
-                        pending_action_type=task.pending_action_type,
-                        pending_clarification_count=None,  # Will be populated by async route if needed
-                        parent_task_id=task.parent_task_id,
-                    )
-                    for task in step.tasks
-                ],
-                has_approval_gate=(
-                    routine_config is not None
-                    and any(
-                        s.id == step.config_id
-                        and s.gate is not None
-                        and s.gate.type == GateType.HUMAN_APPROVAL
-                        for s in routine_config.steps
-                    )
-                ),
-                approval_status=(
-                    "approved"
-                    if step.human_approval is not None
-                    else "pending"
-                    if routine_config is not None
-                    and any(
-                        s.id == step.config_id
-                        and s.gate is not None
-                        and s.gate.type == GateType.HUMAN_APPROVAL
-                        for s in routine_config.steps
-                    )
-                    and not step.completed
-                    else None
-                ),
-                skipped=step.skipped,
-                skip_reason=step.skip_reason,
-                condition=condition,
-            )
-        )
-
-    if run.execution_mode == "graph":
-        if graph_lifecycle is None:
-            raise ValueError("graph run response requires graph lifecycle view")
-        steps = graph_step_summaries(
-            routine_config,
-            task_states=graph_task_states or {},
-            node_states=graph_node_states or {},
-            pending_actions=graph_pending_actions or [],
-            run_status=graph_lifecycle.status,
-        )
+    steps = graph_step_summaries(
+        routine_config,
+        task_states=graph_task_states or {},
+        node_states=graph_node_states or {},
+        pending_actions=graph_pending_actions or [],
+        run_status=graph_lifecycle.status,
+    )
 
     metrics = compute_run_metrics(run)
     token_usage_schemas = [token_usage_to_schema(u) for u in metrics.token_usage_by_model]
@@ -536,7 +442,7 @@ def _run_to_response(
             # worktree_path is not relative to cwd, use as-is
             worktree_relative_path = run.worktree_path
 
-    available_actions = list(graph_lifecycle.available_actions) if graph_lifecycle else []
+    available_actions = list(graph_lifecycle.available_actions)
     action_availability = {
         action: RunActionAvailability(
             available=True,
@@ -547,7 +453,6 @@ def _run_to_response(
                     run.agent_runner_type is None
                     or run.agent_runner_type == AgentRunnerType.RETIRED
                 )
-                and graph_lifecycle is not None
                 and graph_lifecycle.status not in {"finalizing", "finalization_failed"}
                 else []
             ),
@@ -558,8 +463,8 @@ def _run_to_response(
     return RunResponse(
         id=run.id,
         repo_name=run.repo_name,
-        status=graph_lifecycle.status if graph_lifecycle else run.status.value,
-        pause_reason=graph_lifecycle.pause_reason if graph_lifecycle else run.pause_reason,
+        status=graph_lifecycle.status,
+        pause_reason=graph_lifecycle.pause_reason,
         available_actions=available_actions,
         action_availability=action_availability,
         pending_action_count=(
@@ -572,8 +477,8 @@ def _run_to_response(
             str(graph_pending_actions[0]["action_type"]) if graph_pending_actions else None
         ),
         is_graph_backed=is_graph_backed,
-        last_error=graph_lifecycle.last_error if graph_lifecycle else run.last_error,
-        execution_mode=run.execution_mode,
+        last_error=graph_lifecycle.last_error,
+        execution_mode="graph",
         routine_id=run.routine_id,
         routine_sha=run.routine_sha,
         routine_source=run.routine_source.value if run.routine_source else None,
@@ -604,10 +509,8 @@ def _run_to_response(
         ],
         env_source_dir=run.env_source_dir,
         steps=steps,
-        current_step_index=(
-            next((index for index, step in enumerate(steps) if not step.completed), len(steps))
-            if graph_lifecycle is not None
-            else run.current_step_index
+        current_step_index=next(
+            (index for index, step in enumerate(steps) if not step.completed), len(steps)
         ),
         created_at=run.created_at,
         updated_at=run.updated_at,
@@ -925,19 +828,14 @@ async def list_runs(
         runs = await service.list_runs(limit=effective_limit)
 
     graph_backed = await _graph_backed_run_ids(session, [r.id for r in runs])
-    graph_snapshots = await graph_service.routine_snapshots(
-        [run.id for run in runs if run.execution_mode == "graph"]
-    )
+    graph_snapshots = await graph_service.routine_snapshots([run.id for run in runs])
     responses: list[RunResponse] = []
     for run in runs:
-        if run.execution_mode == "graph":
-            graph_run = run.model_copy(update={"routine_embedded": graph_snapshots.get(run.id)})
-            graph_response = await _graph_run_to_response(
-                graph_run, graph_service, is_graph_backed=run.id in graph_backed
-            )
-            responses.append(graph_response.model_copy(update={"routine_embedded": None}))
-        else:
-            responses.append(_run_to_response(run))
+        graph_run = run.model_copy(update={"routine_embedded": graph_snapshots.get(run.id)})
+        graph_response = await _graph_run_to_response(
+            graph_run, graph_service, is_graph_backed=run.id in graph_backed
+        )
+        responses.append(graph_response.model_copy(update={"routine_embedded": None}))
     if status is not None:
         responses = [run for run in responses if run.status == status]
     return RunListResponse(runs=responses)
@@ -962,9 +860,7 @@ async def get_run(
     """Get a run by ID."""
     run = await graph_service.get_run(run_id)
     graph_position = await graph_store.current_position(run_id)
-    if run.execution_mode == "graph":
-        return await _graph_run_to_response(run, graph_service, is_graph_backed=graph_position > 0)
-    return _run_to_response(run)
+    return await _graph_run_to_response(run, graph_service, is_graph_backed=graph_position > 0)
 
 
 async def _pending_control_signal_facts(
@@ -1096,11 +992,7 @@ async def get_run_evidence_digest(
         effort_accounting=(
             await graph_store.run_effort_accounting(run_id) if graph_position > 0 else None
         ),
-        graph_lifecycle=(
-            await read_graph_lifecycle_view(session, run_id)
-            if run.execution_mode == "graph"
-            else None
-        ),
+        graph_lifecycle=await read_graph_lifecycle_view(session, run_id),
     )
 
 
@@ -1129,9 +1021,6 @@ async def cancel_run(
 
     Enqueues a CANCEL signal and returns 202 Accepted.
     """
-    run = await graph_service.get_run(run_id)
-    if run.execution_mode != "graph":
-        raise HTTPException(status_code=409, detail="Cancel requires a graph run")
     run = await graph_service.cancel_run(run_id)
     graph_position = await graph_store.current_position(run_id)
     return await _graph_run_to_response(run, graph_service, is_graph_backed=graph_position > 0)
@@ -1148,11 +1037,8 @@ async def pause_run(
 
     Enqueues a PAUSE signal and returns 202 Accepted.
     """
-    run = await graph_service.get_run(run_id)
     reason = request.reason if request is not None else "manual_pause"
     error_detail = request.error_detail if request is not None else None
-    if run.execution_mode != "graph":
-        raise HTTPException(status_code=409, detail="Pause requires a graph run")
     run = await graph_service.pause_run(run_id, reason=reason, error_detail=error_detail)
     view = await read_graph_lifecycle_view(session, run_id)
     return await _graph_run_to_response(
@@ -1173,9 +1059,6 @@ async def resume_run(
     Enqueues a RESUME signal and returns 202 Accepted.
     Returns 409 if the run is in STOPPING state.
     """
-    current_run = await graph_service.get_run(run_id)
-    if current_run.execution_mode != "graph":
-        raise HTTPException(status_code=409, detail="Resume requires a graph run")
     if await GraphConflictResolutionJobs(session_factory).has_active(run_id):
         raise HTTPException(status_code=409, detail="Conflict-resolution agent owns this worktree")
 
@@ -1201,17 +1084,6 @@ async def resume_run(
     )
 
 
-def _is_deletable_startup_orphan(run: Run) -> bool:
-    """Return True for persisted rows that never launched real work."""
-    if run.status != RunStatus.PAUSED:
-        return False
-    if run.pause_reason != "agent_not_running_on_startup":
-        return False
-    if run.started_at is not None or run.agent_runner_type is not None or run.worktree_path:
-        return False
-    return not any(task.attempts for step in run.steps for task in step.tasks)
-
-
 @router.delete("/{run_id}", status_code=204)
 async def delete_run(
     run_id: str,
@@ -1220,14 +1092,10 @@ async def delete_run(
 ) -> None:
     """Delete a run."""
     # Fetch run to check status
-    run = await service.get_run(run_id)
+    await service.get_run(run_id)
 
     # Reject deletion if run is ACTIVE or PAUSED
-    public_status = (
-        (await read_graph_lifecycle_view(session, run_id)).status
-        if run.execution_mode == "graph"
-        else run.status.value
-    )
+    public_status = (await read_graph_lifecycle_view(session, run_id)).status
     if public_status in {
         "active",
         "stopping",
@@ -1235,7 +1103,7 @@ async def delete_run(
         "finalizing",
         "finalization_failed",
         "blocked",
-    } and not (run.execution_mode != "graph" and _is_deletable_startup_orphan(run)):
+    }:
         raise HTTPException(
             status_code=409,
             detail=f"Cannot delete run with status {public_status}. Cancel or complete the run first.",
@@ -1514,8 +1382,6 @@ async def back_merge_endpoint(
     if await GraphConflictResolutionJobs(session_factory).has_active(run_id):
         raise HTTPException(status_code=409, detail="Conflict-resolution agent owns this worktree")
     run = await graph_service.get_run(run_id)
-    if run.execution_mode != "graph":
-        raise HTTPException(status_code=409, detail="Back-merge requires a graph run")
     public_status = (await read_graph_lifecycle_view(session, run_id)).status
     if public_status != "paused":
         raise HTTPException(
@@ -1573,8 +1439,6 @@ async def merge_back_endpoint(
     from orchestrator.git import get_branch_status, merge_back
 
     run = await graph_service.get_run(run_id)
-    if run.execution_mode != "graph":
-        raise HTTPException(status_code=409, detail="Merge-back requires a graph run")
     public_status = (await read_graph_lifecycle_view(session, run_id)).status
     if public_status != "completed":
         raise HTTPException(

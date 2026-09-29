@@ -319,17 +319,30 @@ async def test_graph_run_api_steps_follow_graph_completion_without_legacy_rows(
     async with sessions() as session:
         row = await GraphRunLifecycleService(session).get_run(run_id)
         assert row.steps == []
+        await session.execute(
+            update(RunModel).where(RunModel.id == run_id).values(execution_mode="legacy")
+        )
+        await session.commit()
 
     app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         detail = await client.get(f"/api/runs/{run_id}")
+        listing = await client.get("/api/runs?limit=1000")
+        digest = await client.get(f"/api/runs/{run_id}/evidence-digest")
         rejected_pause = await client.post(f"/api/runs/{run_id}/pause")
         rejected_cancel = await client.post(f"/api/runs/{run_id}/cancel")
     assert detail.status_code == 200, detail.text
     payload = detail.json()
     assert payload["status"] == "completed"
+    assert payload["execution_mode"] == "graph"
     assert payload["steps"][0]["completed"] is True
     assert payload["steps"][0]["tasks"][0]["status"] == "completed"
+    assert listing.status_code == 200, listing.text
+    listed = next(item for item in listing.json()["runs"] if item["id"] == run_id)
+    assert listed["status"] == "completed"
+    assert listed["steps"][0]["tasks"][0]["status"] == "completed"
+    assert digest.status_code == 200, digest.text
+    assert digest.json()["execution_mode"] == "graph"
     assert rejected_pause.status_code == 409
     assert rejected_cancel.status_code == 409
     await app.state.engine.dispose()

@@ -1583,3 +1583,18 @@ cases, and 502 UI tests. Pyright reported zero errors, Ruff passed, and the
 standalone qualifier passed eight projection timing and 63 joined cases.
 The production legacy importer count and manual import-linter violations
 remain 0 → 0. No test file was deleted; two integration cases were added.
+
+Wave 7o starts at `f64f642a9`. The run API list and detail routes now always
+read graph lifecycle status and graph-derived step/task summaries. The legacy
+step/task response assembly, historical mode branches in lifecycle and merge
+routes, and the legacy startup-orphan deletion exception were removed. The
+evidence digest and run response schemas report the graph carrier. One
+graph-qualification integration case was expanded to give a completed graph
+run a stale `legacy` row marker and verify detail, list, and digest readback;
+it failed as `draft` before the change and passed afterward. No test was
+deleted or moved. The production legacy importer count and manual
+import-linter violations remain 0 → 0. Import smoke passed. The full gate
+passed 6,267 Python tests with five skips, 71 graph qualification cases, and
+502 UI tests. Pyright reported zero errors, Ruff passed, and the standalone
+qualifier passed eight projection timing and 63 joined cases. No live
+database changed.
