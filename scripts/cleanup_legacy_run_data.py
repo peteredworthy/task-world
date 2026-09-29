@@ -19,6 +19,15 @@ def _count(connection: sqlite3.Connection, sql: str) -> int:
     return int(connection.execute(sql).fetchone()[0])
 
 
+def _table_exists(connection: sqlite3.Connection, name: str) -> bool:
+    return (
+        connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)
+        ).fetchone()
+        is not None
+    )
+
+
 def inventory(connection: sqlite3.Connection) -> dict[str, int]:
     """Count the rows that this cleanup would remove."""
     legacy_runs = "SELECT id FROM runs WHERE execution_mode = 'legacy'"
@@ -41,12 +50,18 @@ def inventory(connection: sqlite3.Connection) -> dict[str, int]:
         "legacy_attempt_rows": _count(
             connection, f"SELECT count(*) FROM attempts WHERE task_id IN ({legacy_tasks})"
         ),
-        "legacy_cost_rows": _count(
-            connection, f"SELECT count(*) FROM cost_records WHERE run_id IN ({legacy_runs})"
+        "legacy_cost_rows": (
+            _count(connection, f"SELECT count(*) FROM cost_records WHERE run_id IN ({legacy_runs})")
+            if _table_exists(connection, "cost_records")
+            else 0
         ),
-        "legacy_interaction_rows": _count(
-            connection,
-            f"SELECT count(*) FROM interaction_log_artifacts WHERE run_id IN ({legacy_runs})",
+        "legacy_interaction_rows": (
+            _count(
+                connection,
+                f"SELECT count(*) FROM interaction_log_artifacts WHERE run_id IN ({legacy_runs})",
+            )
+            if _table_exists(connection, "interaction_log_artifacts")
+            else 0
         ),
         "legacy_clarification_requests": _count(
             connection,
@@ -79,12 +94,18 @@ def inventory(connection: sqlite3.Connection) -> dict[str, int]:
             f"(SELECT tasks.id FROM tasks JOIN steps ON tasks.step_id = steps.id "
             f"WHERE steps.run_id IN ({graph_runs}))",
         ),
-        "graph_cost_rows": _count(
-            connection, f"SELECT count(*) FROM cost_records WHERE run_id IN ({graph_runs})"
+        "graph_cost_rows": (
+            _count(connection, f"SELECT count(*) FROM cost_records WHERE run_id IN ({graph_runs})")
+            if _table_exists(connection, "cost_records")
+            else 0
         ),
-        "graph_interaction_rows": _count(
-            connection,
-            f"SELECT count(*) FROM interaction_log_artifacts WHERE run_id IN ({graph_runs})",
+        "graph_interaction_rows": (
+            _count(
+                connection,
+                f"SELECT count(*) FROM interaction_log_artifacts WHERE run_id IN ({graph_runs})",
+            )
+            if _table_exists(connection, "interaction_log_artifacts")
+            else 0
         ),
         "nonpending_graph_task_rows": _count(
             connection,
@@ -126,8 +147,10 @@ def cleanup(connection: sqlite3.Connection) -> dict[str, int]:
             f"DELETE FROM clarification_responses WHERE request_id IN ({legacy_requests})"
         )
         connection.execute(f"DELETE FROM clarification_requests WHERE run_id IN ({legacy_runs})")
-        connection.execute(f"DELETE FROM interaction_log_artifacts WHERE run_id IN ({legacy_runs})")
-        connection.execute(f"DELETE FROM cost_records WHERE run_id IN ({legacy_runs})")
+        if _table_exists(connection, "interaction_log_artifacts"):
+            connection.execute("DROP TABLE interaction_log_artifacts")
+        if _table_exists(connection, "cost_records"):
+            connection.execute("DROP TABLE cost_records")
         connection.execute("DELETE FROM attempts")
         connection.execute("DELETE FROM tasks")
         connection.execute("DELETE FROM steps")

@@ -1633,3 +1633,18 @@ qualification cases, and 502 UI tests. Pyright reported zero errors, Ruff
 passed, and the standalone qualifier passed eight projection timing and 63
 joined cases. The production legacy importer count and manual import-linter
 violations remain 0 → 0. No live database changed.
+
+Wave 8a starts at `dfa9b151a`. `CostRecordModel` and
+`InteractionLogArtifactModel` were removed from ORM metadata and public
+exports. The retired `scripts/cost_report.py`, which queried only the legacy
+cost table, was deleted. The one-time cleanup command now drops both tables
+inside its guarded transaction, after verifying that no graph rows exist;
+its inventory also accepts a fresh database where those tables are absent.
+One new integration test verifies a fresh database has neither table, and
+the cleanup integration test creates historical versions of both to prove
+their removal. No production module was moved, no test was deleted, and no
+test was ported. The production legacy importer count and manual
+import-linter violations remain 0 → 0. Pyright, Ruff, and import smoke passed.
+The full gate passed 6,268 Python tests with five skips, 71 graph
+qualification cases, and 502 UI tests. The standalone qualifier passed eight
+projection timing and 63 joined cases. No live database changed.

@@ -12,6 +12,21 @@ from orchestrator.db import create_engine, init_db
 from scripts.cleanup_legacy_run_data import cleanup, inventory
 
 
+@pytest.mark.asyncio
+async def test_fresh_database_has_no_retired_cost_or_interaction_tables(tmp_path: Path) -> None:
+    path = tmp_path / "fresh.db"
+    engine = create_engine(path)
+    await init_db(engine)
+    await engine.dispose()
+    with closing(sqlite3.connect(path)) as connection:
+        tables = {
+            name
+            for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+    assert "cost_records" not in tables
+    assert "interaction_log_artifacts" not in tables
+
+
 @pytest.fixture
 async def disposable_db(tmp_path: Path) -> Path:
     path = tmp_path / "cleanup.db"
@@ -20,6 +35,15 @@ async def disposable_db(tmp_path: Path) -> Path:
     await engine.dispose()
     with closing(sqlite3.connect(path)) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute(
+            "CREATE TABLE cost_records (id TEXT PRIMARY KEY, run_id TEXT NOT NULL "
+            "REFERENCES runs(id), task_id TEXT NOT NULL REFERENCES tasks(id))"
+        )
+        connection.execute(
+            "CREATE TABLE interaction_log_artifacts (id TEXT PRIMARY KEY, "
+            "run_id TEXT NOT NULL REFERENCES runs(id), "
+            "cost_record_id TEXT REFERENCES cost_records(id))"
+        )
         for run_id, mode in (("old", "legacy"), ("current", "graph")):
             connection.execute(
                 "INSERT INTO runs (id, repo_name, status, execution_mode, oversight_state, "
@@ -45,6 +69,13 @@ async def disposable_db(tmp_path: Path) -> Path:
             "INSERT INTO attempts (id, task_id, attempt_num, duration_ms, num_actions) "
             "VALUES ('attempt-old', 'task-old', 1, 0, 0)"
         )
+        connection.execute(
+            "INSERT INTO cost_records (id, run_id, task_id) VALUES ('cost-old', 'old', 'task-old')"
+        )
+        connection.execute(
+            "INSERT INTO interaction_log_artifacts (id, run_id, cost_record_id) "
+            "VALUES ('interaction-old', 'old', 'cost-old')"
+        )
         for position, aggregate_id in enumerate(("old", "graph:old", "graph:current"), 1):
             connection.execute(
                 "INSERT INTO events_v2 "
@@ -63,11 +94,17 @@ def test_cleanup_removes_legacy_runs_and_graph_phantom_rows(disposable_db: Path)
         assert before["legacy_runs"] == 1
         assert before["graph_step_rows"] == 1
         assert before["graph_task_rows"] == 1
+        assert before["legacy_cost_rows"] == 1
+        assert before["legacy_interaction_rows"] == 1
         assert cleanup(connection) == before
         assert connection.execute("SELECT id FROM runs").fetchall() == [("current",)]
         assert connection.execute("SELECT count(*) FROM steps").fetchone()[0] == 0
         assert connection.execute("SELECT count(*) FROM tasks").fetchone()[0] == 0
         assert connection.execute("SELECT count(*) FROM attempts").fetchone()[0] == 0
+        assert not any(
+            name in {"cost_records", "interaction_log_artifacts"}
+            for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        )
         assert connection.execute(
             "SELECT aggregate_id FROM events_v2 ORDER BY position"
         ).fetchall() == [("graph:current",)]
