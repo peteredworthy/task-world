@@ -342,7 +342,6 @@ task-world/
 │       ├── run_lifecycle.py # Shared run creation and deletion commands
 │       ├── clarifications.py # Shared clarification models, validation, and formatting
 │       ├── legacy_policy.py   # Pure legacy run and manual-gate action decisions
-│       ├── completion.py      # Run completion logic
 │       ├── dry_run.py         # Dry run execution
 │       ├── locks.py           # Task-level pessimistic locking
 │       ├── worktree_mutations.py # Process-external checkout ownership; drains cancelled Git work

@@ -75,7 +75,6 @@ forbidden_modules = [
     "orchestrator.workflow.legacy_policy",
     "orchestrator.workflow.commands",
     "orchestrator.workflow.artifacts",
-    "orchestrator.workflow.completion",
     "orchestrator.api.mcp.server",
     "orchestrator.api.mcp.tools",
     "orchestrator.api.mcp.clarification_tools",

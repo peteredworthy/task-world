@@ -253,7 +253,6 @@ if TYPE_CHECKING:
     from orchestrator.workflow.graph_driver import GraphRunDriver
     from orchestrator.workflow.graph_finalization import GraphRunFinalizer
     from orchestrator.workflow.service import WorkflowService, find_step_config, find_task_config
-from orchestrator.workflow.completion import handle_run_completion
 from orchestrator.workflow.legacy_run_facts import (
     APPEND_ONLY_OVERSIGHT_LIST_KEYS,
     DURABLE_PARENT_OVERSIGHT_FACT_KEYS,
@@ -514,7 +513,6 @@ __all__ = [
     "WorkflowService",
     "find_step_config",
     "find_task_config",
-    "handle_run_completion",
     # Oversight reducer
     "APPEND_ONLY_OVERSIGHT_LIST_KEYS",
     "DURABLE_PARENT_OVERSIGHT_FACT_KEYS",

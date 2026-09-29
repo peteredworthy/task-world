@@ -1372,3 +1372,20 @@ that module passed after the test repair. The full gate rerun passed 6,782
 Python tests with five skips, 71 graph qualification cases, and 502 UI tests.
 Pyright reported zero errors, Ruff passed, and the standalone qualifier
 passed eight projection timing and 63 joined cases.
+
+Wave 7d starts at `7cf1f17a5`. The legacy `WorkflowService.apply_cancel_run`
+path and its terminal effect reservation, environment teardown, and worktree
+deletion helpers were deleted. Its sole production use of
+`workflow/completion.py` disappeared, so that module, its public export, and
+its stale architecture/import-contract entries were removed. The integration
+signal helper now rejects a cancel signal instead of invoking the retired
+legacy application method. Seven unit cases in the deleted
+`test_completion_actions.py` file were removed as legacy executor cleanup;
+two slow cases in `test_cli.py` were removed as legacy-only lifecycle tests.
+No graph test was deleted or ported. Shared graph worktree finalization remains
+owned by graph code. The production legacy importer count fell 5 → 4, and
+manual import-linter violations fell 25 → 21. Ninety-one focused default
+cases and all 16 remaining slow CLI cases passed. The full gate passed 6,775
+Python tests with five skips, 71 graph qualification cases, and 502 UI tests.
+Pyright reported zero errors, Ruff passed, and the standalone qualifier
+passed eight projection timing and 63 joined cases. No live database changed.

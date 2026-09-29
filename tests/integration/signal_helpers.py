@@ -79,8 +79,7 @@ async def drain_signals(
             )
 
         elif signal.signal_type == WorkflowSignal.CANCEL:
-            cancel_reason: str | None = (signal.payload or {}).get("reason")
-            await service.apply_cancel_run(run_id, reason=cancel_reason)
+            raise AssertionError("graph cancel signals require SignalConsumer")
 
 
 # Type alias for the drain callable used in tests

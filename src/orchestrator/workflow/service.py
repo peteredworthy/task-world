@@ -1,10 +1,8 @@
 """Shared run persistence and remaining legacy lifecycle operations."""
 
 import asyncio
-import json
 from datetime import datetime, timezone
 from pathlib import Path
-from collections.abc import Awaitable, Callable
 from typing import Any, Protocol, cast
 from uuid import uuid4
 
@@ -88,7 +86,6 @@ from orchestrator.workflow.legacy_policy import (
     decide_legacy_clarification_continuation,
     legacy_run_event_from_decision,
 )
-from orchestrator.workflow.completion import handle_run_completion
 from orchestrator.graph_runtime import (
     GraphEventStore,
 )
@@ -102,7 +99,6 @@ from orchestrator.git import (
     reset_worktree_to_ref,
     resolve_branch_sha,
 )
-from orchestrator.git.worktree import WorktreeManager
 from orchestrator.envfiles.lifecycle import EnvFileLifecycle
 
 
@@ -212,7 +208,6 @@ class WorkflowService:
         event_store_v2: SqliteEventStore | None = None,
         artifact_gc: ArtifactGarbageCollectionCoordinator | None = None,
         worktree_mutations: WorktreeMutationCoordinator | None = None,
-        event_outbox_commit: Callable[[AsyncSession], Awaitable[None]] = commit_with_event_outbox,
     ) -> None:
         self._session = session
         self._repo = repo or RunRepository(session)
@@ -228,7 +223,6 @@ class WorkflowService:
         self._signal_transport = signal_transport
         self._artifact_gc = artifact_gc
         self._worktree_mutations = worktree_mutations or WorktreeMutationCoordinator()
-        self._event_outbox_commit = event_outbox_commit
 
     def _sanitize_agent_runner_config(self, agent_runner_config: dict[str, Any]) -> dict[str, Any]:
         """Sanitize agent runner config by removing sensitive keys.
@@ -250,32 +244,6 @@ class WorkflowService:
                 continue
             sanitized[key] = value
         return sanitized
-
-    def _create_worktree_manager(self, run: Run) -> WorktreeManager | None:
-        """Create a WorktreeManager for a specific run's repository.
-
-        Args:
-            run: The run to create a worktree manager for
-
-        Returns:
-            WorktreeManager instance or None if global_config is not available
-        """
-        if self._global_config is None:
-            return None
-
-        repos_dir = self._global_config.paths.get_repos_path()
-        worktrees_dir = self._global_config.paths.get_worktrees_path()
-        repo_path = repos_dir / run.repo_name
-
-        if not repo_path.is_dir():
-            return None
-
-        return WorktreeManager(
-            repo_path,
-            worktrees_dir,
-            server_port=self._global_config.server.port,
-            worktree_base_port=self._global_config.server.worktree_base_port,
-        )
 
     async def _accept_legacy_run_action(
         self,
@@ -307,137 +275,6 @@ class WorkflowService:
         return events
 
     # --- Delegating to WorkflowEngine ---
-
-    async def apply_cancel_run(self, run_id: str, reason: str | None = None) -> Run:
-        """Cancel a run (ACTIVE/PAUSED -> CANCELLED) via event append and projection.
-
-        Called by the signal consumer and internal executor code.
-        Handles worktree cleanup if the run has a worktree configured.
-        """
-        return await self._apply_terminal_stop(run_id, LegacyRunAction.CANCEL, reason)
-
-    async def _apply_terminal_stop(
-        self, run_id: str, action: LegacyRunAction, reason: str | None
-    ) -> Run:
-        if action not in {LegacyRunAction.CANCEL, LegacyRunAction.FAIL}:
-            raise InvalidTransitionError("terminal action", action.value)
-        new_status = RunStatus.CANCELLED if action == LegacyRunAction.CANCEL else RunStatus.FAILED
-        run = await self._repo.get(run_id)
-        if _is_graph_run(run):
-            raise InvalidTransitionError("graph lifecycle", new_status.value)
-        application = decide_legacy_run(
-            self._legacy_run_facts(run),
-            action,
-            LegacyRunContext(now=self._clock.now(), reason=reason, physical_stop_complete=True),
-        )
-        if not application.accepted:
-            raise InvalidTransitionError(run.status.value, application.reason or action.value)
-        if application.no_op:
-            if application.cleanup_terminal_effect:
-                await self._finalize_committed_terminal_effect(run)
-            return run
-
-        try:
-            terminal_effect_id = await self._reserve_terminal_effect_id(run)
-            events = await self._accept_legacy_run_action(
-                run_id,
-                action,
-                reason=reason,
-                physical_stop_complete=True,
-                terminal_effect_id=terminal_effect_id,
-            )
-            result = await self._repo.get(run_id)
-            if not events:
-                if result.status != run.status:
-                    raise InvalidTransitionError("stale run", action.value)
-                await self._finalize_committed_terminal_effect(result)
-                return result
-            terminal_effect_id = await self._finish_legacy_run_effects(result, success=False)
-            await self._commit_and_finalize_terminal_effect(result.id, terminal_effect_id)
-            return result
-        except BaseException:
-            await self._session.rollback()
-            raise
-
-    async def _finish_legacy_run_effects(self, run: Run, *, success: bool) -> str:
-        """Complete physical effects while the accepted transition holds its row lock."""
-        terminal_effect_id: str | None = None
-        for stored in reversed(await self._store_v2.get_stream(run.id)):
-            if stored.event_type != "run_status_changed":
-                continue
-            payload = json.loads(stored.payload)
-            if payload.get("new_status") != run.status.value:
-                continue
-            terminal_effect_id = payload.get("terminal_effect_id")
-            break
-        if terminal_effect_id is None:
-            raise InvalidTransitionError(run.status.value, "missing terminal effect identity")
-        if self._env_lifecycle is not None and run.worktree_path and run.env_file_specs:
-            await self._env_lifecycle.on_run_end(
-                run_id=run.id,
-                repo_name=run.repo_name,
-                worktree_path=Path(run.worktree_path),
-                success=success,
-                require_manifest=True,
-                terminal_effect_id=terminal_effect_id,
-            )
-        worktree_manager = self._create_worktree_manager(run)
-        if worktree_manager is not None:
-            await asyncio.to_thread(handle_run_completion, run, worktree_manager)
-        return terminal_effect_id
-
-    async def _commit_and_finalize_terminal_effect(
-        self,
-        run_id: str,
-        terminal_effect_id: str | None,
-    ) -> None:
-        """Commit accepted facts before clearing durable filesystem intent."""
-        await self._event_outbox_commit(self._session)
-        if terminal_effect_id is not None and self._env_lifecycle is not None:
-            run = await self._repo.get(run_id)
-            if run.worktree_path and run.env_file_specs:
-                self._env_lifecycle.finalize_terminal_effect(run_id, terminal_effect_id)
-
-    async def _finalize_committed_terminal_effect(self, run: Run) -> None:
-        """Retry only post-commit reservation cleanup for a terminal no-op."""
-        if self._env_lifecycle is None or not run.worktree_path or not run.env_file_specs:
-            return
-        terminal_effect_id = await self._terminal_effect_id(run)
-        self._env_lifecycle.finalize_terminal_effect(run.id, terminal_effect_id)
-
-    async def _terminal_effect_id(self, run: Run) -> str:
-        """Return the accepted terminal operation identity for ``run``."""
-        terminal_effect_id: str | None = None
-        for stored in reversed(await self._store_v2.get_stream(run.id)):
-            if stored.event_type != "run_status_changed":
-                continue
-            payload = json.loads(stored.payload)
-            if payload.get("new_status") != run.status.value:
-                continue
-            terminal_effect_id = payload.get("terminal_effect_id")
-            break
-        if terminal_effect_id is None:
-            raise InvalidTransitionError(run.status.value, "missing terminal effect identity")
-        return terminal_effect_id
-
-    async def _reserve_terminal_effect_id(self, run: Run) -> str | None:
-        if self._env_lifecycle is None or not run.worktree_path or not run.env_file_specs:
-            return None
-        committed_effect_ids: set[str] = set()
-        episode_key = "initial"
-        for stored in await self._store_v2.get_stream(run.id):
-            if stored.event_type == "task_reverted":
-                episode_key = f"recovery:{stored.position}"
-            if stored.event_type != "run_status_changed":
-                continue
-            terminal_effect_id = json.loads(stored.payload).get("terminal_effect_id")
-            if isinstance(terminal_effect_id, str):
-                committed_effect_ids.add(terminal_effect_id)
-        return self._env_lifecycle.reserve_terminal_effect_id(
-            run.id,
-            committed_effect_ids,
-            episode_key,
-        )
 
     async def apply_pause_run(
         self,
