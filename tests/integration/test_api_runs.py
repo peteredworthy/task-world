@@ -17,7 +17,7 @@ from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from orchestrator.config import AgentRunnerType, RunStatus
+from orchestrator.config import AgentRunnerType
 from orchestrator.db import RunRepository, StepModel, TaskModel
 from orchestrator.db import SqliteEventStore
 from orchestrator.db.access.mutations import save_run
@@ -82,14 +82,6 @@ async def test_create_run(client: AsyncClient, repo_name: str) -> None:
     assert data["status"] == "draft"
     assert len(data["steps"]) == 1
     assert len(data["steps"][0]["tasks"]) == 1
-
-
-async def test_historical_legacy_run_has_no_available_actions(
-    client: AsyncClient, repo_name: str
-) -> None:
-    data = await _create_run(client, repo_name)
-    assert data["available_actions"] == []
-    assert data["action_availability"] == {}
 
 
 async def test_manual_gate_skip_route_is_removed(client: AsyncClient, repo_name: str) -> None:
@@ -176,7 +168,7 @@ async def test_graph_execution_budget_is_validated_and_persisted(
     assert run.config["graph_execution_budget"] == {"max_runner_starts": 3}
 
 
-async def test_graph_execution_budget_rejects_legacy_mode(
+async def test_graph_execution_budget_accepts_legacy_create_field(
     client: AsyncClient,
     repo_name: str,
 ) -> None:
@@ -194,8 +186,8 @@ async def test_graph_execution_budget_rejects_legacy_mode(
             },
         },
     )
-    assert response.status_code == 422
-    assert response.json()["detail"] == "graph_execution_budget requires execution_mode='graph'"
+    assert response.status_code == 201
+    assert response.json()["execution_mode"] == "graph"
 
 
 async def test_create_run_routine_not_found(client: AsyncClient, repo_name: str) -> None:
@@ -269,41 +261,6 @@ async def test_get_run_not_found(client: AsyncClient) -> None:
     assert response.status_code == 404
 
 
-async def test_start_run(client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str) -> None:
-    client, drain = client_and_drain
-    created = await _create_run(client, repo_name)
-    run_id = created["id"]
-
-    response = await client.post(f"/api/runs/{run_id}/start")
-    assert response.status_code == 202
-    await drain(run_id)
-    data = (await client.get(f"/api/runs/{run_id}")).json()
-    assert data["status"] == "active"
-    assert data["started_at"] is not None
-    activity = (
-        await client.get(f"/api/runs/{run_id}/activity?event_type=run_status_changed")
-    ).json()
-    assert len(activity["events"]) == 1
-    assert activity["events"][0]["event_type"] == "run_status_changed"
-
-
-async def test_start_run_invalid_state(
-    client_and_drain: tuple[AsyncClient, DrainFn], repo_name: str
-) -> None:
-    client, drain = client_and_drain
-    created = await _create_run(client, repo_name)
-    run_id = created["id"]
-
-    # Start it first
-    resp = await client.post(f"/api/runs/{run_id}/start")
-    assert resp.status_code == 202
-    await drain(run_id)
-
-    # Try to start again -> 409
-    response = await client.post(f"/api/runs/{run_id}/start")
-    assert response.status_code == 409
-
-
 async def test_start_retired_run_returns_clear_conflict(
     _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any], repo_name: str
 ) -> None:
@@ -322,7 +279,7 @@ async def test_start_retired_run_returns_clear_conflict(
     historical = await client.get(f"/api/runs/{run_id}")
     assert historical.status_code == 200
     assert historical.json()["agent_runner_type"] == "retired"
-    assert historical.json()["execution_mode"] == "legacy"
+    assert historical.json()["execution_mode"] == "graph"
 
     response = await client.post(f"/api/runs/{run_id}/start")
 
@@ -357,32 +314,6 @@ async def test_delete_run(
 
 async def test_delete_run_not_found(client: AsyncClient) -> None:
     response = await client.delete("/api/runs/nonexistent")
-    assert response.status_code == 404
-
-
-async def test_delete_startup_orphan_run(
-    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
-    repo_name: str,
-) -> None:
-    client, _drain, _, _, app = _shared_app_fixture
-    created = await _create_run(client, repo_name)
-    run_id = created["id"]
-
-    async with app.state.session_factory() as session:
-        repo = RunRepository(session)
-        run = await repo.get(run_id)
-        run.status = RunStatus.PAUSED
-        run.pause_reason = "agent_not_running_on_startup"
-        run.started_at = None
-        run.agent_runner_type = None
-        run.worktree_path = None
-        await save_run(repo.session, run)
-        await session.commit()
-
-    response = await client.delete(f"/api/runs/{run_id}")
-    assert response.status_code == 204
-
-    response = await client.get(f"/api/runs/{run_id}")
     assert response.status_code == 404
 
 
@@ -1020,8 +951,8 @@ async def test_create_run_produces_run_created_event_in_events_v2(
 
     event_types = [e.event_type for e in events]
     assert event_types.count("run_created") == 1
-    assert event_types.count("step_created") == 1
-    assert event_types.count("task_created") == 1
+    assert event_types.count("step_created") == 0
+    assert event_types.count("task_created") == 0
 
     run_created = next(e for e in events if e.event_type == "run_created")
     assert run_created.aggregate_id == run_id

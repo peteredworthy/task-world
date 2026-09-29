@@ -66,7 +66,7 @@ async def test_create_run_records_execution_mode(
     assert fetched.json()["execution_mode"] == "graph"
 
 
-async def test_explicit_legacy_run_records_execution_mode_legacy(
+async def test_legacy_create_field_is_accepted_but_creates_graph_run(
     _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
     git_repo: Path,
 ) -> None:
@@ -84,7 +84,7 @@ async def test_explicit_legacy_run_records_execution_mode_legacy(
     )
 
     assert response.status_code == 201
-    assert response.json()["execution_mode"] == "legacy"
+    assert response.json()["execution_mode"] == "graph"
 
 
 @pytest.mark.asyncio

@@ -75,7 +75,6 @@ from orchestrator.config.enums import (
     RoutineSource,
     RunStatus,
 )
-from orchestrator.config import resolve_execution_mode
 from orchestrator.config.global_config import GlobalConfig
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import EventV2Model, create_wired_event_store_v2
@@ -707,17 +706,11 @@ def _build_run_from_request(
     if request.merge_strategy is not None:
         run.merge_strategy = request.merge_strategy
 
-    routine_execution_mode = getattr(routine_config, "execution_mode", None)
-    run.execution_mode = resolve_execution_mode(
-        request.execution_mode,
-        routine_execution_mode,
-        config.execution.default_execution_mode,
-    )
-    if run.execution_mode == "graph":
-        try:
-            validate_graph_routine(routine_config)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    run.execution_mode = "graph"
+    try:
+        validate_graph_routine(routine_config)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     if request.agent_runner_type is not None:
         run.agent_runner_type = request.agent_runner_type
@@ -811,12 +804,6 @@ async def create_run(
             detail="reliable-plan authorization is server-owned",
         )
     run, _ = _build_run_from_request(request, routine_dirs, config)
-    if "graph_execution_budget" in request.config and run.execution_mode != "graph":
-        raise HTTPException(
-            status_code=422,
-            detail="graph_execution_budget requires execution_mode='graph'",
-        )
-
     skeleton_id = run.config.get("reliable_plan_skeleton_id")
     reference = request.reliable_plan_qualification_reference
     if skeleton_id is not None:
@@ -896,9 +883,7 @@ async def create_run(
                 raise HTTPException(status_code=422, detail=err)
 
     created = await service.create_run(run)
-    if created.execution_mode == "graph":
-        return await _graph_run_to_response(created, graph_service)
-    return _run_to_response(created)
+    return await _graph_run_to_response(created, graph_service)
 
 
 @router.get("", response_model=RunListResponse)

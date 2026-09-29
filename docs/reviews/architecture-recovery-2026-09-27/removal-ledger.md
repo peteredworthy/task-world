@@ -1314,3 +1314,25 @@ violations remain 25. The full gate passed 6,790 Python tests with five skips,
 71 graph qualification cases, and 502 UI tests. Pyright reported zero errors,
 Ruff passed, and the standalone qualifier passed eight projection timing and
 63 joined cases.
+
+Wave 7a starts at `a5225003f`. The run-create API now accepts the existing
+`execution_mode` request field but always creates a graph run and validates
+the routine as a graph. This includes requests carrying `"legacy"`, as the
+current create form can still send that value; the response reports `"graph"`.
+The graph budget check no longer rejects such a request, and creation always
+returns graph-derived response data. A changed API acceptance case failed on
+the old legacy result before the code change, then passed with graph result.
+Five shared tests were ported: legacy-field create, graph budget with that
+field, retired-runner start guard, run-created event shape, and activity event
+shape. Seven legacy-only cases were removed: four in `test_api_runs.py`
+(historical legacy actions, two legacy signal-drain starts, startup-orphan
+deletion), two in `test_codex_lifecycle.py` (legacy signal-drain start and
+local recovery), and the sole test in `test_signal_queue.py` (legacy signal
+application); the last file and its local fixtures were deleted. Existing
+graph start and duplicate-start integration cases remain. The production
+legacy importer count remains 8 → 8 and manual import-linter violations
+remain 25. The full gate passed 6,783 Python tests with five skips, 71 graph
+qualification cases, and 502 UI tests. Pyright reported zero errors, Ruff
+passed, and the standalone qualifier passed eight projection timing and 63
+joined cases. Existing historical legacy runs and the legacy start branch
+remain for later deletion; no live database was changed.

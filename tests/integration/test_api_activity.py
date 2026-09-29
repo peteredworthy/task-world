@@ -163,8 +163,8 @@ async def test_activity_for_new_run_includes_run_created_event(client: AsyncClie
     assert data["run_id"] == run_id
     event_types = [event["event_type"] for event in data["events"]]
     assert event_types[0] == "run_created"
-    assert "step_created" in event_types
-    assert "task_created" in event_types
+    assert "step_created" not in event_types
+    assert "task_created" not in event_types
     assert data["has_more"] is False
 
 
