@@ -858,6 +858,38 @@ async def test_graph_start_worktree_preparation_failure_does_not_change_legacy_s
 
 
 @pytest.mark.asyncio
+async def test_worktree_preparation_rejects_historical_legacy_run_before_writing_failure(
+    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = graph_file_db
+    repo = tmp_path / "legacy-preparation-failure"
+    _init_repo(repo)
+    run_id = "legacy-preparation-failure"
+    legacy = create_run_from_routine(_routine(), repo_name=repo.name, source_branch="main")
+    legacy.id = run_id
+    legacy.execution_mode = "legacy"
+    legacy.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
+
+    async with sessions() as session:
+        service = WorkflowService(session)
+        await service.create_run(legacy)
+        with pytest.raises(InvalidTransitionError):
+            await service.fail_worktree_creation(run_id, "checkout unavailable")
+
+    async with sessions() as session:
+        failures = list(
+            await session.scalars(
+                select(EventV2Model).where(
+                    EventV2Model.aggregate_id == run_id,
+                    EventV2Model.event_type == "run_worktree_creation_failed",
+                )
+            )
+        )
+    assert failures == []
+
+
+@pytest.mark.asyncio
 async def test_graph_resume_preparation_blocks_before_runner_change_then_retries(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,

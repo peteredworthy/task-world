@@ -1,14 +1,13 @@
-"""Shared run persistence and remaining legacy lifecycle operations."""
+"""Shared run persistence and worktree operations."""
 
 import asyncio
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.config.enums import (
-    AgentRunnerType,
     RunStatus,
 )
 from orchestrator.config.global_config import GlobalConfig
@@ -28,12 +27,9 @@ from orchestrator.workflow import (
     CompleteRunWorktreeResetCommand,
     DeleteRunCommand,
     FailRunWorktreeCommitCommand,
-    FailRunWorktreeResetCommand,
     RequestRunWorktreeCommitCommand,
     RequestRunWorktreeCreationCommand,
     RequestRunWorktreeResetCommand,
-    ApplyLegacyRunAction,
-    LegacyRunAction,
     UpdateRunWorktreeCommand,
     FailRunWorktreeCreationCommand,
     handle_complete_run_worktree_commit,
@@ -42,11 +38,9 @@ from orchestrator.workflow import (
     handle_delete_run,
     handle_fail_run_worktree_commit,
     handle_fail_run_worktree_creation,
-    handle_fail_run_worktree_reset,
     handle_request_run_worktree_commit,
     handle_request_run_worktree_creation,
     handle_request_run_worktree_reset,
-    handle_legacy_run_action,
     handle_update_run_worktree,
 )
 from orchestrator.workflow.worktree_mutations import WorktreeMutationCoordinator
@@ -59,20 +53,7 @@ from orchestrator.workflow import (
     SignalTransport,
     build_create_run_command,
 )
-from orchestrator.workflow import (
-    BufferingEmitter,
-    WorkflowEvent,
-)
 from orchestrator.workflow.locks import LockManager
-from orchestrator.workflow.engine.transitions import (
-    decide_run_completion,
-)
-from orchestrator.workflow.legacy_policy import (
-    LegacyRunContext,
-    LegacyRunFacts,
-    decide_legacy_run,
-    legacy_run_event_from_decision,
-)
 from orchestrator.graph_runtime import (
     GraphEventStore,
 )
@@ -160,11 +141,6 @@ def resolve_step_config_id_for_task(run: Run, task_id: str) -> str | None:
     return None
 
 
-def _is_graph_run(run: Run) -> bool:
-    """True for runs executed by the graph kernel (vs the legacy workflow)."""
-    return getattr(run, "execution_mode", "legacy") == "graph"
-
-
 class _Clock(Protocol):
     def now(self) -> datetime: ...
 
@@ -177,7 +153,7 @@ class _ServiceClock:
 
 
 class WorkflowService:
-    """Persist shared run operations while legacy lifecycle methods are retired."""
+    """Persist shared run and worktree operations."""
 
     def __init__(
         self,
@@ -207,37 +183,6 @@ class WorkflowService:
         self._signal_transport = signal_transport
         self._artifact_gc = artifact_gc
         self._worktree_mutations = worktree_mutations or WorktreeMutationCoordinator()
-
-    async def _accept_legacy_run_action(
-        self,
-        run_id: str,
-        action: LegacyRunAction,
-        *,
-        reason: str | None = None,
-        error_detail: str | None = None,
-        physical_stop_complete: bool = False,
-        refresh_existing: bool = False,
-        terminal_effect_id: str | None = None,
-    ) -> list[WorkflowEvent]:
-        events = await handle_legacy_run_action(
-            ApplyLegacyRunAction(
-                run_id=run_id,
-                action=action,
-                reason=reason,
-                error_detail=error_detail,
-                physical_stop_complete=physical_stop_complete,
-                refresh_existing=refresh_existing,
-                terminal_effect_id=terminal_effect_id,
-                timestamp=self._clock.now(),
-            ),
-            self._store_v2,
-            self._session,
-        )
-        for event in events:
-            self._event_emitter.notify_persisted(event)
-        return events
-
-    # --- Delegating to WorkflowEngine ---
 
     async def _run_event_sourced_worktree_commit(
         self,
@@ -413,67 +358,6 @@ class WorkflowService:
             include_routine_embedded=False,
         )
 
-    def _buffer_legacy_run_decision(
-        self,
-        run: Run,
-        buffer: BufferingEmitter,
-        action: LegacyRunAction,
-        *,
-        reason: str | None = None,
-        error_detail: str | None = None,
-        physical_stop_complete: bool = False,
-    ) -> Run:
-        """Apply a policy decision to the private snapshot before guarded batch append."""
-        facts = LegacyRunFacts(
-            status=run.status,
-            pause_reason=run.pause_reason,
-            last_error=run.last_error,
-            executable_runner=(
-                run.agent_runner_type is not None
-                and run.agent_runner_type != AgentRunnerType.RETIRED
-            ),
-            all_steps_complete=(decide_run_completion(run).action == LegacyRunAction.COMPLETE),
-        )
-        now = self._clock.now()
-        decision = decide_legacy_run(
-            facts,
-            action,
-            LegacyRunContext(
-                now=now,
-                reason=reason,
-                error_detail=error_detail,
-                physical_stop_complete=physical_stop_complete,
-            ),
-        )
-        if not decision.accepted:
-            raise InvalidTransitionError(run.status.value, decision.reason or action.value)
-        if decision.no_op:
-            return run
-        buffer.emit(legacy_run_event_from_decision(run.id, facts, decision, now))
-        assert decision.new_status is not None
-        changes: dict[str, Any] = {
-            "status": decision.new_status,
-            "pause_reason": decision.pause_reason,
-            "last_error": decision.last_error,
-        }
-        if decision.new_status in {RunStatus.FAILED, RunStatus.CANCELLED, RunStatus.COMPLETED}:
-            changes["completed_at"] = now
-        return run.model_copy(update=changes)
-
-    @staticmethod
-    def _legacy_run_facts(run: Run) -> LegacyRunFacts:
-        """Derive typed policy facts without deciding a lifecycle action."""
-        return LegacyRunFacts(
-            status=run.status,
-            pause_reason=run.pause_reason,
-            last_error=run.last_error,
-            executable_runner=(
-                run.agent_runner_type is not None
-                and run.agent_runner_type != AgentRunnerType.RETIRED
-            ),
-            all_steps_complete=(decide_run_completion(run).action == LegacyRunAction.COMPLETE),
-        )
-
     async def create_run(self, run: Run) -> Run:
         """Persist a new run.
 
@@ -608,61 +492,19 @@ class WorkflowService:
         await commit_with_event_outbox(self._session)
         return await self._repo.get(run_id)
 
-    async def fail_worktree_reset(
-        self,
-        run_id: str,
-        *,
-        worktree_path: str,
-        reset_type: str,
-        error: str,
-        target_ref: str | None = None,
-        branch_name: str | None = None,
-        head_before: str | None = None,
-        reason: str | None = None,
-    ) -> Run:
-        """Record a destructive worktree reset failure and keep the run paused."""
-        message = f"Worktree reset failed: {error}"
-        await handle_fail_run_worktree_reset(
-            FailRunWorktreeResetCommand(
-                run_id=run_id,
-                worktree_path=worktree_path,
-                reset_type=reset_type,
-                error=message,
-                target_ref=target_ref,
-                branch_name=branch_name,
-                head_before=head_before,
-                reason=reason,
-            ),
-            self._store_v2,
-            self._session,
-        )
-        await self._accept_legacy_run_action(
-            run_id,
-            LegacyRunAction.WORKTREE_RESET_FAILED,
-            error_detail=message,
-        )
-        await commit_with_event_outbox(self._session)
-        return await self._repo.get(run_id)
-
     async def fail_worktree_creation(self, run_id: str, error: str) -> Run:
         """Record worktree setup failure and keep the run out of ACTIVE."""
         run = await self._repo.get(run_id)
+        if run.execution_mode != "graph":
+            raise InvalidTransitionError("legacy lifecycle", "graph worktree setup failure")
         message = f"Worktree setup failed before agent spawn: {error}"
         await handle_fail_run_worktree_creation(
             FailRunWorktreeCreationCommand(run_id=run_id, error=message),
             self._store_v2,
             self._session,
         )
-        if _is_graph_run(run):
-            # Graph start/resume owns its pending obligation and blocked receipt.
-            # The workflow status row is compatibility metadata, not graph policy.
-            await commit_with_event_outbox(self._session)
-            return await self._repo.get(run_id)
-        await self._accept_legacy_run_action(
-            run_id,
-            LegacyRunAction.WORKTREE_SETUP_FAILED,
-            error_detail=message,
-        )
+        # Graph start/resume owns its pending obligation and blocked receipt.
+        # The workflow status row is compatibility metadata, not graph policy.
         await commit_with_event_outbox(self._session)
         return await self._repo.get(run_id)
 

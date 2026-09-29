@@ -1404,3 +1404,19 @@ violations remain 21. Sixty-seven focused cases passed. The full gate passed
 6,775 Python tests with five skips, 71 graph qualification cases, and 502 UI
 tests. Pyright reported zero errors, Ruff passed, and the standalone qualifier
 passed eight projection timing and 63 joined cases. No live database changed.
+
+Wave 7f starts at `9543e22a5`. `WorkflowService` no longer appends a legacy
+lifecycle action after worktree setup failure; the graph worktree failure
+record remains, and a historical legacy run is rejected before any failure
+event is written. The unused `fail_worktree_reset`, legacy action writer,
+decision-buffer adapter, legacy facts builder, and graph-mode predicate were
+deleted. A new integration counterexample failed before the change because a
+legacy row accepted the failure action; it now passes while the existing graph
+preparation failure case remains green. No test case or file was deleted or
+ported. The production legacy importer count fell 3 → 0; manual
+import-linter violations remain 21. The full gate passed 6,776 Python tests
+with five skips, 71 graph qualification cases, and 502 UI tests. Pyright
+reported zero errors, Ruff passed, and the standalone qualifier passed eight
+projection timing and 63 joined cases. Legacy modules are now orphaned from
+production and remain for subsequent file/test deletion. No live database
+changed.
