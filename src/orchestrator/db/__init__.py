@@ -117,7 +117,6 @@ if TYPE_CHECKING:
         merge_token_usage_into_run,
         persist_clarification_response,
         save_run,
-        update_latest_attempt,
     )
 
 
@@ -147,10 +146,6 @@ def __getattr__(name: str):
         from orchestrator.db.access.mutations import save_run
 
         return save_run
-    elif name == "update_latest_attempt":
-        from orchestrator.db.access.mutations import update_latest_attempt
-
-        return update_latest_attempt
     elif name == "create_clarification_request":
         from orchestrator.db.access.mutations import create_clarification_request
 
@@ -254,7 +249,6 @@ __all__ = [
     "is_retriable_sqlite_write_conflict",
     "ProjectionRegistry",
     "RunStateProjector",
-    "update_latest_attempt",
     "merge_token_usage_by_model",
     "clear_event_outbox",
     "commit_with_event_outbox",

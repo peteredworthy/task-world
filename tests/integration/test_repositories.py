@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from collections.abc import AsyncGenerator
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.config import (
@@ -99,6 +100,7 @@ async def test_save_and_get_simple_run(repo: RunRepository) -> None:
     assert loaded.routine_source == RoutineSource.LOCAL
     assert loaded.config == {"feature": "auth"}
     assert loaded.steps == []
+    assert await repo.session.scalar(text("SELECT count(*) FROM steps WHERE run_id = 'run-1'")) == 0
 
 
 async def test_run_usage_provenance_survives_get_save_and_rebuild(repo: RunRepository) -> None:

@@ -6,21 +6,16 @@ should use events_v2 command handlers and projectors instead.
 """
 
 import uuid
-from datetime import datetime
 from typing import Any, cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from orchestrator.db.access.repositories import run_model_to_domain, run_to_model
 from orchestrator.db.orm.models import (
-    AttemptModel,
     ClarificationRequestModel,
     ClarificationResponseModel,
     RunModel,
-    StepModel,
-    TaskModel,
 )
 from orchestrator.state.errors import RunNotFoundError
 from orchestrator.state.models import Run
@@ -57,11 +52,8 @@ def merge_token_usage_into_run(
 ) -> None:
     """Append immutable execution usage and accumulate independent run timing facts.
 
-    Carrier-agnostic and the single home for run-level token accounting: the
-    legacy attempt path (``update_latest_attempt``) and the graph dispatch path
-    (via an injected usage callback) both call this, so token/cost numbers are
-    computed identically regardless of which carrier ran the agent. No-op when
-    ``run_model`` is None.
+    The graph dispatch path calls this through an injected usage callback.
+    No-op when ``run_model`` is None.
     """
     if run_model is None:
         return
@@ -77,86 +69,6 @@ def merge_token_usage_into_run(
             for usage in token_usage_by_model
         ]
         run_model.token_usage_by_model = [*existing, *executions]
-
-
-async def update_latest_attempt(
-    session: AsyncSession,
-    task_id: str,
-    *,
-    output_lines: list[str] | None = None,
-    error: str | None = None,
-    outcome: str | None = None,
-    completed_at: datetime | None = None,
-    auto_verify_results: list[dict[str, Any]] | None = None,
-    tokens_read: int | None = None,
-    tokens_write: int | None = None,
-    tokens_cache: int | None = None,
-    duration_ms: int | None = None,
-    num_actions: int | None = None,
-    metrics: Any = None,
-    token_usage_by_model: Any = None,
-    action_log: Any = None,
-    builder_prompt: str | None = None,
-    verifier_prompt: str | None = None,
-) -> None:
-    """Update the latest attempt directly for internal legacy compatibility tests."""
-    result = await session.execute(
-        select(AttemptModel)
-        .where(AttemptModel.task_id == task_id)
-        .order_by(AttemptModel.attempt_num.desc())
-        .limit(1)
-        .options(
-            selectinload(AttemptModel.task).selectinload(TaskModel.step).selectinload(StepModel.run)
-        )
-    )
-    attempt = result.scalar_one_or_none()
-    if attempt is None:
-        return
-
-    if output_lines is not None:
-        new_text = "\n".join(output_lines)
-        if attempt.agent_output:
-            combined = f"{attempt.agent_output}\n{new_text}"
-            attempt.agent_output = "\n".join(combined.splitlines()[-10000:])
-        else:
-            attempt.agent_output = "\n".join(output_lines[-10000:])
-    if error is not None:
-        attempt.error = error
-    if outcome is not None:
-        attempt.outcome = outcome
-    if completed_at is not None:
-        attempt.completed_at = completed_at
-    if auto_verify_results is not None:
-        attempt.auto_verify_results = auto_verify_results
-    if action_log is not None:
-        attempt.action_log_json = (
-            action_log.model_dump(mode="json") if hasattr(action_log, "model_dump") else action_log
-        )
-    if builder_prompt is not None:
-        attempt.builder_prompt = builder_prompt
-    if verifier_prompt is not None:
-        attempt.verifier_prompt = verifier_prompt
-
-    effective_duration_ms = duration_ms
-    effective_num_actions = num_actions
-    if metrics is not None:
-        effective_duration_ms = (effective_duration_ms or 0) + metrics.duration_ms
-        effective_num_actions = (effective_num_actions or 0) + metrics.num_actions
-
-    if effective_duration_ms is not None:
-        attempt.duration_ms = (attempt.duration_ms or 0) + effective_duration_ms
-    if effective_num_actions is not None:
-        attempt.num_actions = (attempt.num_actions or 0) + effective_num_actions
-
-    run_model = attempt.task.step.run if attempt.task and attempt.task.step else None
-    merge_token_usage_into_run(
-        run_model,
-        duration_ms=effective_duration_ms,
-        num_actions=effective_num_actions,
-        token_usage_by_model=token_usage_by_model,
-    )
-
-    await session.flush()
 
 
 async def update_parent_oversight_facts(

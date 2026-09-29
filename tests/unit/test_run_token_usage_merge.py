@@ -1,8 +1,7 @@
 """Unit tests for the shared, carrier-agnostic run token-usage sink.
 
-`merge_token_usage_into_run` is the single place run-level token/cost accounting
-happens, called by BOTH the legacy attempt path (update_latest_attempt) and the
-graph dispatch path (via the on_agent_usage callback). These tests pin its maths
+`merge_token_usage_into_run` handles run-level token/cost accounting for graph
+dispatch through the on_agent_usage callback. These tests pin its maths
 on a plain stand-in run object — no DB, no carrier.
 """
 

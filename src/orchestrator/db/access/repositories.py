@@ -16,11 +16,8 @@ from orchestrator.config.enums import (
 )
 from orchestrator.config import normalize_persisted_agent_runner_type
 from orchestrator.db.orm.models import (
-    AttemptModel,
     ClarificationRequestModel,
     RunModel,
-    StepModel,
-    TaskModel,
 )
 from orchestrator.state import TransitionTracker
 from orchestrator.state.errors import RunNotFoundError
@@ -206,99 +203,6 @@ def run_model_to_domain(
 
 def run_to_model(run: Run) -> RunModel:
     """Convert domain Pydantic model to ORM model."""
-    steps: list[StepModel] = []
-    for step_idx, step in enumerate(run.steps):
-        tasks: list[TaskModel] = []
-        for task_idx, task in enumerate(step.tasks):
-            attempts: list[AttemptModel] = []
-            for att in task.attempts:
-                snapshot_json = (
-                    [item.model_dump(mode="json") for item in att.grade_snapshot]
-                    if att.grade_snapshot
-                    else None
-                )
-                auto_verify_json = att.auto_verify_results if att.auto_verify_results else None
-                action_log_json = att.action_log.model_dump(mode="json") if att.action_log else None
-                token_usage_json = (
-                    [u.model_dump(mode="json") for u in att.token_usage_by_model]
-                    if att.token_usage_by_model
-                    else None
-                )
-                attempts.append(
-                    AttemptModel(
-                        id=att.id,
-                        task_id=task.id,
-                        attempt_num=att.attempt_num,
-                        started_at=att.started_at,
-                        completed_at=att.completed_at,
-                        paused_at=att.paused_at,
-                        builder_prompt=att.builder_prompt,
-                        verifier_prompt=att.verifier_prompt,
-                        verifier_comment=att.verifier_comment,
-                        outcome=att.outcome,
-                        duration_ms=att.metrics.duration_ms,
-                        num_actions=att.metrics.num_actions,
-                        grade_snapshot=snapshot_json,
-                        auto_verify_results=auto_verify_json,
-                        token_usage_by_model=token_usage_json,
-                        runner_type=att.agent_runner_type.value if att.agent_runner_type else None,
-                        agent_model=att.agent_model,
-                        agent_settings=att.agent_settings if att.agent_settings else None,
-                        agent_output=att.agent_output,
-                        error=att.error,
-                        action_log_json=action_log_json,
-                        start_commit=att.start_commit,
-                        end_commit=att.end_commit,
-                    )
-                )
-
-            checklist_json = [item.model_dump(mode="json") for item in task.checklist]
-
-            tasks.append(
-                TaskModel(
-                    id=task.id,
-                    step_id=step.id,
-                    config_id=task.config_id,
-                    title=task.title,
-                    complexity=task.complexity,
-                    order_index=task_idx,
-                    status=task.status.value,
-                    checklist=checklist_json,
-                    current_attempt=task.current_attempt,
-                    max_attempts=task.max_attempts,
-                    has_verification=task.has_verification,
-                    pending_action_type=task.pending_action_type,
-                    pending_clarification_id=task.pending_clarification_id,
-                    parent_task_id=task.parent_task_id,
-                    fan_out_index=task.fan_out_index,
-                    fan_out_input=task.fan_out_input,
-                    fan_out_output=task.fan_out_output,
-                    child_id=task.child_id,
-                    attempts=attempts,
-                )
-            )
-
-        # Convert HumanApproval to JSON
-        human_approval_json = None
-        if step.human_approval:
-            human_approval_json = step.human_approval.model_dump(mode="json")
-
-        steps.append(
-            StepModel(
-                id=step.id,
-                run_id=run.id,
-                config_id=step.config_id,
-                title=step.title,
-                order_index=step_idx,
-                completed=step.completed,
-                human_approval=human_approval_json,
-                skipped=step.skipped,
-                skip_reason=step.skip_reason,
-                condition=step.condition,
-                tasks=tasks,
-            )
-        )
-
     # Convert env_file_specs to JSON
     env_specs_json = [spec.model_dump(mode="json") for spec in run.env_file_specs]
 
@@ -332,7 +236,6 @@ def run_to_model(run: Run) -> RunModel:
         config=run.config,
         env_file_specs=env_specs_json,
         env_source_dir=run.env_source_dir,
-        steps=steps,
         current_step_index=run.current_step_index,
         transition_tracker=run.transition_tracker.model_dump(mode="json")
         if run.transition_tracker

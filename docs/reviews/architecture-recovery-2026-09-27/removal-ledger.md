@@ -1680,3 +1680,17 @@ The standalone qualifier passed eight projection timing and 63 joined cases.
 The test-only `save_run` helper still
 writes nested rows; the next schema wave removes that writer and its ORM
 metadata. No live database changed.
+
+Wave 8d starts at `9ee119e6d`. The compatibility `save_run` path now writes
+only run metadata; `run_to_model` no longer builds step, task, or attempt
+models. The zero-production-caller `update_latest_attempt` mutation and its
+public export were deleted. The five attempt-specific aggregation tests and
+one positive public-export case were deleted; two absent-export cases were
+added. Four pure usage-merge tests and the shared graph usage sink remain.
+The save-run integration counterexample showed a stale step row before the
+change and zero rows afterward. No module moved and no graph test was
+deleted. Production legacy importers and manual import-linter violations
+remain 0 → 0. Import smoke, Pyright and Ruff passed. The full gate passed
+6,245 Python tests with five skips, 71 graph qualification cases, and 502 UI
+tests. The standalone qualifier passed eight projection timing and 63 joined
+cases. No live database changed.
