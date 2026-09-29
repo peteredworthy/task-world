@@ -68,10 +68,7 @@ from orchestrator.workflow.errors import (
 from orchestrator.workflow.runner_selection import ensure_executable_agent_runner
 from orchestrator.workflow.events.logger import PersistentEventEmitter
 from orchestrator.workflow import (
-    EventSignalTransport,
-    SignalQueue,
     SignalTransport,
-    WorkflowSignal,
     build_create_run_command,
 )
 from orchestrator.workflow import (
@@ -280,13 +277,6 @@ class WorkflowService:
             worktree_base_port=self._global_config.server.worktree_base_port,
         )
 
-    def _get_signal_queue(self) -> SignalQueue:
-        """Return a SignalQueue backed by the injected transport or EventSignalTransport."""
-        if self._signal_transport is not None:
-            return SignalQueue(self._signal_transport)
-        transport = EventSignalTransport(self._store_v2)
-        return SignalQueue(transport)
-
     async def _accept_legacy_run_action(
         self,
         run_id: str,
@@ -317,27 +307,6 @@ class WorkflowService:
         return events
 
     # --- Delegating to WorkflowEngine ---
-
-    async def cancel_run(self, run_id: str, reason: str | None = None) -> Run:
-        """Cancel a run (ACTIVE/PAUSED -> CANCELLED) via signal queue.
-
-        Enqueues a CANCEL signal; the consumer applies the DB transition.
-        Returns the run in its current (pre-transition) state.
-        """
-        run = await self._repo.get(run_id)
-        if _is_graph_run(run):
-            raise InvalidTransitionError("graph lifecycle", "cancel")
-        decision = decide_legacy_run_request(self._legacy_run_facts(run), LegacyRunAction.CANCEL)
-        if not decision.accepted:
-            raise InvalidTransitionError(run.status.value, decision.reason or "cancel")
-        if decision.no_op:
-            return run
-        pending_run = await self.apply_stop_run(run_id) if run.status == RunStatus.ACTIVE else run
-        queue = self._get_signal_queue()
-        payload: dict[str, Any] | None = {"reason": reason} if reason else None
-        await queue.enqueue(run_id, WorkflowSignal.CANCEL, payload)
-        await commit_with_event_outbox(self._session)
-        return pending_run
 
     async def apply_cancel_run(self, run_id: str, reason: str | None = None) -> Run:
         """Cancel a run (ACTIVE/PAUSED -> CANCELLED) via event append and projection.
@@ -470,45 +439,6 @@ class WorkflowService:
             episode_key,
         )
 
-    async def apply_stop_run(self, run_id: str) -> Run:
-        """Transition a run from ACTIVE to STOPPING via the event stream.
-
-        Called from pause_run() to make the stop observable before the
-        PAUSE signal is processed by the consumer.
-        """
-        await self._accept_legacy_run_action(run_id, LegacyRunAction.STOP)
-        await commit_with_event_outbox(self._session)
-        return await self._repo.get(run_id)
-
-    async def pause_run(
-        self,
-        run_id: str,
-        reason: str = "manual_pause",
-        error_detail: str | None = None,
-    ) -> Run:
-        """Pause a run (ACTIVE -> STOPPING -> PAUSED) via signal queue.
-
-        Immediately transitions ACTIVE → STOPPING so the stop is observable,
-        then enqueues a PAUSE signal for the consumer to apply STOPPING → PAUSED.
-        Returns the run in STOPPING state.
-        Raises InvalidTransitionError if the run is not ACTIVE.
-        """
-        run = await self._repo.get(run_id)
-        if _is_graph_run(run):
-            raise InvalidTransitionError("graph lifecycle", "pause")
-        decision = decide_legacy_run_request(self._legacy_run_facts(run), LegacyRunAction.PAUSE)
-        if not decision.accepted or decision.no_op:
-            raise InvalidTransitionError(run.status.value, decision.reason or "pause")
-        # Immediately visible: ACTIVE → STOPPING
-        stopping_run = await self.apply_stop_run(run_id)
-        queue = self._get_signal_queue()
-        payload: dict[str, Any] = {"reason": reason}
-        if error_detail:
-            payload["error_detail"] = error_detail
-        await queue.enqueue(run_id, WorkflowSignal.PAUSE, payload)
-        await commit_with_event_outbox(self._session)
-        return stopping_run
-
     async def apply_pause_run(
         self,
         run_id: str,
@@ -565,54 +495,6 @@ class WorkflowService:
 
         await commit_with_event_outbox(self._session)
         return await self._repo.get(run_id)
-
-    async def resume_run(
-        self,
-        run_id: str,
-        agent_runner_type: AgentRunnerType | None = None,
-        agent_runner_config: dict[str, object] | None = None,
-        resume_strategy: str | None = None,
-        operator_request_id: str | None = None,
-        expected_pause_reason: str | None = None,
-        expected_last_error: str | None = None,
-    ) -> Run:
-        """Resume a run (PAUSED -> ACTIVE) via signal queue.
-
-        Enqueues a RESUME signal; the consumer applies the DB transition.
-        Returns the run in its current (pre-transition) state.
-        Raises InvalidTransitionError if the run is not in a resumable state.
-
-        """
-        run = await self._repo.get(run_id)
-        if _is_graph_run(run):
-            raise InvalidTransitionError("graph lifecycle", "resume")
-        run = await self._reserve_and_reload_legacy_run(run_id)
-        ensure_executable_agent_runner(run.agent_runner_type, agent_runner_type)
-        if expected_pause_reason is not None and (
-            run.pause_reason != expected_pause_reason or run.last_error != expected_last_error
-        ):
-            return run
-        facts = self._legacy_run_facts(run).model_copy(
-            update={"executable_runner": True} if agent_runner_type is not None else {}
-        )
-        decision = decide_legacy_run_request(facts, LegacyRunAction.RESUME)
-        if not decision.accepted or decision.no_op:
-            raise InvalidTransitionError(run.status.value, decision.reason or "resume")
-        queue = self._get_signal_queue()
-        payload: dict[str, Any] = {}
-        if agent_runner_type is not None:
-            payload["agent_runner_type"] = agent_runner_type.value
-        if agent_runner_config is not None:
-            payload["agent_runner_config"] = agent_runner_config
-        if resume_strategy is not None:
-            payload["resume_strategy"] = resume_strategy
-        if expected_pause_reason is not None:
-            payload["expected_pause_reason"] = expected_pause_reason
-            payload["expected_last_error"] = expected_last_error
-        payload["expected_pause_position"] = await self._latest_legacy_status_position(run_id)
-        await queue.enqueue(run_id, WorkflowSignal.RESUME, payload or None)
-        await commit_with_event_outbox(self._session)
-        return run
 
     async def apply_resume_run(
         self,

@@ -16,6 +16,7 @@ from orchestrator.db import (
     commit_with_event_outbox,
     create_engine,
     create_session_factory,
+    create_wired_event_store_v2,
     init_db,
 )
 from orchestrator.graph import FakeClock, SequentialIdGenerator
@@ -28,7 +29,13 @@ from orchestrator.graph_runtime import (
     read_graph_continuation_facts,
     read_graph_lifecycle_view,
 )
-from orchestrator.workflow import SignalConsumer, WorkflowService, WorkflowSignal
+from orchestrator.workflow import (
+    EventSignalTransport,
+    SignalConsumer,
+    SignalQueue,
+    WorkflowService,
+    WorkflowSignal,
+)
 from tests.integration.test_graph_run_driver import (
     GradingAgent,
     HoldingSubmitAgent,
@@ -43,6 +50,10 @@ from tests.integration.test_graph_runner_e2e import FixedClock, SequentialIds, _
 
 async def _make_service(session: AsyncSession) -> WorkflowService:
     return WorkflowService(session)
+
+
+def _signal_queue(session: AsyncSession) -> SignalQueue:
+    return SignalQueue(EventSignalTransport(create_wired_event_store_v2(session)))
 
 
 async def _seed_clarification_pause(
@@ -62,17 +73,13 @@ async def _seed_clarification_pause(
         assert row is not None
         row.runner_type = AgentRunnerType.CLI_SUBPROCESS.value
         row.runner_config = {"command": "scripted", "model": "continuation-selected"}
-        pause_signal = (
-            await WorkflowService(session)
-            ._get_signal_queue()
-            .enqueue(
-                run_id,
-                WorkflowSignal.PAUSE,
-                {
-                    "reason": "awaiting_user_input",
-                    "clarification_request_id": request_id,
-                },
-            )
+        pause_signal = await _signal_queue(session).enqueue(
+            run_id,
+            WorkflowSignal.PAUSE,
+            {
+                "reason": "awaiting_user_input",
+                "clarification_request_id": request_id,
+            },
         )
         await commit_with_event_outbox(session)
     await SignalConsumer(factory, _make_service)._process_run(run_id)
@@ -92,8 +99,7 @@ async def _enqueue_exact_resume(
     obligation_id: str,
 ) -> int:
     async with factory() as session:
-        service = WorkflowService(session)
-        signal = await service._get_signal_queue().enqueue(
+        signal = await _signal_queue(session).enqueue(
             run_id,
             WorkflowSignal.RESUME,
             {
@@ -130,10 +136,8 @@ async def test_exact_clarification_redelivery_rearms_missing_owner_then_owned_de
         "expected_pause_reason": "awaiting_user_input",
     }
     async with factory() as session:
-        resume_signal = (
-            await WorkflowService(session)
-            ._get_signal_queue()
-            .enqueue(run_id, WorkflowSignal.RESUME, redelivery_payload)
+        resume_signal = await _signal_queue(session).enqueue(
+            run_id, WorkflowSignal.RESUME, redelivery_payload
         )
         await commit_with_event_outbox(session)
 
@@ -157,10 +161,8 @@ async def test_exact_clarification_redelivery_rearms_missing_owner_then_owned_de
     assert applied_facts.resume_receipt_position is not None
 
     async with factory() as session:
-        redelivered_signal = (
-            await WorkflowService(session)
-            ._get_signal_queue()
-            .enqueue(run_id, WorkflowSignal.RESUME, redelivery_payload)
+        redelivered_signal = await _signal_queue(session).enqueue(
+            run_id, WorkflowSignal.RESUME, redelivery_payload
         )
         await commit_with_event_outbox(session)
 
@@ -188,10 +190,8 @@ async def test_exact_clarification_redelivery_rearms_missing_owner_then_owned_de
     assert second.graph_driver_ownership(run_id).owned is True
 
     async with factory() as session:
-        duplicate_signal = (
-            await WorkflowService(session)
-            ._get_signal_queue()
-            .enqueue(run_id, WorkflowSignal.RESUME, redelivery_payload)
+        duplicate_signal = await _signal_queue(session).enqueue(
+            run_id, WorkflowSignal.RESUME, redelivery_payload
         )
         await commit_with_event_outbox(session)
     await second._process_run(run_id)
@@ -292,8 +292,7 @@ async def test_fast_answer_behind_unconsumed_clarification_pause_resumes_exact_p
         assert row is not None
         row.runner_type = AgentRunnerType.CLI_SUBPROCESS.value
         row.runner_config = {"command": "scripted", "model": "continuation-selected"}
-        service = WorkflowService(session)
-        pause_signal = await service._get_signal_queue().enqueue(
+        pause_signal = await _signal_queue(session).enqueue(
             run_id,
             WorkflowSignal.PAUSE,
             {"reason": "awaiting_user_input", "clarification_request_id": request_id},
@@ -424,14 +423,10 @@ async def test_pending_stop_wins_over_exact_clarification_continuation(
         factory, tmp_path, run_id=run_id, request_id=request_id
     )
     async with factory() as session:
-        cancel_signal = (
-            await WorkflowService(session)
-            ._get_signal_queue()
-            .enqueue(
-                run_id,
-                WorkflowSignal.CANCEL,
-                {"reason": "operator_cancel"},
-            )
+        cancel_signal = await _signal_queue(session).enqueue(
+            run_id,
+            WorkflowSignal.CANCEL,
+            {"reason": "operator_cancel"},
         )
         await commit_with_event_outbox(session)
     resume_position = await _enqueue_exact_resume(

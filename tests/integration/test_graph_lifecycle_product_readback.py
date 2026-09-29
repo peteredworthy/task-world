@@ -48,7 +48,9 @@ from orchestrator.workflow import (
     RunWorktreeCommitFailed,
     RunWorktreeCommitCompleted,
     SignalConsumer,
+    EventSignalTransport,
     GraphRunDriver,
+    SignalQueue,
     WorkflowService,
     WorkflowSignal,
 )
@@ -153,7 +155,7 @@ async def test_graph_start_route_rejects_historical_legacy_run(
 
 
 @pytest.mark.asyncio
-async def test_legacy_workflow_service_rejects_graph_pause_cancel_and_resume(
+async def test_graph_lifecycle_requests_reject_historical_mode_row_with_graph_history(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
@@ -166,23 +168,44 @@ async def test_legacy_workflow_service_rejects_graph_pause_cancel_and_resume(
     await _seed_active_run(sessions, run_id, FixedClock(), SequentialIds(), routine=routine)
 
     async with sessions() as session:
-        legacy_service = WorkflowService(session)
+        await session.execute(
+            update(RunModel).where(RunModel.id == run_id).values(execution_mode="legacy")
+        )
+        await session.commit()
+
+    async with sessions() as session:
+        graph_service = GraphRunLifecycleService(session)
         with pytest.raises(InvalidTransitionError):
-            await legacy_service.pause_run(run_id)
+            await graph_service.pause_run(run_id)
         with pytest.raises(InvalidTransitionError):
-            await legacy_service.cancel_run(run_id)
-        view = await read_graph_lifecycle_view(session, run_id)
-        assert "pause" in view.available_actions
-        assert "cancel" in view.available_actions
+            await graph_service.cancel_run(run_id)
+
+    async with sessions() as session:
+        await session.execute(
+            update(RunModel).where(RunModel.id == run_id).values(execution_mode="graph")
+        )
+        await session.commit()
+    async with sessions() as session:
         await GraphRunLifecycleService(session).pause_run(run_id, reason="manual_pause")
     await SignalConsumer(sessions, _create_service)._process_run(run_id)
 
     async with sessions() as session:
+        await session.execute(
+            update(RunModel).where(RunModel.id == run_id).values(execution_mode="legacy")
+        )
+        await session.commit()
+    async with sessions() as session:
         with pytest.raises(InvalidTransitionError):
-            await WorkflowService(session).resume_run(run_id)
-        view = await read_graph_lifecycle_view(session, run_id)
-    assert view.status == "paused"
-    assert "resume" in view.available_actions
+            await GraphRunLifecycleService(session).resume_run(run_id)
+        signals = list(
+            await session.scalars(
+                select(EventV2Model).where(
+                    EventV2Model.aggregate_id == run_id,
+                    EventV2Model.event_type == "signal_enqueued",
+                )
+            )
+        )
+    assert len(signals) == 1
 
 
 @pytest.mark.asyncio
@@ -1809,8 +1832,8 @@ async def test_failed_graph_rejects_automatic_clarification_but_operator_resume_
     clock, ids = FixedClock(), SequentialIds()
     await _seed_and_force_failed_graph(sessions, routine, run_id=run_id, clock=clock, ids=ids)
     async with sessions() as session:
-        service = WorkflowService(session)
-        automatic_signal = await service._get_signal_queue().enqueue(
+        queue = SignalQueue(EventSignalTransport(create_wired_event_store_v2(session)))
+        automatic_signal = await queue.enqueue(
             run_id,
             WorkflowSignal.RESUME,
             {
@@ -1980,8 +2003,8 @@ async def test_completed_graph_rejects_automatic_clarification_without_reopen_or
     async with sessions() as session:
         before = await read_graph_lifecycle_view(session, run_id)
         before_events = await GraphEventStore(session).read_run(run_id)
-        service = WorkflowService(session)
-        automatic_signal = await service._get_signal_queue().enqueue(
+        queue = SignalQueue(EventSignalTransport(create_wired_event_store_v2(session)))
+        automatic_signal = await queue.enqueue(
             run_id,
             WorkflowSignal.RESUME,
             {

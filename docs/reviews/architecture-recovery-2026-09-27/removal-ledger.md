@@ -1354,3 +1354,21 @@ deselected. The full gate passed 6,782 Python tests with five skips, 71 graph
 qualification cases, and 502 UI tests. Pyright reported zero errors, Ruff
 passed, and the standalone qualifier passed eight projection timing and 63
 joined cases. The remaining five legacy imports are all in `WorkflowService`.
+
+Wave 7c starts at `04dd25234`. `GraphRunLifecycleService` now fences
+historical non-graph rows for pause, cancel, and resume, matching its start
+guard. An integration counterexample changed the compatibility mode on a run
+with canonical graph history; before the guard, a pause signal was accepted.
+`WorkflowService`'s zero-production-caller legacy pause, cancel, and resume
+request methods, its stop request helper, and its private signal-queue factory
+were deleted. The graph clarification tests now construct a real event-backed
+signal queue directly, rather than reaching through that private helper. One
+graph lifecycle integration case was ported from asserting legacy-service
+rejection to asserting graph-service rejection of mislabeled rows. No test
+case or file was deleted. The production legacy importer count remains 5 → 5
+and manual import-linter violations remain 25. The first full gate found five
+graph qualification tests using the private queue factory; all nine tests in
+that module passed after the test repair. The full gate rerun passed 6,782
+Python tests with five skips, 71 graph qualification cases, and 502 UI tests.
+Pyright reported zero errors, Ruff passed, and the standalone qualifier
+passed eight projection timing and 63 joined cases.
