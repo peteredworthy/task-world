@@ -1420,3 +1420,17 @@ reported zero errors, Ruff passed, and the standalone qualifier passed eight
 projection timing and 63 joined cases. Legacy modules are now orphaned from
 production and remain for subsequent file/test deletion. No live database
 changed.
+
+Wave 7g starts at `d475e928e`. The orphaned
+`workflow/commands/attempt_and_fanout.py` module, its command and handler
+barrel exports, and its obsolete transition checker and vocabulary-codemod
+owner entries were deleted. Seven cases at the end of
+`test_command_handlers.py` were deleted as legacy task attempt, parent
+oversight, and fan-out behavior; shared run creation, worktree commands, and
+historical event replay cases in that file remain. No graph test was deleted
+or ported. The production legacy importer count remains 0 → 0 and manual
+import-linter violations remain 21. Four hundred eighty-nine focused command
+and boundary checker cases passed. The full gate passed 6,769 Python tests
+with five skips, 71 graph qualification cases, and 502 UI tests. Pyright
+reported zero errors, Ruff passed, and the standalone qualifier passed eight
+projection timing and 63 joined cases. No live database changed.

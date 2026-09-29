@@ -139,9 +139,6 @@ INTERNAL_FLAT_METRIC_FUNCTIONS = {
         {"_append_attempt_update", "store_attempt_metrics"}
     ),
     "src/orchestrator/db/access/mutations.py": frozenset({"merge_token_usage_into_run"}),
-    "src/orchestrator/workflow/commands/attempt_and_fanout.py": frozenset(
-        {"handle_update_latest_attempt"}
-    ),
     "src/orchestrator/workflow/run_lifecycle.py": frozenset(
         {"build_create_run_command", "handle_create_run"}
     ),

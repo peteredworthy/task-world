@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import pytest
-from pydantic import ValidationError
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,9 +26,7 @@ from orchestrator.state import (
     TransitionTracker,
 )
 from orchestrator.workflow import (
-    CreateFanOutChildrenCommand,
     CreateRunCommand,
-    CreateTaskAttemptCommand,
     CreateTaskCommand,
     DeleteRunCommand,
     CompleteRunWorktreeCommitCommand,
@@ -37,14 +34,10 @@ from orchestrator.workflow import (
     FailRunWorktreeCreationCommand,
     FailRunWorktreeCommitCommand,
     FailRunWorktreeResetCommand,
-    RecordTaskRevertedCommand,
     RequestRunWorktreeCreationCommand,
     RequestRunWorktreeCommitCommand,
     RequestRunWorktreeResetCommand,
     StepIndexRewound,
-    UpdateLatestAttemptCommand,
-    UpdateParentOversightFactsCommand,
-    UpdateRunMetadataCommand,
     ApplyLegacyRunAction,
     LegacyRunAction,
     StartFanOutParentCommand,
@@ -52,7 +45,6 @@ from orchestrator.workflow import (
     build_create_run_command,
     handle_create_run,
     handle_create_task,
-    handle_create_task_attempt,
     handle_delete_run,
     handle_complete_run_worktree_commit,
     handle_complete_run_worktree_reset,
@@ -62,8 +54,6 @@ from orchestrator.workflow import (
     handle_request_run_worktree_creation,
     handle_request_run_worktree_commit,
     handle_request_run_worktree_reset,
-    handle_update_parent_oversight_facts,
-    handle_update_run_metadata,
     handle_legacy_run_action,
     handle_start_fan_out_parent,
     handle_update_run_worktree,
@@ -825,146 +815,3 @@ async def test_historical_step_rewind_event_replays_target_index(
     )
     run = await _get_run(harness.session)
     assert run.current_step_index == 0
-
-
-async def test_create_task_attempt_rejects_draft_and_cancelled_run(
-    harness: CommandHarness,
-) -> None:
-    await _create_base_run_step_task(harness, execution_mode="legacy")
-    command = CreateTaskAttemptCommand(
-        run_id="run-1",
-        task_id="task-1",
-        attempt_id="attempt-1",
-        attempt_num=1,
-        started_at=NOW,
-    )
-    before = len(await _stored_events(harness.session))
-    with pytest.raises(InvalidTransitionError, match="run is draft"):
-        await handle_create_task_attempt(command, harness.store, harness.session)
-    assert len(await _stored_events(harness.session)) == before
-
-    await _start_legacy_run(harness)
-    await _run_handler(
-        harness,
-        handle_legacy_run_action,
-        ApplyLegacyRunAction(
-            run_id="run-1",
-            action=LegacyRunAction.CANCEL,
-            physical_stop_complete=True,
-            timestamp=NOW,
-        ),
-    )
-    before = len(await _stored_events(harness.session))
-    with pytest.raises(InvalidTransitionError, match="run is cancelled"):
-        await handle_create_task_attempt(command, harness.store, harness.session)
-    assert len(await _stored_events(harness.session)) == before
-
-
-def test_create_task_attempt_rejects_caller_selected_task_status() -> None:
-    with pytest.raises(ValidationError):
-        CreateTaskAttemptCommand(
-            run_id="run-1",
-            task_id="task-1",
-            attempt_id="attempt-1",
-            attempt_num=1,
-            started_at=NOW,
-            new_task_status=TaskStatus.FAILED,
-        )
-
-
-def test_attempt_telemetry_rejects_caller_selected_task_status() -> None:
-    with pytest.raises(ValidationError):
-        UpdateLatestAttemptCommand(
-            run_id="run-1",
-            task_id="task-1",
-            attempt_id="attempt-1",
-            new_task_status=TaskStatus.FAILED,
-        )
-
-
-async def test_update_run_metadata_merges_runner_config(
-    harness: CommandHarness,
-) -> None:
-    await _create_run(harness)
-
-    await _run_handler(
-        harness,
-        handle_update_run_metadata,
-        UpdateRunMetadataCommand(
-            run_id="run-1",
-            runner_config_delta={"pid": 1234, "container_id": "abc"},
-        ),
-    )
-
-    await _assert_latest_event(
-        harness.session,
-        "run_metadata_updated",
-        {
-            "runner_config_delta": {"pid": 1234, "container_id": "abc"},
-        },
-    )
-    run = await _get_run(harness.session)
-    assert run.runner_config == {"pid": 1234, "container_id": "abc"}
-
-
-def test_task_revert_command_rejects_caller_snapshot_status() -> None:
-    with pytest.raises(ValidationError):
-        RecordTaskRevertedCommand(
-            run_id="run-1",
-            task_id="task-1",
-            new_attempt_id="attempt-2",
-            reverted_at=NOW,
-            reverted_from_status=TaskStatus.VERIFYING,
-            task_snapshot={"id": "task-1", "status": "completed"},
-        )
-
-
-async def test_update_parent_oversight_facts_emits_event_and_projects_merged_state(
-    harness: CommandHarness,
-) -> None:
-    await _create_run(harness)
-
-    await _run_handler(
-        harness,
-        handle_update_parent_oversight_facts,
-        UpdateParentOversightFactsCommand(
-            run_id="run-1",
-            patch={
-                "coordination_warnings": ["missing child evidence"],
-                "delegated_work": {"task-1": {"status": "active"}},
-            },
-        ),
-    )
-    await _run_handler(
-        harness,
-        handle_update_parent_oversight_facts,
-        UpdateParentOversightFactsCommand(
-            run_id="run-1",
-            patch={
-                "coordination_warnings": ["missing child evidence"],
-                "delegated_work": {"task-2": {"status": "pending"}},
-            },
-        ),
-    )
-
-    await _assert_latest_event(
-        harness.session,
-        "parent_oversight_facts_updated",
-        {"run_id": "run-1"},
-    )
-    run = await _get_run(harness.session)
-    assert run.oversight_state["coordination_warnings"] == ["missing child evidence"]
-    assert run.oversight_state["delegated_work"] == {
-        "task-1": {"status": "active"},
-        "task-2": {"status": "pending"},
-    }
-
-
-def test_fan_out_children_command_rejects_caller_selected_parent_status() -> None:
-    with pytest.raises(ValidationError):
-        CreateFanOutChildrenCommand(
-            run_id="run-1",
-            step_id="step-1",
-            parent_task_id="task-1",
-            parent_new_status=TaskStatus.COMPLETED,
-        )

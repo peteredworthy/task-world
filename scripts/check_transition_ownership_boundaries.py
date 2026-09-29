@@ -164,13 +164,6 @@ EVENT_OWNERS: dict[str, dict[str, frozenset[str]]] = {
     "src/orchestrator/workflow/commands/step_gates.py": {
         "handle_record_step_human_approval": frozenset({"StepHumanApprovalRecorded"}),
     },
-    "src/orchestrator/workflow/commands/attempt_and_fanout.py": {
-        "handle_create_task_attempt": frozenset({"TaskAttemptCreated"}),
-        "handle_create_fan_out_children": frozenset({"FanOutChildrenCreated"}),
-        # Reset is a semantic, guarded command. Replay keeps the old event form.
-        "handle_reset_fan_out_children": frozenset({"FanOutChildrenReset"}),
-        "handle_retry_fan_out_child": frozenset({"StepIndexRewound", "FanOutChildRetried"}),
-    },
     "src/orchestrator/workflow/signals/runtime.py": {
         "_run_loop": frozenset({"ApprovalRequested"}),
     },
