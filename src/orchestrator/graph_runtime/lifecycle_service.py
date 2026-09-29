@@ -84,6 +84,8 @@ class GraphRunLifecycleService:
 
     async def start_run(self, run_id: str) -> Run:
         run = await self.get_run(run_id)
+        if run.execution_mode != "graph":
+            raise InvalidTransitionError("legacy lifecycle", "graph start")
         view = await self.lifecycle_view(run_id)
         if "start" not in view.available_actions:
             raise InvalidTransitionError(view.status, "start")

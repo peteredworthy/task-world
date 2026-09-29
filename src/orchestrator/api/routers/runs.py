@@ -1107,9 +1107,7 @@ async def get_run_evidence_digest(
 @router.post("/{run_id}/start", response_model=RunResponse, status_code=202)
 async def start_run(
     run_id: str,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
     graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
-    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> RunResponse:
     """Start a run (DRAFT -> ACTIVE).
 
@@ -1117,15 +1115,8 @@ async def start_run(
     The signal consumer will apply the DRAFT→ACTIVE transition asynchronously.
     """
     logger.info(f"API: Enqueueing RUN_START for run {run_id}")
-    current_run = await graph_service.get_run(run_id)
-    run = (
-        await graph_service.start_run(run_id)
-        if current_run.execution_mode == "graph"
-        else await service.start_run(run_id)
-    )
-    if run.execution_mode == "graph":
-        return await _graph_run_to_response(run, graph_service)
-    return _run_to_response(run)
+    run = await graph_service.start_run(run_id)
+    return await _graph_run_to_response(run, graph_service)
 
 
 @router.post("/{run_id}/cancel", response_model=RunResponse, status_code=202)

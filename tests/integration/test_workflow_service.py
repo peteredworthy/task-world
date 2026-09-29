@@ -183,21 +183,6 @@ def _git(repo: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
-async def test_state_survives_restart(session: AsyncSession) -> None:
-    """State persists across service instances (simulated restart)."""
-    service1 = WorkflowService(session)
-
-    run = _make_simple_run()
-    await service1.create_run(run)
-    await service1.apply_start_run("run-1")
-
-    # Simulate restart by creating a new service with same session
-    service2 = WorkflowService(session)
-    loaded = await service2.get_run("run-1")
-    assert loaded.status == RunStatus.ACTIVE
-    assert loaded.started_at is not None
-
-
 async def test_set_worktree_path_updates_projection_and_events_v2(
     service: WorkflowService, session: AsyncSession, tmp_path: Path
 ) -> None:
@@ -225,9 +210,6 @@ async def test_error_propagation(service: WorkflowService) -> None:
     """Domain errors propagate correctly."""
     with pytest.raises(RunNotFoundError):
         await service.get_run("nonexistent")
-
-    with pytest.raises(RunNotFoundError):
-        await service.apply_start_run("nonexistent")
 
 
 async def test_list_runs(service: WorkflowService) -> None:

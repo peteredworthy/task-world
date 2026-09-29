@@ -40,15 +40,7 @@ async def drain_signals(
 
     for signal in signals:
         if signal.signal_type == WorkflowSignal.RUN_START:
-            if (
-                executor is not None
-                and hasattr(executor, "prepare_worktree")
-                and not await executor.prepare_worktree(run_id)
-            ):
-                continue
-            await service.apply_start_run(run_id)
-            if executor is not None:
-                await executor.setup_and_spawn(run_id)
+            raise AssertionError("graph start signals require SignalConsumer")
 
         elif signal.signal_type == WorkflowSignal.PAUSE:
             reason: str = (signal.payload or {}).get("reason", "manual_pause")

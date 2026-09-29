@@ -1,11 +1,11 @@
-"""Async workflow service wiring WorkflowEngine to persistent storage."""
+"""Shared run persistence and remaining legacy lifecycle operations."""
 
 import asyncio
 import json
 from datetime import datetime, timezone
 from pathlib import Path
 from collections.abc import Awaitable, Callable
-from typing import Any, cast
+from typing import Any, Protocol, cast
 from uuid import uuid4
 
 from sqlalchemy import update
@@ -27,7 +27,6 @@ from orchestrator.db import (
     RunModel,
     RunRepository,
     SqliteEventStore,
-    TaskModel,
     commit_with_event_outbox,
     create_wired_event_store_v2,
 )
@@ -61,11 +60,8 @@ from orchestrator.workflow import (
     handle_update_latest_attempt,
     handle_update_run_worktree,
 )
-from orchestrator.workflow.artifacts import observe_step_artifact_conditions
 from orchestrator.workflow.worktree_mutations import WorktreeMutationCoordinator
 from orchestrator.state.models import Run
-from orchestrator.state.session import SessionStateManager
-from orchestrator.workflow.engine import Clock, WorkflowEngine
 from orchestrator.workflow.errors import (
     InvalidTransitionError,
 )
@@ -80,18 +76,12 @@ from orchestrator.workflow import (
 )
 from orchestrator.workflow import (
     AgentChangedEvent,
-    AttemptUpdated,
-    AutoVerifyCompleted,
     BufferingEmitter,
-    RunStatusChanged,
-    TaskStatusChanged,
     WorkflowEvent,
 )
 from orchestrator.workflow.locks import LockManager
 from orchestrator.workflow.engine.transitions import (
-    StepDecisionContext,
     decide_run_completion,
-    decide_step_progression,
 )
 from orchestrator.workflow.legacy_policy import (
     LegacyRunContext,
@@ -198,6 +188,10 @@ def _is_graph_run(run: Run) -> bool:
     return getattr(run, "execution_mode", "legacy") == "graph"
 
 
+class _Clock(Protocol):
+    def now(self) -> datetime: ...
+
+
 class _ServiceClock:
     """Clock for WorkflowService that returns UTC now."""
 
@@ -206,23 +200,14 @@ class _ServiceClock:
 
 
 class WorkflowService:
-    """Async service that bridges WorkflowEngine (sync) with persistent storage.
-
-    Pattern for legacy engine-backed mutations:
-    1. Load Run from RunRepository into a temporary SessionStateManager
-    2. Create BufferingEmitter, create WorkflowEngine(state, clock, emitter)
-    3. Call engine method (sync)
-    4. Persist the updated projection state
-    5. event_emitter.emit_batch(buffered_events) (flushes events)
-    6. session.commit() (atomic)
-    """
+    """Persist shared run operations while legacy lifecycle methods are retired."""
 
     def __init__(
         self,
         session: AsyncSession,
         repo: RunRepository | None = None,
         event_emitter: PersistentEventEmitter | None = None,
-        clock: Clock | None = None,
+        clock: _Clock | None = None,
         lock_manager: LockManager | None = None,
         global_config: GlobalConfig | None = None,
         env_lifecycle: EnvFileLifecycle | None = None,
@@ -247,180 +232,6 @@ class WorkflowService:
         self._artifact_gc = artifact_gc
         self._worktree_mutations = worktree_mutations or WorktreeMutationCoordinator()
         self._event_outbox_commit = event_outbox_commit
-
-    def _build_engine(
-        self, run: Run
-    ) -> tuple[WorkflowEngine, SessionStateManager, BufferingEmitter]:
-        """Create an engine with a temporary in-memory state manager and buffering emitter."""
-        state = SessionStateManager()
-        state.add_run(run)
-        buffer = BufferingEmitter()
-        engine = WorkflowEngine(
-            state,
-            clock=self._clock,
-            emitter=buffer,
-            lock_manager=self._lock_manager,
-            auto_complete_runs=False,
-        )
-        return engine, state, buffer
-
-    def _attach_task_projection_payloads(
-        self,
-        state: SessionStateManager,
-        run_id: str,
-        events: list[WorkflowEvent],
-    ) -> list[WorkflowEvent]:
-        """Add read-model payloads to core task events emitted by WorkflowEngine."""
-        projected_events: list[WorkflowEvent] = []
-        for event in events:
-            projected_events.append(event)
-            if not isinstance(event, (AutoVerifyCompleted, TaskStatusChanged)) or not event.task_id:
-                continue
-            task = state.get_task(run_id, event.task_id)
-            if isinstance(event, TaskStatusChanged):
-                event.current_attempt = task.current_attempt
-                event.attempt_snapshots = [
-                    attempt.model_dump(mode="json") for attempt in task.attempts
-                ]
-                projected_events.extend(self._explicit_attempt_updates_from_snapshots(event))
-            else:
-                event.current_attempt = task.current_attempt
-                event.checklist = [item.model_dump(mode="json") for item in task.checklist]
-                event.latest_attempt_snapshot = (
-                    task.attempts[-1].model_dump(mode="json") if task.attempts else None
-                )
-                update = self._explicit_attempt_update_from_snapshot(
-                    event.run_id,
-                    event.task_id,
-                    event.timestamp,
-                    event.latest_attempt_snapshot,
-                )
-                if update is not None:
-                    projected_events.append(update)
-        return projected_events
-
-    def _explicit_attempt_updates_from_snapshots(
-        self, event: TaskStatusChanged
-    ) -> list[AttemptUpdated]:
-        """Build focused attempt updates for fields otherwise buried in task snapshots."""
-        updates: list[AttemptUpdated] = []
-        for snapshot in event.attempt_snapshots:
-            update = self._explicit_attempt_update_from_snapshot(
-                event.run_id,
-                event.task_id,
-                event.timestamp,
-                snapshot,
-            )
-            if update is not None:
-                updates.append(update)
-        return updates
-
-    def _explicit_attempt_update_from_snapshot(
-        self,
-        run_id: str,
-        task_id: str,
-        timestamp: datetime,
-        snapshot: dict[str, Any] | None,
-    ) -> AttemptUpdated | None:
-        """Return a focused attempt update when a snapshot has durable fields."""
-        if not snapshot:
-            return None
-        attempt_id = snapshot.get("id")
-        if not attempt_id:
-            return None
-        update = AttemptUpdated(
-            timestamp=timestamp,
-            run_id=run_id,
-            task_id=task_id,
-            attempt_id=attempt_id,
-            verifier_comment=snapshot.get("verifier_comment"),
-            grade_snapshot=snapshot.get("grade_snapshot") or None,
-            agent_runner_type=snapshot.get("agent_runner_type"),
-            agent_model=snapshot.get("agent_model"),
-            agent_settings=snapshot.get("agent_settings") or None,
-            start_commit=snapshot.get("start_commit"),
-            end_commit=snapshot.get("end_commit"),
-        )
-        if (
-            update.verifier_comment is not None
-            or update.grade_snapshot is not None
-            or update.agent_runner_type is not None
-            or update.agent_model is not None
-            or update.agent_settings is not None
-            or update.start_commit is not None
-            or update.end_commit is not None
-        ):
-            return update
-        return None
-
-    async def _persist(
-        self,
-        state: SessionStateManager,
-        run_id: str,
-        buffer: BufferingEmitter,
-        *,
-        commit: bool = True,
-        graph_admitted: bool = False,
-    ) -> Run:
-        """Append buffered events, let projectors update read models, then commit."""
-        events = self._attach_task_projection_payloads(state, run_id, buffer.drain())
-        if events:
-            # Reserve authoritative legacy rows before applying buffered facts.
-            # The first event for each task supplies the expected state; later
-            # events in this batch may legitimately advance the same task again.
-            run_events = [event for event in events if isinstance(event, RunStatusChanged)]
-            expected_run_status = (
-                RunStatus(run_events[0].old_status).value
-                if run_events
-                else state.get_run(run_id).status.value
-            )
-            reserved_run = await self._session.execute(
-                update(RunModel)
-                .where(
-                    RunModel.id == run_id,
-                    RunModel.execution_mode == ("graph" if graph_admitted else "legacy"),
-                    *(() if graph_admitted else (RunModel.status == expected_run_status,)),
-                )
-                .values(updated_at=RunModel.updated_at)
-            )
-            if cast(CursorResult[Any], reserved_run).rowcount != 1:
-                raise InvalidTransitionError("stale run", "persist accepted events")
-            expected_tasks: dict[str, TaskStatus] = {}
-            for event in events:
-                if isinstance(event, TaskStatusChanged) and event.task_id:
-                    expected_tasks.setdefault(event.task_id, TaskStatus(event.old_status))
-            for task_id, expected_status in expected_tasks.items():
-                reserved_task = await self._session.execute(
-                    update(TaskModel)
-                    .where(TaskModel.id == task_id, TaskModel.status == expected_status.value)
-                    .values(status=expected_status.value)
-                )
-                if cast(CursorResult[Any], reserved_task).rowcount != 1:
-                    raise InvalidTransitionError("stale task", task_id)
-            terminal_effect_id: str | None = None
-            if any(
-                isinstance(event, RunStatusChanged)
-                and RunStatus(event.new_status)
-                in {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED}
-                and event.terminal_effect_id is None
-                for event in events
-            ):
-                terminal_effect_id = await self._reserve_terminal_effect_id(state.get_run(run_id))
-            if terminal_effect_id is not None:
-                events = [
-                    event.model_copy(update={"terminal_effect_id": terminal_effect_id})
-                    if isinstance(event, RunStatusChanged)
-                    and RunStatus(event.new_status)
-                    in {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED}
-                    and event.terminal_effect_id is None
-                    else event
-                    for event in events
-                ]
-            await self._store_v2.append(events)
-            self._event_emitter.notify_persisted_batch(events)
-        if commit:
-            await commit_with_event_outbox(self._session)
-        return await self._repo.get(run_id)
 
     def _sanitize_agent_runner_config(self, agent_runner_config: dict[str, Any]) -> dict[str, Any]:
         """Sanitize agent runner config by removing sensitive keys.
@@ -658,89 +469,6 @@ class WorkflowService:
             committed_effect_ids,
             episode_key,
         )
-
-    async def start_run(self, run_id: str) -> Run:
-        """Start a run (DRAFT -> ACTIVE) via signal queue.
-
-        Enqueues a RUN_START signal; the consumer applies the DB transition.
-        Returns the run in its current (pre-transition) state.
-        """
-        run = await self._repo.get(run_id)
-        if _is_graph_run(run):
-            raise InvalidTransitionError("graph lifecycle", "start")
-        ensure_executable_agent_runner(run.agent_runner_type)
-        decision = decide_legacy_run_request(self._legacy_run_facts(run), LegacyRunAction.START)
-        if not decision.accepted or decision.no_op:
-            raise InvalidTransitionError(run.status.value, decision.reason or "start")
-        queue = self._get_signal_queue()
-        await queue.enqueue(run_id, WorkflowSignal.RUN_START)
-        await commit_with_event_outbox(self._session)
-        return run
-
-    async def apply_start_run(self, run_id: str) -> Run:
-        """Start a run (DRAFT -> ACTIVE) via event append and projection.
-
-        Called by the signal consumer and internal executor code.
-        """
-        import logging
-
-        logger = logging.getLogger(__name__)
-
-        run = await self._repo.get(run_id)
-        if _is_graph_run(run):
-            raise InvalidTransitionError("graph lifecycle", RunStatus.ACTIVE.value)
-        logger.info(
-            f"Starting run {run_id}: agent_runner_type={run.agent_runner_type}, "
-            f"repo={run.repo_name}, routine={run.routine_id}"
-        )
-
-        try:
-            await self._accept_legacy_run_action(run_id, LegacyRunAction.START)
-            result = await self._apply_initial_step_progression(run_id)
-            if self._env_lifecycle is not None and result.worktree_path and result.env_file_specs:
-                await self._env_lifecycle.on_run_start(
-                    run_id=run_id,
-                    repo_name=result.repo_name,
-                    worktree_path=Path(result.worktree_path),
-                    env_specs=result.env_file_specs,
-                    source_dir=Path(result.env_source_dir) if result.env_source_dir else None,
-                )
-            await commit_with_event_outbox(self._session)
-            return result
-        except BaseException:
-            await self._session.rollback()
-            raise
-
-    async def _apply_initial_step_progression(self, run_id: str) -> Run:
-        """Persist initial condition/repeat facts under the target's run reservation."""
-        run = await self._reserve_and_reload_legacy_run(run_id)
-        if run.routine_embedded is None:
-            return run
-        _, state, buffer = self._build_engine(run)
-        progression = decide_step_progression(
-            run,
-            RoutineConfig.model_validate(run.routine_embedded),
-            StepDecisionContext(
-                now=self._clock.now(),
-                identity_seed=f"{run_id}:initial-progression",
-                run_config=run.config,
-                artifact_conditions=await observe_step_artifact_conditions(run.worktree_path),
-            ),
-        )
-        current = progression.run
-        for event in progression.events:
-            buffer.emit(event)
-        if progression.run_action is not None:
-            current = self._buffer_legacy_run_decision(
-                current,
-                buffer,
-                progression.run_action,
-                reason=progression.run_reason,
-                error_detail=progression.run_error,
-                physical_stop_complete=True,
-            )
-        state.update_run(current)
-        return await self._persist(state, run_id, buffer, commit=False)
 
     async def apply_stop_run(self, run_id: str) -> Run:
         """Transition a run from ACTIVE to STOPPING via the event stream.

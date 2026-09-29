@@ -18,7 +18,7 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from orchestrator.api import run_graph_startup_recovery_once
-from orchestrator.config.enums import AgentRunnerType, RunStatus
+from orchestrator.config.enums import RunStatus
 from orchestrator.db import GraphOutboxModel, RunModel
 from orchestrator.graph import (
     FailureRecord,
@@ -30,8 +30,7 @@ from orchestrator.graph import (
 )
 from orchestrator.graph_runtime import GraphController, GraphDispatchExecutor, seed_run
 from orchestrator.runners import AgentRunner
-from orchestrator.state.factory import create_run_from_routine
-from orchestrator.workflow import SignalConsumer, WorkflowService
+from orchestrator.workflow import SignalConsumer
 
 # Reuse the driver-test harness (real SQLite tmp-file DB, real git repo,
 # hand-written agents, real build via GraphController/GraphDispatchExecutor).
@@ -58,7 +57,7 @@ pytestmark = pytest.mark.slow
 
 
 @pytest.mark.asyncio
-async def test_startup_rearms_canonical_active_graph_among_stale_and_legacy_rows(
+async def test_startup_rearms_canonical_active_graph_among_stale_rows(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],  # noqa: F811
     tmp_path: Path,
 ) -> None:
@@ -67,8 +66,7 @@ async def test_startup_rearms_canonical_active_graph_among_stale_and_legacy_rows
     routine = _routine()
     active_repo = tmp_path / "startup-active"
     failed_repo = tmp_path / "startup-failed"
-    legacy_repo = tmp_path / "startup-legacy"
-    for repo in (active_repo, failed_repo, legacy_repo):
+    for repo in (active_repo, failed_repo):
         _init_repo(repo)
 
     await _create_graph_run(session_factory, routine, run_id="startup-active", repo=active_repo)
@@ -88,15 +86,6 @@ async def test_startup_rearms_canonical_active_graph_among_stale_and_legacy_rows
         ids=SequentialIds(),
     )
     async with session_factory() as session:
-        legacy = create_run_from_routine(routine, repo_name=legacy_repo.name, source_branch="main")
-        legacy.id = "startup-legacy"
-        legacy.execution_mode = "legacy"
-        legacy.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
-        legacy.worktree_path = str(legacy_repo)
-        await WorkflowService(session).create_run(legacy)
-        await session.commit()
-    async with session_factory() as session:
-        await WorkflowService(session).apply_start_run("startup-legacy")
         historical = await session.get(RunModel, "startup-failed")
         assert historical is not None
         historical.status = RunStatus.ACTIVE.value
@@ -121,7 +110,6 @@ async def test_startup_rearms_canonical_active_graph_among_stale_and_legacy_rows
     assert await _run_status(session_factory, "startup-active") == RunStatus.DRAFT
     assert await _graph_status(session_factory, "startup-failed") == "failed"
     assert await _run_status(session_factory, "startup-failed") == RunStatus.ACTIVE
-    assert await _run_status(session_factory, "startup-legacy") == RunStatus.ACTIVE
 
 
 def _build_driver(

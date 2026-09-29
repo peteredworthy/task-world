@@ -117,23 +117,39 @@ async def test_accepted_graph_start_hides_duplicate_start_action_until_applied(
 
 
 @pytest.mark.asyncio
-async def test_legacy_workflow_service_rejects_graph_start(
+async def test_graph_start_route_rejects_historical_legacy_run(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
     _, sessions = graph_file_db
-    repo = tmp_path / "graph-start-boundary"
+    repo = tmp_path / "legacy-start-boundary"
     _init_repo(repo)
-    run_id = "graph-start-boundary"
-    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
+    run_id = "legacy-start-boundary"
+    routine = _routine()
+    legacy = create_run_from_routine(routine, repo_name=repo.name, source_branch="main")
+    legacy.id = run_id
+    legacy.execution_mode = "legacy"
+    legacy.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
 
     async with sessions() as session:
-        with pytest.raises(InvalidTransitionError):
-            await WorkflowService(session).start_run(run_id)
+        await WorkflowService(session).create_run(legacy)
+
+    app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(f"/api/runs/{run_id}/start")
+    await app.state.engine.dispose()
+
     async with sessions() as session:
-        view = await read_graph_lifecycle_view(session, run_id)
-    assert "start" in view.available_actions
-    assert view.pending_activation is False
+        signals = list(
+            await session.scalars(
+                select(EventV2Model).where(
+                    EventV2Model.aggregate_id == run_id,
+                    EventV2Model.event_type == "signal_enqueued",
+                )
+            )
+        )
+    assert response.status_code == 409
+    assert signals == []
 
 
 @pytest.mark.asyncio

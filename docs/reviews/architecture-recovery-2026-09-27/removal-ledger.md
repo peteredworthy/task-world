@@ -1336,3 +1336,21 @@ qualification cases, and 502 UI tests. Pyright reported zero errors, Ruff
 passed, and the standalone qualifier passed eight projection timing and 63
 joined cases. Existing historical legacy runs and the legacy start branch
 remain for later deletion; no live database was changed.
+
+Wave 7b starts at `aebd214c6`. The REST start route now calls only
+`GraphRunLifecycleService`; a historical legacy run receives HTTP 409 without
+an enqueued start signal. The graph service explicitly fences non-graph runs.
+`WorkflowService.start_run`, `apply_start_run`, initial step progression, and
+their now-unused engine, session-state, task-payload and persistence helpers
+were deleted. The integration signal-drain helper rejects a graph start rather
+than applying the removed legacy method. One legacy-only test of starting a
+run across service instances was deleted. The prior service-level graph-start
+rejection case was ported to a REST boundary case for a historical legacy run;
+the graph startup recovery test retained its graph and stale-row assertions
+while dropping the obsolete legacy-start setup. No test file was deleted.
+The production legacy importer count fell 8 → 5; manual import-linter
+violations remain 25. One hundred focused integration cases passed with three
+deselected. The full gate passed 6,782 Python tests with five skips, 71 graph
+qualification cases, and 502 UI tests. Pyright reported zero errors, Ruff
+passed, and the standalone qualifier passed eight projection timing and 63
+joined cases. The remaining five legacy imports are all in `WorkflowService`.
