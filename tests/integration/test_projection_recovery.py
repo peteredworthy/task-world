@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from orchestrator.config.enums import AgentRunnerType, RunStatus
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.db import SqliteEventStore
-from orchestrator.db import EventV2Model, RunModel, StepModel
+from orchestrator.db import EventV2Model, RunModel
 from orchestrator.db import ProjectionRegistry, RunStateProjector
 from orchestrator.workflow import (
     AgentChangedEvent,
@@ -22,14 +22,11 @@ from orchestrator.workflow import (
     CreateRunCommand,
     DeleteRunCommand,
     HealthCheckEvent,
-    RunCreated,
-    StepCreated,
-    StepSkipped,
     deserialize_event,
     handle_create_run,
     handle_delete_run,
 )
-from orchestrator.workflow import RunStatusChanged, StepHumanApprovalRecorded
+from orchestrator.workflow import RunStatusChanged
 
 NOW = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
 
@@ -125,78 +122,6 @@ async def test_full_lifecycle_rebuild(session: AsyncSession) -> None:
     assert result.fetchone()[0] == "active"
 
 
-async def test_step_skipped_rebuild_restores_completed_and_current_step_index(
-    session: AsyncSession,
-) -> None:
-    """Rebuilding from events_v2 restores manual skip read-model state."""
-    store = SqliteEventStore(session)
-    await store.append(
-        [
-            RunCreated(
-                run_id="skip-run",
-                timestamp=NOW,
-                routine_id="routine-1",
-                repo_name="skip-repo",
-                status=RunStatus.PAUSED,
-                pause_reason="manual_gate",
-                current_step_index=1,
-            ),
-            StepCreated(
-                run_id="skip-run",
-                timestamp=NOW,
-                step_id="step-1",
-                config_id="S-01",
-                title="Done Step",
-                order_index=0,
-                completed=True,
-            ),
-            StepCreated(
-                run_id="skip-run",
-                timestamp=NOW,
-                step_id="step-2",
-                config_id="S-02",
-                title="Manual Step",
-                order_index=1,
-            ),
-            StepSkipped(
-                run_id="skip-run",
-                timestamp=NOW,
-                step_id="step-2",
-                step_index=1,
-                skip_reason="manual_skip",
-                completed=True,
-                current_step_index_after=2,
-            ),
-        ]
-    )
-
-    stored = await store.get_all()
-    workflow_events = [
-        deserialize_event(stored_event.event_type, stored_event.payload) for stored_event in stored
-    ]
-
-    registry = ProjectionRegistry()
-    registry.register(RunStateProjector())
-    await registry.rebuild_all(workflow_events, session)
-    await session.flush()
-
-    step_result = await session.execute(
-        text("SELECT skipped, skip_reason, completed FROM steps WHERE id = 'step-2'")
-    )
-    step_row = step_result.fetchone()
-    assert step_row is not None
-    assert step_row[0] == 1
-    assert step_row[1] == "manual_skip"
-    assert step_row[2] == 1
-
-    run_result = await session.execute(
-        text("SELECT current_step_index FROM runs WHERE id = 'skip-run'")
-    )
-    run_row = run_result.fetchone()
-    assert run_row is not None
-    assert run_row[0] == 2
-
-
 async def test_rebuild_is_idempotent(session: AsyncSession) -> None:
     """Running rebuild twice produces the same final read-model state."""
     session.add(_make_run("run-2", "draft"))
@@ -230,59 +155,6 @@ async def test_rebuild_is_idempotent(session: AsyncSession) -> None:
     status_after_second = result.fetchone()[0]
 
     assert status_after_first == status_after_second == "active"
-
-
-async def test_rebuild_restores_step_human_approval(session: AsyncSession) -> None:
-    """Step approval is reconstructed from events_v2."""
-    session.add(_make_run("run-approval", "active"))
-    session.add(
-        StepModel(id="step-approval", run_id="run-approval", config_id="S-01", order_index=0)
-    )
-    await session.flush()
-
-    store = SqliteEventStore(session)
-    registry = ProjectionRegistry()
-    registry.register(RunStateProjector())
-    store.add_projection_listener(registry)
-
-    await store.append(
-        StepHumanApprovalRecorded(
-            run_id="run-approval",
-            step_id="step-approval",
-            approved_by="reviewer@example.com",
-            approved_at=NOW,
-            comment="Approved",
-            timestamp=NOW,
-        )
-    )
-    await session.flush()
-
-    await session.execute(text("UPDATE steps SET human_approval = NULL WHERE id = 'step-approval'"))
-    await session.flush()
-
-    read_store = SqliteEventStore(session)
-    stored = await read_store.get_all()
-    workflow_events = []
-    for se in stored:
-        try:
-            workflow_events.append(deserialize_event(se.event_type, se.payload))
-        except ValueError:
-            pass
-
-    rebuild_registry = ProjectionRegistry()
-    rebuild_registry.register(RunStateProjector())
-    await rebuild_registry.rebuild_all(workflow_events, session)
-    await session.flush()
-
-    result = await session.execute(
-        text("SELECT human_approval FROM steps WHERE id = 'step-approval'")
-    )
-    approval = json.loads(result.scalar_one())
-    assert approval == {
-        "approved_by": "reviewer@example.com",
-        "approved_at": "2025-01-15T10:30:00Z",
-        "comment": "Approved",
-    }
 
 
 async def test_rebuild_with_multiple_runs(session: AsyncSession) -> None:

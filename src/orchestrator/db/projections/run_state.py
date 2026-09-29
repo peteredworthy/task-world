@@ -1,4 +1,4 @@
-"""RunStateProjector: maintains runs, steps read-model tables from events."""
+"""RunStateProjector: maintains the run read-model from events."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.config.enums import RunStatus
-from orchestrator.db.orm.models import RunModel, StepModel
+from orchestrator.db.orm.models import RunModel
 from orchestrator.workflow import (
     AgentChangedEvent,
     AttemptUpdated,
@@ -27,8 +27,6 @@ from orchestrator.workflow import (
     RunDeleted,
     RunMetadataUpdated,
     RunStatusChanged,
-    RunStepBackward,
-    RunStepAdvanced,
     RunWorktreeCommitCompleted,
     RunWorktreeCommitFailed,
     RunWorktreeCommitRequested,
@@ -38,13 +36,7 @@ from orchestrator.workflow import (
     RunWorktreeResetFailed,
     RunWorktreeResetRequested,
     RunWorktreeUpdated,
-    StepCompleted,
-    StepCreated,
-    StepHumanApprovalRecorded,
-    StepIndexRewound,
-    StepSkipped,
     TaskStatusChanged,
-    StepRepeated,
     WorkflowEvent,
 )
 from orchestrator.workflow.legacy_run_facts import (
@@ -163,12 +155,11 @@ def merge_oversight_patch(state: dict[str, Any], patch: dict[str, Any]) -> dict[
 
 
 class RunStateProjector:
-    """Maintains runs and steps tables from run-lifecycle events."""
+    """Maintains the run read-model from lifecycle events."""
 
     handled_events: frozenset[type] = frozenset(
         {
             RunCreated,
-            StepCreated,
             RunStatusChanged,
             RunWorktreeCreationFailed,
             RunWorktreeCreationRequested,
@@ -177,18 +168,11 @@ class RunStateProjector:
             AgentChangedEvent,
             AttemptUpdated,
             TaskStatusChanged,
-            StepRepeated,
-            StepCompleted,
-            StepHumanApprovalRecorded,
-            StepSkipped,
-            RunStepBackward,
-            RunStepAdvanced,
             GradesEvaluated,
             AutoVerifyCompleted,
             ChecklistGateEvaluated,
             ClarificationResponded,
             HealthCheckEvent,
-            StepIndexRewound,
             ParentOversightFactsUpdated,
             RunDeleted,
         }
@@ -275,48 +259,6 @@ class RunStateProjector:
                         "started_at": _datetime_param(event.started_at),
                         "completed_at": _datetime_param(event.completed_at),
                         "runner_started_at": _datetime_param(event.agent_runner_started_at),
-                    },
-                )
-            case StepRepeated():
-                # A repeated projection of the same fact must not shift later steps twice.
-                original = await session.get(StepModel, event.step_id)
-                if original is not None:
-                    await session.execute(
-                        text(
-                            "UPDATE steps SET order_index = order_index + :delta "
-                            "WHERE run_id = :run_id AND order_index > :step_index"
-                        ),
-                        {
-                            "delta": len(event.copies) - 1,
-                            "run_id": event.run_id,
-                            "step_index": event.step_index,
-                        },
-                    )
-                    await session.execute(
-                        text("DELETE FROM steps WHERE id = :step_id AND run_id = :run_id"),
-                        {"step_id": event.step_id, "run_id": event.run_id},
-                    )
-            case StepCreated():
-                await session.execute(
-                    text(
-                        "INSERT OR IGNORE INTO steps"
-                        " (id, run_id, config_id, title, order_index, completed,"
-                        " human_approval, skipped, skip_reason, condition)"
-                        " VALUES (:id, :run_id, :config_id, :title, :order_index,"
-                        " :completed, :human_approval, :skipped, :skip_reason,"
-                        " :condition)"
-                    ),
-                    {
-                        "id": event.step_id,
-                        "run_id": event.run_id,
-                        "config_id": event.config_id,
-                        "title": event.title,
-                        "order_index": event.order_index,
-                        "completed": 1 if event.completed else 0,
-                        "human_approval": _json_dump(event.human_approval),
-                        "skipped": 1 if event.skipped else 0,
-                        "skip_reason": event.skip_reason,
-                        "condition": _json_dump(event.condition),
                     },
                 )
             case RunDeleted():
@@ -437,114 +379,6 @@ class RunStateProjector:
                     await session.execute(
                         update(RunModel).where(RunModel.id == event.run_id).values(**values)
                     )
-            case StepCompleted():
-                await session.execute(
-                    update(StepModel).where(StepModel.id == event.step_id).values(completed=True)
-                )
-                await session.execute(
-                    update(RunModel)
-                    .where(RunModel.id == event.run_id)
-                    .values(current_step_index=event.step_index + 1)
-                )
-            case StepHumanApprovalRecorded():
-                await session.execute(
-                    update(StepModel)
-                    .where(StepModel.id == event.step_id)
-                    .values(
-                        human_approval={
-                            "approved_by": event.approved_by,
-                            "approved_at": format_utc_datetime(event.approved_at),
-                            "comment": event.comment,
-                        }
-                    )
-                )
-            case StepSkipped():
-                await session.execute(
-                    update(StepModel)
-                    .where(StepModel.id == event.step_id)
-                    .values(
-                        skipped=True,
-                        skip_reason=event.skip_reason,
-                        completed=event.completed,
-                    )
-                )
-                current_step_index_after = event.current_step_index_after
-                if current_step_index_after is None:
-                    current_step_index_after = event.step_index + 1
-                await session.execute(
-                    update(RunModel)
-                    .where(RunModel.id == event.run_id)
-                    .values(current_step_index=current_step_index_after)
-                )
-            case RunStepAdvanced():
-                values: dict[str, Any] = {"current_step_index": event.to_step_index}
-                if event.transition_tracker is not None:
-                    values["transition_tracker"] = event.transition_tracker
-                await session.execute(
-                    update(RunModel)
-                    .where(
-                        RunModel.id == event.run_id,
-                    )
-                    .values(**values)
-                )
-            case RunStepBackward():
-                values: dict[str, Any] = {"current_step_index": event.to_step_index}
-                if event.transition_tracker is not None:
-                    values["transition_tracker"] = event.transition_tracker
-                elif event.transition_tracker_delta:
-                    row = await session.execute(
-                        select(RunModel.transition_tracker).where(RunModel.id == event.run_id)
-                    )
-                    raw_tracker = row.scalar_one_or_none()
-                    tracker: dict[str, Any] = dict(raw_tracker if raw_tracker else {"counts": {}})
-                    raw_counts = tracker.get("counts")
-                    counts: dict[str, int] = dict(
-                        cast(dict[str, int], raw_counts) if raw_counts else {}
-                    )
-                    for key, delta in event.transition_tracker_delta.items():
-                        counts[key] = int(counts.get(key, 0)) + delta
-                    tracker["counts"] = counts
-                    values["transition_tracker"] = tracker
-                await session.execute(
-                    update(RunModel).where(RunModel.id == event.run_id).values(**values)
-                )
-                if event.reset_steps is not None:
-                    for step in event.reset_steps:
-                        await session.execute(
-                            update(StepModel)
-                            .where(
-                                StepModel.id == step.id,
-                                StepModel.run_id == event.run_id,
-                            )
-                            .values(
-                                completed=step.completed,
-                                skipped=step.skipped,
-                                skip_reason=step.skip_reason,
-                                human_approval=step.human_approval.model_dump(mode="json")
-                                if step.human_approval is not None
-                                else None,
-                            )
-                        )
-                else:
-                    # Historical events did not carry exact reset evidence.
-                    await session.execute(
-                        update(StepModel)
-                        .where(
-                            StepModel.run_id == event.run_id,
-                            StepModel.order_index >= event.to_step_index,
-                            StepModel.order_index <= event.from_step_index,
-                        )
-                        .values(completed=False)
-                    )
-            case StepIndexRewound():
-                await session.execute(
-                    update(RunModel)
-                    .where(
-                        RunModel.id == event.run_id,
-                        RunModel.current_step_index > event.target_step_index,
-                    )
-                    .values(current_step_index=event.target_step_index)
-                )
             case ParentOversightFactsUpdated():
                 row = await session.execute(
                     select(RunModel.oversight_state).where(RunModel.id == event.run_id)

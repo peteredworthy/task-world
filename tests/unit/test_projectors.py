@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 
-import json
 from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
 
@@ -25,12 +24,6 @@ from orchestrator.workflow import (
     RunCreated,
     RunDeleted,
     RunStatusChanged,
-    RunStepAdvanced,
-    RunStepBackward,
-    StepCompleted,
-    StepCreated,
-    StepHumanApprovalRecorded,
-    StepSkipped,
 )
 
 
@@ -277,113 +270,6 @@ async def test_clarification_responded_replay_merges_task_scoped_decisions(
     assert scoped["t2"]["decisions"][0]["decision"] == "B"
 
 
-async def test_step_completed_marks_step_and_advances_run(populated_session: AsyncSession) -> None:
-    projector = RunStateProjector()
-    event = StepCompleted(
-        run_id="r1",
-        event_type="step_completed",
-        step_id="s1",
-        step_index=0,
-        timestamp=NOW,
-    )
-    await projector.handle(event, populated_session)
-    await populated_session.flush()
-
-    step_result = await populated_session.execute(
-        text("SELECT completed FROM steps WHERE id = 's1'")
-    )
-    step_row = step_result.fetchone()
-    assert step_row is not None
-    assert step_row[0] == 1  # completed=True (stored as integer in SQLite)
-
-    run_result = await populated_session.execute(
-        text("SELECT current_step_index FROM runs WHERE id = 'r1'")
-    )
-    run_row = run_result.fetchone()
-    assert run_row is not None
-    assert run_row[0] == 1  # step_index + 1 = 0 + 1
-
-
-async def test_step_skipped_sets_skip_fields_and_advances_run(
-    populated_session: AsyncSession,
-) -> None:
-    projector = RunStateProjector()
-    event = StepSkipped(
-        run_id="r1",
-        event_type="step_skipped",
-        step_id="s1",
-        step_index=0,
-        skip_reason="condition not met",
-        completed=True,
-        current_step_index_after=3,
-        timestamp=NOW,
-    )
-    await projector.handle(event, populated_session)
-    await populated_session.flush()
-
-    result = await populated_session.execute(
-        text("SELECT skipped, skip_reason, completed FROM steps WHERE id = 's1'")
-    )
-    row = result.fetchone()
-    assert row is not None
-    assert row[0] == 1  # skipped=True
-    assert row[1] == "condition not met"
-    assert row[2] == 1  # completed=True
-
-    run_result = await populated_session.execute(
-        text("SELECT current_step_index FROM runs WHERE id = 'r1'")
-    )
-    run_row = run_result.fetchone()
-    assert run_row is not None
-    assert run_row[0] == 3
-
-
-async def test_step_skipped_defaults_current_step_index_after_to_next_step(
-    populated_session: AsyncSession,
-) -> None:
-    projector = RunStateProjector()
-    event = StepSkipped(
-        run_id="r1",
-        event_type="step_skipped",
-        step_id="s1",
-        step_index=0,
-        skip_reason="condition not met",
-        timestamp=NOW,
-    )
-    await projector.handle(event, populated_session)
-    await populated_session.flush()
-
-    result = await populated_session.execute(
-        text("SELECT current_step_index FROM runs WHERE id = 'r1'")
-    )
-    row = result.fetchone()
-    assert row is not None
-    assert row[0] == 1
-
-
-async def test_step_human_approval_recorded_updates_step(
-    populated_session: AsyncSession,
-) -> None:
-    projector = RunStateProjector()
-    event = StepHumanApprovalRecorded(
-        run_id="r1",
-        step_id="s1",
-        approved_by="reviewer@example.com",
-        approved_at=NOW,
-        comment="Approved",
-        timestamp=NOW,
-    )
-    await projector.handle(event, populated_session)
-    await populated_session.flush()
-
-    step = await _get_step(populated_session, "s1")
-    assert step.human_approval == {
-        "approved_by": "reviewer@example.com",
-        "approved_at": "2025-01-15T10:30:00Z",
-        "comment": "Approved",
-    }
-
-
 async def test_unknown_event_type_is_silently_skipped(populated_session: AsyncSession) -> None:
     """Events not in handled_events set must not raise from either projector."""
     run_projector = RunStateProjector()
@@ -427,113 +313,6 @@ async def test_unknown_event_type_is_silently_skipped(populated_session: AsyncSe
     await run_projector.handle(grades_event, populated_session)
 
     # No assertion needed — test passes if no exception is raised
-
-
-async def test_run_step_backward_updates_current_step_index(
-    populated_session: AsyncSession,
-) -> None:
-    # First advance step index to 2
-    await populated_session.execute(text("UPDATE runs SET current_step_index = 2 WHERE id = 'r1'"))
-    await populated_session.flush()
-
-    projector = RunStateProjector()
-    event = RunStepBackward(
-        run_id="r1",
-        from_step_index=2,
-        to_step_index=1,
-        timestamp=NOW,
-    )
-    await projector.handle(event, populated_session)
-    await populated_session.flush()
-
-    result = await populated_session.execute(
-        text("SELECT current_step_index FROM runs WHERE id = 'r1'")
-    )
-    row = result.fetchone()
-    assert row is not None
-    assert row[0] == 1
-
-
-async def test_run_step_backward_applies_transition_tracker_delta(
-    populated_session: AsyncSession,
-) -> None:
-    await populated_session.execute(
-        text(
-            "UPDATE runs SET current_step_index = 2, transition_tracker = :tracker WHERE id = 'r1'"
-        ),
-        {"tracker": json.dumps({"counts": {"S-02->S-01": 1}})},
-    )
-    await populated_session.flush()
-
-    projector = RunStateProjector()
-    event = RunStepBackward(
-        run_id="r1",
-        from_step_index=2,
-        to_step_index=1,
-        timestamp=NOW,
-        transition_tracker_delta={"S-02->S-01": 1},
-    )
-    await projector.handle(event, populated_session)
-    await populated_session.flush()
-
-    run = await _get_run(populated_session, "r1")
-    assert run.current_step_index == 1
-    assert run.transition_tracker == {"counts": {"S-02->S-01": 2}}
-
-
-async def test_run_step_backward_without_delta_leaves_transition_tracker_unchanged(
-    populated_session: AsyncSession,
-) -> None:
-    await populated_session.execute(
-        text(
-            "UPDATE runs SET current_step_index = 2, transition_tracker = :tracker WHERE id = 'r1'"
-        ),
-        {"tracker": json.dumps({"counts": {"S-02->S-01": 1}})},
-    )
-    await populated_session.flush()
-
-    projector = RunStateProjector()
-    event = RunStepBackward(
-        run_id="r1",
-        from_step_index=2,
-        to_step_index=1,
-        timestamp=NOW,
-    )
-    await projector.handle(event, populated_session)
-    await populated_session.flush()
-
-    run = await _get_run(populated_session, "r1")
-    assert run.current_step_index == 1
-    assert run.transition_tracker == {"counts": {"S-02->S-01": 1}}
-
-
-@pytest.mark.parametrize("direction", ["forward", "backward"])
-async def test_configured_progression_snapshot_is_idempotent_on_redelivery(
-    populated_session: AsyncSession, direction: str
-) -> None:
-    projector = RunStateProjector()
-    tracker = {"counts": {"source->target": 1}}
-    if direction == "forward":
-        event = RunStepAdvanced(
-            run_id="r1",
-            from_step_index=0,
-            to_step_index=2,
-            timestamp=NOW,
-            transition_tracker=tracker,
-        )
-    else:
-        event = RunStepBackward(
-            run_id="r1",
-            from_step_index=2,
-            to_step_index=0,
-            timestamp=NOW,
-            transition_tracker=tracker,
-        )
-    await projector.handle(event, populated_session)
-    await projector.handle(event, populated_session)
-    await populated_session.flush()
-    run = await _get_run(populated_session, "r1")
-    assert run.transition_tracker == tracker
 
 
 async def test_run_created_inserts_run_model(session: AsyncSession) -> None:
@@ -644,17 +423,6 @@ async def test_run_deleted_removes_run_model(session: AsyncSession) -> None:
         ),
         session,
     )
-    await projector.handle(
-        StepCreated(
-            run_id="deleted-run",
-            timestamp=NOW,
-            step_id="deleted-step",
-            config_id="S-01",
-            title="Deleted Step",
-            order_index=0,
-        ),
-        session,
-    )
     await session.flush()
 
     await projector.handle(
@@ -670,44 +438,6 @@ async def test_run_deleted_removes_run_model(session: AsyncSession) -> None:
 
     run_result = await session.execute(select(RunModel).where(RunModel.id == "deleted-run"))
     assert run_result.scalar_one_or_none() is None
-    step_result = await session.execute(select(StepModel).where(StepModel.id == "deleted-step"))
-    assert step_result.scalar_one_or_none() is None
-
-
-async def test_step_created_inserts_step_model(session: AsyncSession) -> None:
-    projector = RunStateProjector()
-    await projector.handle(
-        RunCreated(
-            run_id="step-run",
-            event_type="run_created",
-            timestamp=NOW,
-            routine_id="routine-1",
-            repo_name="step-repo",
-            status=RunStatus.DRAFT,
-        ),
-        session,
-    )
-    await projector.handle(
-        StepCreated(
-            run_id="step-run",
-            timestamp=NOW,
-            step_id="step-explicit",
-            config_id="S-01",
-            title="Explicit Step",
-            order_index=2,
-            condition={"if": "needed"},
-            step_index=2,
-        ),
-        session,
-    )
-    await session.flush()
-
-    step = await _get_step(session, "step-explicit")
-    assert step.run_id == "step-run"
-    assert step.config_id == "S-01"
-    assert step.title == "Explicit Step"
-    assert step.order_index == 2
-    assert step.condition == {"if": "needed"}
 
 
 def _snapshot_run_created_event() -> RunCreated:

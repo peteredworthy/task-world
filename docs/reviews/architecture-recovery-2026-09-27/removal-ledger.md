@@ -1436,6 +1436,7 @@ with five skips, 71 graph qualification cases, and 502 UI tests. Pyright
 reported zero errors, Ruff passed, and the standalone qualifier passed eight
 projection timing and 63 joined cases. No live database changed.
 
+
 Wave 7h starts at `72f558f7a`. The orphaned legacy command modules
 `workflow/commands/status_mutations.py`, `step_gates.py`, and
 `task_run_admission.py` were deleted with their barrel exports. The transition
@@ -1648,3 +1649,17 @@ import-linter violations remain 0 → 0. Pyright, Ruff, and import smoke passed.
 The full gate passed 6,268 Python tests with five skips, 71 graph
 qualification cases, and 502 UI tests. The standalone qualifier passed eight
 projection timing and 63 joined cases. No live database changed.
+
+Wave 8b starts at `7e8f9e827`. `RunStateProjector` no longer writes legacy
+step rows or advances the legacy step index from step events. The event
+definitions remain as historical decoders; no module moved. Fifteen
+legacy-only test cases were deleted: step creation, completion, skip,
+approval, repeat/rewind/advance projections and legacy JSONL bootstrap.
+One shared restore-script test was ported from legacy history JSONL to
+canonical event JSONL, and the run deletion test now checks its surviving
+run-row contract. The counterexamples failed as expected before retiring
+their tests. Production legacy importers and manual import-linter violations
+remain 0 → 0. Import smoke, Pyright and Ruff passed. The full gate passed
+6,253 Python tests with five skips, 71 graph qualification cases, and 502 UI
+tests. The standalone qualifier passed eight projection timing and 63 joined
+cases. No live database changed.

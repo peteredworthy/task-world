@@ -149,72 +149,6 @@ def _write_fixture_jsonl(path: Path) -> None:
             f.write(json.dumps(record) + "\n")
 
 
-def _write_legacy_fixture_jsonl(path: Path) -> None:
-    """Write a JSONL fixture in legacy history format."""
-    records = [
-        {
-            "sequence_number": 10,
-            "run_id": _RUN_ID,
-            "event_type": "run_created",
-            "timestamp": "2025-01-15T10:30:00+00:00",
-            "payload": {
-                "routine_id": "test-routine",
-                "project_path": "",
-                "repo_name": "test-repo",
-                "status": "draft",
-                "config": {},
-                "parent_run_id": None,
-                "parent_task_id": None,
-            },
-        },
-        {
-            "sequence_number": 11,
-            "run_id": _RUN_ID,
-            "event_type": "step_created",
-            "timestamp": "2025-01-15T10:30:01+00:00",
-            "payload": {
-                "step_id": _STEP_ID,
-                "config_id": "step-1",
-                "title": "Step 1",
-                "order_index": 0,
-            },
-        },
-        {
-            "sequence_number": 12,
-            "run_id": _RUN_ID,
-            "event_type": "task_created",
-            "timestamp": "2025-01-15T10:30:02+00:00",
-            "payload": {
-                "task_id": _TASK_ID,
-                "step_id": _STEP_ID,
-                "step_index": 0,
-                "config_id": "task-1",
-                "title": "Task 1",
-                "order_index": 0,
-                "max_attempts": 3,
-                "checklist": [],
-                "parent_task_id": None,
-            },
-        },
-        {
-            "sequence_number": 13,
-            "run_id": _RUN_ID,
-            "event_type": "run_status_changed",
-            "timestamp": "2025-01-15T10:30:03+00:00",
-            "payload": {
-                "old_status": "draft",
-                "new_status": "active",
-                "pause_reason": None,
-                "last_error": None,
-            },
-        },
-    ]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w") as f:
-        for record in records:
-            f.write(json.dumps(record) + "\n")
-
-
 def test_operational_scripts_import_cleanly() -> None:
     """Maintained and fenced operational scripts must not fail at import time."""
     for module_name in [
@@ -319,52 +253,12 @@ async def test_bootstrap_noop_when_events_v2_populated(
     assert run_count == 0, "Runs table should not be populated by no-op bootstrap"
 
 
-async def test_bootstrap_supports_legacy_history_jsonl(
-    session: AsyncSession,
-    tmp_path: Path,
-) -> None:
-    """Legacy history records seed events_v2 and rebuild current projections."""
-    journal_path = tmp_path / "history.jsonl"
-    _write_legacy_fixture_jsonl(journal_path)
-
-    registry = ProjectionRegistry()
-    registry.register(RunStateProjector())
-
-    await bootstrap_from_jsonl(session, journal_path, registry)
-    await session.flush()
-
-    events = (
-        await session.execute(
-            text(
-                "SELECT position, aggregate_id, event_type, version "
-                "FROM events_v2 ORDER BY position"
-            )
-        )
-    ).fetchall()
-    assert events == [
-        (10, _RUN_ID, "run_created", 1),
-        (11, _RUN_ID, "step_created", 2),
-        (12, _RUN_ID, "task_created", 3),
-        (13, _RUN_ID, "run_status_changed", 4),
-    ]
-
-    run_status = (
-        await session.execute(text("SELECT status FROM runs WHERE id = :id"), {"id": _RUN_ID})
-    ).scalar_one()
-    assert run_status == "active"
-
-    step_id = (
-        await session.execute(text("SELECT id FROM steps WHERE id = :id"), {"id": _STEP_ID})
-    ).scalar_one()
-    assert step_id == _STEP_ID
-
-
-async def test_restore_script_restores_legacy_jsonl_to_file_db(tmp_path: Path) -> None:
-    """The restore script entrypoint uses events_v2 bootstrap against a real DB file."""
+async def test_restore_script_restores_jsonl_to_file_db(tmp_path: Path) -> None:
+    """The restore script replays canonical events into a real database."""
     restore_module = import_module("scripts.restore_from_journal")
     db_path = tmp_path / "orchestrator.db"
     journal_path = tmp_path / "history.jsonl"
-    _write_legacy_fixture_jsonl(journal_path)
+    _write_fixture_jsonl(journal_path)
 
     await restore_module.restore_from_journal(db_path=db_path, journal_path=journal_path)
 
@@ -375,7 +269,7 @@ async def test_restore_script_restores_legacy_jsonl_to_file_db(tmp_path: Path) -
             event_count = (
                 await verify_session.execute(text("SELECT COUNT(*) FROM events_v2"))
             ).scalar_one()
-            assert event_count == 4
+            assert event_count == 6
             run_status = (
                 await verify_session.execute(
                     text("SELECT status FROM runs WHERE id = :id"), {"id": _RUN_ID}

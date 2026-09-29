@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.db import create_engine, create_session_factory, init_db
@@ -34,7 +34,6 @@ from orchestrator.workflow import (
     RequestRunWorktreeCreationCommand,
     RequestRunWorktreeCommitCommand,
     RequestRunWorktreeResetCommand,
-    StepIndexRewound,
     UpdateRunWorktreeCommand,
     build_create_run_command,
     handle_create_run,
@@ -507,41 +506,3 @@ async def test_run_worktree_commit_events_are_persisted(
         "run_worktree_commit_failed",
         {"commit_type": "builder_submit", "error": "commit failed"},
     )
-
-
-async def test_historical_step_rewind_event_projects_advanced_run(
-    harness: CommandHarness,
-) -> None:
-    await _create_run(harness)
-    await harness.session.execute(text("UPDATE runs SET current_step_index = 3 WHERE id = 'run-1'"))
-    await harness.session.flush()
-
-    await harness.store.append(
-        StepIndexRewound(run_id="run-1", event_type="step_index_rewound", target_step_index=1)
-    )
-
-    await _assert_latest_event(
-        harness.session,
-        "step_index_rewound",
-        {"run_id": "run-1", "target_step_index": 1},
-    )
-    run = await _get_run(harness.session)
-    assert run.current_step_index == 1
-
-
-async def test_historical_step_rewind_event_replays_target_index(
-    harness: CommandHarness,
-) -> None:
-    await _create_run(harness)
-
-    await harness.store.append(
-        StepIndexRewound(run_id="run-1", event_type="step_index_rewound", target_step_index=2)
-    )
-
-    await _assert_latest_event(
-        harness.session,
-        "step_index_rewound",
-        {"run_id": "run-1", "target_step_index": 2},
-    )
-    run = await _get_run(harness.session)
-    assert run.current_step_index == 0
