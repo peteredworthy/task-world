@@ -1451,3 +1451,18 @@ suite passed 479 cases. The full gate passed 6,749 Python tests with five
 skips, 71 graph qualification cases, and 502 UI tests. Pyright reported zero
 errors, Ruff passed, and the standalone qualifier passed eight projection
 timing and 63 joined cases. No live database changed.
+
+Wave 7i starts at `19330a806`. The orphaned
+`workflow/artifacts/{conditions,models,registry}.py` package and its public
+exports were deleted. The package had no production callers; the sole test
+file, `test_artifact_registry.py`, contained 15 cases for its old in-memory
+registry and was removed as legacy-only behavior. No shared or graph test was
+deleted or ported. The obsolete artifact package entries were removed from
+the dependency inventory and import-linter deny list, and the architecture
+and agent guidance now describe historical condition replay without naming
+the deleted observer. The production legacy importer count remains 0 → 0;
+manual import-linter violations fell 21 → 17. Import smoke passed. The full
+gate passed 6,734 Python tests with five skips, 71 graph qualification cases,
+and 502 UI tests. Pyright reported zero errors, Ruff passed, and the
+standalone qualifier passed eight projection timing and 63 joined cases. No
+live database changed.

@@ -347,10 +347,6 @@ task-world/
 │       ├── worktree_mutations.py # Process-external checkout ownership; drains cancelled Git work
 │       ├── graph_driver.py    # Production driver for graph-mode runs
 │       ├── graph_finalization.py # Graph accepted-tree commit request and receipt owner
-│       ├── artifacts/         # Artifact tracking (absorbed from artifacts/)
-│       │   ├── conditions.py  # Async artifact observations for pure transition decisions
-│       │   ├── models.py      # Artifact data models
-│       │   └── registry.py    # Registry for generated files
 │       ├── engine/            # Pure state machine (no I/O)
 │       │   ├── engine.py      # WorkflowEngine: state machine orchestration
 │       │   ├── condition_evaluator.py # Step/task condition expression evaluator
@@ -813,9 +809,8 @@ Graph run lifecycle belongs to `graph/commands/lifecycle.py`. A queued signal re
 events record a decision, projections show its applied facts, and runner
 quiescence or accepted-tree receipts establish physical completion. The graph
 workflow row is historical compatibility data and cannot authorize graph work.
-`workflow/artifacts/conditions.py` observes configured artifact conditions asynchronously.
-The pure `decide_transition_conditions` owner consumes those facts and returns a copied
-tracker/result; replay applies accepted repeat/jump/reset payloads without reading files.
+The pure `decide_transition_conditions` owner consumes observed facts and returns a copied
+tracker/result; historical replay applies accepted repeat/jump/reset payloads without reading files.
 The [transition ownership inventory](reviews/centralize-transition-decisions-ownership.md)
 defines the completed P/M/G/O/A contracts; the integration handoff is historical setup evidence.
 

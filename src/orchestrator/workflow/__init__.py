@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING, Any
 
 from orchestrator.workflow.runner_selection import ensure_executable_agent_runner
 
-from orchestrator.workflow.artifacts import Artifact, ArtifactRegistry
 from orchestrator.workflow.engine import (
     Clock,
     ConditionEvalError,
@@ -250,9 +249,6 @@ __all__ = [
     "ManualGateFacts",
     "manual_gate_facts_from_run",
     "available_legacy_run_actions",
-    # Artifacts
-    "Artifact",
-    "ArtifactRegistry",
     # Engine (errors, gates, grades, transitions, condition evaluation)
     "_build_step_outcomes",
     "_create_repeat_step_copies",

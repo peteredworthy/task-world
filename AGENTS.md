@@ -35,10 +35,8 @@ See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for:
 - **CLI commands** - All orchestrator commands
 - **Tech stack** - Python/FastAPI backend, React/Vite frontend
 
-Legacy transition-condition I/O lives in
-`workflow/artifacts/conditions.py`; its observed facts feed the pure
-`workflow/engine/transitions.py:decide_transition_conditions` owner. Accepted
-repeat, forward-jump and backward-reset events carry replay facts. See
+Historical transition decisions are replayed from accepted repeat, forward-jump
+and backward-reset events. See
 `docs/reviews/centralize-transition-decisions-ownership.md` for current owners,
 physical-stop evidence, retained exceptions, and protected integration contracts.
 
