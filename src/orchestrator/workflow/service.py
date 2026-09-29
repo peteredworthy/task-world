@@ -3,17 +3,13 @@
 import asyncio
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Protocol, cast
-from uuid import uuid4
+from typing import Any, Protocol
 
-from sqlalchemy import update
-from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.config.enums import (
     AgentRunnerType,
     RunStatus,
-    TaskStatus,
 )
 from orchestrator.config.global_config import GlobalConfig
 from orchestrator.config.models import AutoVerifyConfig, RoutineConfig, StepConfig, TaskConfig
@@ -22,7 +18,6 @@ from orchestrator.artifacts import (
     ArtifactGarbageCollectionCoordinator,
 )
 from orchestrator.db import (
-    RunModel,
     RunRepository,
     SqliteEventStore,
     commit_with_event_outbox,
@@ -34,13 +29,11 @@ from orchestrator.workflow import (
     DeleteRunCommand,
     FailRunWorktreeCommitCommand,
     FailRunWorktreeResetCommand,
-    RecordTaskRevertedCommand,
     RequestRunWorktreeCommitCommand,
     RequestRunWorktreeCreationCommand,
     RequestRunWorktreeResetCommand,
     ApplyLegacyRunAction,
     LegacyRunAction,
-    UpdateLatestAttemptCommand,
     UpdateRunWorktreeCommand,
     FailRunWorktreeCreationCommand,
     handle_complete_run_worktree_commit,
@@ -50,12 +43,10 @@ from orchestrator.workflow import (
     handle_fail_run_worktree_commit,
     handle_fail_run_worktree_creation,
     handle_fail_run_worktree_reset,
-    handle_record_task_reverted,
     handle_request_run_worktree_commit,
     handle_request_run_worktree_creation,
     handle_request_run_worktree_reset,
     handle_legacy_run_action,
-    handle_update_latest_attempt,
     handle_update_run_worktree,
 )
 from orchestrator.workflow.worktree_mutations import WorktreeMutationCoordinator
@@ -63,14 +54,12 @@ from orchestrator.state.models import Run
 from orchestrator.workflow.errors import (
     InvalidTransitionError,
 )
-from orchestrator.workflow.runner_selection import ensure_executable_agent_runner
 from orchestrator.workflow.events.logger import PersistentEventEmitter
 from orchestrator.workflow import (
     SignalTransport,
     build_create_run_command,
 )
 from orchestrator.workflow import (
-    AgentChangedEvent,
     BufferingEmitter,
     WorkflowEvent,
 )
@@ -82,8 +71,6 @@ from orchestrator.workflow.legacy_policy import (
     LegacyRunContext,
     LegacyRunFacts,
     decide_legacy_run,
-    decide_legacy_run_request,
-    decide_legacy_clarification_continuation,
     legacy_run_event_from_decision,
 )
 from orchestrator.graph_runtime import (
@@ -91,12 +78,9 @@ from orchestrator.graph_runtime import (
 )
 from orchestrator.git import (
     WorktreeCommitError,
-    WorktreeResetError,
     commit_uncommitted_changes_or_raise,
     get_head_commit,
     get_head_tree,
-    reset_worktree_changes,
-    reset_worktree_to_ref,
     resolve_branch_sha,
 )
 from orchestrator.envfiles.lifecycle import EnvFileLifecycle
@@ -224,27 +208,6 @@ class WorkflowService:
         self._artifact_gc = artifact_gc
         self._worktree_mutations = worktree_mutations or WorktreeMutationCoordinator()
 
-    def _sanitize_agent_runner_config(self, agent_runner_config: dict[str, Any]) -> dict[str, Any]:
-        """Sanitize agent runner config by removing sensitive keys.
-
-        Creates a copy with settings like model, temperature, max_tokens, nudge settings,
-        but excludes API keys, tokens, passwords, and other secrets.
-
-        Args:
-            agent_runner_config: The agent runner configuration dict
-
-        Returns:
-            A sanitized copy of the config without sensitive keys
-        """
-        sensitive_keys = {"api_key", "api_token", "password", "secret", "auth_token"}
-        sanitized: dict[str, Any] = {}
-        for key, value in agent_runner_config.items():
-            # Skip sensitive keys (check case-insensitive)
-            if any(sensitive in key.lower() for sensitive in sensitive_keys):
-                continue
-            sanitized[key] = value
-        return sanitized
-
     async def _accept_legacy_run_action(
         self,
         run_id: str,
@@ -275,389 +238,6 @@ class WorkflowService:
         return events
 
     # --- Delegating to WorkflowEngine ---
-
-    async def apply_pause_run(
-        self,
-        run_id: str,
-        reason: str = "manual_pause",
-        error_detail: str | None = None,
-        *,
-        refresh_existing: bool = True,
-    ) -> Run:
-        """Pause a run (ACTIVE/STOPPING -> PAUSED) via event append and projection.
-
-        Called by the signal consumer and internal executor code.
-        """
-        run = await self._repo.get(run_id)
-        if _is_graph_run(run):
-            raise InvalidTransitionError("graph lifecycle", RunStatus.PAUSED.value)
-
-        now = self._clock.now()
-        events = await self._accept_legacy_run_action(
-            run_id,
-            LegacyRunAction.PAUSE,
-            reason=reason,
-            error_detail=error_detail,
-            physical_stop_complete=True,
-            refresh_existing=refresh_existing,
-        )
-        if not events or run.status == RunStatus.PAUSED:
-            await commit_with_event_outbox(self._session)
-            return await self._repo.get(run_id)
-
-        for step in run.steps:
-            for task in step.tasks:
-                if task.parent_task_id is not None:
-                    continue
-                if task.status not in (TaskStatus.BUILDING, TaskStatus.VERIFYING):
-                    continue
-                latest_attempt = max(
-                    task.attempts,
-                    key=lambda attempt: attempt.attempt_num,
-                    default=None,
-                )
-                if latest_attempt is None or latest_attempt.completed_at is not None:
-                    continue
-                await handle_update_latest_attempt(
-                    UpdateLatestAttemptCommand(
-                        run_id=run_id,
-                        task_id=task.id,
-                        attempt_id=latest_attempt.id,
-                        outcome="paused",
-                        paused_at=now.isoformat(),
-                    ),
-                    self._store_v2,
-                    self._session,
-                )
-
-        await commit_with_event_outbox(self._session)
-        return await self._repo.get(run_id)
-
-    async def apply_resume_run(
-        self,
-        run_id: str,
-        agent_runner_type: AgentRunnerType | None = None,
-        agent_runner_config: dict[str, object] | None = None,
-        resume_strategy: str | None = None,
-        expected_pause_reason: str | None = None,
-        expected_last_error: str | None = None,
-        expected_pause_position: int | None = None,
-        resume_signal_position: int | None = None,
-        clarification_continuation: bool = False,
-    ) -> Run:
-        """Resume a run (PAUSED -> ACTIVE).
-
-        Called by the signal consumer and internal executor code.
-
-        Args:
-            run_id: The run ID
-            agent_runner_type: Optional new agent runner type to use
-            agent_runner_config: Optional new agent runner config to use
-            resume_strategy: "continue" (default) or "revert" to reset current phase
-
-        Returns:
-            The updated run
-        """
-        run = await self._repo.get(run_id)
-        if _is_graph_run(run):
-            raise InvalidTransitionError("graph lifecycle", RunStatus.ACTIVE.value)
-        run = await self._reserve_and_reload_legacy_run(run_id)
-        current_pause_position = await self._latest_legacy_status_position(run_id)
-        if expected_pause_position is not None and (
-            current_pause_position != expected_pause_position
-        ):
-            return run
-        if (
-            resume_signal_position is not None
-            and current_pause_position is not None
-            and current_pause_position > resume_signal_position
-        ):
-            return run
-        if (
-            clarification_continuation
-            and not decide_legacy_clarification_continuation(self._legacy_run_facts(run)).accepted
-        ):
-            return run
-        ensure_executable_agent_runner(run.agent_runner_type, agent_runner_type)
-        if expected_pause_reason is not None and (
-            run.pause_reason != expected_pause_reason or run.last_error != expected_last_error
-        ):
-            return run
-        resume_facts = self._legacy_run_facts(run).model_copy(
-            update={"executable_runner": True} if agent_runner_type is not None else {}
-        )
-        resume_decision = decide_legacy_run_request(resume_facts, LegacyRunAction.RESUME)
-        if not resume_decision.accepted or resume_decision.no_op:
-            raise InvalidTransitionError(
-                run.status.value,
-                resume_decision.reason or RunStatus.ACTIVE.value,
-            )
-
-        # The physical reset commits while awaiting Git I/O; fence its logical
-        # consequence with exact task evidence and a new writer reservation.
-        if resume_strategy == "revert":
-            revert_run_evidence = (run.status, run.pause_reason, run.last_error)
-            revert_status_position = await self._latest_legacy_status_position(run_id)
-            revert_evidence = tuple(
-                (
-                    task.id,
-                    task.status,
-                    task.current_attempt,
-                    task.attempts[-1].id if task.attempts else None,
-                )
-                for step in run.steps
-                for task in step.tasks
-                if task.status in (TaskStatus.BUILDING, TaskStatus.VERIFYING)
-            )
-            for step in run.steps:
-                for task in step.tasks:
-                    if task.status in (TaskStatus.BUILDING, TaskStatus.VERIFYING):
-                        if (
-                            task.status == TaskStatus.BUILDING
-                            and task.attempts
-                            and task.attempts[-1].start_commit
-                            and run.worktree_path
-                        ):
-                            await self._run_event_sourced_worktree_reset(
-                                run_id=run_id,
-                                worktree_path=run.worktree_path,
-                                reset_type="checkout_ref",
-                                target_ref=task.attempts[-1].start_commit,
-                                branch_name=f"orchestrator/run-{run.id}",
-                                reason="resume_revert_phase_start",
-                            )
-                        fresh = await self._reserve_and_reload_legacy_run(run_id)
-                        fresh_evidence = tuple(
-                            (
-                                candidate.id,
-                                candidate.status,
-                                candidate.current_attempt,
-                                candidate.attempts[-1].id if candidate.attempts else None,
-                            )
-                            for candidate_step in fresh.steps
-                            for candidate in candidate_step.tasks
-                            if candidate.status in (TaskStatus.BUILDING, TaskStatus.VERIFYING)
-                        )
-                        if (
-                            fresh_evidence != revert_evidence
-                            or (fresh.status, fresh.pause_reason, fresh.last_error)
-                            != revert_run_evidence
-                            or await self._latest_legacy_status_position(run_id)
-                            != revert_status_position
-                        ):
-                            await commit_with_event_outbox(self._session)
-                            return fresh
-                        run = fresh
-                        reverted_at = self._clock.now()
-                        events = await handle_record_task_reverted(
-                            RecordTaskRevertedCommand(
-                                run_id=run_id,
-                                task_id=task.id,
-                                new_attempt_id=str(uuid4()),
-                                reverted_at=reverted_at,
-                                agent_settings=self._sanitize_agent_runner_config(
-                                    run.agent_runner_config
-                                ),
-                            ),
-                            self._store_v2,
-                            self._session,
-                        )
-                        self._event_emitter.notify_persisted(events[0])
-                        break  # Only revert the first active task
-                else:
-                    continue
-                break
-
-            if agent_runner_type is not None or agent_runner_config is not None:
-                old_agent = run.agent_runner_type
-                old_config = run.agent_runner_config or {}
-
-                # Determine new agent runner type: use provided type or keep existing
-                new_agent = agent_runner_type if agent_runner_type is not None else old_agent
-                new_config = (
-                    agent_runner_config
-                    if agent_runner_config is not None
-                    else {}
-                    if old_agent == AgentRunnerType.RETIRED
-                    else old_config
-                )
-
-                if (old_agent != new_agent or old_config != new_config) and new_agent is not None:
-                    event = AgentChangedEvent(
-                        timestamp=self._clock.now(),
-                        run_id=run_id,
-                        event_type="agent_changed",
-                        old_agent=old_agent or AgentRunnerType.CLI_SUBPROCESS,
-                        new_agent=new_agent,
-                        old_agent_runner_config=old_config,
-                        new_agent_runner_config=new_config,
-                        reason="user_changed_on_resume",
-                    )
-                    await self._store_v2.append([event])
-                    self._event_emitter.notify_persisted(event)
-
-            await self._accept_legacy_run_action(run_id, LegacyRunAction.RESUME)
-            await commit_with_event_outbox(self._session)
-            return await self._repo.get(run_id)
-
-        # For continue strategy: clear paused_at/outcome on paused attempts so they
-        # can continue where they left off.
-        # Skip fan-out children — they are managed by the executor directly.
-        for step in run.steps:
-            for task in step.tasks:
-                if task.parent_task_id is not None:
-                    continue
-                if task.status not in (TaskStatus.BUILDING, TaskStatus.VERIFYING):
-                    continue
-                latest_attempt = max(
-                    task.attempts,
-                    key=lambda attempt: attempt.attempt_num,
-                    default=None,
-                )
-                if latest_attempt is None or latest_attempt.outcome != "paused":
-                    continue
-                await handle_update_latest_attempt(
-                    UpdateLatestAttemptCommand(
-                        run_id=run_id,
-                        task_id=task.id,
-                        attempt_id=latest_attempt.id,
-                        clear_paused_state=True,
-                    ),
-                    self._store_v2,
-                    self._session,
-                )
-
-        if agent_runner_type is not None or agent_runner_config is not None:
-            old_agent = run.agent_runner_type
-            old_config = run.agent_runner_config or {}
-
-            # Determine new agent runner type: use provided type or keep existing
-            new_agent = agent_runner_type if agent_runner_type is not None else old_agent
-            new_config = (
-                agent_runner_config
-                if agent_runner_config is not None
-                else {}
-                if old_agent == AgentRunnerType.RETIRED
-                else old_config
-            )
-
-            if (old_agent != new_agent or old_config != new_config) and new_agent is not None:
-                event = AgentChangedEvent(
-                    timestamp=self._clock.now(),
-                    run_id=run_id,
-                    event_type="agent_changed",
-                    old_agent=old_agent or AgentRunnerType.CLI_SUBPROCESS,
-                    new_agent=new_agent,
-                    old_agent_runner_config=old_config,
-                    new_agent_runner_config=new_config,
-                    reason="user_changed_on_resume",
-                )
-                await self._store_v2.append([event])
-                self._event_emitter.notify_persisted(event)
-
-        await self._accept_legacy_run_action(run_id, LegacyRunAction.RESUME)
-        await commit_with_event_outbox(self._session)
-        return await self._repo.get(run_id)
-
-    async def _run_event_sourced_worktree_reset(
-        self,
-        *,
-        run_id: str,
-        worktree_path: str | None,
-        reset_type: str,
-        reason: str,
-        target_ref: str | None = None,
-        branch_name: str | None = None,
-        _worktree_lock_held: bool = False,
-    ) -> None:
-        if not _worktree_lock_held:
-            ownership_path = worktree_path or f"missing-worktree:{run_id}"
-
-            async def _owned_reset() -> None:
-                await self._run_event_sourced_worktree_reset(
-                    run_id=run_id,
-                    worktree_path=worktree_path,
-                    reset_type=reset_type,
-                    reason=reason,
-                    target_ref=target_ref,
-                    branch_name=branch_name,
-                    _worktree_lock_held=True,
-                )
-
-            await self._worktree_mutations.run(ownership_path, _owned_reset)
-            return
-
-        event_worktree_path = worktree_path or ""
-        head_before = (
-            await asyncio.to_thread(get_head_commit, Path(worktree_path)) if worktree_path else None
-        )
-        request_events = await handle_request_run_worktree_reset(
-            RequestRunWorktreeResetCommand(
-                run_id=run_id,
-                worktree_path=event_worktree_path,
-                reset_type=reset_type,
-                target_ref=target_ref,
-                branch_name=branch_name,
-                head_before=head_before,
-                reason=reason,
-            ),
-            self._store_v2,
-            self._session,
-        )
-        self._event_emitter.notify_persisted(request_events[0])
-        await commit_with_event_outbox(self._session)
-
-        try:
-            if not worktree_path:
-                raise WorktreeResetError("", "run has no worktree_path")
-            if reset_type == "discard_changes":
-                result = await asyncio.to_thread(reset_worktree_changes, worktree_path)
-            else:
-                if target_ref is None:
-                    raise WorktreeResetError(worktree_path, "target_ref is required")
-                if branch_name is None:
-                    raise WorktreeResetError(worktree_path, "branch_name is required")
-                result = await asyncio.to_thread(
-                    reset_worktree_to_ref,
-                    worktree_path,
-                    branch_name=branch_name,
-                    target_ref=target_ref,
-                )
-        except WorktreeResetError as exc:
-            failed_events = await handle_fail_run_worktree_reset(
-                FailRunWorktreeResetCommand(
-                    run_id=run_id,
-                    worktree_path=event_worktree_path,
-                    reset_type=reset_type,
-                    error=str(exc),
-                    target_ref=target_ref,
-                    branch_name=branch_name,
-                    head_before=head_before,
-                    reason=reason,
-                ),
-                self._store_v2,
-                self._session,
-            )
-            self._event_emitter.notify_persisted(failed_events[0])
-            await commit_with_event_outbox(self._session)
-            raise
-
-        complete_events = await handle_complete_run_worktree_reset(
-            CompleteRunWorktreeResetCommand(
-                run_id=run_id,
-                worktree_path=event_worktree_path,
-                reset_type=reset_type,
-                target_ref=target_ref,
-                branch_name=branch_name,
-                head_before=result.head_before,
-                head_after=result.head_after,
-                reason=reason,
-            ),
-            self._store_v2,
-            self._session,
-        )
-        self._event_emitter.notify_persisted(complete_events[0])
-        await commit_with_event_outbox(self._session)
 
     async def _run_event_sourced_worktree_commit(
         self,
@@ -1105,29 +685,4 @@ class WorkflowService:
             deleted_run,
             graph_store,
             self._clock.now(),
-        )
-
-    # --- Helper methods ---
-
-    async def _reserve_and_reload_legacy_run(self, run_id: str) -> Run:
-        """Acquire the legacy run writer reservation before loading decision facts."""
-        reserved = await self._session.execute(
-            update(RunModel)
-            .where(RunModel.id == run_id, RunModel.execution_mode == "legacy")
-            .values(updated_at=RunModel.updated_at)
-        )
-        if cast(CursorResult[Any], reserved).rowcount != 1:
-            raise InvalidTransitionError("graph or missing run", "legacy run decision")
-        self._session.expire_all()
-        return await self._repo.get(run_id)
-
-    async def _latest_legacy_status_position(self, run_id: str) -> int | None:
-        """Identify the accepted lifecycle episode, including same-value repeats."""
-        return next(
-            (
-                stored.position
-                for stored in reversed(await self._store_v2.get_stream(run_id))
-                if stored.event_type == "run_status_changed"
-            ),
-            None,
         )

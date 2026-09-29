@@ -1389,3 +1389,18 @@ cases and all 16 remaining slow CLI cases passed. The full gate passed 6,775
 Python tests with five skips, 71 graph qualification cases, and 502 UI tests.
 Pyright reported zero errors, Ruff passed, and the standalone qualifier
 passed eight projection timing and 63 joined cases. No live database changed.
+
+Wave 7e starts at `b259cfeb2`. The legacy `WorkflowService.apply_pause_run`
+and `apply_resume_run` methods, their private attempt/reset and runner-config
+helpers, and the legacy writer and pause-position queries were deleted. The
+integration signal helper now requires `SignalConsumer` for every lifecycle
+signal instead of calling those removed methods. Graph start and resume in
+`SignalConsumer` import runner validation from its owning workflow module,
+removing an incidental dependency on the legacy service file. No test case or
+file was deleted or ported. The now-orphaned legacy attempt/fan-out command
+module and its tests are retained for separate classification and deletion.
+The production legacy importer count fell 4 → 3; manual import-linter
+violations remain 21. Sixty-seven focused cases passed. The full gate passed
+6,775 Python tests with five skips, 71 graph qualification cases, and 502 UI
+tests. Pyright reported zero errors, Ruff passed, and the standalone qualifier
+passed eight projection timing and 63 joined cases. No live database changed.

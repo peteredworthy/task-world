@@ -25,15 +25,7 @@ async def drain_signals(
 ) -> None:
     """Process all pending signals for a run.
 
-    Handles lifecycle signals (RUN_START, PAUSE, RESUME, CANCEL) via
-    ``service._apply_*`` methods.
-
-    This replaces the old RunWorkflow.on_signal() drain path so that all
-    signal types — including Phase 3 lifecycle signals — are processed.
-
-    If *executor* is provided, ``executor.setup_and_spawn(run_id)`` is called
-    after RUN_START so that worktrees are created and agent loops are spawned
-    (mirrors the production consumer's workflow_runner behaviour).
+    Graph lifecycle signals must be processed by the real SignalConsumer.
     """
     queue = SignalQueue(transport)
     signals = await queue.drain(run_id)
@@ -43,40 +35,10 @@ async def drain_signals(
             raise AssertionError("graph start signals require SignalConsumer")
 
         elif signal.signal_type == WorkflowSignal.PAUSE:
-            reason: str = (signal.payload or {}).get("reason", "manual_pause")
-            error_detail: str | None = (signal.payload or {}).get("error_detail")
-            await service.apply_pause_run(
-                run_id, reason=reason, error_detail=error_detail, refresh_existing=False
-            )
+            raise AssertionError("graph pause signals require SignalConsumer")
 
         elif signal.signal_type == WorkflowSignal.RESUME:
-            from orchestrator.config.enums import AgentRunnerType as _AT
-
-            agent_runner_type: _AT | None = None
-            agent_runner_config: dict[str, Any] | None = None
-            resume_strategy: str | None = None
-            if signal.payload:
-                if "agent_runner_type" in signal.payload:
-                    agent_runner_type = _AT(signal.payload["agent_runner_type"])
-                agent_runner_config = signal.payload.get("agent_runner_config")
-                resume_strategy = signal.payload.get("resume_strategy")
-            if (
-                executor is not None
-                and hasattr(executor, "prepare_worktree")
-                and not await executor.prepare_worktree(
-                    run_id,
-                    reset_worktree=resume_strategy == "reset_worktree",
-                )
-            ):
-                continue
-            await service.apply_resume_run(
-                run_id,
-                agent_runner_type=agent_runner_type,
-                agent_runner_config=agent_runner_config,
-                resume_strategy=resume_strategy,
-                expected_pause_reason=(signal.payload or {}).get("expected_pause_reason"),
-                expected_last_error=(signal.payload or {}).get("expected_last_error"),
-            )
+            raise AssertionError("graph resume signals require SignalConsumer")
 
         elif signal.signal_type == WorkflowSignal.CANCEL:
             raise AssertionError("graph cancel signals require SignalConsumer")

@@ -27,6 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.workflow.signals.signals import WorkflowSignal
+from orchestrator.workflow.runner_selection import ensure_executable_agent_runner
 
 if TYPE_CHECKING:
     from orchestrator.graph_runtime import GraphRunLifecycleService, GraphRunLifecycleView
@@ -1229,8 +1230,6 @@ class SignalConsumer:
         service: WorkflowService,
     ) -> None:
         """Prepare the graph worktree and arm its driver."""
-        from orchestrator.workflow.service import ensure_executable_agent_runner
-
         current_run = await service.get_run(run_id)
         ensure_executable_agent_runner(current_run.agent_runner_type)
         if self._workflow_preparer is not None:
@@ -1266,8 +1265,6 @@ class SignalConsumer:
             resume_strategy = payload.get("resume_strategy")
 
         current_run = await service.get_run(run_id)
-        from orchestrator.workflow.service import ensure_executable_agent_runner
-
         ensure_executable_agent_runner(current_run.agent_runner_type, agent_runner_type)
         if resume_strategy not in {None, "continue"}:
             raise GraphLifecycleQuiescenceError("graph resume supports only continue strategy")
