@@ -8,17 +8,22 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, Protocol
 
+from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from orchestrator.artifacts import ArtifactRootResolver, ArtifactStoreResolver
+from orchestrator.artifacts import (
+    ArtifactRootResolutionError,
+    ArtifactRootResolver,
+    ArtifactStoreResolver,
+)
 
 from orchestrator.config.enums import AgentRunnerType
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from orchestrator.config.models import RoutineConfig
-from orchestrator.db import is_retriable_sqlite_write_conflict
+from orchestrator.db import GraphOutboxModel, is_retriable_sqlite_write_conflict
 from orchestrator.git import dirty_paths, find_leaked_paths, resolve_main_worktree
 from orchestrator.graph import (
     run_state as query_run_state,
@@ -32,6 +37,7 @@ from orchestrator.graph import (
     project_graph_outcome,
     project_graph_projection_snapshot,
     runtime_retry_is_allowed,
+    leases_view,
 )
 from orchestrator.graph import Clock, IdGenerator
 from orchestrator.graph_runtime import (
@@ -905,11 +911,41 @@ class GraphRunDriver:
         run = await self._get_run(run_id)
         if not run.worktree_path or run.agent_runner_type is None:
             raise ValueError("graph lifecycle quiescence requires a worktree and runner")
+        try:
+            artifact_store = await self._artifact_stores.for_run(run)
+        except ArtifactRootResolutionError:
+            # A historical run can outlive its repository. The signal consumer
+            # has already fenced admission and quiesced process ownership. If
+            # no graph lease or outbox effect remains, there is nothing for an
+            # artifact-backed executor to drain before applying the pause.
+            async with self._session_factory() as session:
+                projection, _, _ = await GraphEventStore(session).load_projection_with_tail(
+                    run_id, persist_checkpoint=False
+                )
+                active_leases = any(
+                    lease.state == "active" for lease in leases_view(projection).values()
+                )
+                unresolved_effect = await session.scalar(
+                    select(GraphOutboxModel.outbox_id)
+                    .where(
+                        GraphOutboxModel.run_id == run_id,
+                        GraphOutboxModel.status != "completed",
+                    )
+                    .limit(1)
+                )
+            if active_leases or unresolved_effect is not None:
+                raise
+            logger.warning(
+                "GraphRunDriver: run %s has no project root; quiescence has no "
+                "active leases or unresolved effects",
+                run_id,
+            )
+            return
         runtime_kwargs: dict[str, Any] = {
             "worktree_path": Path(run.worktree_path),
             "runner_type": run.agent_runner_type,
             "runner_config": run.agent_runner_config,
-            "artifact_store": await self._artifact_stores.for_run(run),
+            "artifact_store": artifact_store,
         }
         if self._on_agent_output is not None:
             runtime_kwargs["on_agent_output"] = self._on_agent_output

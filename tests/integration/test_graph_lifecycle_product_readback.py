@@ -156,6 +156,86 @@ async def test_graph_lifecycle_uses_graph_history_with_stale_mode_row(
     assert len(signals) == 2
 
 
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_pause_quiesces_orphaned_graph_without_root_when_no_effects_remain(
+    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = graph_file_db
+    repo = tmp_path / "orphaned-root"
+    _init_repo(repo)
+    run_id = "orphaned-root"
+    routine = _routine()
+    await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
+    await _seed_active_run(sessions, run_id, FixedClock(), SequentialIds(), routine=routine)
+    async with sessions() as session:
+        await session.execute(
+            update(RunModel)
+            .where(RunModel.id == run_id)
+            .values(worktree_path=str(tmp_path / "missing-worktree"))
+        )
+        await session.commit()
+        await GraphRunLifecycleService(session).pause_run(run_id, reason="operator_pause")
+
+    driver = _driver(sessions, repo=repo, agents={}, dispatch_order=[])
+    consumer = SignalConsumer(
+        sessions,
+        _create_service,
+        graph_safe_effect_drainer=driver.quiesce_run,
+    )
+    await consumer._process_run(run_id)
+
+    async with sessions() as session:
+        view = await read_graph_lifecycle_view(session, run_id)
+    assert view.status == "paused"
+    assert view.last_error is None
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_orphaned_graph_with_active_lease_remains_stopping(
+    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    _, sessions = graph_file_db
+    repo = tmp_path / "leased-orphan"
+    _init_repo(repo)
+    run_id = "leased-orphan"
+    routine = _routine()
+    await _create_graph_run(sessions, routine, run_id=run_id, repo=repo)
+    controller = await _seed_active_run(
+        sessions, run_id, FixedClock(), SequentialIds(), routine=routine
+    )
+    await controller.handle_command(
+        run_id,
+        await controller.current_position(run_id),
+        "schedule_tick",
+        {"lease_seconds": 60, "max_grants": 1},
+    )
+    async with sessions() as session:
+        await session.execute(
+            update(RunModel)
+            .where(RunModel.id == run_id)
+            .values(worktree_path=str(tmp_path / "missing-worktree"))
+        )
+        await session.commit()
+        await GraphRunLifecycleService(session).pause_run(run_id, reason="operator_pause")
+
+    driver = _driver(sessions, repo=repo, agents={}, dispatch_order=[])
+    consumer = SignalConsumer(
+        sessions,
+        _create_service,
+        graph_safe_effect_drainer=driver.quiesce_run,
+    )
+    await consumer._process_run(run_id)
+
+    async with sessions() as session:
+        view = await read_graph_lifecycle_view(session, run_id)
+    assert view.status == "stopping"
+    assert "worktree path" in (view.last_error or "")
+
+
 @pytest.mark.asyncio
 async def test_graph_runner_selection_emits_once_through_graph_lifecycle_service(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
