@@ -29,7 +29,7 @@ from orchestrator.artifacts import (
     FilesystemArtifactStore,
     ProjectArtifactGarbageCollector,
 )
-from orchestrator.config.enums import RoutineSource, RunStatus
+from orchestrator.config.enums import RoutineSource
 from orchestrator.config.global_config import GlobalConfig, load_global_config
 from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.graph_runtime.graph_mcp_registry import GraphMcpExecutionRegistry
@@ -113,9 +113,7 @@ async def cleanup_startup_worktrees_once(
                     await session.execute(text("BEGIN IMMEDIATE"))
                     row = await session.get(RunModel, run_id)
                     expired = False
-                    if row is None:
-                        expired = True
-                    elif row.execution_mode == "graph":
+                    if row is not None:
                         view = await read_graph_lifecycle_view(session, run_id)
                         if view.status == "completed" and view.finalization_receipt:
                             receipt_time = await session.scalar(
@@ -135,16 +133,6 @@ async def cleanup_startup_worktrees_once(
                             if receipt_time is not None:
                                 timestamp = datetime.fromisoformat(receipt_time)
                                 expired = timestamp.astimezone(timezone.utc) < cutoff
-                    elif (
-                        row.status
-                        in {
-                            RunStatus.COMPLETED.value,
-                            RunStatus.FAILED.value,
-                            RunStatus.CANCELLED.value,
-                        }
-                        and row.completed_at is not None
-                    ):
-                        expired = row.completed_at.astimezone(timezone.utc) < cutoff
                     if expired:
                         try:
                             await asyncio.to_thread(wt_mgr.delete_path, worktree.path, force=True)
@@ -217,7 +205,7 @@ async def run_graph_startup_recovery_once(app: FastAPI) -> None:
             store = GraphEventStore(session)
             to_rearm: list[Run] = []
             for run in runs:
-                if run.execution_mode != "graph" or await store.current_position(run.id) == 0:
+                if await store.current_position(run.id) == 0:
                     continue
                 lifecycle = await read_graph_lifecycle_view(session, run.id)
                 if lifecycle.status in {"active", "stopping", "finalizing", "finalization_failed"}:

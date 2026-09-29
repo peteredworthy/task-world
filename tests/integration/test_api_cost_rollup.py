@@ -120,6 +120,9 @@ async def test_cost_rollup_reads_only_graph_usage_events_and_applies_sql_filters
     client, _, _, _, app = _shared_app_fixture
     async with app.state.session_factory() as session:
         await _add_graph_usage(session, run_id="included")
+        included_row = await session.get(RunModel, "included")
+        assert included_row is not None
+        included_row.execution_mode = "legacy"
         await _add_graph_usage(session, run_id="wrong-status", graph_state="paused")
         await _add_graph_usage(session, run_id="wrong-runner", runner_type="codex_server")
         await _add_graph_usage(

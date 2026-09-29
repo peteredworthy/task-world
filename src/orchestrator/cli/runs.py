@@ -71,11 +71,7 @@ def list_runs(ctx: click.Context, repo: str | None, status: str | None) -> None:
                 runs_list = await repository.list_all()
 
             run_statuses = {
-                run.id: (
-                    (await read_graph_lifecycle_view(session, run.id)).status
-                    if run.execution_mode == "graph"
-                    else run.status.value
-                )
+                run.id: (await read_graph_lifecycle_view(session, run.id)).status
                 for run in runs_list
             }
             if status:
@@ -276,9 +272,6 @@ def start_run(ctx: click.Context, run_id: str) -> None:
 
         async with session_factory() as session:
             try:
-                current_run = await RunRepository(session).get(run_id)
-                if current_run.execution_mode != "graph":
-                    raise click.ClickException("Legacy run start is retired")
                 run = await GraphRunLifecycleService(session).start_run(run_id)
                 await session.commit()
                 status_value = (await read_graph_lifecycle_view(session, run_id)).status

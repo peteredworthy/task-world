@@ -71,6 +71,22 @@ def test_startup_retention_requires_graph_lifecycle_selection(tmp_path: Path) ->
     assert [item.code for item in violations] == ["graph-retention-needs-lifecycle"]
 
 
+def test_startup_retention_rejects_compatibility_row_terminal_fallback(tmp_path: Path) -> None:
+    source = _source(
+        tmp_path,
+        "src/orchestrator/api/app.py",
+        """async def cleanup_startup_worktrees_once(app):
+    view = await read_graph_lifecycle_view(app.session, 'run-1')
+    if view.status == 'completed' or row.status == 'completed':
+        await delete_worktree()
+""",
+    )
+
+    violations = check_graph_lifecycle_boundaries(tmp_path, paths=(source,))
+
+    assert [item.code for item in violations] == ["graph-retention-needs-lifecycle"]
+
+
 def test_graph_resume_must_apply_runner_before_arming(tmp_path: Path) -> None:
     source = _source(
         tmp_path,

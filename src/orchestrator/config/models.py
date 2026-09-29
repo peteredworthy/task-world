@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from orchestrator.config.enums import (
     Complexity,
+    ExecutionMode,
     GateType,
     ModelProfile,
     Priority,
@@ -696,7 +697,7 @@ class RoutineConfig(BaseModel):
     steps: list[StepConfig]
     builder_agent: str | None = None
     verifier_agent: str | None = None
-    execution_mode: Literal["legacy", "graph"] | None = None
+    execution_mode: ExecutionMode | None = None
     agent_interaction_contract: AgentInteractionContract | None = None
     env_files: list[EnvFileConfig] = Field(default_factory=lambda: [])
     clarifications: ClarificationsConfig | None = None
@@ -706,6 +707,11 @@ class RoutineConfig(BaseModel):
     semantic_artifact_schemas: list[SemanticArtifactSchemaConfig] = Field(
         default_factory=_empty_semantic_artifact_schemas
     )
+
+    @field_validator("execution_mode", mode="before")
+    @classmethod
+    def normalize_retired_execution_mode(cls, value: str | None) -> str | None:
+        return "graph" if value == "legacy" else value
 
     @model_validator(mode="before")
     @classmethod

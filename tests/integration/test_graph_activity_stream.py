@@ -264,12 +264,12 @@ async def file_db(
     await engine.dispose()
 
 
-def _routine(*, execution_mode: str = "graph") -> RoutineConfig:
+def _routine() -> RoutineConfig:
     return RoutineConfig.model_validate(
         {
-            "id": f"{execution_mode}-activity",
-            "name": f"{execution_mode} Activity",
-            "execution_mode": execution_mode,
+            "id": "graph-activity",
+            "name": "Graph Activity",
+            "execution_mode": "graph",
             "steps": [
                 {
                     "id": "step-1",
@@ -334,7 +334,6 @@ async def _create_run(
 ) -> None:
     run = create_run_from_routine(routine, repo_name=repo.name, source_branch="main")
     run.id = run_id
-    run.execution_mode = routine.execution_mode
     run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
     run.worktree_path = str(repo)
     run.agent_runner_type = AgentRunnerType.CODEX_SERVER
@@ -664,33 +663,6 @@ async def test_clarification_recovery_waits_for_in_process_writer_exit(
 
 
 @pytest.mark.asyncio
-async def test_legacy_runs_activity_unchanged(
-    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    _, session_factory = file_db
-    repo = tmp_path / "repo-legacy-output"
-    _init_repo(repo)
-    run_id = "legacy-output"
-    await _create_run(
-        session_factory,
-        _routine(execution_mode="legacy"),
-        run_id=run_id,
-        repo=repo,
-    )
-    batcher = OutputBatcher(session_factory=session_factory)
-
-    await batcher.add_line(run_id, "task-1", 1, "legacy line")
-    await batcher.flush_immediate()
-
-    events = await _activity_events(session_factory, run_id)
-    assert len(events) == 1
-    assert events[0]["event_type"] == "agent_output"
-    assert events[0]["payload"]["task_id"] == "task-1"
-    assert events[0]["payload"]["lines"] == ["legacy line"]
-
-
-@pytest.mark.asyncio
 async def test_graph_run_broadcasts_output_via_connection_manager(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
@@ -786,21 +758,3 @@ async def test_graph_broadcast_events_carry_node_id(
     assert all(event["payload"].get("node_id") is not None for event in events), (
         "Persisted agent_output events must include node_id for graph node attribution"
     )
-
-
-@pytest.mark.asyncio
-async def test_legacy_carrier_still_broadcasts_via_connection_manager(
-    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    """Legacy carrier's OutputBatcher still broadcasts via connection_manager (no regression)."""
-    _, session_factory = file_db
-    mgr = FakeConnectionManager()
-    batcher = OutputBatcher(session_factory=session_factory, connection_manager=mgr)
-
-    await batcher.add_line("run-legacy", "task-1", 1, "legacy broadcast line")
-    await batcher.flush_immediate()
-
-    assert len(mgr.events) == 1
-    assert mgr.events[0].lines == ["legacy broadcast line"]
-    assert mgr.events[0].node_id is None  # Legacy carrier does not set node_id

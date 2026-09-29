@@ -16,6 +16,7 @@ from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.config import AgentRunnerType, RoutineConfig, RunStatus
 from orchestrator.db import (
     EventV2Model,
+    RunModel,
     GraphRuntimeSupervisionRepository,
     commit_with_event_outbox,
     create_wired_event_store_v2,
@@ -506,21 +507,18 @@ def _routine() -> RoutineConfig:
 async def _save_active_run(
     session_factory: async_sessionmaker[AsyncSession],
     run_id: str,
-    *,
-    execution_mode: str,
 ) -> None:
     run = create_run_from_routine(_routine(), repo_name="liveness-repo", source_branch="main")
     run.id = run_id
-    run.status = RunStatus.DRAFT if execution_mode == "graph" else RunStatus.ACTIVE
-    run.execution_mode = execution_mode
+    run.status = RunStatus.DRAFT
+    run.execution_mode = "graph"
     run.agent_runner_type = AgentRunnerType.CODEX_SERVER
     async with session_factory() as session:
         await save_run(session, run)
         await session.commit()
-    if execution_mode == "graph":
-        await _seed_active_run(
-            session_factory, run_id, FixedClock(), SequentialIds(), routine=_routine()
-        )
+    await _seed_active_run(
+        session_factory, run_id, FixedClock(), SequentialIds(), routine=_routine()
+    )
 
 
 async def _wait_until_unowned(consumer: SignalConsumer, run_id: str) -> None:
@@ -608,7 +606,7 @@ async def test_missing_graph_driver_rearms_then_pauses_through_signal_queue(
         invocations.append(received_run_id)
 
     try:
-        await _save_active_run(session_factory, run_id, execution_mode="graph")
+        await _save_active_run(session_factory, run_id)
         for expected_attempt in range(1, 4):
             # Recreate the consumer every cycle: retry budget is durable and
             # cannot reset when the supervising process restarts.
@@ -690,7 +688,7 @@ async def test_owned_task_liveness_does_not_reset_durable_no_progress_budget(
         await release.wait()
 
     try:
-        await _save_active_run(session_factory, run_id, execution_mode="graph")
+        await _save_active_run(session_factory, run_id)
         first_consumer = SignalConsumer(
             session_factory,
             create_service,
@@ -1583,7 +1581,7 @@ async def test_quiescence_failure_keeps_stop_visible_and_signal_retryable(
             raise RuntimeError("injected durable recovery drain failure")
 
     try:
-        await _save_active_run(session_factory, run_id, execution_mode="graph")
+        await _save_active_run(session_factory, run_id)
         consumer = SignalConsumer(
             session_factory,
             create_service,
@@ -1750,7 +1748,7 @@ async def test_reaped_reported_host_root_is_recoverable_after_crash(
 
 
 @pytest.mark.asyncio
-async def test_liveness_reconciliation_is_bounded_keyset_and_ignores_legacy_runs(
+async def test_liveness_reconciliation_is_bounded_keyset_with_stale_mode_row(
     tmp_path: Path,
 ) -> None:
     engine = create_engine(tmp_path / "graph-liveness-bounded.db")
@@ -1767,9 +1765,14 @@ async def test_liveness_reconciliation_is_bounded_keyset_and_ignores_legacy_runs
         await release.wait()
 
     try:
-        await _save_active_run(session_factory, "a-graph", execution_mode="graph")
-        await _save_active_run(session_factory, "b-legacy", execution_mode="legacy")
-        await _save_active_run(session_factory, "c-graph", execution_mode="graph")
+        await _save_active_run(session_factory, "a-graph")
+        await _save_active_run(session_factory, "b-stale")
+        await _save_active_run(session_factory, "c-graph")
+        async with session_factory() as session:
+            row = await session.get(RunModel, "b-stale")
+            assert row is not None
+            row.execution_mode = "legacy"
+            await session.commit()
         consumer = SignalConsumer(
             session_factory,
             create_service,
@@ -1784,11 +1787,11 @@ async def test_liveness_reconciliation_is_bounded_keyset_and_ignores_legacy_runs
 
         assert first.scanned == second.scanned == third.scanned == 1
         assert first.rearmed_run_ids == ("a-graph",)
-        assert second.rearmed_run_ids == ("c-graph",)
-        assert third.already_owned == 1
-        assert invoked == ["a-graph", "c-graph"]
+        assert second.rearmed_run_ids == ("b-stale",)
+        assert third.rearmed_run_ids == ("c-graph",)
+        assert invoked == ["a-graph", "b-stale", "c-graph"]
         assert consumer.graph_driver_ownership("a-graph").owned is True
-        assert consumer.graph_driver_ownership("b-legacy").task_state == "absent"
+        assert consumer.graph_driver_ownership("b-stale").owned is True
         assert consumer.graph_driver_ownership("c-graph").owned is True
     finally:
         release.set()
@@ -1820,7 +1823,7 @@ async def test_started_consumer_periodically_converges_orphan_to_observable_paus
         graph_reconcile_max_attempts=2,
     )
     try:
-        await _save_active_run(session_factory, run_id, execution_mode="graph")
+        await _save_active_run(session_factory, run_id)
         await consumer.start()
         while True:
             async with session_factory() as session:

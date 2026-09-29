@@ -53,8 +53,6 @@ def approve_command(ctx: click.Context, run_id: str, url: str) -> None:
                 run_url = f"{url.rstrip('/')}/api/runs/{run_id}"
                 run_response = await client.get(run_url)
                 run_response.raise_for_status()
-                if run_response.json().get("execution_mode") != "graph":
-                    raise click.ClickException("Legacy run approvals are retired")
                 await _handle_graph_approvals(console, client, url, run_id, as_json)
 
         except httpx.HTTPStatusError as e:

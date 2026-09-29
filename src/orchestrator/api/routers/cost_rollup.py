@@ -46,7 +46,7 @@ async def load_cost_rollup_facts(
     *,
     max_facts: int = MAX_ROLLUP_FACTS,
 ) -> list[CostRollupFact]:
-    """Load canonical graph usage with mode-aware lifecycle status filters."""
+    """Load canonical graph usage with lifecycle status filters."""
     statement = (
         select(RunModel.id, EventV2Model.timestamp, EventV2Model.payload)
         .join(
@@ -55,7 +55,6 @@ async def load_cost_rollup_facts(
         )
         .where(
             EventV2Model.event_type == "node_usage_recorded",
-            RunModel.execution_mode == "graph",
         )
         .order_by(EventV2Model.position)
     )

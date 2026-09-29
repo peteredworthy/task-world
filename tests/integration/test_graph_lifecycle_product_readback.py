@@ -73,7 +73,6 @@ from tests.integration.test_graph_runner_e2e import (
 )
 from tests.unit.graph_test_utils import canonical_event_payload
 from orchestrator.api import cleanup_startup_worktrees_once
-from orchestrator.state import create_run_from_routine
 
 
 RESUME_PAYLOAD = json.loads(
@@ -1312,7 +1311,7 @@ async def test_startup_retention_keeps_paused_stopping_finalizing_and_failed_gra
 
 
 @pytest.mark.asyncio
-async def test_startup_retention_expires_finalized_graph_with_draft_row_and_legacy_terminal(
+async def test_startup_retention_expires_finalized_graph_and_preserves_orphan_checkout(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
@@ -1324,7 +1323,7 @@ async def test_startup_retention_expires_finalized_graph_with_draft_row_and_lega
     _init_repo(repo)
     manager = WorktreeManager(repo, worktrees)
     graph_checkout = manager.create("completed-graph")
-    legacy_checkout = manager.create("completed-legacy")
+    orphan_checkout = manager.create("removed-legacy-run")
     empty_routine = RoutineConfig.model_validate(
         {"id": "retention-empty", "name": "Retention empty", "steps": []}
     )
@@ -1337,16 +1336,6 @@ async def test_startup_retention_expires_finalized_graph_with_draft_row_and_lega
     assert result.completed is True
 
     async with sessions() as session:
-        legacy = create_run_from_routine(_routine(), repo_name=repo.name, source_branch="main")
-        legacy.id = "completed-legacy"
-        legacy.execution_mode = "legacy"
-        legacy.worktree_path = str(legacy_checkout.path)
-        await WorkflowService(session).create_run(legacy)
-        await session.execute(
-            update(RunModel)
-            .where(RunModel.id == "completed-legacy")
-            .values(execution_mode="legacy")
-        )
         old = datetime.now(timezone.utc) - timedelta(days=60)
         await session.execute(
             update(EventV2Model)
@@ -1356,10 +1345,6 @@ async def test_startup_retention_expires_finalized_graph_with_draft_row_and_lega
             )
             .values(timestamp=old.isoformat())
         )
-        row = await session.get(RunModel, "completed-legacy")
-        assert row is not None
-        row.status = RunStatus.COMPLETED.value
-        row.completed_at = old
         await session.commit()
         graph_row = await session.get(RunModel, "completed-graph")
         assert graph_row is not None
@@ -1377,7 +1362,7 @@ async def test_startup_retention_expires_finalized_graph_with_draft_row_and_lega
     )
     async with app.router.lifespan_context(app):
         assert not graph_checkout.path.exists()
-        assert not legacy_checkout.path.exists()
+        assert orphan_checkout.path.exists()
     await app.state.engine.dispose()
 
 

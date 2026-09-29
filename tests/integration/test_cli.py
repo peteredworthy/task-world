@@ -121,6 +121,7 @@ def test_runs_list_filters_by_graph_status_with_stale_workflow_row(
             row = await session.get(RunModel, run_id)
             assert row is not None
             row.status = RunStatus.CANCELLED.value
+            row.execution_mode = "legacy"
             await session.commit()
         await engine.dispose()
 

@@ -1614,3 +1614,22 @@ violations remain 0 → 0. Import smoke passed. The full gate passed 6,265
 Python tests with five skips, 71 graph qualification cases, and 502 UI tests.
 Pyright reported zero errors, Ruff passed, and the standalone qualifier
 passed eight projection timing and 63 joined cases. No live database changed.
+
+Wave 7q starts at `5e1b165c9`. Startup worktree retention now expires only
+completed graph runs with a durable finalization receipt and preserves
+worktrees whose run row has been removed, as D10 requires. Startup graph
+recovery, CLI listing/start/approval, graph liveness enumeration, and graph
+cost rollup no longer inspect the row's execution mode. Routine config
+normalizes historical `execution_mode: legacy` declarations to graph. The
+graph lifecycle boundary checker now requires a lifecycle view and forbids
+compatibility-row terminal status in retention; it no longer requires an
+execution-mode branch. Two legacy-only activity-stream cases were deleted;
+the shared graph output tests remain. The new routine and checker cases and
+ported retention, CLI, liveness, and cost cases each pinned the relevant
+failure before the fix. The first full gate caught the checker’s obsolete
+branch requirement; the focused checker passed after updating its rule. The
+full gate rerun passed 6,267 Python tests with five skips, 71 graph
+qualification cases, and 502 UI tests. Pyright reported zero errors, Ruff
+passed, and the standalone qualifier passed eight projection timing and 63
+joined cases. The production legacy importer count and manual import-linter
+violations remain 0 → 0. No live database changed.

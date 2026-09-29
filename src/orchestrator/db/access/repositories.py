@@ -688,12 +688,7 @@ class RunRepository:
         """Enumerate graph metadata without consulting compatibility status."""
         if limit < 1:
             raise ValueError("limit must be positive")
-        query = (
-            select(RunModel.id)
-            .where(RunModel.execution_mode == "graph")
-            .order_by(RunModel.id)
-            .limit(limit)
-        )
+        query = select(RunModel.id).order_by(RunModel.id).limit(limit)
         if after_run_id is not None:
             query = query.where(RunModel.id > after_run_id)
         result = await self._session.execute(query)

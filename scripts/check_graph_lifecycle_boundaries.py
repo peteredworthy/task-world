@@ -3,7 +3,7 @@
 
 This is deliberately a small source boundary, not a data-flow proof. Graph-only
 modules cannot call legacy lifecycle mutations or inspect workflow-row status.
-The shared signal consumer may call legacy mutations only on its legacy branch.
+The shared signal consumer also dispatches graph lifecycle obligations.
 """
 
 from __future__ import annotations
@@ -229,18 +229,18 @@ def _check_startup_retention(relative: str, tree: ast.AST) -> list[Violation]:
             or node.name != "cleanup_startup_worktrees_once"
         ):
             continue
-        graph_branches = [
-            branch
-            for branch in ast.walk(node)
-            if isinstance(branch, ast.If)
-            and _graph_branch(branch) is not None
-            and "execution_mode" in ast.unparse(branch.test)
-        ]
-        if not graph_branches or not any(
+        reads_lifecycle = any(
             isinstance(descendant, ast.Name) and descendant.id == "read_graph_lifecycle_view"
-            for branch in graph_branches
-            for descendant in ast.walk(branch)
-        ):
+            for descendant in ast.walk(node)
+        )
+        reads_compatibility_status = any(
+            isinstance(descendant, ast.Attribute)
+            and isinstance(descendant.value, ast.Name)
+            and descendant.value.id == "row"
+            and descendant.attr in {"status", "pause_reason", "completed_at"}
+            for descendant in ast.walk(node)
+        )
+        if not reads_lifecycle or reads_compatibility_status:
             violations.append(Violation(relative, node.lineno, "graph-retention-needs-lifecycle"))
     return violations
 
