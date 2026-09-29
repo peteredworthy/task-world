@@ -348,7 +348,6 @@ task-world/
 │       ├── graph_driver.py    # Production driver for graph-mode runs
 │       ├── graph_finalization.py # Graph accepted-tree commit request and receipt owner
 │       ├── engine/            # Pure state machine (no I/O)
-│       │   ├── engine.py      # WorkflowEngine: state machine orchestration
 │       │   ├── condition_evaluator.py # Step/task condition expression evaluator
 │       │   ├── gates.py       # Checklist gate evaluation
 │       │   ├── grades.py      # Grade threshold evaluation
@@ -877,14 +876,13 @@ Events record every observable state change. All event types inherit from `Workf
 
 ### How Events Flow
 
-Legacy workflow transitions emit immutable events to `events_v2`, and event-backed read-model updates are applied through projectors. Graph lifecycle commands emit separate canonical graph events. Some read-model tables still have compatibility mutation paths for migration-era utilities and tests, so the system is event-backed but not purely event-sourced.
+Accepted workflow events are stored in `events_v2`, and event-backed read-model
+updates are applied through projectors. Graph lifecycle commands emit canonical
+graph events. Some read-model tables still have compatibility mutation paths
+for historical utilities and tests.
 
 ```
-Legacy API call → command handler (WorkflowService)
-        ↓
-WorkflowEngine.emit(event)          ← pure, synchronous, no I/O
-        ↓
-PersistentEventEmitter              (src/orchestrator/workflow/events/logger.py)
+Graph command or shared workflow writer
         ↓
 SqliteEventStore.append()           ← writes to events_v2 table (primary store)
         ↓
@@ -897,8 +895,6 @@ loop.create_task(manager.broadcast_event(event))   ← WebSocket fan-out to all 
 ```
 
 **Empty-DB bootstrap:** On first startup, if `events_v2` is empty, `bootstrap_from_jsonl()` reads `history.jsonl`, seeds `events_v2`, and calls `projection_registry.rebuild_all()` to restore read-model tables from history.
-
-**Buffering emitter:** `WorkflowEngine` uses a `BufferingEmitter` during synchronous state transitions — it collects events in memory. The caller drains them with `emitter.drain()` and persists in a single batch, keeping the engine itself free of I/O.
 
 **High-frequency output:** Graph dispatch batches runner output with `OutputBatcher` before persisting `AgentOutputEvent` records.
 

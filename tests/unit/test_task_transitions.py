@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 
 import pytest
 
+from tests.conftest import FakeClock
+
 from orchestrator.config import ChecklistStatus, Priority, RunStatus, TaskStatus
 from orchestrator.state.models import Attempt, ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow import (
@@ -639,9 +641,8 @@ def test_step_progression_with_false_condition_on_next_step() -> None:
     )
 
     emitter = BufferingEmitter()
-    from orchestrator.workflow import DefaultClock
 
-    clock = DefaultClock()
+    clock = FakeClock()
     changed = apply_step_progression_decision(
         run, routine_config=routine, clock=clock, emitter=emitter
     )
@@ -668,7 +669,6 @@ def test_step_progression_multiple_consecutive_false_conditions() -> None:
     """Multiple consecutive false-condition steps should all be skipped in sequence."""
     from orchestrator.config.models import RoutineConfig, StepCondition, StepConfig, TaskConfig
     from orchestrator.workflow import BufferingEmitter, StepSkipped
-    from orchestrator.workflow import DefaultClock
 
     # Create a routine with multiple consecutive conditional steps
     routine = RoutineConfig(
@@ -716,7 +716,7 @@ def test_step_progression_multiple_consecutive_false_conditions() -> None:
     )
 
     emitter = BufferingEmitter()
-    clock = DefaultClock()
+    clock = FakeClock()
     changed = apply_step_progression_decision(
         run, routine_config=routine, clock=clock, emitter=emitter
     )
@@ -743,7 +743,6 @@ def test_step_progression_all_steps_skipped() -> None:
     """When all steps have false conditions, they should all be skipped and run completes."""
     from orchestrator.config.models import RoutineConfig, StepCondition, StepConfig, TaskConfig
     from orchestrator.workflow import BufferingEmitter, StepSkipped
-    from orchestrator.workflow import DefaultClock
 
     # Create a routine where all steps have false conditions
     routine = RoutineConfig(
@@ -781,7 +780,7 @@ def test_step_progression_all_steps_skipped() -> None:
     )
 
     emitter = BufferingEmitter()
-    clock = DefaultClock()
+    clock = FakeClock()
     changed = apply_step_progression_decision(
         run, routine_config=routine, clock=clock, emitter=emitter
     )

@@ -1,6 +1,5 @@
 """Tests for backward transition logic."""
 
-import pytest
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -22,11 +21,11 @@ from orchestrator.state.models import (
 )
 from orchestrator.workflow import (
     BufferingEmitter,
-    DefaultClock,
     RunStepBackward,
     StepCompleted,
     decide_transition_conditions,
 )
+from tests.conftest import FakeClock
 from tests.legacy_decision_helpers import (
     apply_step_progression_decision,
     apply_transition_conditions_decision,
@@ -615,7 +614,7 @@ def test_step_progression_applies_configured_loop_transition() -> None:
     changed = apply_step_progression_decision(
         run,
         routine_config=routine,
-        clock=DefaultClock(),
+        clock=FakeClock(),
         emitter=emitter,
     )
 
@@ -726,7 +725,7 @@ def test_step_progression_allows_conditional_loop_transition_for_failed_step() -
     changed = apply_step_progression_decision(
         run,
         routine_config=routine,
-        clock=DefaultClock(),
+        clock=FakeClock(),
         emitter=emitter,
     )
 
@@ -782,137 +781,3 @@ def test_evaluate_transition_conditions_with_worktree(tmp_path: Path) -> None:
     )
     assert target == "S-00"
     assert message == "Conflicts found"
-
-
-# --- WorkflowEngine.transition_backward Tests ---
-
-
-def test_transition_backward_basic() -> None:
-    """Test basic backward transition."""
-    from orchestrator.state.session import SessionStateManager
-    from orchestrator.workflow import WorkflowEngine
-    from orchestrator.workflow import BufferingEmitter, RunStepBackward
-
-    # Create a run with 3 steps
-    run = Run(id="run-1", repo_name="proj-1")
-    run.steps = [
-        StepState(id="step-1", config_id="S-01", completed=True),
-        StepState(id="step-2", config_id="S-02", completed=True),
-        StepState(id="step-3", config_id="S-03", completed=False),
-    ]
-    run.steps[0].tasks = [
-        TaskState(
-            id="task-1",
-            config_id="T-01",
-            status=TaskStatus.COMPLETED,
-        )
-    ]
-    run.steps[1].tasks = [
-        TaskState(
-            id="task-2",
-            config_id="T-02",
-            status=TaskStatus.PENDING,
-        )
-    ]
-    run.steps[2].tasks = [
-        TaskState(
-            id="task-3",
-            config_id="T-03",
-            status=TaskStatus.PENDING,
-        )
-    ]
-    run.current_step_index = 2
-
-    state = SessionStateManager()
-    state.add_run(run)
-    buffer = BufferingEmitter()
-    engine = WorkflowEngine(state, emitter=buffer)
-
-    # Transition backward to step 0
-    updated_run = engine.transition_backward("run-1", 0, "Need to revise")
-
-    assert updated_run.current_step_index == 0
-    assert updated_run.steps[0].completed is False
-    assert updated_run.steps[1].completed is False
-    assert updated_run.steps[2].completed is False
-
-    # Completed task should remain completed
-    assert updated_run.steps[0].tasks[0].status == TaskStatus.COMPLETED
-    # Other tasks should remain pending
-    assert updated_run.steps[1].tasks[0].status == TaskStatus.PENDING
-
-    # Check event was emitted
-    events = buffer.drain()
-    assert len(events) == 1
-    assert events[0].event_type == "run_step_backward"
-    event = events[0]
-    assert isinstance(event, RunStepBackward)
-    assert event.from_step_index == 2
-    assert event.to_step_index == 0
-    assert event.reason == "Need to revise"
-
-
-def test_transition_backward_invalid_target_out_of_bounds() -> None:
-    """Test backward transition with invalid target (out of bounds)."""
-    from orchestrator.state.session import SessionStateManager
-    from orchestrator.workflow import WorkflowEngine
-    from orchestrator.workflow import InvalidTransitionError
-
-    run = Run(id="run-1", repo_name="proj-1")
-    run.steps = [
-        StepState(id="step-1", config_id="S-01"),
-        StepState(id="step-2", config_id="S-02"),
-    ]
-    run.current_step_index = 1
-
-    state = SessionStateManager()
-    state.add_run(run)
-    engine = WorkflowEngine(state)
-
-    # Try to transition to invalid index
-    with pytest.raises(InvalidTransitionError, match="out of bounds"):
-        engine.transition_backward("run-1", 5)
-
-
-def test_transition_backward_invalid_target_forward() -> None:
-    """Test that transitioning forward raises error."""
-    from orchestrator.state.session import SessionStateManager
-    from orchestrator.workflow import WorkflowEngine
-    from orchestrator.workflow import InvalidTransitionError
-
-    run = Run(id="run-1", repo_name="proj-1")
-    run.steps = [
-        StepState(id="step-1", config_id="S-01"),
-        StepState(id="step-2", config_id="S-02"),
-    ]
-    run.current_step_index = 0
-
-    state = SessionStateManager()
-    state.add_run(run)
-    engine = WorkflowEngine(state)
-
-    # Try to transition forward (should fail)
-    with pytest.raises(InvalidTransitionError, match="must be before current"):
-        engine.transition_backward("run-1", 1)
-
-
-def test_transition_backward_invalid_target_same_step() -> None:
-    """Test that transitioning to same step raises error."""
-    from orchestrator.state.session import SessionStateManager
-    from orchestrator.workflow import WorkflowEngine
-    from orchestrator.workflow import InvalidTransitionError
-
-    run = Run(id="run-1", repo_name="proj-1")
-    run.steps = [
-        StepState(id="step-1", config_id="S-01"),
-        StepState(id="step-2", config_id="S-02"),
-    ]
-    run.current_step_index = 1
-
-    state = SessionStateManager()
-    state.add_run(run)
-    engine = WorkflowEngine(state)
-
-    # Try to transition to same step (should fail)
-    with pytest.raises(InvalidTransitionError, match="must be before current"):
-        engine.transition_backward("run-1", 1)

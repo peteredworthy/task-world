@@ -1466,3 +1466,20 @@ gate passed 6,734 Python tests with five skips, 71 graph qualification cases,
 and 502 UI tests. Pyright reported zero errors, Ruff passed, and the
 standalone qualifier passed eight projection timing and 63 joined cases. No
 live database changed.
+
+Wave 7j starts at `da7c40151`. The uncalled `WorkflowEngine` implementation
+in `workflow/engine/engine.py` and its public exports were deleted. Four whole
+test files for that retired state machine were removed as legacy executor and
+lifecycle behavior: `test_workflow_engine.py`, `test_escalation.py`,
+`test_stopping_state.py`, and `test_workflow_execution.py`. Engine-only sections
+were removed from `test_locks.py` and `test_backward_transitions.py`; their
+shared lock-manager tests and pure transition-tracker/decision tests remain.
+`test_task_transitions.py` now injects the existing deterministic test clock
+instead of constructing the deleted engine clock. One checker test that read
+the deleted source file was removed. No graph test was deleted. The production
+legacy importer count remains 0 → 0 and manual import-linter violations remain
+17. The first full gate found that obsolete source-inspection test; the focused
+boundary suite passed 468 cases after removing it. The full gate rerun passed
+6,683 Python tests with five skips, 71 graph qualification cases, and 502 UI
+tests. Pyright reported zero errors, Ruff passed, and the standalone qualifier
+passed eight projection timing and 63 joined cases. No live database changed.

@@ -1,13 +1,8 @@
 """Workflow engine internals."""
 
-from orchestrator.workflow.engine.engine import (
-    Clock,
-    DefaultClock,
-    EventEmitter,
-    NoOpEmitter,
-    WorkflowEngine,
-)
 from orchestrator.workflow.engine.transitions import (
+    Clock,
+    EventEmitter,
     RecoverToTaskContext,
     RecoverToTaskDecision,
     ActionableTaskDecision,
@@ -73,7 +68,6 @@ __all__ = [
     "ConditionEvalError",
     "ConditionEvaluator",
     "DEFAULT_GRADE_ORDER",
-    "DefaultClock",
     "EventEmitter",
     "GateBlockedError",
     "GateResult",
@@ -85,7 +79,6 @@ __all__ = [
     "RecoverToTaskDecision",
     "RunCompletionDecision",
     "StepRewindDecision",
-    "NoOpEmitter",
     "Parser",
     "StepOutcome",
     "StepDecisionContext",
@@ -98,7 +91,6 @@ __all__ = [
     "Tokenizer",
     "TokenType",
     "TransitionResult",
-    "WorkflowEngine",
     "WorkflowError",
     "current_actionable_step_index",
     "decide_run_completion",

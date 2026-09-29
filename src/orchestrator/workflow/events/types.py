@@ -922,8 +922,8 @@ class GraphLifecycleObligationResolved(WorkflowEvent):
 class BufferingEmitter:
     """Event emitter that buffers events in memory.
 
-    Implements the same interface as the EventEmitter protocol used by WorkflowEngine.
-    Events can be retrieved after engine calls for async persistence.
+    Implements the historical EventEmitter protocol. Events can be retrieved
+    after a decision call for persistence.
     """
 
     def __init__(self) -> None:
