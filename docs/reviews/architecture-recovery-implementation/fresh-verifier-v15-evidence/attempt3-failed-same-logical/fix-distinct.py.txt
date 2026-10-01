@@ -1,0 +1,11 @@
+from pathlib import Path
+p=Path('/private/tmp/verifier-v15');s=(p/'distinct-candidate-record.py').read_text();(p/'distinct-candidate-record-rejected.py').write_text(s);(p/'distinct-candidate-record-rejected.log').write_text((p/'distinct-candidate-record-green.log').read_text())
+start=s.index('  callback=await controller.handle_command');end=s.index('  async with AsyncClient',start)
+s=s[:start]+'''  async with app.state.session_factory() as session:
+   store=GraphEventStore(session)
+   retained=[report_event,_event('verification_failed',{'verifier_node_id':'verifier','candidate_id':candidate,'task_region_id':region,'record_id':'report','value':report_event.payload['value']})]
+   await store.append_events(run,await store.current_position(run),retained);await session.commit()
+'''+s[end:]
+s=s.replace("'callback_events':[e.model_dump(mode='json') for e in callback.events],", "'retained_report_events':[e.model_dump(mode='json') for e in retained],")
+s=s.replace('Retained historical candidate1/verifier history followed by actual GraphController accepted current candidate2 verifier callback; not full modern planner/recovery proof','Supported retained logical candidate alias distinct from record ID with retained exact report; callback admission separately rejects mismatched literal input alias. Historical readback only; no modern callback claim')
+(p/'distinct-candidate-record.py').write_text(s)

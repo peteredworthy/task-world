@@ -1,0 +1,7 @@
+{
+  "policy_version": "architecture-recovery-2026-09-30-v1",
+  "exact58ids_match_approved_proposal": true,
+  "manifest_digest": "4dd136648f1492946f39ea2465889e38824ea823f60d8373bdf458db29ece2df",
+  "criteria_sha256": "32008d2cd415663f0aedf7932afcc23fd50fc1f2b4e667183a3642b58a9cddb4",
+  "source_digest": "5a73a06bf1d91eb54433b039c247f75513d9a9a7dfb272aea90df7ac0c775a46"
+}

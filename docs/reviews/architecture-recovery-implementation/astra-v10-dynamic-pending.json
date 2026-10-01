@@ -1,0 +1,258 @@
+{
+  "scope": "Real production clarification writer with current leased historical carriers, then real ASGI GET; no planner dispatch claimed.",
+  "root": "/private/tmp/astra-v8-pending-zj86k51j",
+  "status": 200,
+  "body": {
+    "id": "dynamic-pending",
+    "repo_name": "graph-api-manual-repo-dynamic-pending",
+    "status": "stopping",
+    "available_actions": [
+      "cancel"
+    ],
+    "action_availability": {
+      "cancel": {
+        "available": true,
+        "required_inputs": []
+      }
+    },
+    "pending_action_count": 2,
+    "pending_action_step_id": "generated-a",
+    "pending_action_task_id": "T-01",
+    "pending_action_type": "clarification",
+    "pause_reason": null,
+    "pause_kind": null,
+    "resume_warnings": [],
+    "resume_confirmation_required": true,
+    "last_error": null,
+    "is_graph_backed": true,
+    "execution_mode": "graph",
+    "routine_id": "graph-api-test",
+    "routine_sha": null,
+    "routine_source": null,
+    "routine_embedded": {
+      "id": "planner-run",
+      "name": "Planner run",
+      "description": null,
+      "inputs": [],
+      "steps": [
+        {
+          "id": "plan",
+          "kind": "planner",
+          "file": null,
+          "title": "Plan",
+          "step_context": null,
+          "builder_agent": null,
+          "verifier_agent": null,
+          "gate": null,
+          "tasks": [],
+          "transitions": null,
+          "type": "standard",
+          "dry_run": null,
+          "child_routines": [],
+          "available_tools": null,
+          "mcp_servers": null,
+          "step_auto_verify": [],
+          "condition": null
+        }
+      ],
+      "builder_agent": null,
+      "verifier_agent": null,
+      "execution_mode": "graph",
+      "agent_interaction_contract": null,
+      "env_files": [],
+      "clarifications": null,
+      "strict_validation": false,
+      "planner_generation_budget": 8,
+      "file_state_policy": null,
+      "semantic_artifact_schemas": []
+    },
+    "routine_path": null,
+    "routine_commit": null,
+    "parent_run_id": null,
+    "parent_slice_id": null,
+    "oversight_state": {},
+    "agent_runner_type": null,
+    "agent_runner_type_display": "No Agent Runner",
+    "agent_icon": "none",
+    "agent_runner_config": {},
+    "verifier_model": null,
+    "worktree_enabled": true,
+    "worktree_path": null,
+    "worktree_relative_path": null,
+    "source_branch": "main",
+    "source_branch_sha": null,
+    "intended_seed_sha": null,
+    "merge_strategy": "squash",
+    "config": {},
+    "env_file_specs": [],
+    "env_source_dir": null,
+    "steps": [
+      {
+        "pending_action_count": 2,
+        "id": "plan",
+        "config_id": "plan",
+        "title": "Plan",
+        "completed": false,
+        "tasks": [
+          {
+            "step_id": "generated-a",
+            "task_region_id": "generated-a/T-01",
+            "graph_state": "in_progress",
+            "graph_progress_available": true,
+            "graph_disposition": null,
+            "graph_blockers": [],
+            "graph_node_states": {
+              "worker-generated-a": "running"
+            },
+            "available_actions": [
+              "cancel"
+            ],
+            "id": "T-01",
+            "config_id": "T-01",
+            "title": "T-01",
+            "status": "building",
+            "current_attempt": 1,
+            "max_attempts": 3,
+            "grade_summary": [],
+            "attempts_summary": [
+              {
+                "attempt_num": 1,
+                "outcome": null
+              }
+            ],
+            "pending_action_type": "clarification",
+            "pending_clarification_count": 1,
+            "parent_task_id": null
+          },
+          {
+            "step_id": "generated-b",
+            "task_region_id": "generated-b/T-01",
+            "graph_state": "in_progress",
+            "graph_progress_available": true,
+            "graph_disposition": null,
+            "graph_blockers": [],
+            "graph_node_states": {
+              "worker-generated-b": "running"
+            },
+            "available_actions": [
+              "cancel"
+            ],
+            "id": "T-01",
+            "config_id": "T-01",
+            "title": "T-01",
+            "status": "building",
+            "current_attempt": 1,
+            "max_attempts": 3,
+            "grade_summary": [],
+            "attempts_summary": [
+              {
+                "attempt_num": 1,
+                "outcome": null
+              }
+            ],
+            "pending_action_type": "clarification",
+            "pending_clarification_count": 1,
+            "parent_task_id": null
+          }
+        ],
+        "has_approval_gate": false,
+        "approval_status": null,
+        "skipped": false,
+        "skip_reason": null,
+        "condition": null
+      }
+    ],
+    "graph_step_summary_available": true,
+    "current_step_index": 0,
+    "created_at": "2026-10-01T00:29:01.998628Z",
+    "updated_at": "2026-10-01T00:29:01.998631Z",
+    "started_at": null,
+    "completed_at": null,
+    "agent_runner_started_at": null,
+    "total_tokens_read": 0,
+    "total_tokens_write": 0,
+    "total_tokens_cache": 0,
+    "total_duration_ms": 0,
+    "total_num_actions": 0,
+    "token_usage_by_model": [],
+    "estimated_cost_usd": null,
+    "cost_disclaimer": null
+  },
+  "pending_status": 200,
+  "pending": [
+    {
+      "task_id": "T-01",
+      "step_id": "generated-a",
+      "action_type": "clarification",
+      "clarification_request": {
+        "id": "request-generated-a",
+        "run_id": "dynamic-pending",
+        "task_id": "T-01",
+        "step_id": "generated-a",
+        "node_id": "worker-generated-a",
+        "execution_id": "exec-generated-a",
+        "attempt_num": 1,
+        "questions": [
+          {
+            "id": "question-generated-a",
+            "question": "Which generated-a?",
+            "context": "",
+            "options": [],
+            "question_type": "free_text",
+            "allow_other": true,
+            "required": true,
+            "min": null,
+            "max": null,
+            "placeholder": null
+          }
+        ],
+        "created_at": "2026-10-01T00:29:02.247576Z",
+        "responded_at": null
+      },
+      "summary_artifact": null,
+      "approval_prompt": null,
+      "is_gate_approval": false,
+      "details": null
+    },
+    {
+      "task_id": "T-01",
+      "step_id": "generated-b",
+      "action_type": "clarification",
+      "clarification_request": {
+        "id": "request-generated-b",
+        "run_id": "dynamic-pending",
+        "task_id": "T-01",
+        "step_id": "generated-b",
+        "node_id": "worker-generated-b",
+        "execution_id": "exec-generated-b",
+        "attempt_num": 1,
+        "questions": [
+          {
+            "id": "question-generated-b",
+            "question": "Which generated-b?",
+            "context": "",
+            "options": [],
+            "question_type": "free_text",
+            "allow_other": true,
+            "required": true,
+            "min": null,
+            "max": null,
+            "placeholder": null
+          }
+        ],
+        "created_at": "2026-10-01T00:29:02.270777Z",
+        "responded_at": null
+      },
+      "summary_artifact": null,
+      "approval_prompt": null,
+      "is_gate_approval": false,
+      "details": null
+    }
+  ],
+  "digests": {
+    "src/orchestrator/api/presenters/graph_steps.py": "60b36a2d6bf404fe2b91db20ad258a32895a0e3675a9f18984d910b134d2db55",
+    "src/orchestrator/graph_runtime/clarifications.py": "f45ff45f9a75912ff6581ed07fe5359a82742ed3874c0d9a7b281f76f5184022",
+    "ui/src/components/dashboard/StepTimeline.tsx": "ed2b082256b0d1e18fc082e9992de26140c79746531db5491c5574c0fa7664ee",
+    "ui/src/components/dashboard/RunCard.tsx": "e0b65f57356fccd72c4c099b0ff358e25f39687a5d062f149bee3f5f69364ecf"
+  }
+}

@@ -1,0 +1,70 @@
+import asyncio,json,hashlib,time
+from pathlib import Path
+from collections import Counter
+from sqlalchemy import select,func
+from httpx import AsyncClient,ASGITransport
+from orchestrator.api import create_app
+from orchestrator.db import create_engine,create_session_factory,init_db,EventV2Model,RunModel,RunRepository,ProjectionRegistry,RunStateProjector,bootstrap_from_jsonl,RETIRED_LEGACY_RUN_IDS
+from orchestrator.config import RunStatus
+ROOT=Path('/private/tmp/root-v15-attempt5-retirement-refresh');CORPUS=Path('/private/tmp/architecture-recovery-r03-full-1790798722/journal/history.jsonl');REVIEW=Path('docs/reviews/architecture-recovery-implementation')
+FILES=['src/orchestrator/db/retirement_policy.py','src/orchestrator/db/access/repositories.py','src/orchestrator/db/__init__.py','src/orchestrator/db/bootstrap.py','src/orchestrator/db/projections/registry.py','src/orchestrator/db/projections/run_state.py','src/orchestrator/api/routers/runs.py','src/orchestrator/api/routers/repos.py','src/orchestrator/api/routers/cost_rollup.py','src/orchestrator/graph_runtime/lifecycle_service.py']
+FILES += ['src/orchestrator/api/presenters/graph_steps.py','src/orchestrator/api/schemas/runs.py','src/orchestrator/graph_runtime/maintained_writers.py','src/orchestrator/graph_runtime/store.py','src/orchestrator/graph/projection_queries.py','src/orchestrator/graph/__init__.py']
+FILES += ['src/orchestrator/graph/projections.py','src/orchestrator/graph/projection_models.py','src/orchestrator/graph/projection_codec.py','src/orchestrator/graph/commands/callbacks.py']
+def digests():return {f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in FILES if Path(f).exists()}
+initial=digests();expected=set(RETIRED_LEGACY_RUN_IDS);proposal=json.loads((REVIEW/'retirement-policy-proposal.json').read_text());assert expected=={r['id'] for r in proposal['runs']} and len(expected)==58
+async def signature(s):
+ counts=(await s.execute(select(func.count(),func.max(EventV2Model.position),func.sum(func.length(EventV2Model.payload))).select_from(EventV2Model))).one()
+ rows=(await s.execute(select(RunModel.id,RunModel.execution_mode,RunModel.status,RunModel.runner_type,RunModel.worktree_path,RunModel.source_branch).order_by(RunModel.id))).all()
+ audits=(await s.execute(select(EventV2Model.aggregate_id,func.count()).group_by(EventV2Model.aggregate_id).order_by(EventV2Model.aggregate_id))).all()
+ return {'canonical_count_max_payload_bytes':list(counts),'run_rows':[list(r) for r in rows],'canonical_aggregate_counts':[list(r) for r in audits]}
+async def requests(db,ids,graphs):
+ app=create_app(db_path=str(db),auth_disabled=True,spawn_agents=False,artifact_project_root=ROOT/'artifacts',routine_dirs=[]);out={'retired':[],'graphs':[],'lists':[]}
+ async with AsyncClient(transport=ASGITransport(app,raise_app_exceptions=False),base_url='http://independent-retirement') as c:
+  for path in ['/api/runs?limit=200','/api/runs?limit=1','/api/runs?status=completed','/api/runs?status=paused','/api/runs?repo_name=task-world']:
+   r=await c.get(path);out['lists'].append({'path':path,'status':r.status_code,'body':r.json()})
+  for id in sorted(ids):
+   routes=[]
+   for method,path,body in [('GET',f'/api/runs/{id}',None),('POST',f'/api/runs/{id}/start',None),('POST',f'/api/runs/{id}/resume',{})]:
+    r=await c.request(method,path,json=body);routes.append({'method':method,'path':path,'status':r.status_code,'body':r.json()})
+   out['retired'].append({'id':id,'routes':routes})
+  for id in sorted(graphs):
+   r=await c.get('/api/runs/'+id);b=r.json();out['graphs'].append({'id':id,'status':r.status_code,'body':{'id':b.get('id'),'status':b.get('status'),'execution_mode':b.get('execution_mode'),'detail':b.get('detail')}})
+ await app.state.engine.dispose();return out
+async def bootstrap(s,path):
+ registry=ProjectionRegistry();registry.register(RunStateProjector());await bootstrap_from_jsonl(s,path,registry);await s.commit()
+async def repository_surfaces(factory,graphs):
+ async with factory() as s:
+  repo=RunRepository(s);result={}
+  result['list_all_1']=[r.id for r in await repo.list_all(limit=1)]
+  result['list_all']=[r.id for r in await repo.list_all()]
+  result['graph_liveness_1']=[r.id for r in await repo.list_graph_liveness_records(limit=1)]
+  result['by_status']={};result['liveness_by_status']={}
+  for st in RunStatus:
+   result['by_status'][st.value]=[r.id for r in await repo.list_by_status(st)]
+   result['liveness_by_status'][st.value]=[r.id for r in await repo.list_liveness_records_by_status(st)]
+  assert not expected.intersection(result['list_all']);assert set(result['list_all'])==graphs
+  assert all(not expected.intersection(v) for v in result['by_status'].values());assert all(not expected.intersection(v) for v in result['liveness_by_status'].values());return result
+async def main():
+ started=time.monotonic();engine=create_engine(ROOT/'restored.db');factory=create_session_factory(engine)
+ async with factory() as s:
+  before=await signature(s);rows={r[0]:r for r in before['run_rows']};graphs={id for id,r in rows.items() if r[1]=='graph'};legacy={id for id,r in rows.items() if r[1]=='legacy'};assert legacy==expected and len(graphs)==38
+  carriers=[]
+  for index,id in enumerate(sorted(rows),1):
+   e=(await s.execute(select(EventV2Model).where(EventV2Model.aggregate_id==id,EventV2Model.event_type=='run_created').order_by(EventV2Model.position).limit(1))).scalar_one()
+   carriers.append({'position':index,'aggregate_id':id,'event_type':e.event_type,'timestamp':e.timestamp.isoformat() if hasattr(e.timestamp,'isoformat') else e.timestamp,'payload':json.loads(e.payload)})
+  (ROOT/'fresh/history.jsonl').parent.mkdir(parents=True,exist_ok=True);(ROOT/'fresh/history.jsonl').write_text(''.join(json.dumps(x)+'\n' for x in carriers))
+  repeat=[]
+  for _ in range(2):
+   await bootstrap(s,CORPUS);repeat.append(await signature(s));assert repeat[-1]==before
+ out={'criteria':'v15','criteria_sha256':'7e506c17c7026768212c09c09019d46018b0c4e8d3de83de59c6d6558eef9482','initial_source_digests':initial,'approved_manifest_exact58':True,'full_before':before,'full_populated_repeated_unchanged':True,'full_api':await requests(ROOT/'restored.db',expected,graphs),'full_repository':await repository_surfaces(factory,graphs)}
+ async with factory() as s:out['full_after']=await signature(s);assert out['full_after']==before
+ await engine.dispose()
+ fresh_engine=create_engine(ROOT/'fresh.db');await init_db(fresh_engine);fresh=create_session_factory(fresh_engine)
+ async with fresh() as s:
+  await bootstrap(s,ROOT/'fresh/history.jsonl');fresh_before=await signature(s);await bootstrap(s,ROOT/'fresh/history.jsonl');assert fresh_before==await signature(s)
+ out['fresh96_original_runcreated_carriers']={'explicit_limit':'Bounded original96 RunCreated carriers, not a second entire176file/62GB fresh restoration; root full-fresh unchanged bootstrap/projector evidence separately bound.','before':fresh_before,'repeated_idempotent':True,'api':await requests(ROOT/'fresh.db',expected,graphs)}
+ await fresh_engine.dispose()
+ out['final_source_digests']=digests();out['source_equal']=out['initial_source_digests']==out['final_source_digests'];out['seconds']=time.monotonic()-started
+ all_retired=out['full_api']['retired']+out['fresh96_original_runcreated_carriers']['api']['retired'];assert all(z['status']==404 for r in all_retired for z in r['routes']);assert all(r['status']==200 for r in out['full_api']['graphs']);assert all(r['status']==200 for r in out['fresh96_original_runcreated_carriers']['api']['graphs']);assert out['source_equal']
+ Path('/private/tmp/root-v15-attempt5-retirement-refresh/result.json').write_text(json.dumps(out,indent=2));print(json.dumps({'all58_retired_routes404':True,'all38_graph_detail200':True,'full_audit_rows_unchanged':True,'repeat_full_populated':True,'fresh96_repeat':True,'source_equal':out['source_equal'],'seconds':out['seconds']}))
+asyncio.run(main())

@@ -1,0 +1,13 @@
+from pathlib import Path
+import json,hashlib,shutil
+r=Path('docs/reviews/architecture-recovery-implementation');p=Path('/private/tmp/verifier-v15-attempt5');old=Path('/private/tmp/verifier-v15');out=r/'fresh-verifier-v15-evidence/attempt5-final-passed';out.mkdir(parents=True,exist_ok=True)
+for f in p.iterdir():
+ if f.is_file() and f.suffix in {'.py','.json','.log'}: shutil.copyfile(f,out/(f.name+'.txt' if f.suffix=='.py' else f.name))
+for f in old.iterdir():
+ if f.is_file() and (f.name.endswith('-green.json') or f.name in {'batch-result.json','render-final4.json','render-final4.ts','assertions.py','late-family-assertions.py','final4-extra-assertions.py','render-final4-assertions.py','batch.py'}): shutil.copyfile(f,out/(f.name+'.txt' if f.suffix in {'.py','.ts'} else f.name))
+# Retain exact independently executed probe source beside fresh JSON.
+for f in old.glob('*.py'):
+ if (old/(f.stem+'-green.json')).exists():shutil.copyfile(f,out/(f.name+'.txt'))
+manifest={f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(out.iterdir()) if f.is_file() and f.name!='evidence-digests.json'}
+(out/'evidence-digests.json').write_text(json.dumps(manifest,indent=2)+'\n')
+print(len(manifest))

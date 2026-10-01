@@ -1,0 +1,11 @@
+import {createElement} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/node_modules/react/index.js';
+import {renderToStaticMarkup} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/node_modules/react-dom/server.node.js';
+import {StepTimeline} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/src/components/dashboard/StepTimeline';
+import {RunBoard} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/src/components/dashboard/RunBoard';
+import {readFileSync} from 'node:fs';
+const p=JSON.parse(readFileSync('/private/tmp/astra-v8-dynamic-progress-result.json','utf8'));
+const q=JSON.parse(readFileSync('/private/tmp/astra-v8-dynamic-pending-result.json','utf8'));
+const active=p.results.find((x:any)=>x.case==='active').body;
+const progress=renderToStaticMarkup(createElement(RunBoard,{runId:active.id,steps:active.steps,currentStepIndex:0}));
+const timeline=renderToStaticMarkup(createElement(StepTimeline,{steps:q.body.steps,currentStepIndex:0,onPendingClick:()=>{}}));
+console.log(JSON.stringify({scope:'Actual React components rendered with independently captured actual API response; no browser or client interaction claim.',progress,timeline,wrongAttemptLabel:progress.includes('Attempt 2 of 1'),pendingBadgeMissing:!timeline.includes('pending action')},null,2));

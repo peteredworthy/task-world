@@ -1,0 +1,958 @@
+
+[boundary-check] 3.720s | files_checked=1180 ast_parsed=15
+........s.ss............................................................ [ 36%]
+........................................................................ [ 72%]
+..............................................FFFF....                   [100%]
+=================================== FAILURES ===================================
+_ test_duplicate_rejection_replays_original_typed_outcome_from_checkpoint[candidate_check_failed-candidate_check-test tests/test_api.py::test_create failed: expected 201, got 500] _
+
+tmp_path = PosixPath('/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/pytest-of-peter/pytest-6849/test_duplicate_rejection_repla0')
+category = 'candidate_check_failed', diagnostic_category = 'candidate_check'
+final_diagnostic = 'test tests/test_api.py::test_create failed: expected 201, got 500'
+
+    @pytest.mark.parametrize(
+        ("category", "diagnostic_category", "final_diagnostic"),
+        [
+            (
+                "candidate_check_failed",
+                "candidate_check",
+                "test tests/test_api.py::test_create failed: expected 201, got 500",
+            ),
+            (
+                "validation_environment_blocked",
+                "infrastructure_environment",
+                "npm ci could not resolve a package from the accepted lockfile",
+            ),
+            (
+                None,
+                "infrastructure_environment",
+                "historical rejection without a retained semantic category",
+            ),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_duplicate_rejection_replays_original_typed_outcome_from_checkpoint(
+        tmp_path: Path,
+        category: str | None,
+        diagnostic_category: str,
+        final_diagnostic: str,
+    ) -> None:
+        arguments = {"outputs": {"decision": {"answer": "same delivery"}}}
+        submission = SubmissionInvocation(
+            execution_id="execution-1",
+            answer_attempt_id="attempt-1",
+            transport_channel="codex_dynamic_tool",
+            transport_session_id="session-1",
+            transport_request_id="request-1",
+            arguments=arguments,
+        )
+        answer_hash = hashlib.sha256(canonical_callback_payload_bytes(arguments)).hexdigest()
+        evidence = (
+            SubmissionRejectionEvidence(
+                category=category,
+                command="npm ci",
+                command_source="package-lock.json",
+                exit_code=1 if category == "candidate_check_failed" else None,
+                timed_out=False,
+                failed_test_ids=("tests/test_api.py::test_create",)
+                if category == "candidate_check_failed"
+                else (),
+                final_diagnostic=final_diagnostic,
+            )
+            if category is not None
+            else None
+        )
+        diagnostic = FailureDiagnostic(
+            category=diagnostic_category,
+            code=f"submit.{category or 'historical'}",
+            message=final_diagnostic,
+            next_action=(
+                "correct_answer" if category == "candidate_check_failed" else "resolve_environment"
+            ),
+            correction_allowed=(category == "candidate_check_failed"),
+        )
+        receipt_ref = StoredArtifactRef(
+            artifact_id="missing-protected-receipt",
+            content_hash="sha256:" + "a" * 64,
+            size_bytes=0,
+            media_type="application/json",
+            encoding="utf-8",
+            storage_uri="artifact://sha256/" + "a" * 64,
+        )
+        rejection_payload = DecisionAnswerRejectionPayload(
+            execution_id=submission.execution_id,
+            node_id="worker-1",
+            lease_id="lease-1",
+            lease_generation=1,
+            answer_attempt_id=submission.answer_attempt_id,
+            delivery_id=submission_delivery_id(submission),
+            transport_channel=submission.transport_channel,
+            transport_session_id=submission.transport_session_id,
+            transport_request_id=submission.transport_request_id,
+            answer_sha256=answer_hash,
+            failure_diagnostic=diagnostic,
+            decision_answer_receipt_ref=receipt_ref,
+            rejection_evidence=evidence,
+        )
+    
+        # Replay the actual durable event, then encode/decode the resulting
+        # projection as a checkpoint before simulating transport redelivery.
+        initial = initial_projection()
+        restored = initial.model_dump(mode="python")
+        restored["execution"]["attempts_by_execution_id"] = {
+            submission.execution_id: {
+                "execution_id": submission.execution_id,
+                "state": "baseline_captured",
+                "node_id": "worker-1",
+                "lease_id": "lease-1",
+                "lease_generation": 1,
+            }
+        }
+>       seeded = GraphProjection.model_validate(restored)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       pydantic_core._pydantic_core.ValidationError: 1 validation error for GraphProjection
+E       execution.attempts_by_execution_id.execution-1
+E         Value error, baseline_captured execution is missing phase evidence: baseline_snapshot_id, baseline_tree_sha, baseline_boundary_hash [type=value_error, input_value={'execution_id': 'executi..., 'lease_generation': 1}, input_type=dict]
+E           For further information visit https://errors.pydantic.dev/2.12/v/value_error
+
+tests/unit/test_decision_rejection_redelivery.py:154: ValidationError
+_ test_duplicate_rejection_replays_original_typed_outcome_from_checkpoint[validation_environment_blocked-infrastructure_environment-npm ci could not resolve a package from the accepted lockfile] _
+
+tmp_path = PosixPath('/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/pytest-of-peter/pytest-6849/test_duplicate_rejection_repla1')
+category = 'validation_environment_blocked'
+diagnostic_category = 'infrastructure_environment'
+final_diagnostic = 'npm ci could not resolve a package from the accepted lockfile'
+
+    @pytest.mark.parametrize(
+        ("category", "diagnostic_category", "final_diagnostic"),
+        [
+            (
+                "candidate_check_failed",
+                "candidate_check",
+                "test tests/test_api.py::test_create failed: expected 201, got 500",
+            ),
+            (
+                "validation_environment_blocked",
+                "infrastructure_environment",
+                "npm ci could not resolve a package from the accepted lockfile",
+            ),
+            (
+                None,
+                "infrastructure_environment",
+                "historical rejection without a retained semantic category",
+            ),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_duplicate_rejection_replays_original_typed_outcome_from_checkpoint(
+        tmp_path: Path,
+        category: str | None,
+        diagnostic_category: str,
+        final_diagnostic: str,
+    ) -> None:
+        arguments = {"outputs": {"decision": {"answer": "same delivery"}}}
+        submission = SubmissionInvocation(
+            execution_id="execution-1",
+            answer_attempt_id="attempt-1",
+            transport_channel="codex_dynamic_tool",
+            transport_session_id="session-1",
+            transport_request_id="request-1",
+            arguments=arguments,
+        )
+        answer_hash = hashlib.sha256(canonical_callback_payload_bytes(arguments)).hexdigest()
+        evidence = (
+            SubmissionRejectionEvidence(
+                category=category,
+                command="npm ci",
+                command_source="package-lock.json",
+                exit_code=1 if category == "candidate_check_failed" else None,
+                timed_out=False,
+                failed_test_ids=("tests/test_api.py::test_create",)
+                if category == "candidate_check_failed"
+                else (),
+                final_diagnostic=final_diagnostic,
+            )
+            if category is not None
+            else None
+        )
+        diagnostic = FailureDiagnostic(
+            category=diagnostic_category,
+            code=f"submit.{category or 'historical'}",
+            message=final_diagnostic,
+            next_action=(
+                "correct_answer" if category == "candidate_check_failed" else "resolve_environment"
+            ),
+            correction_allowed=(category == "candidate_check_failed"),
+        )
+        receipt_ref = StoredArtifactRef(
+            artifact_id="missing-protected-receipt",
+            content_hash="sha256:" + "a" * 64,
+            size_bytes=0,
+            media_type="application/json",
+            encoding="utf-8",
+            storage_uri="artifact://sha256/" + "a" * 64,
+        )
+        rejection_payload = DecisionAnswerRejectionPayload(
+            execution_id=submission.execution_id,
+            node_id="worker-1",
+            lease_id="lease-1",
+            lease_generation=1,
+            answer_attempt_id=submission.answer_attempt_id,
+            delivery_id=submission_delivery_id(submission),
+            transport_channel=submission.transport_channel,
+            transport_session_id=submission.transport_session_id,
+            transport_request_id=submission.transport_request_id,
+            answer_sha256=answer_hash,
+            failure_diagnostic=diagnostic,
+            decision_answer_receipt_ref=receipt_ref,
+            rejection_evidence=evidence,
+        )
+    
+        # Replay the actual durable event, then encode/decode the resulting
+        # projection as a checkpoint before simulating transport redelivery.
+        initial = initial_projection()
+        restored = initial.model_dump(mode="python")
+        restored["execution"]["attempts_by_execution_id"] = {
+            submission.execution_id: {
+                "execution_id": submission.execution_id,
+                "state": "baseline_captured",
+                "node_id": "worker-1",
+                "lease_id": "lease-1",
+                "lease_generation": 1,
+            }
+        }
+>       seeded = GraphProjection.model_validate(restored)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       pydantic_core._pydantic_core.ValidationError: 1 validation error for GraphProjection
+E       execution.attempts_by_execution_id.execution-1
+E         Value error, baseline_captured execution is missing phase evidence: baseline_snapshot_id, baseline_tree_sha, baseline_boundary_hash [type=value_error, input_value={'execution_id': 'executi..., 'lease_generation': 1}, input_type=dict]
+E           For further information visit https://errors.pydantic.dev/2.12/v/value_error
+
+tests/unit/test_decision_rejection_redelivery.py:154: ValidationError
+_ test_duplicate_rejection_replays_original_typed_outcome_from_checkpoint[None-infrastructure_environment-historical rejection without a retained semantic category] _
+
+tmp_path = PosixPath('/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/pytest-of-peter/pytest-6849/test_duplicate_rejection_repla2')
+category = None, diagnostic_category = 'infrastructure_environment'
+final_diagnostic = 'historical rejection without a retained semantic category'
+
+    @pytest.mark.parametrize(
+        ("category", "diagnostic_category", "final_diagnostic"),
+        [
+            (
+                "candidate_check_failed",
+                "candidate_check",
+                "test tests/test_api.py::test_create failed: expected 201, got 500",
+            ),
+            (
+                "validation_environment_blocked",
+                "infrastructure_environment",
+                "npm ci could not resolve a package from the accepted lockfile",
+            ),
+            (
+                None,
+                "infrastructure_environment",
+                "historical rejection without a retained semantic category",
+            ),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_duplicate_rejection_replays_original_typed_outcome_from_checkpoint(
+        tmp_path: Path,
+        category: str | None,
+        diagnostic_category: str,
+        final_diagnostic: str,
+    ) -> None:
+        arguments = {"outputs": {"decision": {"answer": "same delivery"}}}
+        submission = SubmissionInvocation(
+            execution_id="execution-1",
+            answer_attempt_id="attempt-1",
+            transport_channel="codex_dynamic_tool",
+            transport_session_id="session-1",
+            transport_request_id="request-1",
+            arguments=arguments,
+        )
+        answer_hash = hashlib.sha256(canonical_callback_payload_bytes(arguments)).hexdigest()
+        evidence = (
+            SubmissionRejectionEvidence(
+                category=category,
+                command="npm ci",
+                command_source="package-lock.json",
+                exit_code=1 if category == "candidate_check_failed" else None,
+                timed_out=False,
+                failed_test_ids=("tests/test_api.py::test_create",)
+                if category == "candidate_check_failed"
+                else (),
+                final_diagnostic=final_diagnostic,
+            )
+            if category is not None
+            else None
+        )
+        diagnostic = FailureDiagnostic(
+            category=diagnostic_category,
+            code=f"submit.{category or 'historical'}",
+            message=final_diagnostic,
+            next_action=(
+                "correct_answer" if category == "candidate_check_failed" else "resolve_environment"
+            ),
+            correction_allowed=(category == "candidate_check_failed"),
+        )
+        receipt_ref = StoredArtifactRef(
+            artifact_id="missing-protected-receipt",
+            content_hash="sha256:" + "a" * 64,
+            size_bytes=0,
+            media_type="application/json",
+            encoding="utf-8",
+            storage_uri="artifact://sha256/" + "a" * 64,
+        )
+        rejection_payload = DecisionAnswerRejectionPayload(
+            execution_id=submission.execution_id,
+            node_id="worker-1",
+            lease_id="lease-1",
+            lease_generation=1,
+            answer_attempt_id=submission.answer_attempt_id,
+            delivery_id=submission_delivery_id(submission),
+            transport_channel=submission.transport_channel,
+            transport_session_id=submission.transport_session_id,
+            transport_request_id=submission.transport_request_id,
+            answer_sha256=answer_hash,
+            failure_diagnostic=diagnostic,
+            decision_answer_receipt_ref=receipt_ref,
+            rejection_evidence=evidence,
+        )
+    
+        # Replay the actual durable event, then encode/decode the resulting
+        # projection as a checkpoint before simulating transport redelivery.
+        initial = initial_projection()
+        restored = initial.model_dump(mode="python")
+        restored["execution"]["attempts_by_execution_id"] = {
+            submission.execution_id: {
+                "execution_id": submission.execution_id,
+                "state": "baseline_captured",
+                "node_id": "worker-1",
+                "lease_id": "lease-1",
+                "lease_generation": 1,
+            }
+        }
+>       seeded = GraphProjection.model_validate(restored)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       pydantic_core._pydantic_core.ValidationError: 1 validation error for GraphProjection
+E       execution.attempts_by_execution_id.execution-1
+E         Value error, baseline_captured execution is missing phase evidence: baseline_snapshot_id, baseline_tree_sha, baseline_boundary_hash [type=value_error, input_value={'execution_id': 'executi..., 'lease_generation': 1}, input_type=dict]
+E           For further information visit https://errors.pydantic.dev/2.12/v/value_error
+
+tests/unit/test_decision_rejection_redelivery.py:154: ValidationError
+______ test_rejection_evidence_survives_sqlite_compact_graph_event_reads _______
+
+    @pytest.mark.asyncio
+    async def test_rejection_evidence_survives_sqlite_compact_graph_event_reads() -> None:
+        engine = create_engine(":memory:")
+        await init_db(engine)
+        sessions = create_session_factory(engine)
+        evidence = SubmissionRejectionEvidence(
+            category="candidate_check_failed",
+            command="uv run pytest tests/test_api.py",
+            command_source="acceptance check",
+            exit_code=1,
+            timed_out=False,
+            failed_test_ids=("tests/test_api.py::test_create",),
+            final_diagnostic="expected 201, got 500",
+        )
+        event = EventEnvelope(
+            event_id="rejection-retention-1",
+            run_id="run-retention",
+            position=1,
+            event_type="decision_answer_rejected",
+            schema_version=1,
+            actor=Actor(kind=ActorKind.AGENT, node_id="worker-1"),
+            timestamp=FakeClock().now(),
+            payload={
+                "execution_id": "execution-1",
+                "node_id": "worker-1",
+                "lease_id": "lease-1",
+                "lease_generation": 1,
+                "answer_attempt_id": "attempt-1",
+                "delivery_id": "b" * 64,
+                "transport_channel": "codex_dynamic_tool",
+                "transport_session_id": "session-1",
+                "transport_request_id": "request-1",
+                "answer_sha256": "a" * 64,
+                "failure_diagnostic": {
+                    "category": "candidate_check",
+                    "code": "submit.candidate_check_failed",
+                    "message": "expected 201, got 500",
+                    "next_action": "correct_answer",
+                    "correction_allowed": True,
+                },
+                "decision_answer_receipt_ref": None,
+                "rejection_evidence": evidence.model_dump(mode="json"),
+            },
+        )
+        projection_data = initial_projection().model_dump(mode="python")
+        projection_data["execution"]["attempts_by_execution_id"] = {
+            "execution-1": {
+                "execution_id": "execution-1",
+                "state": "baseline_captured",
+                "node_id": "worker-1",
+                "lease_id": "lease-1",
+                "lease_generation": 1,
+            }
+        }
+>       seeded_projection = GraphProjection.model_validate(projection_data)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       pydantic_core._pydantic_core.ValidationError: 1 validation error for GraphProjection
+E       execution.attempts_by_execution_id.execution-1
+E         Value error, baseline_captured execution is missing phase evidence: baseline_snapshot_id, baseline_tree_sha, baseline_boundary_hash [type=value_error, input_value={'execution_id': 'executi..., 'lease_generation': 1}, input_type=dict]
+E           For further information visit https://errors.pydantic.dev/2.12/v/value_error
+
+tests/unit/test_decision_rejection_redelivery.py:266: ValidationError
+------------------------------ Captured log call -------------------------------
+INFO     sqlalchemy.engine.Engine:base.py:2710 BEGIN (implicit)
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("reliable_plan_qualifications")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("reliable_plan_qualifications")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("runs")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("runs")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_conflict_resolution_jobs")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_conflict_resolution_jobs")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("events_v2")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("events_v2")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_event_summaries")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_event_summaries")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_artifact_references")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_artifact_references")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_projection_snapshots")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_projection_snapshots")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_projection_checkpoints")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_projection_checkpoints")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_archival_view_checkpoints")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_archival_view_checkpoints")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_topology_view_entries")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_topology_view_entries")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_final_blocker_view_entries")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_final_blocker_view_entries")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_region_view_entries")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_region_view_entries")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_node_detail_summaries_v2")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_node_detail_summaries_v2")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_node_detail_summary_checkpoints_v2")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_node_detail_summary_checkpoints_v2")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_node_detail_collection_facts")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_node_detail_collection_facts")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_outbox")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_outbox")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_runtime_supervision")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_runtime_supervision")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_submission_gate_audits")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_submission_gate_audits")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("projection_checkpoints")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("projection_checkpoints")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("clarification_requests")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("clarification_requests")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("agent_runner_model_profile_defaults")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("agent_runner_model_profile_defaults")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("routine_meta")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("routine_meta")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("clarification_responses")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("clarification_responses")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("agent_configs")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("agent_configs")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE reliable_plan_qualifications (
+	reference VARCHAR NOT NULL, 
+	facts JSON NOT NULL, 
+	consumed_by_run_id VARCHAR, 
+	PRIMARY KEY (reference), 
+	UNIQUE (consumed_by_run_id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00004s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE runs (
+	id VARCHAR NOT NULL, 
+	repo_name VARCHAR NOT NULL, 
+	status VARCHAR NOT NULL, 
+	pause_reason VARCHAR, 
+	last_error VARCHAR, 
+	execution_mode VARCHAR NOT NULL, 
+	routine_id VARCHAR, 
+	routine_sha VARCHAR, 
+	routine_source VARCHAR, 
+	routine_embedded JSON, 
+	routine_path VARCHAR, 
+	routine_commit VARCHAR, 
+	parent_run_id VARCHAR, 
+	parent_task_id VARCHAR, 
+	parent_slice_id VARCHAR, 
+	oversight_state JSON NOT NULL, 
+	runner_type VARCHAR, 
+	runner_config JSON NOT NULL, 
+	verifier_model VARCHAR, 
+	worktree_enabled INTEGER NOT NULL, 
+	worktree_path VARCHAR, 
+	delete_worktree_on_completion INTEGER NOT NULL, 
+	source_branch VARCHAR, 
+	source_branch_sha VARCHAR, 
+	intended_seed_sha VARCHAR, 
+	merge_strategy VARCHAR, 
+	config JSON NOT NULL, 
+	env_file_specs JSON NOT NULL, 
+	env_source_dir VARCHAR, 
+	current_step_index INTEGER NOT NULL, 
+	transition_tracker JSON, 
+	created_at DATETIME NOT NULL, 
+	updated_at DATETIME NOT NULL, 
+	started_at DATETIME, 
+	completed_at DATETIME, 
+	runner_started_at DATETIME, 
+	scheduled_resume_at DATETIME, 
+	total_duration_ms INTEGER NOT NULL, 
+	total_num_actions INTEGER NOT NULL, 
+	token_usage_by_model JSON, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(parent_run_id) REFERENCES runs (id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00004s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX ix_runs_status ON runs (status)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX ix_runs_repo_name ON runs (repo_name)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX ix_runs_created_at ON runs (created_at)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX ix_runs_parent_run_id ON runs (parent_run_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE events_v2 (
+	position INTEGER NOT NULL, 
+	aggregate_id VARCHAR NOT NULL, 
+	event_type VARCHAR NOT NULL, 
+	payload TEXT NOT NULL, 
+	timestamp VARCHAR NOT NULL, 
+	version INTEGER NOT NULL, 
+	PRIMARY KEY (position), 
+	CONSTRAINT uq_events_v2_aggregate_version UNIQUE (aggregate_id, version)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_events_v2_aggregate ON events_v2 (aggregate_id, position)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_events_v2_type ON events_v2 (event_type, position)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_event_summaries (
+	run_id VARCHAR NOT NULL, 
+	position INTEGER NOT NULL, 
+	event_id VARCHAR NOT NULL, 
+	event_type VARCHAR NOT NULL, 
+	timestamp VARCHAR NOT NULL, 
+	payload JSON NOT NULL, 
+	PRIMARY KEY (run_id, position)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_event_summaries_run_type ON graph_event_summaries (run_id, event_type, position)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_event_summaries_run_position ON graph_event_summaries (run_id, position)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_artifact_references (
+	run_id VARCHAR NOT NULL, 
+	content_hash VARCHAR NOT NULL, 
+	artifact_id VARCHAR NOT NULL, 
+	size_bytes INTEGER NOT NULL, 
+	media_type VARCHAR NOT NULL, 
+	encoding VARCHAR, 
+	storage_uri VARCHAR NOT NULL, 
+	position INTEGER NOT NULL, 
+	PRIMARY KEY (run_id, content_hash)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_artifact_references_run_hash ON graph_artifact_references (run_id, content_hash)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_projection_snapshots (
+	run_id VARCHAR NOT NULL, 
+	position INTEGER NOT NULL, 
+	run_state VARCHAR, 
+	node_states JSON NOT NULL, 
+	task_states JSON NOT NULL, 
+	leases JSON NOT NULL, 
+	ready_nodes JSON NOT NULL, 
+	scheduler JSON NOT NULL, 
+	lease_view JSON NOT NULL, 
+	decisions JSON NOT NULL, 
+	PRIMARY KEY (run_id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_projection_checkpoints (
+	run_id VARCHAR NOT NULL, 
+	position INTEGER NOT NULL, 
+	projection_schema_version INTEGER NOT NULL, 
+	terminal BOOLEAN NOT NULL, 
+	checksum VARCHAR(64) NOT NULL, 
+	envelope JSON NOT NULL, 
+	PRIMARY KEY (run_id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_archival_view_checkpoints (
+	run_id VARCHAR NOT NULL, 
+	position INTEGER NOT NULL, 
+	target_position INTEGER, 
+	PRIMARY KEY (run_id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_topology_view_entries (
+	run_id VARCHAR NOT NULL, 
+	sequence INTEGER NOT NULL, 
+	entry_kind VARCHAR NOT NULL, 
+	entry_id VARCHAR NOT NULL, 
+	payload JSON NOT NULL, 
+	payload_bytes INTEGER NOT NULL, 
+	PRIMARY KEY (run_id, sequence)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_topology_view_entries_run_sequence ON graph_topology_view_entries (run_id, sequence)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_final_blocker_view_entries (
+	run_id VARCHAR NOT NULL, 
+	sequence INTEGER NOT NULL, 
+	task_region_id VARCHAR, 
+	payload JSON NOT NULL, 
+	payload_bytes INTEGER NOT NULL, 
+	PRIMARY KEY (run_id, sequence)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_final_blocker_view_entries_run_sequence ON graph_final_blocker_view_entries (run_id, sequence)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_final_blocker_view_entries_run_region_sequence ON graph_final_blocker_view_entries (run_id, task_region_id, sequence)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_region_view_entries (
+	run_id VARCHAR NOT NULL, 
+	sequence INTEGER NOT NULL, 
+	task_region_id VARCHAR NOT NULL, 
+	payload JSON NOT NULL, 
+	payload_bytes INTEGER NOT NULL, 
+	PRIMARY KEY (run_id, sequence)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_region_view_entries_run_sequence ON graph_region_view_entries (run_id, sequence)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_region_view_entries_run_region ON graph_region_view_entries (run_id, task_region_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_node_detail_summaries_v2 (
+	run_id VARCHAR NOT NULL, 
+	node_id VARCHAR NOT NULL, 
+	position INTEGER NOT NULL, 
+	kind VARCHAR, 
+	role VARCHAR, 
+	state VARCHAR, 
+	task_region_id VARCHAR, 
+	semantic_contract JSON NOT NULL, 
+	readiness_reason VARCHAR, 
+	usage_summary JSON NOT NULL, 
+	snapshot_authority JSON, 
+	input_ports JSON NOT NULL, 
+	output_records JSON NOT NULL, 
+	file_state_records JSON NOT NULL, 
+	leases JSON NOT NULL, 
+	active_lease JSON, 
+	callback_history JSON NOT NULL, 
+	events JSON NOT NULL, 
+	prompt_summary JSON, 
+	PRIMARY KEY (run_id, node_id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_node_detail_summaries_v2_run_position ON graph_node_detail_summaries_v2 (run_id, position)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_node_detail_summaries_v2_run ON graph_node_detail_summaries_v2 (run_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_node_detail_summary_checkpoints_v2 (
+	run_id VARCHAR NOT NULL, 
+	position INTEGER NOT NULL, 
+	PRIMARY KEY (run_id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_node_detail_collection_facts (
+	run_id VARCHAR NOT NULL, 
+	node_id VARCHAR NOT NULL, 
+	collection_name VARCHAR NOT NULL, 
+	item_key VARCHAR NOT NULL, 
+	position INTEGER NOT NULL, 
+	payload_json TEXT NOT NULL, 
+	payload_bytes INTEGER NOT NULL, 
+	PRIMARY KEY (run_id, node_id, collection_name, item_key)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_node_detail_collection_facts_lookup ON graph_node_detail_collection_facts (run_id, collection_name, item_key)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_node_detail_collection_facts_keyset ON graph_node_detail_collection_facts (run_id, node_id, collection_name, item_key)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_outbox (
+	outbox_id INTEGER NOT NULL, 
+	event_id VARCHAR NOT NULL, 
+	run_id VARCHAR NOT NULL, 
+	kind VARCHAR NOT NULL, 
+	payload JSON NOT NULL, 
+	status VARCHAR NOT NULL, 
+	attempts INTEGER NOT NULL, 
+	created_at DATETIME NOT NULL, 
+	updated_at DATETIME NOT NULL, 
+	next_attempt_at DATETIME, 
+	last_error TEXT, 
+	PRIMARY KEY (outbox_id), 
+	CONSTRAINT uq_graph_outbox_event_id UNIQUE (event_id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_outbox_status_next_attempt_id ON graph_outbox (status, next_attempt_at, outbox_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_outbox_status_id ON graph_outbox (status, outbox_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_outbox_run ON graph_outbox (run_id, outbox_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_runtime_supervision (
+	run_id VARCHAR NOT NULL, 
+	observed_position INTEGER NOT NULL, 
+	progress_fingerprint VARCHAR(64) NOT NULL, 
+	last_progress_at DATETIME NOT NULL, 
+	last_reconciled_at DATETIME NOT NULL, 
+	no_progress_attempts INTEGER NOT NULL, 
+	driver_generation INTEGER NOT NULL, 
+	driver_state VARCHAR NOT NULL, 
+	last_action VARCHAR NOT NULL, 
+	stalled_execution_id VARCHAR, 
+	stall_deadline_at DATETIME, 
+	staged_count INTEGER NOT NULL, 
+	witnessed_count INTEGER NOT NULL, 
+	finalized_count INTEGER NOT NULL, 
+	active_lease_count INTEGER NOT NULL, 
+	expired_lease_count INTEGER NOT NULL, 
+	disposition_counts JSON NOT NULL, 
+	root_error TEXT, 
+	PRIMARY KEY (run_id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_submission_gate_audits (
+	id INTEGER NOT NULL, 
+	run_id VARCHAR NOT NULL, 
+	node_id VARCHAR NOT NULL, 
+	execution_id VARCHAR NOT NULL, 
+	phase VARCHAR NOT NULL, 
+	base_snapshot_id VARCHAR NOT NULL, 
+	base_tree_sha VARCHAR NOT NULL, 
+	candidate_tree_sha VARCHAR, 
+	status VARCHAR NOT NULL, 
+	failure_fingerprint VARCHAR(64), 
+	report JSON NOT NULL, 
+	created_at DATETIME NOT NULL, 
+	PRIMARY KEY (id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_submission_gate_audits_execution_id ON graph_submission_gate_audits (run_id, execution_id, id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE projection_checkpoints (
+	projector_name VARCHAR NOT NULL, 
+	last_position INTEGER NOT NULL, 
+	updated_at VARCHAR NOT NULL, 
+	PRIMARY KEY (projector_name)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE agent_runner_model_profile_defaults (
+	id VARCHAR NOT NULL, 
+	runner_type VARCHAR NOT NULL, 
+	profile VARCHAR NOT NULL, 
+	model VARCHAR NOT NULL, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_agent_runner_model_profile UNIQUE (runner_type, profile)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE routine_meta (
+	id INTEGER NOT NULL, 
+	routine_id VARCHAR NOT NULL, 
+	source VARCHAR NOT NULL, 
+	is_archived INTEGER NOT NULL, 
+	archived_at DATETIME, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_routine_meta_id_source UNIQUE (routine_id, source)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX ix_routine_meta_routine_id ON routine_meta (routine_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE agent_configs (
+	id VARCHAR NOT NULL, 
+	name VARCHAR NOT NULL, 
+	system_prompt TEXT NOT NULL, 
+	default_prompt TEXT NOT NULL, 
+	model_profile VARCHAR NOT NULL, 
+	created_at DATETIME NOT NULL, 
+	updated_at DATETIME NOT NULL, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_agent_configs_name UNIQUE (name), 
+	UNIQUE (name)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_conflict_resolution_jobs (
+	job_id VARCHAR NOT NULL, 
+	run_id VARCHAR NOT NULL, 
+	active_run_id VARCHAR, 
+	status VARCHAR NOT NULL, 
+	runner_type VARCHAR NOT NULL, 
+	runner_config JSON NOT NULL, 
+	conflict_files JSON NOT NULL, 
+	runner_runtime_mode VARCHAR, 
+	runner_process_identity JSON, 
+	error TEXT, 
+	created_at DATETIME NOT NULL, 
+	started_at DATETIME, 
+	finished_at DATETIME, 
+	PRIMARY KEY (job_id), 
+	FOREIGN KEY(run_id) REFERENCES runs (id) ON DELETE CASCADE, 
+	UNIQUE (active_run_id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_conflict_jobs_status ON graph_conflict_resolution_jobs (status, created_at)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX ix_graph_conflict_resolution_jobs_run_id ON graph_conflict_resolution_jobs (run_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE clarification_requests (
+	id VARCHAR NOT NULL, 
+	run_id VARCHAR NOT NULL, 
+	task_id VARCHAR NOT NULL, 
+	attempt_num INTEGER NOT NULL, 
+	questions JSON NOT NULL, 
+	created_at DATETIME NOT NULL, 
+	responded_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(run_id) REFERENCES runs (id) ON DELETE CASCADE
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX ix_clarification_requests_run_id ON clarification_requests (run_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX ix_clarification_requests_task_id ON clarification_requests (task_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE clarification_responses (
+	id VARCHAR NOT NULL, 
+	request_id VARCHAR NOT NULL, 
+	answers JSON NOT NULL, 
+	responded_by VARCHAR NOT NULL, 
+	responded_at DATETIME NOT NULL, 
+	PRIMARY KEY (id), 
+	UNIQUE (request_id), 
+	FOREIGN KEY(request_id) REFERENCES clarification_requests (id) ON DELETE CASCADE
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:2716 COMMIT
+=========================== short test summary info ============================
+FAILED tests/unit/test_decision_rejection_redelivery.py::test_duplicate_rejection_replays_original_typed_outcome_from_checkpoint[candidate_check_failed-candidate_check-test tests/test_api.py::test_create failed: expected 201, got 500]
+FAILED tests/unit/test_decision_rejection_redelivery.py::test_duplicate_rejection_replays_original_typed_outcome_from_checkpoint[validation_environment_blocked-infrastructure_environment-npm ci could not resolve a package from the accepted lockfile]
+FAILED tests/unit/test_decision_rejection_redelivery.py::test_duplicate_rejection_replays_original_typed_outcome_from_checkpoint[None-infrastructure_environment-historical rejection without a retained semantic category]
+FAILED tests/unit/test_decision_rejection_redelivery.py::test_rejection_evidence_survives_sqlite_compact_graph_event_reads
+4 failed, 191 passed, 3 skipped, 3 deselected in 12.29s

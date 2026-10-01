@@ -1,0 +1,25 @@
+import asyncio,json,hashlib
+from pathlib import Path
+from orchestrator.db import create_engine,create_session_factory
+from orchestrator.graph_runtime import GraphEventStore
+from orchestrator.workflow import SignalConsumer,WorkflowService
+from tests.integration.test_graph_run_driver import _driver,SubmitAgent,GradingAgent
+root=Path('/private/tmp/verifier-r05-2g6100o6');factory=create_session_factory(create_engine(str(root/'test.db')));prompts=[];order=[]
+class CapturingSubmit(SubmitAgent):
+ async def execute(self,context,*args,**kwargs):
+  prompts.append({'task_id':context.task_id,'execution_id':context.execution_id,'prompt':context.prompt});return await super().execute(context,*args,**kwargs)
+async def main():
+ driver=_driver(factory,repo=root/'verifier-awaiting_input',agents={'worker':CapturingSubmit(),'verifier':GradingAgent('A')},dispatch_order=order)
+ async def make_service(session):return WorkflowService(session)
+ async def run_graph(run_id):await driver.run(run_id)
+ consumer=SignalConsumer(factory,make_service,graph_runner=run_graph,poll_interval=.01)
+ await consumer.start()
+ try:
+  async with asyncio.timeout(15):
+   while not prompts:await asyncio.sleep(.05)
+  await asyncio.sleep(.2);result='actual signal consumer dispatched runner'
+ finally:await consumer.stop()
+ assert prompts and all('(skipped)' in x['prompt'] for x in prompts if x['task_id']=='T-01'),prompts
+ async with factory() as s:events=await GraphEventStore(s).read_run('verifier-awaiting_input')
+ print(json.dumps({'result':str(result),'dispatch_order':order,'prompts':prompts,'events':[{'position':e.position,'type':e.event_type,'payload':dict(e.payload)} for e in events if e.event_type in {'signal_enqueued','signal_processed','run_lifecycle_changed','clarification_responded','clarification_decision_recorded'}]},default=str,indent=2))
+asyncio.run(main())

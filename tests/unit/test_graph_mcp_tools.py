@@ -2023,3 +2023,68 @@ async def test_graph_grade_tool_calls_the_closure() -> None:
     mcp = build_graph_mcp_server(on_submit_graph_patch, on_grade)
     await mcp.call_tool("graph_grade", {"req_id": "R-01", "grade": "A", "grade_reason": "Good"})
     assert calls == [("R-01", "A", "Good")]
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.parametrize("verifier", [False, True])
+async def test_submission_contract_and_catalog_tools_share_canonical_adapter(
+    verifier: bool,
+) -> None:
+    patches: list[dict[str, Any]] = []
+    submissions: list[dict[str, Any]] = []
+    grades: list[str] = []
+
+    async def patch(payload: dict[str, Any]) -> str:
+        patches.append(payload)
+        return "accepted"
+
+    async def submit(payload: dict[str, Any]) -> SubmissionAcknowledgement:
+        submissions.append(payload)
+        return SubmissionAcknowledgement(
+            disposition="durably_staged",
+            message="accepted",
+            execution_id="execution-1",
+            graph_position=12,
+        )
+
+    async def grade(req_id: str, grade: str, grade_reason: str | None) -> None:
+        grades.append(req_id)
+
+    contract = SubmissionContract(
+        outputs=(
+            SubmissionOutputContract(
+                port="artifact",
+                schema_name="Artifact",
+                semantic_schema_id="artifact",
+                semantic_schema_version=1,
+                semantic_role="implementation",
+                content_json_schema={"type": "object"},
+            ),
+        )
+    )
+    server = build_graph_mcp_server(
+        patch,
+        grade if verifier else None,
+        on_submit=submit,
+        submission_contract=contract,
+        allowed_tools=["submit_graph_patch"],
+    )
+    tools = {tool.name: tool for tool in await server.list_tools()}
+    assert tools["submit_graph_patch"].inputSchema == SUBMIT_GRAPH_PATCH_TOOL.input_schema()
+    assert "submit" in tools
+    assert ("graph_grade" in tools) == verifier
+    envelope = {"patch_id": "p1", "base_graph_position": 1, "ops": []}
+    await server.call_tool("submit_graph_patch", envelope)
+    assert patches == [envelope]
+    if verifier:
+        await server.call_tool("graph_grade", {"req_id": "R-01", "grade": "pass"})
+        assert grades == ["R-01"]
+    raw_envelope = {"outputs": {"artifact": {}}, "unexpected": "preserved for ingress"}
+    result = await server.call_tool("submit", raw_envelope)
+    assert submissions == [raw_envelope]
+    assert not isinstance(result, dict)
+    first = result[0]
+    assert first.type == "text"
+    acknowledgement = SubmissionAcknowledgement.model_validate_json(first.text)
+    assert acknowledgement.disposition == "durably_staged"
+    assert acknowledgement.execution_id == "execution-1"

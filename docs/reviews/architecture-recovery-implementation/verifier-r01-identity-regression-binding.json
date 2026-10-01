@@ -1,0 +1,4 @@
+{
+  "tests/integration/test_architecture_recovery_identity.py": "bacfdd6ba295a7cc9ee36d136136f72c2286b5071d777651f9077451ac54b66c",
+  "src/orchestrator/graph_runtime/clarifications.py": "f45ff45f9a75912ff6581ed07fe5359a82742ed3874c0d9a7b281f76f5184022"
+}

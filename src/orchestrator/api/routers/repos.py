@@ -21,7 +21,7 @@ from orchestrator.api.schemas.repos import (
     ReposListResponse,
     RepoStatsResponse,
 )
-from orchestrator.db import RunModel
+from orchestrator.db import RunModel, operational_run_predicate
 from orchestrator.git import branch_count, get_repo, list_branches, list_repos
 from orchestrator.config import discover_routines_in_repo, get_routine_from_repo
 
@@ -217,7 +217,9 @@ async def get_repository_stats(
     get_repo(repos_path, name)
 
     result = await session.execute(
-        select(func.count()).select_from(RunModel).where(RunModel.repo_name == name)
+        select(func.count())
+        .select_from(RunModel)
+        .where(RunModel.repo_name == name, operational_run_predicate())
     )
     run_count = result.scalar_one()
     return RepoStatsResponse(run_count=run_count)

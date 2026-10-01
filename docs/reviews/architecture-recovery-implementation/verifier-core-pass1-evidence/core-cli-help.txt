@@ -1,0 +1,19 @@
+Usage: orchestrator [OPTIONS] COMMAND [ARGS]...
+
+  Orchestrator - LLM Agent Workflow Management.
+
+Options:
+  --db TEXT  Database path
+  --json     Output as JSON
+  --help     Show this message and exit.
+
+Commands:
+  agents                Manage agent runners.
+  crash-barrier-crash   Crash only a reached slot owned by the verified...
+  crash-barrier-status  Read the bounded configured crash-drill state.
+  db                    Database backup and restore.
+  repos                 Manage repositories.
+  routines              Manage routines.
+  runs                  Manage runs.
+  serve                 Start the local FastAPI backend with durable...
+  server-status         Read bounded supervisor state after verifying the...

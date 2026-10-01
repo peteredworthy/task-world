@@ -1,0 +1,59 @@
+import asyncio,json,tempfile,hashlib
+from pathlib import Path
+from httpx import AsyncClient,ASGITransport
+from orchestrator.api import create_app
+from orchestrator.db import create_engine,init_db
+from orchestrator.graph import projection_to_checkpoint,projection_from_checkpoint,project_task_states,project_node_states,project_run_state,project_final_invariant_blockers,leases_view,LeaseProjection,node_payload_view
+from orchestrator.graph_runtime import GraphEventStore
+from tests.integration.test_graph_api import _save_manual_graph_run
+from tests.integration.test_graph_read_models import _july_4_supersession_incident_events,_authoritative_fixture_events,_incident_projection_outcome,_task_state_parity_cases,_event
+from tests.unit.test_graph_commands import _active_lease_events
+async def main():
+ root=Path(tempfile.mkdtemp(prefix='v15-independent-gate14-replay-',dir='/private/tmp'));engine=create_engine(str(root/'test.db'));await init_db(engine)
+ app=create_app(db_path=str(root/'test.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[]);run='july-4-independent-replay';await _save_manual_graph_run(app,run)
+ raw=_july_4_supersession_incident_events(run);events=_authoritative_fixture_events(raw)
+ expected={'task_states':{'corrective':'accepted','origin':'accepted'},'final_gate_state':'completed','final_blockers':[],'run_state':'completed'}
+ async with app.state.session_factory() as session:
+  store=GraphEventStore(session);await store.append_events(run,0,events);await session.commit()
+ async with app.state.session_factory() as session:
+  store=GraphEventStore(session);full=await store.read_run(run);compact=await store.read_run_projection(run);checkpoint=await store.read_projection_checkpoint(run);position=await store.current_position(run)
+ assert checkpoint is not None
+ encoded=projection_to_checkpoint(checkpoint.projection,position=checkpoint.position);decoded=projection_from_checkpoint(encoded)
+ outcomes={'full':_incident_projection_outcome(full),'compact':_incident_projection_outcome(compact),'checkpoint':_incident_projection_outcome([],checkpoint.projection),'codec':_incident_projection_outcome([],decoded)}
+ assert all(value==expected for value in outcomes.values()),outcomes
+ async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as client:
+  before=await client.get('/api/runs/'+run+'/graph');run_response=await client.get('/api/runs/'+run);assert before.status_code==run_response.status_code==200
+  assert before.json()['task_states']==expected['task_states'] and before.json()['run_state']=='completed'
+  assert run_response.json()['status']=='completed',run_response.json()
+  detail=await client.get('/api/runs/'+run+'/graph/nodes/final-gate-incident?payload_mode=full');assert detail.status_code==200
+  async with app.state.session_factory() as session:
+   store=GraphEventStore(session);await store.delete_read_models(run);await session.commit()
+  async with app.state.session_factory() as session:
+   store=GraphEventStore(session);await store.rebuild_read_models(run);await store.rebuild_archival_views(run);await session.commit();rebuilt=await store.read_projection_checkpoint(run);assert await store.current_position(run)==position
+  assert rebuilt is not None and _incident_projection_outcome([],rebuilt.projection)==expected
+  after=await client.get('/api/runs/'+run+'/graph');assert after.status_code==200
+  assert after.json()['task_states']==expected['task_states'] and after.json()['run_state']=='completed'
+  after_run=await client.get('/api/runs/'+run);assert after_run.status_code==200 and after_run.json()['status']=='completed'
+ # Existing retained state-matrix cases are replayed into another independent graph aggregate.
+ matrix='independent-state-matrix';await _save_manual_graph_run(app,matrix);cases=_task_state_parity_cases(matrix)
+ matrix_events=[_event('matrix-active',matrix,'run_lifecycle_changed',{'to_state':'active'}),*[event for values in cases.values() for event in values]]
+ states={region:('accepted' if region=='accepted_with_gate' else region) for region in cases}
+ assert project_task_states(matrix_events)==states
+ async with app.state.session_factory() as session:
+  store=GraphEventStore(session);await store.append_events(matrix,0,_authoritative_fixture_events(matrix_events));await store.rebuild_read_models(matrix);await store.rebuild_archival_views(matrix);await session.commit();snapshot=await store.read_projection_snapshot(matrix);assert snapshot is not None and snapshot.task_states==states
+ # Canonical lease provenance remains internal; the supported public model/query/API shape round-trips.
+ lease_run='run-1';await _save_manual_graph_run(app,lease_run)
+ async with app.state.session_factory() as session:
+  store=GraphEventStore(session);await store.append_events(lease_run,0,_active_lease_events());await session.commit();projection,_,_=await store.load_projection_with_tail(lease_run,persist_checkpoint=False)
+ public_leases={key:value.model_dump(mode='json') for key,value in leases_view(projection).items()};assert public_leases
+ for value in public_leases.values():assert 'grant_position' not in value;LeaseProjection.model_validate(value)
+ lease_checkpoint=projection_to_checkpoint(projection);roundtrip=projection_from_checkpoint(lease_checkpoint)
+ assert {key:value.model_dump(mode='json') for key,value in leases_view(roundtrip).items()}==public_leases
+ internal_leases=lease_checkpoint['state']['execution']['leases'];assert all(value.get('grant_position') is not None and value['grant_position']>=0 for value in internal_leases.values())
+ public_node=node_payload_view(projection,'worker-1');assert public_node is not None
+ assert 'work_started_position' not in public_node and 'previous_work_position' not in public_node
+ async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as client:
+  lease_graph=await client.get('/api/runs/'+lease_run+'/graph');lease_detail=await client.get('/api/runs/'+lease_run+'/graph/nodes/worker-1?payload_mode=full');assert lease_graph.status_code==lease_detail.status_code==200
+ print(json.dumps({'scope':'Fresh disposable production GraphEventStore/API replay of the existing retained July4 incident fixture with authoritative producer setup; full/compact/checkpoint/codec/both owners, state matrix, public lease/node parity. Not a replay of the full original live database or model execution.','root':str(root),'canonical_events':[e.model_dump(mode='json') for e in full],'expected':expected,'outcomes':outcomes,'graph_before':before.json(),'graph_after':after.json(),'run_before':run_response.json(),'run_after':after_run.json(),'full_final_gate':detail.json(),'matrix_expected':states,'public_leases':public_leases,'internal_lease_facts':internal_leases,'public_node':public_node,'lease_graph':lease_graph.json(),'lease_detail':lease_detail.json(),'source_digests':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in ['src/orchestrator/graph/projections.py','src/orchestrator/graph/projection_queries.py','src/orchestrator/graph/projection_codec.py','tests/integration/test_graph_read_models.py']}},indent=2))
+ await engine.dispose()
+asyncio.run(main())

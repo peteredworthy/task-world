@@ -1,0 +1,9 @@
+{
+  "aOwn": true,
+  "aExcludesB": true,
+  "bOwn": true,
+  "bExcludesA": true,
+  "nodeA200": true,
+  "nodeB200": true,
+  "noDuplicateKey": true
+}

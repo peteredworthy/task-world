@@ -1,0 +1,66 @@
+{
+  "criteria_version": 4,
+  "criteria_sha256": "7ea89c1a7f9625f3fc43436012f4b0c14c323bc18ae07c08ee5e60c56ae6fa87",
+  "head": "f86279751f862dece78d26a4b99095e4dca4d061",
+  "source_files_sha256": {
+    "src/orchestrator/graph_runtime/dispatch.py": "d7e5a7dc8ee7a038c17a59436043d9d56beba2e82ebf49d8e35671053b93ab50",
+    "src/orchestrator/graph_runtime/decision_submission.py": "77d6a0dbef26ed79eac77f6d366692b75c5e8d7dfd79811681612e1a03e1ae77",
+    "src/orchestrator/graph_runtime/general_submission.py": "f8b9cfc059fe885900d2ba2b524edd75dad24b31d2c40f33d29ccf5d2cb126df",
+    "src/orchestrator/api/deps.py": "6d6c5bb7bb5dca9a7a0295b3fb07579546ff1f05b9e0ae47a10a1876e96f7ba3",
+    "src/orchestrator/api/__init__.py": "a28bcfe88cd743b2bdf134a5f6ac8dd645a54cac334c3b64a9c72e3e24a09be2",
+    "src/orchestrator/runners/agents/codex/agent.py": "25d24aff98c8a2251c942f839dc925be746d9d8c8a9ab18accc1f9fb91900b16",
+    "tests/integration/test_graph_decision_runtime.py": "70d75c08d60b034ee493456ca38aa93dc63ccfebf063a2f4050244b311ac9ac9",
+    "tests/integration/test_codex_owned_process.py": "3c264d87659b5b482b64e0fb848d7940d63971588e8ee2a9fd5ff128911be7eb",
+    "tests/unit/test_make_graph_runner.py": "a9e40d30c1ba56d07242d3de319fcea9a6b1ce64e30632045e33dd1972ee683c"
+  },
+  "proofs": [
+    {
+      "command": "uv run pytest -n 0 tests/integration/test_codex_owned_process.py -q",
+      "expected": "five owned-root/consumer scenarios pass, roots gone and temp homes removed",
+      "observed": "5 passed in 3.35s",
+      "binding": "source_files_sha256"
+    },
+    {
+      "command": "uv run pytest -n 0 tests/integration/test_graph_decision_runtime.py -q",
+      "expected": "actual durable acceptance/replay and configured TCP scopes pass",
+      "observed": "14 passed, 9 deselected in 40.13s after embedded-server signal ownership correction",
+      "limitation": "opt-in slow cases excluded; source-bound stable suite before correction had 202 passed and new subprocess probe timeout"
+    },
+    {
+      "command": "uv run python docs/reviews/architecture-recovery-implementation/auxiliary-builder-pass1-evidence/architecture-openhands-sdk-probe.py",
+      "expected": "SDK connects to exact configured nondefault URL; only scoped tool listed; unknown tool denied; zero model calls",
+      "observed": "port58450 submit_graph_patch listed, graph_grade isError true, zero model calls",
+      "evidence": "architecture-openhands-sdk-probe.log"
+    },
+    {
+      "command": "uv run python docs/reviews/architecture-recovery-implementation/auxiliary-builder-pass1-evidence/architecture-codex-installed-process-probe.py",
+      "expected": "installed app-server initializes without model turn/auth write and root is reaped after close",
+      "observed": "PID23410 exit0, PID not alive, disposable CODEX_HOME; zero model calls",
+      "evidence": "architecture-codex-installed-process-probe.log"
+    }
+  ],
+  "red_counterexample": {
+    "requirement": "R10/G07",
+    "command": "uv run pytest -n 0 tests/integration/test_codex_owned_process.py -q (initial one-case source)",
+    "observed": "1 failed in1.24s; process PID17602 returncodeNone after close; finally killed/reaped test-owned root",
+    "source_before_fix": "src/orchestrator/runners/agents/codex/agent.py at HEAD, before local G07 changes"
+  },
+  "remaining": [
+    "Final source-frozen full required gates and independent final review are pending.",
+    "OpenHands SDK transport proof is not a full model/conversation quiescence proof.",
+    "Docker graph context is intentionally unsupported; default patched image unavailable; no container reachability inferred.",
+    "Typed close-owner error propagation uses a real joined process then explicit injected domain failure; does not simulate or prove an unkillable OS process."
+  ],
+  "current_source_files_sha256": {
+    "src/orchestrator/graph_runtime/dispatch.py": "d7e5a7dc8ee7a038c17a59436043d9d56beba2e82ebf49d8e35671053b93ab50",
+    "src/orchestrator/graph_runtime/decision_submission.py": "77d6a0dbef26ed79eac77f6d366692b75c5e8d7dfd79811681612e1a03e1ae77",
+    "src/orchestrator/graph_runtime/general_submission.py": "f8b9cfc059fe885900d2ba2b524edd75dad24b31d2c40f33d29ccf5d2cb126df",
+    "src/orchestrator/api/deps.py": "6d6c5bb7bb5dca9a7a0295b3fb07579546ff1f05b9e0ae47a10a1876e96f7ba3",
+    "src/orchestrator/api/__init__.py": "aa5d3ca4af84d9c57a3fc35d286b3e2273085dec60f2d047ecb44dd7d50c1235",
+    "src/orchestrator/runners/agents/codex/agent.py": "25d24aff98c8a2251c942f839dc925be746d9d8c8a9ab18accc1f9fb91900b16",
+    "tests/integration/test_graph_decision_runtime.py": "70d75c08d60b034ee493456ca38aa93dc63ccfebf063a2f4050244b311ac9ac9",
+    "tests/integration/test_codex_owned_process.py": "3c264d87659b5b482b64e0fb848d7940d63971588e8ee2a9fd5ff128911be7eb",
+    "tests/unit/test_make_graph_runner.py": "a9e40d30c1ba56d07242d3de319fcea9a6b1ce64e30632045e33dd1972ee683c"
+  },
+  "subsequent_edits": "Final formatting and concurrent main-builder edits changed listed files after component proof. Original source_files_sha256 remains the actual tested binding; final source-frozen revalidation is required."
+}

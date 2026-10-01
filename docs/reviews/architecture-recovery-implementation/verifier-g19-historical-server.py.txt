@@ -1,0 +1,17 @@
+import asyncio,tempfile,json
+from pathlib import Path
+import uvicorn
+from orchestrator.api import create_app
+from orchestrator.db import create_engine,create_session_factory,init_db,create_wired_event_store_v2
+from orchestrator.workflow import WorkflowService,AgentOutputEvent
+from tests.integration.test_workflow_service import _make_simple_run
+root=Path(tempfile.mkdtemp(prefix='verifier-g19-',dir='/private/tmp'));engine=create_engine(str(root/'test.db'));factory=create_session_factory(engine)
+async def main():
+ await init_db(engine);run=_make_simple_run();base=run.steps[0];task=base.tasks[0]
+ run=run.model_copy(update={'id':'verifier-historical-owners','steps':[base.model_copy(update={'id':'runtime-step-a','config_id':'S-01','tasks':[task.model_copy(update={'id':'runtime-a'})]}),base.model_copy(update={'id':'runtime-step-b','config_id':'S-02','tasks':[task.model_copy(update={'id':'runtime-b'})]})]})
+ async with factory() as s:
+  await WorkflowService(s).create_run(run)
+  for task_id,line in [('runtime-a','VERIFIER UNIQUE HISTORICAL OWNER A'),('runtime-b','VERIFIER UNIQUE HISTORICAL OWNER B'),('T-01','VERIFIER AMBIGUOUS HISTORICAL OWNER')]:await create_wired_event_store_v2(s).append(AgentOutputEvent(run_id=run.id,task_id=task_id,attempt_num=1,lines=[line],line_offset=0))
+  await s.commit()
+ Path('/private/tmp/verifier-g19-historical-fixture.json').write_text(json.dumps({'root':str(root),'run_id':run.id,'run':run.model_dump(mode='json')},indent=2))
+asyncio.run(main());app=create_app(db_path=str(root/'test.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[]);uvicorn.run(app,host='127.0.0.1',port=18279,lifespan='off',log_level='warning')

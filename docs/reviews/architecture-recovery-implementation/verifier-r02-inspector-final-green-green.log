@@ -1,0 +1,401 @@
+O
+Orchestrator
+Mission Control
+▣
+Dashboard
+📁
+Repositories
+🤖
+Agent Runners
+🧠
+Agents
+📋
+Routine Library
+⏱
+History
+D
+DevUser
+Pro Plan
+D
+Runs
+⌘K
+All statuses
+Draft
+Active
+Stopping
+Paused
+Finalizing
+Finalization Failed
+Blocked
+Completed
+Failed
+Cancelled
+Needs Input
+All time
+Last hour
+Last 4 hours
+Last 24 hours
+Last week
+Running: 3
+/
+Total: 3
+New Run
+ACTIVE
+late-page
+verifier
+|
+late-page
+|
+late-repo
+|
+Codex Server
+S1
+Step 1: 0/80 tasks
+Pause
+ACTIVE
+compound
+verifier
+|
+compound
+|
+repo
+|
+Codex Server
+S1
+Step 1: 0/1 tasks
+1
+S2
+Step 2: 0/1 tasks
+1
+Pause
+ACTIVE
+graph-api-test
+Pause
+RUN ID
+verifier-files
+SOURCE BRANCH
+main
+AGENT RUNNER
+No Agent Runner
+STARTED
+Not started
+TOTAL TOKENS
+0
+EST. COST
+--
+S1
+Step 1 (1/1)
+STEP 1
+Do one thing
+
+accepted
+
+Attempt 1 of 3
+
+Run actions: pause, cancel
+
+-
+Completed
+LLM History
+View Changes
+Pause
+Abort Run
+Close inspector
+Do one thing
+
+step-1/task-1
+
+Requirements
+
+req-1: The implementation is correct.
+
+Execution: verifier-step-1-task-1 · verifier · completed
+
+Accepted outputs
+{
+  "record_id": "verification-candidate-step-1-task-1-1",
+  "value": {
+    "grades": [
+      {
+        "grade": "A",
+        "reason": "candidate satisfies requirement",
+        "requirement_id": "req-1"
+      }
+    ],
+    "outcome": "passed"
+  },
+  "candidate_id": "candidate-step-1-task-1-1",
+  "candidate_record_id": "candidate-step-1-task-1-1",
+  "candidate_record_ids": [
+    "candidate-step-1-task-1-1"
+  ],
+  "created_at": "2026-01-01T00:00:00+00:00",
+  "evaluated_record_ids": [
+    "requirement-step-1-task-1-req-1",
+    "candidate-step-1-task-1-1",
+    "fs-worker-step-1-task-1"
+  ],
+  "evidence": {
+    "summary": "looks good",
+    "candidate_record_ids": [
+      "candidate-step-1-task-1-1"
+    ],
+    "file_state_record_ids": [
+      "fs-worker-step-1-task-1"
+    ],
+    "verification_report_record_ids": [
+      "requirement-step-1-task-1-req-1"
+    ],
+    "evaluated_record_ids": [
+      "requirement-step-1-task-1-req-1",
+      "candidate-step-1-task-1-1",
+      "fs-worker-step-1-task-1"
+    ]
+  },
+  "file_state_record_ids": [
+    "fs-worker-step-1-task-1"
+  ],
+  "graph_position": 41,
+  "outcome": "passed",
+  "payload": {
+    "outcome": "passed",
+    "grades": [
+      {
+        "requirement_id": "req-1",
+        "grade": "A",
+        "reason": "candidate satisfies requirement"
+      }
+    ]
+  },
+  "port": "verification_report",
+  "producer_node_id": "verifier-step-1-task-1",
+  "producer_port": "verification_report",
+  "provenance": {
+    "candidate_record_ids": [
+      "candidate-step-1-task-1-1"
+    ],
+    "file_state_record_ids": [
+      "fs-worker-step-1-task-1"
+    ],
+    "verification_report_record_ids": [
+      "requirement-step-1-task-1-req-1"
+    ],
+    "evaluated_record_ids": [
+      "requirement-step-1-task-1-req-1",
+      "candidate-step-1-task-1-1",
+      "fs-worker-step-1-task-1"
+    ]
+  },
+  "record_kind": "verification",
+  "record_type": "verification_report",
+  "run_id": "verifier-files",
+  "schema": "VerificationReport",
+  "schema_version": 1
+}
+Files and snapshots
+
+File evidence is unavailable for this execution.
+
+View prompt context
+Execution history
+
+12: node_created
+
+13: edge_created
+
+14: edge_created
+
+15: edge_created
+
+16: input_bound
+
+17: edge_created
+
+18: input_bound
+
+23: node_deferred
+
+31: input_bound
+
+34: node_ready
+
+35: node_state_changed
+
+36: lease_granted
+
+37: agent_dispatch_requested
+
+38: node_state_changed
+
+39: node_state_changed
+
+40: callback_accepted
+
+41: output_record_accepted
+
+42: verification_passed
+
+43: node_state_changed
+
+44: lease_released
+
+Execution: worker-step-1-task-1 · builder · completed
+
+Accepted outputs
+{
+  "record_id": "candidate-step-1-task-1-1",
+  "value": {
+    "file_state_record_ids": [
+      "fs-worker-step-1-task-1"
+    ],
+    "summary": "worker output"
+  },
+  "attempt_number": 1,
+  "candidate_id": "candidate-step-1-task-1-1",
+  "created_at": "2026-01-01T00:00:00+00:00",
+  "file_state_record_ids": [
+    "fs-worker-step-1-task-1"
+  ],
+  "graph_position": 30,
+  "payload": {
+    "summary": "worker output",
+    "file_state_record_ids": [
+      "fs-worker-step-1-task-1"
+    ]
+  },
+  "port": "candidate",
+  "producer_node_id": "worker-step-1-task-1",
+  "producer_port": "candidate",
+  "record_kind": "output",
+  "record_type": "candidate",
+  "run_id": "verifier-files",
+  "schema": "ImplementationCandidate",
+  "schema_version": 1,
+  "task_region_id": "step-1/task-1"
+}
+Files and snapshots
+{
+  "record_id": "fs-worker-step-1-task-1",
+  "base_snapshot_id": "routine-snapshot-record",
+  "candidate_id": "candidate-step-1-task-1-1",
+  "classification_summary": {
+    "verdict": "captured",
+    "total_paths": 2,
+    "needs_gatekeeper": 0,
+    "classifications": {
+      "source": 1,
+      "test_artifact": 1
+    },
+    "paths": 2
+  },
+  "classifications": [
+    {
+      "path": "src/app.py",
+      "source": "tracked",
+      "status": "modified",
+      "classification": "source"
+    },
+    {
+      "path": "tmp/output.log",
+      "classification": "test_artifact",
+      "needs_gatekeeper": false
+    }
+  ],
+  "created_at": "2026-01-01T00:00:00+00:00",
+  "external": [],
+  "graph_position": 28,
+  "ignored": [],
+  "paths": [
+    {
+      "path": "src/app.py",
+      "source": "tracked",
+      "status": "modified",
+      "classification": "source"
+    },
+    {
+      "path": "tmp/output.log",
+      "classification": "test_artifact",
+      "needs_gatekeeper": false
+    }
+  ],
+  "payload": {
+    "snapshot_id": "snapshot-worker-step-1-task-1",
+    "base_snapshot_id": "routine-snapshot-record",
+    "candidate_id": "candidate-step-1-task-1-1",
+    "task_region_id": "step-1/task-1",
+    "verdict": "captured",
+    "tracked": [
+      {
+        "path": "src/app.py",
+        "status": "modified",
+        "classification": "source"
+      }
+    ],
+    "residue": [
+      {
+        "path": "tmp/output.log",
+        "classification": "test_artifact",
+        "needs_gatekeeper": false
+      }
+    ]
+  },
+  "port": "file_state",
+  "producer_node_id": "worker-step-1-task-1",
+  "producer_port": "file_state",
+  "record_kind": "file_state",
+  "record_type": "file_state",
+  "rejected_paths": [],
+  "residue": [],
+  "run_id": "verifier-files",
+  "schema": "FileStateRecord",
+  "schema_version": 1,
+  "snapshot_id": "snapshot-worker-step-1-task-1",
+  "task_region_id": "step-1/task-1",
+  "tracked": [
+    {
+      "path": "src/app.py",
+      "status": "modified",
+      "classification": "source"
+    }
+  ],
+  "untracked": [],
+  "verdict": "captured"
+}
+View prompt context
+Execution history
+
+5: node_created
+
+6: edge_created
+
+7: input_bound
+
+10: edge_created
+
+11: input_bound
+
+13: edge_created
+
+14: edge_created
+
+21: node_ready
+
+22: node_state_changed
+
+24: lease_granted
+
+25: agent_dispatch_requested
+
+26: node_state_changed
+
+27: node_state_changed
+
+28: file_state_accepted
+
+29: callback_accepted
+
+30: output_record_accepted
+
+32: node_state_changed
+
+33: lease_released

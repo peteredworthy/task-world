@@ -1,0 +1,8 @@
+Would reformat: src/orchestrator/api/routers/graph.py
+Would reformat: src/orchestrator/api/routers/runs.py
+Would reformat: src/orchestrator/db/projections/registry.py
+Would reformat: src/orchestrator/graph_runtime/prompts.py
+Would reformat: tests/integration/test_graph_api.py
+Would reformat: tests/integration/test_jsonl_bootstrap.py
+Would reformat: tests/unit/test_graph_archival_queries.py
+7 files would be reformatted, 744 files already formatted

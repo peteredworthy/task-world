@@ -223,6 +223,7 @@ class GraphTopologyBinding(TypedDict, total=False):
 
 
 class GraphTopologyNode(TypedDict, total=False):
+    task_region_id: str | None
     node_id: str
     kind: str | None
     role: str | None
@@ -529,6 +530,24 @@ def _validate_event_relationships(state: GraphProjection, event: EventEnvelope) 
             relation="clarification asking node",
             event_id=event.event_id,
         )
+        owner = state.nodes[payload.node_id].spec.dispatch_payload
+        if (owner.get("task_id") is not None and owner.get("task_id") != payload.task_id) or (
+            payload.step_id is not None
+            and owner.get("step_id") is not None
+            and owner.get("step_id") != payload.step_id
+        ):
+            raise ProjectionReplayConflictError("clarification ownership contradicts asking node")
+        active_leases = [
+            lease
+            for lease in state.execution.leases.values()
+            if lease.node_id == payload.node_id and lease.state == "active"
+        ]
+        if active_leases and not any(
+            lease.execution_id == payload.execution_id for lease in active_leases
+        ):
+            raise ProjectionReplayConflictError(
+                "clarification execution ownership contradicts active lease"
+            )
     elif event.event_type in {
         "node_state_changed",
         "node_retired",
@@ -1151,6 +1170,12 @@ def merge_node_created(
                 field: value
                 for field, value in (
                     ("state", payload.state),
+                    (
+                        "work_started_position",
+                        position
+                        if position >= 0 and payload.state in {"running", "passed", "failed"}
+                        else None,
+                    ),
                     ("attempt_number", payload.attempt_number),
                     ("candidate_id", payload.candidate_id),
                     ("failed_candidate_id", payload.failed_candidate_id),
@@ -1317,6 +1342,26 @@ def _reduce_slice_a_node_update(state: GraphProjection, event: EventEnvelope) ->
         runtime = node.runtime.model_copy(
             update={
                 "state": payload.new_state,
+                "previous_work_position": node.runtime.work_started_position
+                if event.position >= 0
+                and payload.new_state == "running"
+                and node.runtime.state != "running"
+                and node.runtime.work_started_position is not None
+                and not any(
+                    lease.node_id == payload.node_id and lease.state == "active"
+                    for lease in state.execution.leases.values()
+                )
+                else node.runtime.previous_work_position,
+                "work_started_position": event.position
+                if event.position >= 0
+                and (
+                    payload.new_state == "running"
+                    or (
+                        node.runtime.work_started_position is None
+                        and payload.new_state in {"passed", "failed"}
+                    )
+                )
+                else node.runtime.work_started_position,
                 "failed_reason": (
                     (payload.reason or node.runtime.failed_reason)
                     if payload.new_state == "failed"
@@ -1727,7 +1772,52 @@ def _apply_record_side_effects(
                         else ()
                     ),
                 )
+            producer_work_position = (
+                (producer.runtime.work_started_position or producer.spec.creation_position)
+                if producer is not None
+                else None
+            )
+            if producer_work_position is not None and producer_work_position < 0:
+                producer_work_position = None
+            if any(
+                lease.node_id == record.producer_node_id
+                and lease.state == "active"
+                and lease.grant_position is None
+                for lease in state.execution.leases.values()
+            ):
+                producer_work_position = None
+            provenance = record.provenance or {}
+            if "producer_lease_id" in provenance:
+                lease_id = provenance["producer_lease_id"]
+                lease = state.execution.leases.get(lease_id) if isinstance(lease_id, str) else None
+                producer_work_position = (
+                    lease.grant_position
+                    if lease is not None
+                    and lease.node_id == record.producer_node_id
+                    and lease.execution_id == provenance.get("producer_execution_id")
+                    and lease.generation == provenance.get("producer_lease_generation")
+                    else None
+                )
+            elif (
+                producer is not None
+                and record.attempt_number is not None
+                and producer.runtime.attempt_number is not None
+                and record.attempt_number != producer.runtime.attempt_number
+            ):
+                producer_work_position = None
+            elif producer is not None and producer.runtime.previous_work_position is not None:
+                producer_work_position = None
+            elif any(
+                lease.node_id == record.producer_node_id
+                and lease.generation is not None
+                and lease.generation > 1
+                for lease in state.execution.leases.values()
+            ):
+                # A reused historical execution without exact lease identity is ambiguous.
+                producer_work_position = None
             candidate = CandidateValue(
+                producer_record_id=record.record_id,
+                producer_work_position=producer_work_position,
                 candidate_id=record.candidate_id or record.record_id,
                 attempt_number=attempt_number or 0,
                 position=position,
@@ -1735,7 +1825,30 @@ def _apply_record_side_effects(
                 supersedes_task_region_ids=supersedes_task_region_ids,
             )
             task = state.tasks.get(task_region_id, TaskProjection())
-            if not any(item.candidate_id == candidate.candidate_id for item in task.candidates):
+            existing_candidate = next(
+                (item for item in task.candidates if item.candidate_id == candidate.candidate_id),
+                None,
+            )
+            if (
+                existing_candidate is not None
+                and candidate.producer_work_position is not None
+                and existing_candidate.producer_work_position is not None
+                and candidate.producer_work_position > existing_candidate.producer_work_position
+            ):
+                tasks = map_set(
+                    state.tasks,
+                    task_region_id,
+                    task.model_copy(
+                        update={
+                            "candidates": tuple(
+                                candidate if item.candidate_id == candidate.candidate_id else item
+                                for item in task.candidates
+                            )
+                        }
+                    ),
+                )
+                next_state = _replace_projection_groups(next_state, tasks=tasks)
+            elif existing_candidate is None:
                 tasks = map_set(
                     state.tasks,
                     task_region_id,
@@ -1891,9 +2004,14 @@ def _reduce_clarification(state: GraphProjection, event: EventEnvelope) -> Graph
             raise ProjectionReplayConflictError(
                 f"clarification request {payload.request_id!r} already exists"
             )
+        asking_node = state.nodes.get(payload.node_id)
+        historical_step_id = (
+            asking_node.spec.dispatch_payload.get("step_id") if asking_node is not None else None
+        )
         value = ClarificationValue.model_validate(
             {
                 **payload.model_dump(mode="json"),
+                "step_id": payload.step_id or historical_step_id,
                 "requested_at": event.timestamp.isoformat(),
             }
         )
@@ -1904,7 +2022,11 @@ def _reduce_clarification(state: GraphProjection, event: EventEnvelope) -> Graph
             raise ProjectionReplayConflictError(
                 f"clarification request {payload.request_id!r} is missing"
             )
-        if prior.node_id != payload.node_id or prior.task_id != payload.task_id:
+        if (
+            prior.node_id != payload.node_id
+            or prior.task_id != payload.task_id
+            or (payload.step_id is not None and prior.step_id != payload.step_id)
+        ):
             raise ProjectionReplayConflictError(
                 f"clarification answer {payload.request_id!r} has mismatched ownership"
             )
@@ -2078,6 +2200,52 @@ def _reduce_rejected_graph_patch(state: GraphProjection, event: EventEnvelope) -
     return _replace_projection_groups(state, planning=planning, governance=governance)
 
 
+def _verification_candidate_record_id(
+    state: GraphProjection, node_id: str, candidate_id: str | None
+) -> str | None:
+    bindings = state.topology.input_bindings.get(node_id, FrozenMap())
+    bound = {
+        record_id
+        for port, binding in bindings.items()
+        if port in {"candidate_under_test", "candidate", "semantic_artifact"}
+        for record_id in binding.record_ids
+    }
+    if bound:
+        matching = [
+            record_id
+            for record_id in bound
+            if isinstance(state.records.by_id.get(record_id), CandidateRecord | OutputRecord)
+            and candidate_id
+            in {record_id, getattr(state.records.by_id.get(record_id), "candidate_id", None)}
+        ]
+        return matching[0] if len(matching) == 1 else None
+    # Historical semantic events can name the canonical record literally even
+    # when pre-created node order does not describe execution chronology.
+    literal_record = state.records.by_id.get(candidate_id or "")
+    if isinstance(literal_record, CandidateRecord | OutputRecord):
+        return literal_record.record_id
+    candidates = [
+        candidate
+        for task in state.tasks.values()
+        for candidate in task.candidates
+        if candidate_id in {candidate.candidate_id, candidate.producer_record_id}
+    ]
+    node = state.nodes.get(node_id)
+    if len(candidates) == 1 and node is not None:
+        candidate = candidates[0]
+        work_position = (
+            node.runtime.work_started_position
+            if node.runtime.work_started_position is not None
+            else node.spec.creation_position
+        )
+        if (
+            candidate.producer_work_position is not None
+            and work_position >= candidate.producer_work_position
+        ):
+            return candidate.producer_record_id
+    return None
+
+
 def _reduce_verification_outcome(state: GraphProjection, event: EventEnvelope) -> GraphProjection:
     payload_type = (
         VerificationPassedPayload
@@ -2086,6 +2254,10 @@ def _reduce_verification_outcome(state: GraphProjection, event: EventEnvelope) -
     )
     payload = payload_type.model_validate(event.payload)
     result = VerificationResultValue(
+        candidate_record_id=_verification_candidate_record_id(
+            state, payload.verifier_node_id, payload.candidate_id
+        ),
+        position=event.position,
         node_id=payload.verifier_node_id,
         record_id=payload.record_id,
         candidate_id=payload.candidate_id,
@@ -3442,6 +3614,7 @@ def _reduce_lease(state: GraphProjection, event: EventEnvelope) -> GraphProjecti
         values.update(
             {
                 "node_id": payload.node_id,
+                "grant_position": event.position if event.position >= 0 else None,
                 "state": "active",
                 "generation": payload.generation,
                 "execution_id": payload.execution_id,
@@ -3487,6 +3660,36 @@ def _reduce_lease(state: GraphProjection, event: EventEnvelope) -> GraphProjecti
         }
     )
     updated = _replace_projection_groups(state, execution=execution)
+    if granted_node_id is not None:
+        node = updated.nodes.get(granted_node_id)
+        if node is not None:
+            updated = _replace_node(
+                updated,
+                node.model_copy(
+                    update={
+                        "runtime": node.runtime.model_copy(
+                            update={
+                                "work_started_position": event.position
+                                if event.position >= 0
+                                else None,
+                                "previous_work_position": node.runtime.work_started_position
+                                if event.position >= 0
+                                and node.runtime.work_started_position is not None
+                                and any(
+                                    prior.node_id == granted_node_id
+                                    and (
+                                        prior.lease_id != lease_id
+                                        or prior.execution_id != lease.execution_id
+                                        or prior.generation != lease.generation
+                                    )
+                                    for prior in state.execution.leases.values()
+                                )
+                                else node.runtime.previous_work_position,
+                            }
+                        )
+                    }
+                ),
+            )
     if granted_node_id is not None and lease.session_id is not None:
         planning = updated.planning.model_copy(
             update={
@@ -4549,6 +4752,7 @@ def project_graph_topology(
             "kind": kind,
             "role": role,
             "state": projected_node.runtime.state,
+            "task_region_id": projected_node.spec.task_region_id,
         }
         contract = node_contract_summary(kind, role)
         if contract is not None:
@@ -4579,6 +4783,7 @@ def iter_graph_topology_entries(
             "kind": kind,
             "role": role,
             "state": projected_node.runtime.state,
+            "task_region_id": projected_node.spec.task_region_id,
         }
         contract = node_contract_summary(kind, role)
         if contract is not None:
@@ -4614,6 +4819,7 @@ def iter_archival_graph_topology_entries(
             "kind": kind,
             "role": role,
             "state": projected_node.runtime.state,
+            "task_region_id": projected_node.spec.task_region_id,
         }
         contract = node_contract_summary(kind, role)
         if contract is not None:
@@ -4971,7 +5177,7 @@ def project_leases(
 
 
 def _public_lease(lease: LeaseValue) -> dict[str, Any]:
-    public = lease.model_dump(mode="json", exclude_none=True)
+    public = lease.model_dump(mode="json", exclude_none=True, exclude={"grant_position"})
     if not lease.resource_claims:
         del public["resource_claims"]
     return public
@@ -6851,26 +7057,59 @@ def _downstream_node_ids(state: GraphProjection, start_node_id: str) -> set[str]
 def _latest_candidate(candidates: tuple[CandidateValue, ...]) -> CandidateValue | None:
     if not candidates:
         return None
-    return max(candidates, key=lambda candidate: (candidate.attempt_number, candidate.position))
+    return max(
+        candidates,
+        key=lambda candidate: (
+            candidate.producer_work_position
+            if candidate.producer_work_position is not None
+            else candidate.attempt_number,
+            candidate.position,
+        ),
+    )
 
 
 def _verifier_verdict_for_candidate(
     state: GraphProjection, candidate_id: str
 ) -> VerifierVerdictValue | None:
     """Resolve duplicate candidate verdicts in a stable event-position/node-id order."""
-    matching = (
+    candidates = [
+        candidate
+        for task in state.tasks.values()
+        for candidate in task.candidates
+        if candidate_id in {candidate.candidate_id, candidate.producer_record_id}
+    ]
+    candidate = candidates[0] if len(candidates) == 1 else None
+    identities = {candidate_id}
+    if candidate is not None and candidate.producer_record_id is not None:
+        identities.add(candidate.producer_record_id)
+    results = (
+        *state.verification.passed_results_by_record_id.values(),
+        *state.verification.failed_results_by_record_id.values(),
+    )
+    matching = [
         (node_id, verdict)
         for node_id, verdict in state.verification.verdicts_by_node.items()
-        if verdict.candidate_id == candidate_id
-    )
-    try:
+        if verdict.candidate_id in identities
+        and (
+            candidate is None
+            or candidate.producer_record_id is None
+            or any(
+                result.node_id == node_id
+                and result.position == verdict.position
+                and result.candidate_record_id == candidate.producer_record_id
+                for result in results
+            )
+        )
+    ]
+    if matching:
         return max(matching, key=lambda item: (item[1].position, item[0]))[1]
-    except ValueError:
-        if candidate_id in state.verification.failed_candidate_ids:
-            return VerifierVerdictValue(candidate_id=candidate_id, verdict="failed", position=-1)
-        if candidate_id in state.verification.passed_candidate_ids:
-            return VerifierVerdictValue(candidate_id=candidate_id, verdict="passed", position=-1)
+    if candidate is not None and candidate.producer_record_id is not None:
         return None
+    if candidate_id in state.verification.failed_candidate_ids:
+        return VerifierVerdictValue(candidate_id=candidate_id, verdict="failed", position=-1)
+    if candidate_id in state.verification.passed_candidate_ids:
+        return VerifierVerdictValue(candidate_id=candidate_id, verdict="passed", position=-1)
+    return None
 
 
 def _active_invalid_test_override(

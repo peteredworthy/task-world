@@ -1,0 +1,5 @@
+{
+  "added_file": "tests/integration/test_graph_progress_failure_ownership.py",
+  "digest": "870b13007d9d8fcc82123f5a84ee32996123f6a620f6bee532d208f962136bcc",
+  "note": "New lasting test was already frozen before gate launch; root added its digest during the running gate after builder final inventory identified omission. Compare builder-v13-binding pre-gate digest and final after digest; no file edit occurred."
+}

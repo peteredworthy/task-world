@@ -43,6 +43,7 @@ from orchestrator.graph import (
     region_snapshot_representation,
     task_region_snapshot_authority_view,
     task_states_view,
+    candidate_producing_work_positions_view,
 )
 from orchestrator.state import ModelTokenUsage
 from orchestrator.graph_runtime.store import (
@@ -421,6 +422,21 @@ def _node_detail_field_updates(
                 else summary.task_region_id
             ),
             semantic_contract=_node_semantic_contract(payload),
+            prompt_summary={
+                **(summary.prompt_summary or {}),
+                "task_progress": {
+                    "attempt_number": payload.get("attempt_number"),
+                    "ready_position": event.position if state == "ready" else None,
+                    "max_attempts": payload.get("max_attempts"),
+                    "reason": payload.get("blocker_reason") or payload.get("reason"),
+                    "failure_trigger": payload.get("trigger"),
+                    "work_started_position": (
+                        event.position
+                        if state in {"running", "completed", "failed", "blocked", "deferred"}
+                        else None
+                    ),
+                },
+            },
             readiness_reason=(state if isinstance(state, str) else summary.readiness_reason),
         )
     elif event.event_type == "node_state_changed":
@@ -438,8 +454,23 @@ def _node_detail_field_updates(
                 "state": new_state,
                 "readiness_reason": new_state,
             }
+            retained_prompt = dict(summary.prompt_summary or {})
             if isinstance(prompt_summary, dict):
-                update_fields["prompt_summary"] = dict(cast(dict[str, Any], prompt_summary))
+                retained_prompt.update(cast(dict[str, Any], prompt_summary))
+            progress = dict(retained_prompt.get("task_progress", {}))
+            if payload.get("attempt_number") is not None:
+                progress["attempt_number"] = payload["attempt_number"]
+            if new_state == "ready":
+                progress["ready_position"] = event.position
+            progress["reason"] = payload.get("reason")
+            progress["failure_trigger"] = payload.get("trigger")
+            if new_state == "running" or (
+                progress.get("work_started_position") is None
+                and new_state in {"completed", "failed", "blocked", "deferred"}
+            ):
+                progress["work_started_position"] = event.position
+            retained_prompt["task_progress"] = progress
+            update_fields["prompt_summary"] = retained_prompt
             updates[node_id] = _replace_summary(summary, **update_fields)
     elif event.event_type == "node_deferred":
         node_id = payload.get("node_id")
@@ -519,9 +550,16 @@ def _node_detail_field_updates(
                 node_id,
                 position,
             )
+            retained_prompt = dict(summary.prompt_summary or {})
+            progress = dict(retained_prompt.get("task_progress", {}))
+            # Durable execution admission orders work incarnations independently
+            # of phase-local attempt numbers and late failure/usage callbacks.
+            progress["work_started_position"] = event.position
+            retained_prompt["task_progress"] = progress
             updates[node_id] = _replace_summary(
                 summary,
                 position=position,
+                prompt_summary=retained_prompt,
                 **_lease_granted_updates(
                     summary,
                     lease_from_grant_payload(
@@ -585,7 +623,16 @@ def _node_detail_field_updates(
                 position,
             )
             records = [dict(record) for record in summary.output_records]
-            records.append(dict(payload))
+            accepted_record = dict(payload)
+            progress = (summary.prompt_summary or {}).get("task_progress", {})
+            if isinstance(progress, dict):
+                attempt_number = cast(dict[str, Any], progress).get("attempt_number")
+                if type(attempt_number) is int:
+                    accepted_record["producer_attempt_number"] = attempt_number
+                work_position = cast(dict[str, Any], progress).get("work_started_position")
+                if type(work_position) is int:
+                    accepted_record["producer_work_position"] = work_position
+            records.append(accepted_record)
             updates[node_id] = _replace_summary(
                 summary,
                 position=position,
@@ -707,6 +754,16 @@ def _is_callback_history_event(event: EventEnvelope) -> bool:
 def _node_detail_light_event(event: EventEnvelope) -> EventEnvelope:
     retained_fields = EVENT_PAYLOAD_SPECS[event.event_type].node_detail
     payload = {key: value for key, value in event.payload.items() if key in retained_fields}
+    # Lifecycle completion is accepted canonical audit, but its reserved owner
+    # is not a graph node and must not invalidate or manufacture node detail.
+    if (
+        event.event_type == "output_record_accepted"
+        and payload.get("producer_node_id") == "run_lifecycle"
+        and payload.get("record_kind") == "output"
+        and payload.get("port") == "completion_decision"
+        and payload.get("schema") == "CompletionDecision"
+    ):
+        payload.pop("producer_node_id")
     value = event.payload.get("value")
     if _is_verification_report_payload(event.payload) and isinstance(value, dict):
         typed_value = cast(dict[str, Any], value)
@@ -714,6 +771,9 @@ def _node_detail_light_event(event: EventEnvelope) -> EventEnvelope:
         outcome = typed_value.get("outcome")
         if isinstance(outcome, str):
             compact_value["outcome"] = outcome
+        reason = typed_value.get("reason")
+        if isinstance(reason, str):
+            compact_value["reason"] = reason
         grades = typed_value.get("grades")
         if grades is not None:
             compact_value["grades"] = grades
@@ -1058,6 +1118,15 @@ class GraphMaintainedReadModelWriter:
             summaries=summaries,
             edge_ports=edge_ports,
         )
+        if projection is not None:
+            canonical_positions = candidate_producing_work_positions_view(projection)
+            for node_id, summary in list(updated.items()):
+                records = [dict(record) for record in summary.output_records]
+                for record in records:
+                    record_id = record.get("record_id")
+                    if isinstance(record_id, str) and record_id in canonical_positions:
+                        record["producer_work_position"] = canonical_positions[record_id]
+                updated[node_id] = _replace_summary(summary, output_records=records)
         facts_absent = False
         if checkpoint is None and expected_position == 0:
             from orchestrator.db import GraphNodeDetailCollectionFactModel
@@ -1275,12 +1344,37 @@ class GraphMaintainedReadModelWriter:
                     and isinstance(record_kind, str)
                     and record_kind != "file_state"
                 ):
+                    accepted_record = dict(payload)
+                    summary = summaries.get(node_id)
+                    if summary is not None:
+                        retained_record = next(
+                            (
+                                record
+                                for record in summary.output_records
+                                if record.get("record_id") == record_id
+                            ),
+                            None,
+                        )
+                        if (
+                            retained_record is not None
+                            and type(retained_record.get("producer_attempt_number")) is int
+                        ):
+                            accepted_record["producer_attempt_number"] = retained_record[
+                                "producer_attempt_number"
+                            ]
+                        if (
+                            retained_record is not None
+                            and type(retained_record.get("producer_work_position")) is int
+                        ):
+                            accepted_record["producer_work_position"] = retained_record[
+                                "producer_work_position"
+                            ]
                     await upsert(
                         node_id,
                         "output_records",
                         record_id,
                         light_event.position,
-                        dict(payload),
+                        accepted_record,
                     )
             elif light_event.event_type == "file_state_accepted":
                 node_id = payload.get("producer_node_id")
@@ -1982,18 +2076,9 @@ class GraphMaintainedReadModelWriter:
         from_position: int = 0,
         limit: int | None = None,
     ) -> list[EventEnvelope]:
-        from orchestrator.graph_runtime.store import graph_aggregate_id
+        # Share bounded projection owner extraction with runtime rebuilds.
+        from orchestrator.graph_runtime.store import GraphEventStore
 
-        stmt = (
-            select(EventV2Model)
-            .where(EventV2Model.aggregate_id == graph_aggregate_id(run_id))
-            .where(EventV2Model.version >= from_position)
-            .order_by(EventV2Model.version)
+        return await GraphEventStore(self._session).read_run_projection(
+            run_id, from_position=from_position, limit=limit
         )
-        if limit is not None:
-            stmt = stmt.limit(limit)
-        rows = (await self._session.scalars(stmt)).all()
-        events: list[EventEnvelope] = []
-        for row in rows:
-            events.append(EventEnvelope.model_validate(json.loads(row.payload)))
-        return events

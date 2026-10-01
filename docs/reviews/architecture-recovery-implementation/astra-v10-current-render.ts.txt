@@ -1,0 +1,9 @@
+import {createElement} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/node_modules/react/index.js';
+import {renderToStaticMarkup} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/node_modules/react-dom/server.node.js';
+import {RunBoard} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/src/components/dashboard/RunBoard';
+import {readFileSync} from 'node:fs';
+const active=JSON.parse(readFileSync('/private/tmp/astra-v10-active4-history3.json','utf8')).results.find((x:any)=>x.case==='active').body;
+const accepted=JSON.parse(readFileSync('/private/tmp/astra-v10-accepted-history.json','utf8')).current;
+const exhausted=JSON.parse(readFileSync('/private/tmp/astra-v10-real-exhaustion.json','utf8')).current;
+const output=Object.fromEntries(Object.entries({active,accepted,exhausted}).map(([key,run]:[string,any])=>{const html=renderToStaticMarkup(createElement(RunBoard,{runId:run.id,steps:run.steps,currentStepIndex:0}));return [key,{html,showsExhausted:html.includes('retry exhausted'),showsActive:html.includes('in progress'),showsPending:html.includes('>pending<'),showsAttempt4of5:html.includes('Attempt 4 of 5')}]}));
+console.log(JSON.stringify({scope:'Actual RunBoard React SSR consuming exact actual ASGI responses; no browser interaction claimed.',output},null,2));

@@ -1,0 +1,22 @@
+{
+  "checkedAt": "2026-09-30T05:14:30.458Z",
+  "protocol": "HTTP on loopback",
+  "entryPoints": [
+    "architecture-recovery.html",
+    "presentation.template.html"
+  ],
+  "findings": 21,
+  "interactions": [
+    "Chapter navigation",
+    "Presentation mode",
+    "Dependency matrix",
+    "Module evidence dialog",
+    "Finding search and scope filter",
+    "Finding evidence dialog"
+  ],
+  "viewport": {
+    "scrollWidth": 344,
+    "width": 344
+  },
+  "console": []
+}

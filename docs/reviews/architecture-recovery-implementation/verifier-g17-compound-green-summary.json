@@ -1,0 +1,106 @@
+{
+  "assertions": {
+    "activity200": true,
+    "actualBothWorkerMarkers": true,
+    "actualBothVerifierMarkers": true,
+    "s01Own": true,
+    "s02Own": true,
+    "s01ExcludesOther": true,
+    "s02ExcludesOther": true,
+    "sameSource": true
+  },
+  "initial_source_digests": {
+    "ui/src/components/detail/ActivityFeed.tsx": "18636f8b08c09fdc0040b2ec5852d7b4c940ad72bf0e747d268f0813ad2d7474",
+    "ui/src/components/detail/TaskDetailCard.tsx": "58fc76c468a28a05c9cf85b2d1e6c914476595c369099b255d1e91390e488be4",
+    "ui/src/components/dashboard/RunDetail.tsx": "fef6eeb973dd0854b1406263bb49fd66930491e1429a2548d9e12bc174b0a788",
+    "src/orchestrator/runners/output_batcher.py": "68f45c93475fb74e5395c30153c9f92fa100604060e3a298589dc69400d61902"
+  },
+  "final_source_digests": {
+    "ui/src/components/detail/ActivityFeed.tsx": "18636f8b08c09fdc0040b2ec5852d7b4c940ad72bf0e747d268f0813ad2d7474",
+    "ui/src/components/detail/TaskDetailCard.tsx": "58fc76c468a28a05c9cf85b2d1e6c914476595c369099b255d1e91390e488be4",
+    "ui/src/components/dashboard/RunDetail.tsx": "fef6eeb973dd0854b1406263bb49fd66930491e1429a2548d9e12bc174b0a788",
+    "src/orchestrator/runners/output_batcher.py": "68f45c93475fb74e5395c30153c9f92fa100604060e3a298589dc69400d61902"
+  },
+  "events": [
+    {
+      "id": 51,
+      "event_type": "agent_output",
+      "timestamp": "2026-09-30T21:08:25.445501Z",
+      "payload": {
+        "timestamp": "2026-09-30T21:08:25.445501Z",
+        "run_id": "actual-compound-output",
+        "event_type": "agent_output",
+        "task_id": "T-01",
+        "attempt_num": 1,
+        "lines": [
+          "VERIFIER REAL OWNER S-01 ONLY"
+        ],
+        "line_offset": 0,
+        "node_id": "worker-s-01-t-01"
+      },
+      "task_title": null,
+      "step_title": null
+    },
+    {
+      "id": 81,
+      "event_type": "agent_output",
+      "timestamp": "2026-09-30T21:08:26.916330Z",
+      "payload": {
+        "timestamp": "2026-09-30T21:08:26.916330Z",
+        "run_id": "actual-compound-output",
+        "event_type": "agent_output",
+        "task_id": "S-01/T-01",
+        "attempt_num": 1,
+        "lines": [
+          "VERIFIER REAL VERIFIER S-01 ONLY"
+        ],
+        "line_offset": 0,
+        "node_id": "verifier-s-01-t-01"
+      },
+      "task_title": null,
+      "step_title": null
+    },
+    {
+      "id": 110,
+      "event_type": "agent_output",
+      "timestamp": "2026-09-30T21:08:28.442782Z",
+      "payload": {
+        "timestamp": "2026-09-30T21:08:28.442782Z",
+        "run_id": "actual-compound-output",
+        "event_type": "agent_output",
+        "task_id": "T-01",
+        "attempt_num": 1,
+        "lines": [
+          "VERIFIER REAL OWNER S-02 ONLY"
+        ],
+        "line_offset": 0,
+        "node_id": "worker-s-02-t-01"
+      },
+      "task_title": null,
+      "step_title": null
+    },
+    {
+      "id": 140,
+      "event_type": "agent_output",
+      "timestamp": "2026-09-30T21:08:29.980364Z",
+      "payload": {
+        "timestamp": "2026-09-30T21:08:29.980364Z",
+        "run_id": "actual-compound-output",
+        "event_type": "agent_output",
+        "task_id": "S-02/T-01",
+        "attempt_num": 1,
+        "lines": [
+          "VERIFIER REAL VERIFIER S-02 ONLY"
+        ],
+        "line_offset": 0,
+        "node_id": "verifier-s-02-t-01"
+      },
+      "task_title": null,
+      "step_title": null
+    }
+  ],
+  "cards": {
+    "S-01": "S-01 actual duplicate\nS-01\nCOMPLETED\ngraph: accepted\n\nLoading execution\u2026\n\nActivity\nnode deferred\ngraph submission gate audited\ngraph runner runtime observed\nagent output\nVERIFIER REAL OWNER S-01 ONLY\ngraph submission gate audited\ngraph runner runtime observed\ncleanup requested\ncleanup requested\ncleanup applied\ncleanup applied\ngraph runner runtime observed\nagent output\nVERIFIER REAL VERIFIER S-01 ONLY\ngraph runner runtime observed\ncleanup requested\ncleanup requested\ncleanup applied\ncleanup applied",
+    "S-02": "S-02 actual duplicate\nS-02\nCOMPLETED\ngraph: accepted\n\nLoading execution\u2026\n\nActivity\nnode deferred\nnode deferred\ngraph submission gate audited\ngraph runner runtime observed\nagent output\nVERIFIER REAL OWNER S-02 ONLY\ngraph submission gate audited\ngraph runner runtime observed\ncleanup requested\ncleanup requested\ncleanup applied\ncleanup applied\ngraph runner runtime observed\nagent output\nVERIFIER REAL VERIFIER S-02 ONLY\ngraph runner runtime observed\ncleanup requested\ncleanup requested\ncleanup applied\ncleanup applied"
+  }
+}

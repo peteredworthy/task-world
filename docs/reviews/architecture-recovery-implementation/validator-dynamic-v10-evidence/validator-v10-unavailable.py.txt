@@ -1,0 +1,18 @@
+import asyncio,json
+from pathlib import Path
+from httpx import AsyncClient,ASGITransport
+from orchestrator.api import create_app
+from orchestrator.db import GraphNodeDetailSummaryCheckpointModel
+from orchestrator.graph_runtime import GraphEventStore
+raw=Path('/private/tmp/validator-v10-planner-active.log').read_text();root=Path(json.loads(raw[raw.index('{\n'):])['root']);run='v10-production-planner'
+async def main():
+ app=create_app(db_path=str(root/'probe.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[])
+ async with app.state.session_factory() as s:
+  checkpoint=await s.get(GraphNodeDetailSummaryCheckpointModel,run);position=checkpoint.position;checkpoint.position=-1;await s.commit()
+ async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as c:
+  response=await c.get('/api/runs/'+run);missing=response.json();tasks=[t for step in missing['steps'] for t in step['tasks']];assert len(tasks)==2 and all(t['max_attempts'] is None and t['graph_progress_available'] is False for t in tasks)
+  async with app.state.session_factory() as s:
+   checkpoint=await s.get(GraphNodeDetailSummaryCheckpointModel,run);assert checkpoint.position==-1,'API reader repaired cache';store=GraphEventStore(s);await store.rebuild_read_models(run);await store.rebuild_archival_views(run);await s.commit()
+  recovered=(await c.get('/api/runs/'+run)).json();assert all(t['max_attempts']==5 and t['graph_progress_available'] is True for step in recovered['steps'] for t in step['tasks'])
+  print(json.dumps({'root':str(root),'canonical_position':position,'scope':'Disposable checkpoint staleness on real production-generated region; actual GET preserves unavailable without repairing cache; explicit owner rebuild recovers finite canonical max5.','missing':missing,'recovered':recovered},indent=2))
+asyncio.run(main())

@@ -1,0 +1,9 @@
+import asyncio,json,hashlib
+from pathlib import Path
+from orchestrator.db import create_engine,create_session_factory
+from orchestrator.runners import OutputBatcher
+root=Path('/private/tmp/verifier-r06-k1c0lpef');factory=create_session_factory(create_engine(str(root/'test.db')))
+async def main():
+ batcher=OutputBatcher(session_factory=factory);await batcher.add_line('verifier-stopping','task-1',1,'VERIFIER MODERN NODE FINAL ACTIVITY ARRIVED',node_id='worker-step-1-task-1');await batcher.flush_immediate();await batcher.close()
+ print(json.dumps({'root':str(root),'producer':'public production OutputBatcher session_factory add_line + flush_immediate','node_id':'worker-step-1-task-1','source_digests':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in ['src/orchestrator/runners/output_batcher.py','ui/src/components/detail/ActivityFeed.tsx','ui/src/components/detail/TaskDetailCard.tsx','ui/src/components/detail/GraphTaskDetails.tsx','src/orchestrator/api/deps.py']}},indent=2))
+asyncio.run(main())

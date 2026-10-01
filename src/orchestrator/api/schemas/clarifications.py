@@ -68,6 +68,9 @@ class ClarificationRequestResponse(ApiModel):
     id: str
     run_id: str
     task_id: str
+    step_id: str | None = None
+    node_id: str | None = None
+    execution_id: str | None = None
     attempt_num: int
     questions: list[ClarificationQuestionSchema]
     created_at: datetime

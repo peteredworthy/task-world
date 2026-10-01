@@ -1,0 +1,295 @@
+{
+  "rows": [
+    {
+      "phase": "baseline_captured",
+      "missing": "baseline_snapshot_id",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "baseline_captured",
+      "missing": "baseline_tree_sha",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "baseline_captured",
+      "missing": "baseline_boundary_hash",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "submission_staged",
+      "missing": "baseline_snapshot_id",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "submission_staged",
+      "missing": "baseline_tree_sha",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "submission_staged",
+      "missing": "baseline_boundary_hash",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "submission_staged",
+      "missing": "idempotency_key",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "submission_staged",
+      "missing": "payload_hash",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "submission_staged",
+      "missing": "staged_snapshot_id",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "submission_staged",
+      "missing": "staged_tree_sha",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "submission_staged",
+      "missing": "staged_boundary_hash",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "submission_staged",
+      "modern_artifact_carrier_roundtrip": true,
+      "artifact_content_resolution_tested": false
+    },
+    {
+      "phase": "completion_witnessed",
+      "missing": "baseline_snapshot_id",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "completion_witnessed",
+      "missing": "baseline_tree_sha",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "completion_witnessed",
+      "missing": "baseline_boundary_hash",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "completion_witnessed",
+      "missing": "idempotency_key",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "completion_witnessed",
+      "missing": "payload_hash",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "completion_witnessed",
+      "missing": "staged_snapshot_id",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "completion_witnessed",
+      "missing": "staged_tree_sha",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "completion_witnessed",
+      "missing": "staged_boundary_hash",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "completion_witnessed",
+      "missing": "final_snapshot_id",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "completion_witnessed",
+      "missing": "final_tree_sha",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "completion_witnessed",
+      "missing": "final_boundary_hash",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "completion_witnessed",
+      "missing": "runner_return_kind",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "completion_witnessed",
+      "modern_artifact_carrier_roundtrip": true,
+      "artifact_content_resolution_tested": false
+    },
+    {
+      "phase": "recovery_requested",
+      "missing": "baseline_snapshot_id",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "recovery_requested",
+      "missing": "baseline_tree_sha",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "recovery_requested",
+      "missing": "baseline_boundary_hash",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "recovery_requested",
+      "missing": "recovery_id",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "recovery_requested",
+      "missing": "recovery_reason",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "recovered",
+      "missing": "baseline_snapshot_id",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "recovered",
+      "missing": "baseline_tree_sha",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "recovered",
+      "missing": "baseline_boundary_hash",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "recovered",
+      "missing": "recovery_id",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "recovered",
+      "missing": "recovery_reason",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "recovered",
+      "missing": "recovery_proof_hash",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "finalized",
+      "missing": "baseline_snapshot_id",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "finalized",
+      "missing": "baseline_tree_sha",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "finalized",
+      "missing": "baseline_boundary_hash",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "finalized",
+      "missing": "idempotency_key",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "finalized",
+      "missing": "payload_hash",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "finalized",
+      "missing": "staged_snapshot_id",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "finalized",
+      "missing": "staged_tree_sha",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "finalized",
+      "missing": "staged_boundary_hash",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "finalized",
+      "missing": "final_snapshot_id",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "finalized",
+      "missing": "final_tree_sha",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "finalized",
+      "missing": "final_boundary_hash",
+      "rejected": true,
+      "type": "ValidationError"
+    },
+    {
+      "phase": "finalized",
+      "modern_artifact_carrier_roundtrip": true,
+      "artifact_content_resolution_tested": false
+    }
+  ],
+  "source_digests": {
+    "src/orchestrator/graph/projection_models.py": "db81734070c43e501d36986b4330f7840d84c4f6ce5d0fbbe8c032a138e1a492",
+    "src/orchestrator/graph/projection_codec.py": "64b0a5ae8da3c8bb81253029909751702c1f9d04fa821f8b247b832618e06234",
+    "src/orchestrator/graph/commands/boundary.py": "af08c6c28ab10a5a89451c83dcad05f80806327b6e6f80a9448c96a869cb12e4",
+    "src/orchestrator/graph/projections.py": "ab2b1fcd193f20a886d0350f5523eee4cc00e7a55be7ce2fa4a4e1c14d53cd77"
+  }
+}

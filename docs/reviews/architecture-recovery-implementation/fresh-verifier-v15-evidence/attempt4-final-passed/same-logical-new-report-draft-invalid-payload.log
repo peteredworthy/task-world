@@ -1,0 +1,16 @@
+Traceback (most recent call last):
+  File "/private/tmp/verifier-v15/same-logical-new-report.py", line 43, in <module>
+    asyncio.run(main())
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/private/tmp/verifier-v15/same-logical-new-report.py", line 30, in main
+    assert any(e.event_type=='callback_accepted' for e in new_report.events),[e.model_dump(mode='json') for e in new_report.events]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: [{'event_id': 'v15modernenvironment-event-4', 'run_id': 'v15-modern-environment', 'position': 19, 'event_type': 'callback_rejected_conflict', 'schema_version': 1, 'actor': {'kind': 'controller'}, 'causation_id': 'submit_callback', 'timestamp': '2026-01-01T00:00:00Z', 'payload': {'node_id': 'new-verifier', 'lease_id': 'new-verifier-lease', 'lease_generation': 1, 'execution_id': 'new-verifier-exec', 'idempotency_key': 'accepted-exact-report', 'payload_hash': 'sha256:5bd4b5315475f1a21a982a0e0ccaabfacee82c9be135fae8e3f65a898f7170ae', 'payload_size_bytes': 473, 'record_ids': ['new-report'], 'reason': 'verification record at index 0 is invalid [invalid_verification_record]: payload [extra_forbidden] at attempt_number: Extra field is not allowed'}}]

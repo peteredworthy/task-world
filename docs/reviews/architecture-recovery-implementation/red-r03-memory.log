@@ -1,0 +1,48 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-9.0.2, pluggy-1.6.0
+rootdir: /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world
+configfile: pyproject.toml
+plugins: anyio-4.9.0, libtmux-0.53.0, xdist-3.8.0, timeout-2.4.0, hypothesis-6.156.1, asyncio-1.3.0, testmon-2.2.0
+timeout: 30.0s
+timeout method: signal
+timeout func_only: False
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=module, asyncio_default_test_loop_scope=function
+collected 6 items / 5 deselected / 1 selected
+
+tests/integration/test_jsonl_bootstrap.py F                              [100%]
+
+=================================== FAILURES ===================================
+________ test_bootstrap_bounds_python_memory_by_batch_not_journal_size _________
+
+session = <orchestrator.db.access.connection._ResilientAsyncSession object at 0x10fba7c80>
+tmp_path = PosixPath('/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/pytest-of-peter/pytest-6833/test_bootstrap_bounds_python_m0')
+
+    @pytest.mark.graph_qualification
+    async def test_bootstrap_bounds_python_memory_by_batch_not_journal_size(
+        session: AsyncSession, tmp_path: Path,
+    ) -> None:
+        journal = tmp_path / "history.jsonl"
+        with journal.open("w") as stream:
+            for position in range(512):
+                stream.write(json.dumps({
+                    "position": position, "aggregate_id": "bounded-bootstrap",
+                    "event_type": "unknown-retained-event", "timestamp": "2026-09-30T00:00:00Z",
+                    "payload": {"retained": "x" * 16384},
+                }) + "\n")
+        registry = ProjectionRegistry()
+        tracemalloc.start()
+        try:
+            await bootstrap_from_jsonl(session, journal, registry)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        result = await session.execute(text("SELECT COUNT(*) FROM events_v2"))
+        assert result.scalar_one() == 512
+>       assert peak < 12 * 1024 * 1024, f"bootstrap retained {peak} Python bytes for an 8MiB journal"
+E       AssertionError: bootstrap retained 27589597 Python bytes for an 8MiB journal
+E       assert 27589597 < ((12 * 1024) * 1024)
+
+tests/integration/test_jsonl_bootstrap.py:333: AssertionError
+=========================== short test summary info ============================
+FAILED tests/integration/test_jsonl_bootstrap.py::test_bootstrap_bounds_python_memory_by_batch_not_journal_size
+======================= 1 failed, 5 deselected in 0.77s ========================

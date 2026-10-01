@@ -530,10 +530,9 @@ async def test_graph_resume_explicitly_replaces_retired_runner(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
-    assert (
-        ResumeRunRequest.model_validate(RESUME_PAYLOAD).model_dump(exclude_none=True, mode="json")
-        == RESUME_PAYLOAD
-    )
+    assert ResumeRunRequest.model_validate(RESUME_PAYLOAD).model_dump(
+        exclude_none=True, mode="json"
+    ) == {**RESUME_PAYLOAD, "confirm_skip_clarifications": False}
     await _assert_graph_resume_selection(
         graph_file_db,
         tmp_path,
@@ -600,7 +599,10 @@ async def test_graph_resume_duplicate_pending_rest_request_is_a_stable_noop(
         "run_id": run_id,
         "event_type": "signal_enqueued",
         "signal_type": "resume",
-        "payload": {**RESUME_PAYLOAD, "operator_request_id": operator_request_id},
+        "payload": {
+            **RESUME_PAYLOAD,
+            "operator_request_id": operator_request_id,
+        },
     }
     assert resume_signal.aggregate_id == run_id
     assert resume_signal.event_type == "signal_enqueued"
@@ -2152,3 +2154,74 @@ async def test_completed_graph_rejects_automatic_clarification_without_reopen_or
     assert sum(event.event_type == "run_lifecycle_changed" for event in after_events) == sum(
         event.event_type == "run_lifecycle_changed" for event in before_events
     )
+
+
+@pytest.mark.graph_qualification
+async def test_shutdown_auto_resume_is_identified_and_refuses_other_pause_owners(
+    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    """Reach paused states by kernel commands; automatic requests cannot take manual ownership."""
+    from orchestrator.config import AgentRunnerType
+    from orchestrator.graph_runtime import read_graph_shutdown_resume_identity
+
+    _, sessions = graph_file_db
+    for reason, kind in [
+        ("manual_pause", "operator"),
+        ("awaiting_clarification", "awaiting_input"),
+        ("runner_execution_error", "system_fault"),
+        ("graph_blocked", "blocked"),
+        ("server_shutdown", "system_shutdown"),
+    ]:
+        run_id = "shutdown-owner-" + kind
+        repo = tmp_path / run_id
+        _init_repo(repo)
+        await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
+        controller = await _seed_active_run(
+            sessions, run_id, FixedClock(), SequentialIds(), routine=_routine()
+        )
+        for _ in range(2):
+            await controller.handle_command(
+                run_id, await controller.current_position(run_id), "pause", {"trigger": reason}
+            )
+        async with sessions() as session:
+            graph_service = GraphRunLifecycleService(session)
+            identity = await read_graph_shutdown_resume_identity(session, run_id)
+            if kind != "system_shutdown":
+                assert identity is None
+                before = await GraphEventStore(session).current_position(run_id)
+                assert await graph_service.enqueue_shutdown_resume(run_id) is False
+                assert await GraphEventStore(session).current_position(run_id) == before
+                continue
+            assert identity is not None
+            assert await graph_service.enqueue_shutdown_resume(run_id) is True
+            assert await graph_service.enqueue_shutdown_resume(run_id) is False
+            # A later operator pause overrides the exact automatic request even
+            # when the graph was already paused and no new DAG edge was needed.
+            queue = SignalQueue(EventSignalTransport(create_wired_event_store_v2(session)))
+            await queue.enqueue(run_id, WorkflowSignal.PAUSE, {"reason": "manual_pause"})
+            await commit_with_event_outbox(session)
+            assert await read_graph_shutdown_resume_identity(session, run_id) is None
+        retired_run = "shutdown-retired"
+        retired_repo = tmp_path / retired_run
+        _init_repo(retired_repo)
+        await _create_graph_run(sessions, _routine(), run_id=retired_run, repo=retired_repo)
+        retired_controller = await _seed_active_run(
+            sessions, retired_run, FixedClock(), SequentialIds(), routine=_routine()
+        )
+        for _ in range(2):
+            await retired_controller.handle_command(
+                retired_run,
+                await retired_controller.current_position(retired_run),
+                "pause",
+                {"trigger": "server_shutdown"},
+            )
+        async with sessions() as session:
+            row = await session.get(RunModel, retired_run)
+            assert row is not None
+            row.runner_type = AgentRunnerType.RETIRED.value
+            await session.commit()
+            assert (
+                await GraphRunLifecycleService(session).enqueue_shutdown_resume(retired_run)
+                is False
+            )

@@ -1,0 +1,26 @@
+import {createElement} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/node_modules/react/index.js';
+import {renderToStaticMarkup} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/node_modules/react-dom/server.node.js';
+import {RunBoard} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/src/components/dashboard/RunBoard';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+let results:any[]=[];
+for (const name of ['passed','passed-renamed','same','renamed']) {
+ const rows=JSON.parse(readFileSync('/private/tmp/verifier-v14/'+name+'-green.json','utf8')).results;
+ for(const r of rows) {
+  const run=r.body;
+  const html=renderToStaticMarkup(createElement(RunBoard,{runId:run.id,steps:run.steps,currentStepIndex:0}));
+  if ((r.case!=='active'&&html.includes('OBSOLETE:'))||html.includes('>A<')||html.includes('>F<')) throw Error(name+': historical grade/blocker leak');
+  if(r.case==='needs_revision') {
+   if(!html.includes('>C<')||!html.includes('Failed')||!html.includes('Independent requirement remains unmet')||html.includes('Accepted')) throw Error(name+': current C/failed/reason absent');
+  } else if(!html.includes('Outcome unavailable')||html.includes('Accepted')) throw Error(name+': missing outcome fabrication');
+  results.push({name,case:r.case,html});
+ }
+}
+for (const name of ['missing-report','ambiguous-authority','malformed-authority']) {
+ const run=JSON.parse(readFileSync('/private/tmp/verifier-v14/'+name+'-green.json','utf8')).results[0].body;
+ const html=renderToStaticMarkup(createElement(RunBoard,{runId:run.id,steps:run.steps,currentStepIndex:0}));
+ if(!html.includes('Attempt progress unavailable.')) throw Error(name+': unavailable not shown');
+ results.push({name,html});
+}
+const files=['ui/src/components/dashboard/RunBoard.tsx','ui/src/components/CompactGradeRow.tsx','ui/src/lib/outcome.ts'];
+console.log(JSON.stringify({scope:'Actual RunBoard SSR from independently generated real API responses; not browser interaction.',results,source_digests:Object.fromEntries(files.map(f=>[f,createHash('sha256').update(readFileSync(f)).digest('hex')]))},null,2));

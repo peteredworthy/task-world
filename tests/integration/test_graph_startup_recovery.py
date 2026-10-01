@@ -11,17 +11,31 @@ agents injected via constructor.
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from orchestrator.api import run_graph_startup_recovery_once
+from orchestrator.api import (
+    GraphArchivalMaintenanceCursor,
+    advance_graph_archival_maintenance_once,
+    run_graph_startup_recovery_once,
+)
 from orchestrator.config.enums import RunStatus
-from orchestrator.db import GraphOutboxModel, RunModel
+from orchestrator.db import (
+    GraphEventSummaryModel,
+    EventV2Model,
+    GraphOutboxModel,
+    GraphProjectionCheckpointModel,
+    GraphArchivalViewCheckpointModel,
+    RunModel,
+)
 from orchestrator.graph import (
     FailureRecord,
+    ProjectionReplayConflictError,
     RecoveryPlanRecord,
     leases_view,
     node_states_view,
@@ -34,6 +48,7 @@ from orchestrator.workflow import SignalConsumer
 
 # Reuse the driver-test harness (real SQLite tmp-file DB, real git repo,
 # hand-written agents, real build via GraphController/GraphDispatchExecutor).
+from tests.integration import test_graph_run_driver as driver_test_support
 from tests.integration.test_graph_run_driver import (
     AgentFactory,
     FixedClock,
@@ -48,10 +63,11 @@ from tests.integration.test_graph_run_driver import (
     _run_status,
     _graph_status,
     _seed_and_force_failed_graph,
-    file_db,  # noqa: F401  (pytest fixture)
 )
 from orchestrator.workflow.graph_driver import GraphRunDriver
 from orchestrator.graph_runtime.store import GraphEventStore
+
+file_db = driver_test_support.file_db
 
 pytestmark = pytest.mark.slow
 
@@ -331,3 +347,96 @@ async def test_resume_after_clean_completion_is_idempotent_noop(
     assert position_after_second == position_after_first
     assert await _graph_status(session_factory, run_id) == "completed"
     assert await _run_status(session_factory, run_id) == RunStatus.DRAFT
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_startup_recovery_isolates_invalid_history_and_rearms_healthy_parent(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    """Invalid historical replay cannot prevent another active run's recovery."""
+    _, session_factory = file_db
+    routine = _routine()
+    for run_id in ("z-healthy-parent", "a-invalid-child"):
+        repo = tmp_path / run_id
+        _init_repo(repo)
+        await _create_graph_run(session_factory, routine, run_id=run_id, repo=repo)
+        await seed_run(
+            session_factory, routine, run_id=run_id, clock=FixedClock(), id_gen=SequentialIds()
+        )
+        controller = GraphController(
+            session_factory, FixedClock(), SequentialIds(), auto_dispatch=False
+        )
+        for command in ("accept_run", "start"):
+            await controller.handle_command(
+                run_id, await controller.current_position(run_id), command
+            )
+
+    # Model retained historical corruption in a disposable database only. The
+    # public lifecycle cache remains active, but full replay must reject it.
+    async with session_factory() as session:
+        child = await session.get(RunModel, "a-invalid-child")
+        assert child is not None
+        child.parent_run_id = "z-healthy-parent"
+        row = await session.scalar(
+            select(EventV2Model)
+            .where(
+                EventV2Model.aggregate_id == "graph:a-invalid-child",
+                EventV2Model.event_type == "node_created",
+            )
+            .order_by(EventV2Model.position)
+            .limit(1)
+        )
+        assert row is not None
+        envelope = json.loads(row.payload)
+        envelope["payload"]["node_id"] = "missing-historical-node"
+        row.payload = json.dumps(envelope)
+        checkpoint = await session.get(GraphProjectionCheckpointModel, "a-invalid-child")
+        assert checkpoint is not None
+        await session.delete(checkpoint)
+        # A healthy active graph must recover missing compact summaries even
+        # when its complete runtime checkpoint is already current.
+        await session.execute(
+            delete(GraphEventSummaryModel).where(
+                GraphEventSummaryModel.run_id == "z-healthy-parent"
+            )
+        )
+        healthy_checkpoint = await session.get(GraphProjectionCheckpointModel, "z-healthy-parent")
+        assert healthy_checkpoint is not None
+        await session.commit()
+
+    armed: list[str] = []
+
+    async def graph_runner(run_id: str) -> None:
+        armed.append(run_id)
+
+    app = FastAPI()
+    app.state.session_factory = session_factory
+    app.state.signal_consumer = SignalConsumer(
+        session_factory, _create_service, graph_runner=graph_runner
+    )
+    await run_graph_startup_recovery_once(app)
+    await asyncio.sleep(0)
+    assert armed == ["z-healthy-parent"]
+    async with session_factory() as session:
+        with pytest.raises(ProjectionReplayConflictError, match="node"):
+            await GraphEventStore(session).ensure_runtime_projection_checkpoint("a-invalid-child")
+
+    # The archival worker must rotate past the same failed historical run.
+    async with session_factory() as session:
+        for run_id in ("a-invalid-child", "z-healthy-parent"):
+            checkpoint = await session.get(GraphArchivalViewCheckpointModel, run_id)
+            assert checkpoint is not None
+            checkpoint.target_position = await GraphEventStore(session).current_position(run_id)
+        await session.commit()
+    cursor = GraphArchivalMaintenanceCursor()
+    with pytest.raises(ProjectionReplayConflictError):
+        await advance_graph_archival_maintenance_once(app, cursor=cursor)
+    assert cursor.after_run_id == "a-invalid-child"
+    assert await advance_graph_archival_maintenance_once(app, cursor=cursor) is True
+    async with session_factory() as session:
+        failed = await session.get(GraphArchivalViewCheckpointModel, "a-invalid-child")
+        healthy = await session.get(GraphArchivalViewCheckpointModel, "z-healthy-parent")
+        assert failed is not None and failed.target_position is not None
+        assert healthy is not None and healthy.target_position is None

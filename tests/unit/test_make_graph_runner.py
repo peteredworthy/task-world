@@ -1,65 +1,45 @@
-"""Tests for ``make_graph_runner``'s base_url threading into the graph runtime builder.
+"""URL wiring through injected real driver and SQLite collaborators.
 
-Regression coverage for a whole-branch review finding: the graph MCP base_url
-was hardcoded to http://localhost:8000 deep in build_graph_runtime's default,
-and nothing in the make_graph_runner -> GraphRunDriver call chain ever
-overrode it, so orchestrator instances listening on other ports (worktree
-agents, dev instances) handed subprocess agents an unreachable graph MCP URL.
+TCP reachability, scope and durable acceptance are joined in the integration
+runtime proof; these cases exercise production callback construction.
 """
 
-from __future__ import annotations
-
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
 
-from orchestrator.api.deps import make_graph_runner
+import pytest
+
+from orchestrator.api import make_graph_runner
+from orchestrator.db import create_engine, create_session_factory, init_db
+from orchestrator.state import RunNotFoundError
+from orchestrator.workflow import GraphRunDriver, WorkflowService
 
 
-async def test_make_graph_runner_threads_base_url_into_runtime_builder() -> None:
-    """base_url passed to make_graph_runner ends up in the runtime_builder partial."""
-    session_factory = MagicMock()
-    service_factory = AsyncMock()
+@pytest.mark.parametrize(
+    "configured, expected",
+    [("http://localhost:9999", "http://localhost:9999"), (None, "http://localhost:8000")],
+)
+async def test_graph_runner_constructs_real_driver_with_configured_url(
+    configured: str | None, expected: str
+) -> None:
+    engine = create_engine(":memory:")
+    await init_db(engine)
+    sessions = create_session_factory(engine)
 
-    run_callback = make_graph_runner(
-        session_factory,
-        service_factory,
-        base_url="http://localhost:9999",
+    async def create_service(session: Any) -> WorkflowService:
+        return WorkflowService(session)
+
+    observed: list[str] = []
+
+    def create_driver(*args: Any, **kwargs: Any) -> GraphRunDriver:
+        observed.append(kwargs["runtime_builder"].keywords["base_url"])
+        return GraphRunDriver(*args, **kwargs)
+
+    callback = make_graph_runner(
+        sessions, create_service, base_url=configured, driver_factory=create_driver
     )
-
-    captured_kwargs: dict[str, Any] = {}
-
-    class _FakeDriver:
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            captured_kwargs.update(kwargs)
-
-        async def run(self, run_id: str) -> None:
-            return None
-
-    with patch("orchestrator.workflow.graph_driver.GraphRunDriver", _FakeDriver):
-        await run_callback("run-1")
-
-    runtime_builder = captured_kwargs["runtime_builder"]
-    assert runtime_builder.keywords["base_url"] == "http://localhost:9999"
-
-
-async def test_make_graph_runner_defaults_base_url_when_not_provided() -> None:
-    """Without an explicit base_url, the runtime_builder falls back to :8000."""
-    session_factory = MagicMock()
-    service_factory = AsyncMock()
-
-    run_callback = make_graph_runner(session_factory, service_factory)
-
-    captured_kwargs: dict[str, Any] = {}
-
-    class _FakeDriver:
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            captured_kwargs.update(kwargs)
-
-        async def run(self, run_id: str) -> None:
-            return None
-
-    with patch("orchestrator.workflow.graph_driver.GraphRunDriver", _FakeDriver):
-        await run_callback("run-1")
-
-    runtime_builder = captured_kwargs["runtime_builder"]
-    assert runtime_builder.keywords["base_url"] == "http://localhost:8000"
+    try:
+        with pytest.raises(RunNotFoundError):
+            await callback("absent-disposable-run")
+        assert observed == [expected]
+    finally:
+        await engine.dispose()

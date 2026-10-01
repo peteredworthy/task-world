@@ -1,0 +1,105 @@
+Use a modification of [$mind-the-gap](/Users/peter/.codex/skills/mind-the-gap/SKILL.md) to implement the task specified below. Read the skill and follow its workflow, with these modifications:
+
+1. **Give the builder and verifier identical criteria.** Before each pass, the orchestrator writes one versioned acceptance-criteria file containing the requirement IDs, full intended behavior, preserved invariants, counterexamples, verification procedures, and expected results. Give both agents the same file and SHA-256 digest, together with the full task specification. Both must acknowledge the version and digest. Change criteria through the orchestrator, issue the revised file to both agents, and revalidate affected requirements. Neither agent may silently narrow or rewrite the criteria. Criteria must implement this specification and recorded owner decisions; relaxing either requires an explicit owner decision.
+
+2. **Require independent mechanical verification wherever possible.** The verifier runs tests, scripts, API calls, UI flows, replay probes, or real subprocess probes against the implementation. Reading code or the builder’s logs is supporting evidence. For each criterion, record the command or procedure, expected result, observed result, and evidence location. A script must exercise the real owning boundary and fail on the counterexample. Explain any criterion that cannot be mechanically verified and leave missing proof visible in the ledger.
+
+3. **Require a fresh final gap review using Astra Medium.** After ordinary builder/verifier rounds report the whole task complete, start a new Gap Finder using `gpt-6-astra` with reasoning effort `medium`. Use fresh context (`fork_turns="none"` when supported), supplying this specification, the original findings, the ledger, criteria, final source state, and evidence explicitly. It independently reviews the work against the full specification, searches for incomplete fixes and interacting failures, and challenges unsupported closure claims. If it finds gaps, add them to the ledger and begin another round of this augmented workflow. Repeat with another fresh Astra Medium reviewer after those gaps are closed. Completion requires a review with no unresolved in-scope gaps. If that model is unavailable, report the limitation rather than silently substituting another model.
+
+## Task
+
+Resolve the identified architecture-recovery issues in `/Users/peter/code/task-world`, including their underlying contract failures. Establish whether the observed symptoms conceal broader failures along the same execution paths.
+
+Read these starting documents:
+
+- Recommendations: `/Users/peter/code/task-world/docs/reviews/architecture-recovery-2026-09-29/recommended-changes.md`.
+- All 21 findings and supporting evidence: `/Users/peter/code/task-world/docs/reviews/architecture-recovery-2026-09-29/analysis/report.json` and its sidecar evidence files.
+- Recorded owner decisions: `/Users/peter/code/task-world/docs/reviews/architecture-recovery-2026-09-27/DECISIONS.md`.
+- Current architecture, repository instructions, and proof obligations: `AGENTS.md`, `docs/ARCHITECTURE.md`, and `docs/dynamic-graph/testing-methodology-ledger-2026-09-24.md` in the working checkout.
+
+Treat the earlier scan, recommendations, severity ratings, and estimates as starting evidence. Recheck the current implementation and reproduce claimed failures. Account for every original finding in a scope map linking it to the requirements below. Add discoveries that affect these requirements; record unrelated discoveries separately. Estimates do not limit the depth of a necessary fix.
+
+## Working method
+
+Create a durable requirements ledger before implementation. Each row must contain its acceptance criteria, current evidence, status, remaining gap, regression evidence, and proof through the actual product or downstream interface. Bind validation records to the tested source revision or file digests. Store it, the scope map, pass criteria, and validation records under `docs/reviews/architecture-recovery-implementation/` in the implementation worktree. Read large JSON artifacts selectively; give fresh agents the full specification, all finding summaries, and relevant evidence pointers without filling their context with structural indexes or transcripts.
+
+Establish the test baseline. Use fresh builder and verifier sub-agents for each pass. Attempt the full clear target, splitting only for a concrete dependency, unresolved decision, or failed validation. The verifier checks the full intended behavior, including requirements the builder says it could not finish. Follow the skill’s five-attempt retry limit and escalate specific blockers while continuing independent work.
+
+For each issue, trace the relevant path from its producer through transport, validation, durable storage, replay, and public readback or UI. Identify the owner of each decision, identity, transition, lock, and cleanup obligation. Test interactions such as duplicate task names with retries and clarifications, resume with unanswered input, and deletion with replay. Record which boundaries apply to each requirement.
+
+For demonstrated defects, establish a failing behavioral counterexample before fixing them. For behavior-preserving refactors, capture the valid baseline and mechanically check the intended structural improvement. Do not invent a functional failure to justify a refactor. Passing tests support only the criteria they exercise.
+
+Preserve current user changes and follow worktree discipline. Follow all applicable `AGENTS.md` rules, including `uv run` for Python, real objects with dependency injection, public package imports, foreground tests, and required checks without bypasses. Exercise recovery in disposable Git/SQLite/filesystem state. Keep production history, journals, branches, and worktrees intact. Paid model probes and destructive live-data operations require separate authorization. Ask only for genuinely unresolved product or compatibility decisions, with a concrete explanation and options; continue unaffected work.
+
+## Implementation requirements
+
+### R01 Clarification identity — UI-IDENTITY-03
+
+Use complete run/step/task identity consistently for clarification ownership, lookup, answer carry-forward, UI badges, and navigation. Preserve execution identity where retries differ. Two steps containing `T-01` must independently ask and answer questions; answers must reach only the intended task’s retries and verifier. Exercise both tasks together through production acceptance and readback. Existing histories must replay consistently; surface ambiguous historical identity explicitly. Preserve the compiler’s accepted step-local task IDs unless an owner explicitly changes that policy.
+
+### R02 Task-detail API and UI — STRUCT-08
+
+Move retained task-detail, inspector, prompt, and file views onto supported graph APIs. Define where each displayed detail comes from and handle loading, unavailable, and error states. Verify the real serialized UI requests against the backend and open the views through the UI. Normal use must not call removed endpoints or depend on restored legacy execution behavior.
+
+### R03 Restoration and retirement — LIFE-03
+
+Restore copied active and archived journals into a fresh disposable database to establish the actual behavior. Implement a durable restoration policy that honors deletion and retirement while retaining audit evidence. Prove retained runs recover, deleted runs stay absent from operational readback, retired runs remain non-executable, repeated bootstrap is idempotent, and populated-database startup remains correct. Resolve missing historical deletion semantics explicitly with the owner before changing that policy.
+
+### R04 Accurate graph progress — UI-IDENTITY-05
+
+Present graph-authoritative retries, revision requests, blocking reasons, attempt outcomes, and available actions. Replace legacy stuck-run heuristics for graph runs. Test representative revision, environment-blocked, invalid-test-blocked, retry-exhausted, and active states through API readback and UI. A displayed attempt zero or generic failure must not conceal the state needed for an operator’s next action.
+
+### R05 Pause and resume — LIFE-02
+
+Implement the recorded pause kinds: `operator`, `awaiting_input`, `system_shutdown`, `system_fault`, and `blocked`, retaining detailed display reasons. Implement the agreed resume warning, confirmation before skipping unanswered clarification, notice to the agent that it was skipped, and warning when a blocked condition has not changed. Preserve shutdown auto-resume and identified lifecycle signals. Prove cancel, confirm, resume, and restart behavior through the real request and execution paths.
+
+### R06 Unavailable progress and stopping — UI-IDENTITY-01, UI-IDENTITY-04
+
+Represent unavailable summaries explicitly, distinguish them from valid empty progress, and recover when readback becomes available. Keep activity polling active while stopping and show final events. Verify the actual UI behavior and the backend responses it consumes, including unavailable → available and stopping → terminal transitions.
+
+### R07 Decision-submission dependencies — STRUCT-02
+
+Replace untyped executor/private-field dependence with explicit typed collaborators or an owner interface. Document and preserve lock acquisition, durable admission, acknowledgement retries, cancellation, crash recovery, and cleanup ownership. Prove acceptance, rejection, duplicate receipt handling, and interruption behavior through the submission path. Moving private access behind a new wrapper does not satisfy this requirement.
+
+### R08 Import boundaries — STRUCT-01
+
+Remove unnecessary eager loading of qualification/scenario helpers from normal runtime imports. Preserve public exports and required registration behavior. Measure eager imports and cycles before and after; mechanically verify normal API/CLI startup and qualification entry points in fresh processes. Investigate remaining coupling relevant to safe changes without automatically redesigning the entire public API.
+
+### R09 Typed HTTP error causes — STRUCT-04
+
+Replace exception-message substring checks with typed domain causes and explicit HTTP mapping. Preserve the intended 409/422 distinction. Exercise every affected cause through the real route and show that changing display wording does not change response semantics.
+
+### R10 Joined acceptance and runner proof — STRUCT-07, CONTRACT-03, CONTRACT-04
+
+Replace the mocked URL-wiring tests with real injected collaborators. Prove the exact configured MCP URL is reachable on a nondefault port from each supported runner context, and that scoped tool access is enforced. Join real adapter payloads to durable graph acceptance, including authorization/identity rejection and duplicate acknowledgement cases. Verify stored evidence and replay after restart. Use real subprocesses to prove the supported process-completion and quiescence guarantees. Map coverage for all selectable runners; keep unavailable environments marked unproven. Assess detached descendants against the documented contract and add broader ownership only if a supported-runner failure demonstrates the need. Paid model calls are not required for deterministic transport and acceptance proof.
+
+### R11 Completed-run decisions — LIFE-01
+
+Explicitly reject new authority decisions on completed runs while retaining permitted late callbacks that only record evidence. Test both through the production command and durable event path. Preserve failed/cancelled behavior. Describe this as an explicit invariant safeguard unless a reachable violation is reproduced.
+
+### R12 Unused alternatives — STRUCT-03, LIFE-05
+
+Check references, dynamic registration, and supported external-consumer contracts for the unused detector registry helpers and legacy finalization example. Remove confirmed unused code; use an explicit compatibility decision where consumers remain. Verify live tool detection, runner discovery, public imports, and prompt generation. Uncertain reachability must remain visible rather than being labeled proven dead.
+
+### R13 Shared budget constraints — CONTRACT-01
+
+Share the runner-start bounds while retaining validation at both the API and stored-configuration boundaries. Test accepted and rejected boundary values through each, and verify durable budget enforcement. Keep one owner of the counter and preserve current semantics.
+
+## Additional findings requiring an explicit disposition
+
+These remain part of the review even though the recommendation document deferred broad changes:
+
+- **STRUCT-05:** Trace broad projection inputs, including indirect query reads. Identify whether narrower inputs would improve a concrete contract. Prove any proposed narrowing preserves replay and immutable-state behavior.
+- **STRUCT-06:** Classify the duplicated terminal-node sets by consumer meaning. Test their intended semantics and consolidate only those with the same meaning.
+- **CONTRACT-02:** Map attempt-state field invariants and verify command, event, checkpoint, and replay boundaries. Fix demonstrated invalid-state admission or missing checks; justify any persisted-model redesign.
+- **LIFE-04:** Establish the supported historical recovery/readback contract before removing the old reopen marker. Exercise representative historical records and document the retention decision.
+
+Each needs an evidence-backed result: implemented fix, existing behavior proved sufficient, or an explicit owner-approved deferral. A previous “defer” label alone does not close it. Preserve unresolved decisions and missing proof in the ledger.
+
+## Completion
+
+Completion requires coverage of all 21 original findings, validated acceptance criteria for implemented requirements, and explicit dispositions for the additional findings. Run the repository’s required checks, including `make test`, relevant qualification/static checks, and any additional applicable gates. Record environmental limitations and baseline failures honestly; unresolved required failures prevent a completion claim. Never bypass hooks or suppress checks to obtain a pass.
+
+The final fresh Astra Medium review must assess both the individual requirements and their interactions against the final source state. New gaps restart the augmented loop with shared revised criteria. Leave blocked requirements open if access or an owner decision prevents closure.
+
+Deliver the implementation, updated documentation, requirements ledger, scope map, reproducible validation evidence, and final Astra review. Summarize what changed, what was proved, any compatibility decisions, and every remaining limitation. Do not replace missing proof with a clean test count or a reviewer’s assertion.

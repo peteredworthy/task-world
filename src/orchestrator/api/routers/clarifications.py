@@ -42,6 +42,9 @@ def _graph_clarification_response(
         id=request.request_id,
         run_id=run_id,
         task_id=request.task_id,
+        step_id=request.step_id,
+        node_id=request.node_id,
+        execution_id=request.execution_id,
         attempt_num=request.attempt_num,
         questions=[
             ClarificationQuestionSchema.model_validate(question.model_dump(mode="json"))
@@ -70,10 +73,11 @@ async def get_pending_clarification(
     task_id: str,
     repo: Annotated[RunRepository, Depends(get_run_repository)],
     session: Annotated[AsyncSession, Depends(get_session)],
+    step_id: str | None = None,
 ) -> ClarificationRequestResponse | None:
     """Return the latest unanswered graph clarification for a task."""
     await repo.get(run_id)
-    requests = await read_graph_clarifications(session, run_id, task_id)
+    requests = await read_graph_clarifications(session, run_id, task_id, step_id=step_id)
     pending = next(
         (request for request in reversed(requests) if request.responded_at is None), None
     )
@@ -89,10 +93,11 @@ async def get_clarification_history(
     task_id: str,
     repo: Annotated[RunRepository, Depends(get_run_repository)],
     session: Annotated[AsyncSession, Depends(get_session)],
+    step_id: str | None = None,
 ) -> ClarificationHistoryResponse:
     """Return graph clarification rounds in creation order."""
     await repo.get(run_id)
-    graph_history = await read_graph_clarifications(session, run_id, task_id)
+    graph_history = await read_graph_clarifications(session, run_id, task_id, step_id=step_id)
     return ClarificationHistoryResponse(
         items=[
             ClarificationHistoryItem(
@@ -126,6 +131,7 @@ async def respond_to_clarification(
     repo: Annotated[RunRepository, Depends(get_run_repository)],
     session: Annotated[AsyncSession, Depends(get_session)],
     signal_transport: Annotated[SignalTransport, Depends(get_signal_transport)],
+    step_id: str | None = None,
 ) -> TransitionResponse:
     """Record a graph clarification answer and enqueue its continuation."""
     answers = [
@@ -148,6 +154,7 @@ async def respond_to_clarification(
             SignalQueue(signal_transport),
             run_id=run_id,
             task_id=task_id,
+            step_id=step_id,
             request_id=request_id,
             answers=answers,
             responded_by=user,

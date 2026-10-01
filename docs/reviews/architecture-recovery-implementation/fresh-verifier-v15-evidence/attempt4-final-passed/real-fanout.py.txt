@@ -1,0 +1,169 @@
+import asyncio,json,tempfile,hashlib
+from pathlib import Path
+from httpx import ASGITransport,AsyncClient
+from orchestrator.api import create_app
+from orchestrator.db import create_engine,init_db,RunModel
+from orchestrator.graph_runtime import GraphEventStore,GraphController
+from tests.integration.test_graph_api import _save_manual_graph_run,_routine,_event,FakeClock,_RunSeedIdGenerator
+async def _assert_generic_candidate_callback_preserves_later_worker(
+    tmp_path: Path, port: str, schema: str
+) -> dict:
+    engine = create_engine(str(tmp_path / "fanout.db"))
+    await init_db(engine)
+    app = create_app(
+        db_path=str(tmp_path / "fanout.db"),
+        auth_disabled=True,
+        spawn_agents=False,
+        artifact_project_root=tmp_path,
+        routine_dirs=[],
+    )
+    run = "real-generic-candidate"
+    await _save_manual_graph_run(app, run)
+    async with app.state.session_factory() as session:
+        row = await session.get(RunModel, run)
+        assert row is not None
+        row.routine_embedded = _routine().model_dump(mode="json", by_alias=True)
+        await GraphEventStore(session).append_events(
+            run,
+            0,
+            [
+                _event("run_lifecycle_changed", {"to_state": "active"}),
+                _event(
+                    "node_created",
+                    {
+                        "node_id": "fanout-producer",
+                        "kind": "planner",
+                        "role": "fan_out_reader" if port == "reader_output" else "fan_out_join",
+                        "state": "running",
+                        "task_region_id": "step-1/task-1",
+                        "attempt_number": 1,
+                        "max_attempts": 3,
+                    },
+                ),
+                _event(
+                    "lease_granted",
+                    {
+                        "node_id": "fanout-producer",
+                        "lease_id": "fanout-lease",
+                        "generation": 1,
+                        "execution_id": "fanout-exec",
+                        "base_snapshot_id": "S0",
+                    },
+                ),
+            ],
+        )
+        await session.commit()
+    controller = GraphController(
+        app.state.session_factory, FakeClock(), _RunSeedIdGenerator(run), auto_dispatch=False
+    )
+    output = {
+        "record_id": "generic-candidate",
+        "record_kind": "output",
+        "record_type": "fan_out_inputs",
+        "producer_node_id": "fanout-producer",
+        "port": port,
+        "schema": schema,
+        "task_region_id": "step-1/task-1",
+        "attempt_number": 1,
+        "value": {"inputs": ["one"]},
+    }
+    callback = await controller.handle_command(
+        run,
+        await controller.current_position(run),
+        "submit_callback",
+        {
+            "node_id": "fanout-producer",
+            "execution_id": "fanout-exec",
+            "lease_id": "fanout-lease",
+            "lease_generation": 1,
+            "base_snapshot_id": "S0",
+            "observed_graph_position": await controller.current_position(run),
+            "idempotency_key": "generic-candidate-callback",
+            "payload_hash": "unused-identity",
+            "payload": {"output_records": [output]},
+        },
+    )
+    assert any(event.event_type == "callback_accepted" for event in callback.events), [
+        event.model_dump(mode="json") for event in callback.events
+    ]
+    async with app.state.session_factory() as session:
+        store = GraphEventStore(session)
+        await store.append_events(
+            run,
+            await store.current_position(run),
+            [
+                _event(
+                    "node_created",
+                    {
+                        "node_id": "current-worker",
+                        "kind": "worker",
+                        "state": "running",
+                        "task_region_id": "step-1/task-1",
+                        "attempt_number": 3,
+                        "max_attempts": 3,
+                    },
+                ),
+                _event(
+                    "lease_granted",
+                    {
+                        "node_id": "current-worker",
+                        "lease_id": "current-lease",
+                        "generation": 1,
+                        "execution_id": "current-exec",
+                    },
+                ),
+            ],
+        )
+        await session.commit()
+    death = await controller.handle_command(
+        run,
+        await controller.current_position(run),
+        "agent_died",
+        {
+            "lease_id": "current-lease",
+            "execution_id": "current-exec",
+            "reason": "current infrastructure failure",
+        },
+    )
+    assert any(event.payload.get("trigger") == "max_attempts_exhausted" for event in death.events)
+    # Retained historical acceptance proves readback causality separately from
+    # current producer admission. It must not re-date the old producing work.
+    async with app.state.session_factory() as session:
+        store = GraphEventStore(session)
+        await store.append_events(
+            run,
+            await store.current_position(run),
+            [_event("output_record_accepted", {**output, "record_id": "late-generic-candidate"})],
+        )
+        await session.commit()
+    reads = []
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for rebuild in [False, True]:
+            if rebuild:
+                async with app.state.session_factory() as session:
+                    store = GraphEventStore(session)
+                    await store.rebuild_read_models(run)
+                    await store.rebuild_archival_views(run)
+                    await session.commit()
+            response = await client.get(f"/api/runs/{run}")
+            assert response.status_code == 200
+            task = response.json()["steps"][0]["tasks"][0]
+            assert task["graph_progress_available"] is True
+            assert (task["current_attempt"], task["max_attempts"]) == (3, 3)
+            assert task["graph_disposition"] == "retry_exhausted"
+            assert task["graph_blockers"] == ["current infrastructure failure"]
+            detail = await client.get(
+                f"/api/runs/{run}/graph/nodes/fanout-producer?payload_mode=full"
+            )
+            assert detail.status_code == 200
+            assert "generic-candidate" in detail.text and "late-generic-candidate" in detail.text
+            reads.append({"rebuilt":rebuild,"body":response.json(),"full_node":detail.json()})
+    await engine.dispose()
+    return {"root":str(tmp_path),"port":port,"schema":schema,"callback_events":[e.model_dump(mode="json") for e in callback.events],"death_events":[e.model_dump(mode="json") for e in death.events],"reads":reads}
+async def main():
+ cases=[]
+ for port,schema in [('reader_output','FanOutInputs'),('fan_out_inputs','FanOutJoinedInputs')]:
+  folder=Path(tempfile.mkdtemp(prefix='v15-independent-fanout-',dir='/private/tmp'))
+  cases.append(await _assert_generic_candidate_callback_preserves_later_worker(folder,port,schema))
+ print(json.dumps({'scope':'Independent inspected producer-boundary copy, fresh disposable state: real leased planner callback then real current-worker agent_died and retained late generic candidate; publicAPI/full-node/both owners. No full scheduling/planner execution or paid model claim.','cases':cases,'source_digests':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in ['src/orchestrator/graph/projection_queries.py','src/orchestrator/graph_runtime/lifecycle_service.py','src/orchestrator/graph_runtime/maintained_writers.py','tests/integration/test_graph_progress_retry_ownership.py']}},indent=2))
+asyncio.run(main())

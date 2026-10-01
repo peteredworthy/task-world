@@ -1,0 +1,23 @@
+{
+  "method": "Real create_app ASGI router, no lifespan or live database. GET requests mirror api.getTask/getTaskPrompt URL construction. Route patterns also checked, so a missing run cannot explain the missing endpoint.",
+  "results": [
+    {
+      "url": "/api/runs/probe/tasks/T-01",
+      "http_status": 404,
+      "body": {
+        "detail": "Not Found"
+      },
+      "registered_pattern": false,
+      "pattern": "/api/runs/{run_id}/tasks/{task_id}"
+    },
+    {
+      "url": "/api/runs/probe/tasks/T-01/prompt",
+      "http_status": 404,
+      "body": {
+        "detail": "Not Found"
+      },
+      "registered_pattern": false,
+      "pattern": "/api/runs/{run_id}/tasks/{task_id}/prompt"
+    }
+  ]
+}

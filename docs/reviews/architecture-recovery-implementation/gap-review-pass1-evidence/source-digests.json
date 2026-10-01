@@ -1,0 +1,7 @@
+{
+  "src/orchestrator/graph_runtime/clarifications.py": "b09c13d5557881a78cf797098fee30f7dbe4b561c2f4b2a36f828e71d60d85e9",
+  "src/orchestrator/graph/projections.py": "5f36f168eb9fd0ec18ed800c2d80365233586f1ed4a1310a15470a3be1774b73",
+  "ui/src/hooks/useApi.ts": "cc081f0a978e438699f72c4dfbcebdf5fc6216d5fcb1e98b8b72191de8241396",
+  "src/orchestrator/api/routers/graph.py": "ba1656610c12ec30e31ff957e9533584de79fa9ed84ae260d74bbf07d4a60a31",
+  "src/orchestrator/api/schemas/graph.py": "12649b5fca5903214f3232b7b193e48fbbb3e7462a1d6a338d70a8d004ec9f80"
+}

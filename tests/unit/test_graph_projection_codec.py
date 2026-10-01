@@ -51,8 +51,8 @@ def test_checkpoint_version_tracks_semantic_projection_schema() -> None:
         dumps(schema, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
     assert (PROJECTION_CHECKPOINT_SCHEMA_VERSION, fingerprint) == (
-        23,
-        "d03239acacc3f661e32e2cceaed379ae080666b816f744c7e594b20a79cb9df7",
+        25,
+        "677e3b4a34ac272f89c4216642d7c793300d5a4e4f5d88b8f32634eee531a815",
     )
 
 
@@ -301,3 +301,25 @@ def test_writer_propagates_unrelated_serialization_errors() -> None:
         projection_to_checkpoint(
             cast(GraphProjection, UnrelatedSerializationFailure(value=object()))
         )
+
+
+@pytest.mark.parametrize("generation", [-1, 1])
+def test_checkpoint_rejects_finalized_attempt_without_phase_evidence(generation: int) -> None:
+    """A valid checksum must not admit an impossible execution phase."""
+    with pytest.raises((ValidationError, ProjectionCheckpointCodecError)):
+        projection = GraphProjection.model_validate(
+            {
+                "execution": {
+                    "attempts_by_execution_id": {
+                        "invalid": {
+                            "execution_id": "invalid",
+                            "node_id": "node",
+                            "lease_id": "lease",
+                            "lease_generation": generation,
+                            "state": "finalized",
+                        }
+                    }
+                }
+            }
+        )
+        projection_from_checkpoint(projection_to_checkpoint(projection, position=0))

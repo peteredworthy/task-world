@@ -1,0 +1,19 @@
+import asyncio,json
+from pathlib import Path
+from httpx import AsyncClient,ASGITransport
+from orchestrator.api import create_app
+from orchestrator.graph_runtime import GraphEventStore
+root=Path(json.loads(Path('/private/tmp/validator-v10-browser-api.json').read_text())['root'])
+async def main():
+ app=create_app(db_path=str(root/'probe.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[]);run='v10-dynamic-pending'
+ async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as c:
+  before=(await c.get('/api/runs/'+run)).json()
+  async with app.state.session_factory() as s:
+   store=GraphEventStore(s);events=await store.read_run(run);await store.rebuild_read_models(run);await store.rebuild_archival_views(run);await s.commit()
+  after=(await c.get('/api/runs/'+run)).json();requests=[]
+  for owner in ['generated-a','generated-b']:
+   response=await c.get(f'/api/runs/{run}/tasks/T-01/clarifications?step_id={owner}');requests.append({'owner':owner,'status':response.status_code,'body':response.json()})
+  assert before['steps']==after['steps'] and after['pending_action_count']==0
+  answers=[e.model_dump(mode='json') for e in events if e.event_type=='clarification_answered'];assert len(answers)==2
+  print(json.dumps({'root':str(root),'before':before,'after':after,'requests':requests,'answered_events':answers},indent=2))
+asyncio.run(main())

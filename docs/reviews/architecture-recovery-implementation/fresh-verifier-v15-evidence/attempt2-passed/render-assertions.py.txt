@@ -1,0 +1,20 @@
+import json
+from pathlib import Path
+p=Path('/private/tmp/verifier-v15');x=json.loads((p/'render-frozen2.json').read_text());rows={r['name']:r for r in x['results']}
+assert len(rows)==24
+for name in ['higher-old-budget','lower-old-budget','higher-old-exhausted','different-current-counter','renamed-higher-old','higher-old-budget9','late-bound-old-verifier']:
+ r=rows[name];assert r['showsCurrentBudget'] and r['showsC'] and not r['unavailable'],name
+for name in ['higher-old-active','higher-old-ready']:
+ r=rows[name];assert r['showsCurrentBudget'] and not r['showsC'] and not r['showsA'] and not r['unavailable'],name
+assert rows['higher-old-passed']['showsA'] and rows['higher-old-passed']['showsCurrentBudget']
+for name in ['late-output','pending','current']:
+ r=rows[name];assert 'Attempt 3 of 3' in r['html'] and 'current infrastructure failure' in r['html'] and 'historical infrastructure failure' not in r['html'] and not r['unavailable'],name
+r=rows['reused'];assert 'Attempt 3 of 1' in r['html'] and 'current infrastructure failure' in r['html'] and not r['unavailable']
+for name in ['missing-report','ambiguous-authority','malformed-authority','oldcache7']:
+ assert rows[name]['unavailable'],name
+for name in rows:
+ source=json.loads((p/(name+'-green.json')).read_text());body=source.get('results',[{}])[0].get('body') or source.get('body');task=body['steps'][0]['tasks'][0];r=rows[name]
+ assert r['unavailable']==(not task['graph_progress_available']),name
+ if task['graph_progress_available']:
+  assert f"Attempt {task['current_attempt']} of {task['max_attempts']}" in r['html'],name
+print('24 actual RunBoard SSR API controls passed exact availability/budget assertions; paired G30/active/ready/grade/exhaustion content verified.')

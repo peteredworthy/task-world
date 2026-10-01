@@ -1,0 +1,8 @@
+{
+  "src/orchestrator/api/app.py": "2fffbc9df29df34ac5570570409d10558ede79d1d41db4b97416cd424d10b837",
+  "src/orchestrator/graph_runtime/lifecycle_service.py": "de5f3701b9832b4c788604733ed34f56323b3c711b30bda67559b0ac21d24107",
+  "src/orchestrator/workflow/signals/consumer.py": "f966716f250adfd1cfea06998ecec7efaa30402fc5c96a3fd587a21ea3b4b61f",
+  "src/orchestrator/workflow/graph_driver.py": "de7bbd72db8ed8a03e2140500faeca039cff5a3c8b129d61e710e674f1299ddd",
+  "src/orchestrator/graph_runtime/process_ownership.py": "a0217dee9911b1244e40412c3e52bc6419706a78c0bac4fe7da475699c99c21a",
+  "tests/integration/test_graph_lifecycle_product_readback.py": "42cd288efa0d846bb34a578e2673a7840b337fcf98bec4aacca9750375175093"
+}

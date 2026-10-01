@@ -1,0 +1,40 @@
+import json
+from pathlib import Path
+p=Path('/private/tmp/astra-v13')
+def read(name):return json.loads((p/(name+'.json')).read_text())
+def task(r):return r['body']['steps'][0]['tasks'][0]
+for r in read('producer')['results']:
+ assert r['status']==200 and r['replay_equal']
+ assert task(r)['graph_disposition'] is None
+ assert 'historical infrastructure failure' not in task(r)['graph_blockers']
+for n in ['current','pending','reused','late-output']:
+ for r in read(n)['results']:
+  assert r['status']==200 and r['replay_equal']
+  assert task(r)['graph_disposition']=='retry_exhausted'
+  assert 'current infrastructure failure' in task(r)['graph_blockers']
+for r in read('matrix')['results']:
+ t=r['current']['steps'][0]['tasks'][0]
+ assert t['graph_disposition']==('retry_exhausted' if r['case'] in ['process_exit','different_words'] else None)
+ assert r['current']['steps']==r['rebuilt']['steps']==r['recovered']['steps']
+ assert not r['stale']['steps'][0]['tasks'][0]['graph_progress_available']
+ assert r['event_positions_unchanged'] and r['stale_retained']['revision']==4
+assert len(read('route-isolation')['results'])==8
+assert read('recovery')['current']['steps'][0]['tasks'][0]['graph_disposition']=='retry_exhausted'
+print('PASS: G28 producer/current/pending/reused/late-output; G25/G26 matrix/cache/recovery; G27 8 real requests; scripts also assert grade-budget/revision-ready controls.')
+failures=[]
+for r in read('historical-verification')['results'][:3]:
+ if any('OBSOLETE:' in x for x in task(r)['graph_blockers']):failures.append(r['case']+': obsolete candidate verification must not be a current blocker')
+r=read('same-phase-passed-history')['results'][0]
+assert r['status']==200 and r['replay_equal']
+for n in ['z-old-verifier','verifier']:assert r['full_nodes'][n]['status']==200
+if task(r)['grade_summary'][0]['grade']!='C':failures.append('needs_revision: latest candidate failed/C report must own current grade, observed '+str(task(r)['grade_summary']))
+if task(r)['attempts_summary'][-1]['outcome']!='failed':failures.append('needs_revision: current report failed must not be overwritten by old candidate passed')
+old=read('same-phase-history')['results'][0];renamed=read('same-phase-renamed')['results'][0]
+if task(old)['grade_summary']!=task(renamed)['grade_summary']:failures.append('current grade must not change from renaming an old verifier node')
+for r in read('render')['output'][:3]:
+ if r['showsHistoricalBlocker']:failures.append('RunBoard '+r['case']+': obsolete blocker rendered')
+r=read('render-passed')['output'][0]
+if r['showsGradeA'] or not r['showsGradeC'] or r['showsPassed']:failures.append('RunBoard needs_revision: shows old A/Accepted instead of current C/Failed')
+print('Expected-behavior counterexamples:')
+for f in failures:print('FAIL:',f)
+assert not failures, str(len(failures))+' expected behavior assertions fail (G29)'

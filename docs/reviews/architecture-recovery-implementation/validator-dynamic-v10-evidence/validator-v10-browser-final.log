@@ -1,0 +1,169 @@
+DASHBOARD O
+Orchestrator
+Mission Control
+▣
+Dashboard
+📁
+Repositories
+🤖
+Agent Runners
+🧠
+Agents
+📋
+Routine Library
+⏱
+History
+D
+DevUser
+Pro Plan
+D
+Runs
+⌘K
+All statuses
+Draft
+Active
+Stopping
+Paused
+Finalizing
+Finalization Failed
+Blocked
+Completed
+Failed
+Cancelled
+Needs Input
+All time
+Last hour
+Last 4 hours
+Last 24 hours
+Last week
+Running: 0
+/
+Total: 1
+New Run
+STOPPING
+graph-api-test
+v10-dyna
+|
+graph-api-test
+|
+graph-api-manual-repo-v10-dynamic-pending
+S1
+Step 1: 0/4 tasks
+2
+CLICK URL http://127.0.0.1:18321/runs/v10-dynamic-pending/history
+MODAL O
+Orchestrator
+Mission Control
+▣
+Dashboard
+📁
+Repositories
+🤖
+Agent Runners
+🧠
+Agents
+📋
+Routine Library
+⏱
+History
+D
+DevUser
+Pro Plan
+D
+← Runs/Planner run
+Planner run
+STOPPING
+Live
+[Graph]
+Abort Run
+LLM History
+Code Changes
+RUN EVIDENCE DIGEST
+
+Compact readback of run status, blockers, scheduler state, and cost/runtime metrics.
+
+stopping
+Graph-backed
+BLOCKERS
+1
+SCHEDULER
+0 blocked / 0 ready
+NODES
+3
+RUNTIME
+0ms
+TOKENS READ
+0
+TOKENS WRITE
+0
+TOKENS CACHE
+0
+COST
+—
+BLOCKERS
+pending_action:clarification
+REPRESENTATIVE NODES
+14 graph events
+
+Raw node evidence is hidden in this digest view.
+
+verifier-revision
+REV · completed
+evidence hidden
+worker-exhausted
+EX · builder · failed
+evidence hidden
+worker-generated-a
+T-01 · builder · running
+evidence hidden
+2 actions required
+Answer Questions →
+No attempts have been recorded for this run yet.
+Run Activity
+
+Status changes, task transitions, gates, and other recorded run events.
+
+1
+Plan
+2 / 4 tasks
+T-01
+Plan
+BUILDING
+x2
+graph: in_progress
+T-01
+Plan
+BUILDING
+x2
+graph: in_progress
+EX
+Plan
+FAILED
+x3
+graph: pending
+REV
+Plan
+FAILED
+x2
+graph: needs_revision
+
+Run activity · verification failed
+
+Run activity · signal enqueued
+
+Run activity · signal enqueued
+
+All 14 graph events loaded for node mappings.
+
+Clarification Required
+
+Please answer the following questions to help the agent proceed.
+
+Answer mode:
+All at once
+One at a time
+Which generated-a?*
+0 / 1 answered
+Cancel
+Submit Answers
+DONE [{"method":"POST","url":"http://127.0.0.1:18321/api/runs/v10-dynamic-pending/tasks/T-01/clarifications/request-generated-a/respond?step_id=generated-a","body":"{\"answers\":[{\"question_id\":\"question-generated-a\",\"selected_option\":null,\"free_text\":\"ANSWER GENERATED A\"}]}"},{"method":"POST","url":"http://127.0.0.1:18321/api/runs/v10-dynamic-pending/tasks/T-01/clarifications/request-generated-b/respond?step_id=generated-b","body":"{\"answers\":[{\"question_id\":\"question-generated-b\",\"selected_option\":null,\"free_text\":\"ANSWER GENERATED B\"}]}"}]

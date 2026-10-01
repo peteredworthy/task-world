@@ -1,0 +1,11 @@
+........F.                                                               [100%]
+=================================== FAILURES ===================================
+______ test_late_generic_candidate_output_cannot_hide_current_exhaustion _______
+tests/integration/test_graph_progress_failure_ownership.py:538: in test_late_generic_candidate_output_cannot_hide_current_exhaustion
+    await _assert_current_execution_owns_failure(
+tests/integration/test_graph_progress_failure_ownership.py:465: in _assert_current_execution_owns_failure
+    assert task["graph_progress_available"] is True
+E   assert False is True
+=========================== short test summary info ============================
+FAILED tests/integration/test_graph_progress_failure_ownership.py::test_late_generic_candidate_output_cannot_hide_current_exhaustion
+1 failed, 9 passed in 6.42s

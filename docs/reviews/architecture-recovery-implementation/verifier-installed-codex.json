@@ -1,0 +1,1 @@
+{"runner": "codex_server", "boundary": "installed app-server initialize/close", "pid": 24208, "returncode": 0, "pid_alive_after_close": false, "model_calls": 0, "isolated_codex_home": true}

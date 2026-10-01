@@ -1,0 +1,15 @@
+{
+  "command": "make test",
+  "expected": "default, qualification, UI lint/typecheck/Vitest pass",
+  "observed_exit": 0,
+  "summaries": [
+    "============ 6244 passed, 5 skipped, 1 warning in 122.10s (0:02:02) ============",
+    "8 passed in 7.63s",
+    "73 passed in 101.26s (0:01:41)",
+    " Test Files  64 passed (64)",
+    "      Tests  502 passed (502)"
+  ],
+  "source_binding": "baseline-source-digests.json",
+  "evidence": "baseline-make-test.log",
+  "initial_environment_failure": "Missing UI dependencies; resolved npm ci --prefix ui, baseline-ui-install.log"
+}

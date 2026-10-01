@@ -1,0 +1,243 @@
+{
+  "artifact": "contracts-tests-evidence",
+  "audit_scope": "Independent bounded audit of graph execution attempt/status models, run budgets, submission validation and authority, cancellation/process ownership, projection hydration, and representative tests.",
+  "method": {
+    "structural_index": "docs/reviews/architecture-recovery-2026-09-29/analysis/structural-index.json",
+    "source_reading": "Targeted current source slices and test cases for the requested symbols; prior architecture-recovery scan was treated as a lead only.",
+    "runtime_execution": "No application runtime, live database, paid model, or test suite was run. One initial uv invocation hit a cache permission issue; read-only source inspection continued. All Python invocation attempts used uv run.",
+    "limits": [
+      "This is a bounded contract and test-evidence audit, not a full lifecycle audit.",
+      "The supplied testing-methodology ledger is used as existing evidence about declared gaps, not as a substitute for current source inspection."
+    ]
+  },
+  "findings": [
+    {
+      "finding_name": "Runner-start ceiling is declared in two live validation models",
+      "category": "Rule Copies",
+      "scope": "LATENT RISK",
+      "confidence": "HIGH",
+      "status": "OBSERVED",
+      "concept": "Optional graph-run runner-start allowance",
+      "observed_symptom": "Changing the permitted runner-start range in one boundary can make a run pass API creation and then pause when the graph driver reads its stored configuration, or can reject a value the runtime would accept.",
+      "detection_evidence": [
+        {
+          "location": "src/orchestrator/api/schemas/runs.py:33-38",
+          "symbol": "GraphExecutionBudgetRequest.max_runner_starts",
+          "evidence": "The API request schema independently declares StrictInt with ge=1, le=16. CreateRunRequest validates the config value through this request model."
+        },
+        {
+          "location": "src/orchestrator/graph_runtime/run_budget.py:15-24",
+          "symbol": "GraphExecutionBudget.max_runner_starts",
+          "evidence": "The persisted runtime readback model independently declares StrictInt with ge=1, le=16 and extra=forbid."
+        },
+        {
+          "location": "src/orchestrator/workflow/graph_driver.py:536-553, 1077-1095",
+          "symbol": "GraphRunDriver.run / drive_to_quiescence",
+          "evidence": "The driver validates stored config again and applies the runner-start ceiling before the next scheduling pass using canonical run-effort accounting. This is an active runtime policy path, not a duplicate counter implementation."
+        },
+        {
+          "location": "tests/unit/test_api_runs_validation.py:140-171; tests/integration/test_graph_run_driver.py:2419-2502",
+          "symbol": "API budget bounds and configured runner-start behavior",
+          "evidence": "The request bound and runtime exhaustion behavior have separate tests. The integration case uses the real driver and SQLite-backed graph state, then observes exactly 16 baselines and a blocked seventeenth start."
+        }
+      ],
+      "why_this_creates_regressions": "The same numeric policy boundary exists in two separately maintained Pydantic models on sequential live paths. A policy change must update both; otherwise accepted persisted input and runtime interpretation disagree. Current values agree and the durable counter/enforcement path is singular, so this is a maintenance hazard rather than a present behavior defect.",
+      "affected_live_paths": [
+        "POST run creation schema validation",
+        "GraphRunDriver stored-config validation",
+        "GraphRunDriver pre-schedule allowance enforcement"
+      ],
+      "competing_or_ghost_paths": [],
+      "resolution_gap": {
+        "class": "OWNERSHIP GAP",
+        "question": "Which boundary owns the reviewed upper limit for graph runner starts when the API and stored-run reader both validate it?"
+      },
+      "minimal_human_question": "Should the maximum runner-start allowance be a fixed product limit of 16 at both run creation and execution?",
+      "automatable": "YES"
+    },
+    {
+      "finding_name": "Execution-attempt state is a permissive flat record; transition guards carry the lifecycle invariant",
+      "category": "Hidden State Machines",
+      "scope": "LATENT RISK",
+      "confidence": "MEDIUM",
+      "status": "DERIVED",
+      "concept": "Graph runner execution attempt lifecycle",
+      "observed_symptom": "A developer reading ExecutionAttemptValue alone cannot tell which snapshot, timestamps, recovery receipt, or completion fields must accompany each state. A future producer or checkpoint path can build a shape-valid state combination that normal event transitions would not produce.",
+      "detection_evidence": [
+        {
+          "location": "src/orchestrator/graph/projection_models.py:719-815",
+          "symbol": "ExecutionAttemptValue",
+          "evidence": "One Literal state field enumerates six states, followed by a large set of mostly optional nullable fields and default-empty sequences for baseline, staged submission, completion, recovery, and finalization evidence. No model-level cross-field validator appears in this class; its validators freeze collections and JSON payloads."
+        },
+        {
+          "location": "src/orchestrator/graph/projections.py:2828-2908 and src/orchestrator/graph/commands/boundary.py:541-672",
+          "symbol": "_reduce_runner_execution / handle_stage_runner_submission",
+          "evidence": "Canonical replay and command acceptance do enforce transitions: a staged submission requires an existing baseline with matching node/lease identity, and a repeated submission must match retained receipt fields. These guards prevent treating the model's permissive shape as proof that a transition is valid."
+        },
+        {
+          "location": "tests/unit/test_graph_runner_boundary_commands.py:614-680, 1088-1175, 2210-2245; tests/unit/test_graph_projection_replay_equivalence.py:703-787",
+          "symbol": "execution admission, budget expiry, recovery replay cases",
+          "evidence": "Representative pure tests exercise real immutable projections, command application, event reduction, duplicate/replay behavior, and identity/deadline admission. They provide reducer-level behavioral evidence, not merely assertions about private call order."
+        },
+        {
+          "location": "src/orchestrator/graph_runtime/store.py:4308-4322",
+          "symbol": "projection_from_checkpoint_row",
+          "evidence": "Checkpoint load checks envelope position, checksum, and terminal metadata, then validates the serialized projection shape. It does not re-run event transition history from that checkpoint row."
+        }
+      ],
+      "why_this_creates_regressions": "The durable transition rules are distributed between a broad record schema and reducer/command guards. Normal production commands and event replay guard the state changes, so the inspected evidence does not establish a current invalid-state bug. The residual risk is that new checkpoint producers, direct model construction, or new reducers may rely on the Pydantic model as if it encoded lifecycle invariants when it only encodes field types and frozen containers.",
+      "affected_live_paths": [
+        "Graph command acceptance and projection reduction",
+        "Graph event replay and checkpoint load",
+        "Execution-attempt readback in graph dispatch and recovery"
+      ],
+      "competing_or_ghost_paths": [],
+      "resolution_gap": {
+        "class": "INVARIANT GAP",
+        "question": "For each persisted attempt state, which evidence fields must be present before the state is considered valid, including for checkpoint readback?"
+      },
+      "minimal_human_question": "When an attempt is marked finalized or recovered, which saved proof must always be present for an operator to trust that status?",
+      "automatable": "PARTIAL"
+    },
+    {
+      "finding_name": "Restart recovery proves the reported runner root is gone, while detached descendants remain outside the runner contract",
+      "category": "Hidden Contract Load",
+      "scope": "LATENT RISK",
+      "confidence": "HIGH",
+      "status": "OBSERVED",
+      "concept": "Runner cancellation, process ownership, and shared-worktree quiescence",
+      "observed_symptom": "After a process-owning runner exits or the server restarts, a detached child can continue writing the shared worktree even when the exact PID recorded for the runner root is gone. A later restore or successor execution could then race that writer unless the runner contract rules out this behavior or ownership expands to cover it.",
+      "detection_evidence": [
+        {
+          "location": "src/orchestrator/runners/types.py:267-279",
+          "symbol": "RunnerRuntimeObservationCapability",
+          "evidence": "The host_process capability promises a reported PID bound to create-time and command identity and says the runner must join its owned process before a successful execute return; detached children outside that ownership are explicitly excluded."
+        },
+        {
+          "location": "src/orchestrator/graph_runtime/dispatch.py:2477-2532",
+          "symbol": "GraphDispatchExecutor._ensure_previous_writer_gone",
+          "evidence": "The method joins a current-runtime task or injected owner registry, then loads the last persisted PID identity and force-signals it only if that exact identity is alive. A missing/stale identity does not establish descendant-tree quiescence."
+        },
+        {
+          "location": "src/orchestrator/graph_runtime/process_ownership.py:68-95, 223-288",
+          "symbol": "observe_runner_process / RunnerOwnedProcessRegistry._quiesce_execution",
+          "evidence": "Process inspection is PID/create-time/command specific; in-process cancellation joins the runner wrapper and cancel callback before releasing the worktree owner, and fails closed on timeout. The durable process observation is not a process-tree identity."
+        },
+        {
+          "location": "tests/integration/test_graph_liveness_reconciliation.py:1642-1738",
+          "symbol": "test_reaped_reported_host_root_is_recoverable_after_crash",
+          "evidence": "The integration characterization launches a real root subprocess that detaches a real writer into a new session, observes the writer still appending after the root exits, records the root PID identity, then calls the private ensure boundary. It asserts no recovery-completed, completion-witnessed, or finalized event was written by that call. This proves the identity mismatch scenario exists and classifies it outside contract; it does not prove a later accepted successor remains isolated from the writer."
+        },
+        {
+          "location": "docs/dynamic-graph/testing-methodology-ledger-2026-09-24.md:15",
+          "symbol": "T04 current state",
+          "evidence": "The ledger explicitly says no accepted successor is exercised while a detached writer is alive."
+        }
+      ],
+      "why_this_creates_regressions": "The worktree is shared across graph execution, submission snapshots, and recovery restores. A process identity for one root PID and an awaited local execute task do not mechanically prove that every child capable of writing is gone. The code and tests explicitly delimit this case, so this is a known contract boundary and acceptance-proof gap, not evidence that supported runners currently violate their contract.",
+      "affected_live_paths": [
+        "Runner cancellation and local owner quiescence",
+        "Restart-time execution reconciliation",
+        "Runner recovery and worktree restore",
+        "Subsequent scheduling against the same run worktree"
+      ],
+      "competing_or_ghost_paths": [],
+      "resolution_gap": {
+        "class": "INVARIANT GAP",
+        "question": "Must a runner be considered quiescent only after every process it can leave capable of writing the worktree has exited, including descendants that detach from its reported root?"
+      },
+      "minimal_human_question": "Can a supported runner leave any child running after it reports that its work is finished?",
+      "automatable": "PARTIAL"
+    },
+    {
+      "finding_name": "Runner ingress tests and graph command tests prove different halves of submission acceptance",
+      "category": "Test Evidence Quality",
+      "scope": "LATENT RISK",
+      "confidence": "HIGH",
+      "status": "OBSERVED",
+      "concept": "Submission contract from runner tool schema through durable graph acceptance",
+      "observed symptom": "A change can keep a runner's JSON-RPC submit call and advertised schema working while the graph command rejects the same payload for frozen decision authority, execution identity, cache authority, or lifecycle reasons; a runner-transport test with a capture-only callback would still pass.",
+      "detection_evidence": [
+        {
+          "location": "src/orchestrator/runners/submission.py:86-139",
+          "symbol": "submission_tool_input_schema / validate_submission_arguments / submission_prompt_instruction",
+          "evidence": "A SubmissionContract generates the adapter-facing JSON Schema and prompt instruction; local argument validation uses that schema."
+        },
+        {
+          "location": "src/orchestrator/graph/commands/boundary.py:541-700",
+          "symbol": "handle_stage_runner_submission",
+          "evidence": "The durable command separately checks attempt and lease identity, canonical payload digest/ref, cache authority, execution admission and deadline, retry idempotency, and decision-envelope applicability. These are graph-side acceptance obligations, not duplicated JSON Schema checks."
+        },
+        {
+          "location": "tests/integration/test_codex_dynamic_tool_receipts.py:64-77, 113-160",
+          "symbol": "ScriptedJsonRpcTransport / test_codex_decision_ingress_invokes_callback_for_command_parser_fallbacks",
+          "evidence": "The test traverses Codex JSON-RPC ingress and uses a real injected transport implementation, but its on_submit callback only appends the invocation and returns a scripted durable-staged acknowledgement. It proves adapter transport and argument delivery, not graph command acceptance."
+        },
+        {
+          "location": "tests/unit/test_graph_runner_boundary_commands.py:614-680 and tests/integration/test_graph_runner_e2e.py:1939-1963",
+          "symbol": "execution_admission matrix / checkpoint restart replay",
+          "evidence": "The unit boundary test checks actor, lease, lifecycle, and exact-receipt admission using real projections. The graph integration test checks durable attempt replay across restart. These prove graph-side behavior separately; the inspected Codex ingress test does not join both boundaries in one case."
+        }
+      ],
+      "why_this_creates_regressions": "The runner contract controls what a model may submit, while the graph command owns durable authorization and semantic acceptance. Both layers have valid distinct responsibilities, but their tests are not interchangeable. An adapter-facing success assertion alone can hide a payload that the actual controller refuses; treating it as full product proof would leave a regression blind spot.",
+      "affected_live_paths": [
+        "Codex Server JSON-RPC submit tool ingress",
+        "Graph dispatch submit callback",
+        "StageRunnerSubmission command and durable event acceptance"
+      ],
+      "competing_or_ghost_paths": [],
+      "resolution_gap": {
+        "class": "CONTRACT GAP",
+        "question": "Does the exact submit payload accepted by each active runner adapter have a paired proof that the graph command durably accepts or rejects it for the intended reason?"
+      },
+      "minimal_human_question": "Should a successful runner submit always mean the graph has durably accepted the result, or can it mean only that the runner delivered a candidate?",
+      "automatable": "YES"
+    }
+  ],
+  "representative_test_evidence": [
+    {
+      "test": "tests/unit/test_graph_runner_boundary_commands.py::test_execution_admission_matrix_uses_attempt_lease_actor_and_deadline",
+      "classification": ["BEHAVIORAL", "UNIT"],
+      "why": "Exercises the real pure admission decision against real immutable projections and actors. Assertions express allowed/rejected authority cases. It does not cross the HTTP or runner transport boundary."
+    },
+    {
+      "test": "tests/integration/test_graph_run_driver.py::test_configured_runner_start_budget_blocks_seventeenth_start",
+      "classification": ["BEHAVIORAL", "INTEGRATION"],
+      "why": "Uses real SQLite graph state, Git worktree setup, the actual driver and scheduler, and scripted runner collaborators; asserts durable baseline count, dispatch count, exhausted allowance, and externally read run state. This is a strong product-path proof for the run-start cap, not a paid model E2E."
+    },
+    {
+      "test": "tests/integration/test_graph_liveness_reconciliation.py::test_reaped_reported_host_root_is_recoverable_after_crash",
+      "classification": ["BEHAVIORAL CHARACTERIZATION", "INTEGRATION", "IMPLEMENTATION-COUPLED"],
+      "why": "Uses actual subprocesses and SQLite but calls the private _ensure_previous_writer_gone method. The test name and body characterize the known detached-descendant boundary; it does not run a successor through accepted restore/scheduling while the descendant is still writing."
+    },
+    {
+      "test": "tests/integration/test_graph_execution_process_authority_regressions.py::test_cli_runner_stage_close_and_normal_exit_finalize_once",
+      "classification": ["BEHAVIORAL", "INTEGRATION"],
+      "why": "Uses a real disposable host subprocess, actual graph executor and durable events, then asserts finalization and owner release. The runner itself is test-owned and properly joins/kills its own child; the test does not establish behavior for an unowned detached descendant."
+    },
+    {
+      "test": "tests/integration/test_codex_dynamic_tool_receipts.py::test_codex_decision_ingress_invokes_callback_for_command_parser_fallbacks",
+      "classification": ["BEHAVIORAL AT RUNNER BOUNDARY", "IMPLEMENTATION-COUPLED TO TRANSPORT", "NOT GRAPH ACCEPTANCE PROOF"],
+      "why": "Uses an injected scripted JSON-RPC transport and checks callback delivery and the acknowledgement response. Its callback captures the payload rather than invoking the graph command, so it cannot prove durable graph acceptance. It is not tautological about transport delivery, but it would be tautological if cited as proof of backend acceptance."
+    }
+  ],
+  "bounded_architecture_observations": {
+    "submission_validation": "The inspected layers are complementary: the runner helper advertises and validates output shape; the graph command validates execution authority, canonical payload identity, cache authority, lifecycle, and semantic decision binding. No contradictory business-rule copy was established in this sample.",
+    "projection_hydration": "Production assemble_graph_dispatch_context loads a GraphProjection plus its event list and stores both on an internal GraphDispatchContext, alongside node_payload and requirements. The dispatcher uses projection queries for current authority and some event-derived helpers; StaticGraphAgentFactory reads the projection for a reliable-plan model assignment. The production AgentRunner receives the narrower runners.types.ExecutionContext, which does not contain GraphProjection. This supports broad internal runtime context, but the sample does not establish that a full domain object is being dragged into runner adapters or that the event list is redundant.",
+    "budget_accounting": "The configured start ceiling is checked in the graph driver using GraphEventStore.run_effort_accounting; store readback computes remaining allowance for evidence output. No second live runner-start enforcement rule was found in the inspected graph runtime files."
+  },
+  "summary_metrics": {
+    "Decision Scatter": "No competing live runner-start counter/enforcement rule found in the bounded runtime sample; the same configured upper-bound value is declared in two validation models.",
+    "Rule Copies": "One concrete copy: ge=1/le=16 appears independently in the API request model and graph-runtime stored-config model. Current declarations agree.",
+    "Competing Paths": "No duplicate submission acceptance path established in the inspected boundaries. Runner schema validation, graph command acceptance, and submission quality gates act at different stages.",
+    "Ghost Path Overlap": "No ghost submission or process-ownership implementation established in this bounded sample.",
+    "Dead-Code Resurrection Risk": "Unknown from this sample; no orphaned alternate implementation was identified among the requested live symbols.",
+    "Load-Bearing Accident Risk": "Runner process identity and local task join are load-bearing for worktree restore/scheduling safety; the capability contract narrows that guarantee to owned work.",
+    "Identity Drift Risk": "Execution attempts bind run, execution, node, lease, and lease generation at command/replay boundaries; no competing identifier interpretation found in the sampled submit path.",
+    "Object Drag": "Not substantiated across the runner boundary: GraphDispatchContext holds projection and event history internally, while the runner receives a smaller ExecutionContext. Whether the internal event list can be narrowed is unresolved and not claimed as a defect.",
+    "Hidden Contract Load": "The host_process capability's exact-PID guarantee excludes detached descendants; this exclusion matters wherever a shared worktree may be restored or reused.",
+    "State-Machine Ambiguity": "ExecutionAttemptValue exposes six states but leaves phase evidence mostly optional; canonical command/reducer paths guard transitions, while checkpoint validation validates the envelope and typed shape rather than replaying state transitions.",
+    "Behavioral Test Coverage": "Strong real reducer and SQLite/Git driver coverage exists for admission, replay, and runner-start exhaustion. Process integration covers owned subprocess shutdown; detached-child case is characterization only and lacks accepted-successor proof. Codex transport ingress and graph acceptance are proven in separate test cases, not one exact end-to-end case in the inspected evidence.",
+    "Architectural Lineage Ambiguity": "Not investigated in this bounded audit."
+  }
+}

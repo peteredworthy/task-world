@@ -1,0 +1,34 @@
+
+[boundary-check] 0.473s | files_checked=236 ast_parsed=3
+..F                                                                      [100%]
+=================================== FAILURES ===================================
+_____________ test_record_decision_rejects_terminal_run[completed] _____________
+
+run_state = 'completed'
+
+    @pytest.mark.parametrize("run_state", ["cancelled", "failed", "completed"])
+    def test_record_decision_rejects_terminal_run(run_state: str) -> None:
+        output = _apply(
+            [
+                _event("run_lifecycle_changed", {"to_state": run_state}, 0),
+                _event("node_created", {"node_id": "gate-1", "kind": "gate", "state": "blocked"}, 1),
+            ],
+            "record_decision",
+            {
+                "decision_type": "approval",
+                "node_id": "gate-1",
+                "decision": "approved",
+                "decider": {"kind": "human", "id": "alice"},
+            },
+        )
+    
+>       assert output[0].event_type == "command_rejected"
+E       AssertionError: assert 'approval_decision_recorded' == 'command_rejected'
+E         
+E         - command_rejected
+E         + approval_decision_recorded
+
+tests/unit/test_graph_commands.py:12999: AssertionError
+=========================== short test summary info ============================
+FAILED tests/unit/test_graph_commands.py::test_record_decision_rejects_terminal_run[completed]
+1 failed, 2 passed, 286 deselected in 0.65s

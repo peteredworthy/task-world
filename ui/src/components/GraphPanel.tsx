@@ -392,12 +392,13 @@ function NodeStatesTable({
 
 function TaskStatesSection({ projection, run }: { projection: GraphProjectionResponse; run: RunResponse }) {
   const rows = useMemo(() => {
-    const tasks: Array<{ taskId: string; title: string; taskState: string }> = [];
+    const tasks: Array<{ taskId: string; taskRegionId: string; title: string; taskState: string }> = [];
     for (const step of run.steps) {
       for (const task of step.tasks) {
-        const taskState = projection.task_states[task.id];
+        const taskRegionId = task.task_region_id ?? `${task.step_id ?? step.id}/${task.id}`;
+        const taskState = projection.task_states[taskRegionId];
         if (taskState) {
-          tasks.push({ taskId: task.id, title: task.title || task.config_id, taskState });
+          tasks.push({ taskId: task.id, taskRegionId, title: task.title || task.config_id, taskState });
         }
       }
     }
@@ -412,7 +413,7 @@ function TaskStatesSection({ projection, run }: { projection: GraphProjectionRes
       ) : (
         <ul className="space-y-1">
           {rows.map((row) => (
-            <li key={row.taskId} className="flex items-center justify-between gap-3 rounded border border-border bg-bg-card px-2 py-1 text-xs">
+            <li key={row.taskRegionId} className="flex items-center justify-between gap-3 rounded border border-border bg-bg-card px-2 py-1 text-xs">
               <span className="truncate text-text-primary" title={row.title}>{row.taskId}</span>
               <span className="text-text-muted shrink-0">{row.taskState}</span>
             </li>
@@ -651,7 +652,7 @@ export function GraphPanel({ runId, run, open, onClose, activityEvents = [], ini
             {projection.run_state ?? 'not_started'}
           </span>
           <span className="text-xs text-text-muted">
-            event_count: {projection.event_count}
+            event_count: {projection.event_count}{projection.partial && ' · Partial graph summary'}
           </span>
         </div>
 

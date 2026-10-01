@@ -1,0 +1,43 @@
+{
+  "details": [
+    {
+      "id": "plain-failed",
+      "status": "failed",
+      "last_error": "forced_for_test",
+      "available_actions": [
+        "resume"
+      ],
+      "pause_reason": null
+    },
+    {
+      "id": "historical-failed",
+      "status": "failed",
+      "last_error": "Historical reopen marker was not accepted; send a new operator resume request",
+      "available_actions": [
+        "resume"
+      ],
+      "pause_reason": null
+    }
+  ],
+  "listing": [
+    {
+      "id": "historical-failed",
+      "status": "failed",
+      "last_error": "Historical reopen marker was not accepted; send a new operator resume request",
+      "available_actions": [
+        "resume"
+      ],
+      "pause_reason": null
+    },
+    {
+      "id": "plain-failed",
+      "status": "failed",
+      "last_error": "forced_for_test",
+      "available_actions": [
+        "resume"
+      ],
+      "pause_reason": null
+    }
+  ]
+}
+{"source_digests": {"src/orchestrator/graph_runtime/lifecycle_view.py": "9f760326118b16088cfdc04fbcc74e6bfac02681f7c4de8ddc04adffc3d79e22", "src/orchestrator/api/routers/runs.py": "fe057788827b8a358f3f8ccd356035c67d62922da6f44240ee65ac1941ff85b5"}}

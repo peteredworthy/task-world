@@ -110,15 +110,18 @@ describe('retryGraphRead', () => {
   });
 });
 
-function graphProjection(position: number): Response {
+function topologyAnchor(position: number): Response {
   return new Response(JSON.stringify({
     run_id: 'run-1',
     event_count: position,
     run_state: 'active',
-    node_states: {},
-    task_states: {},
-    leases: {},
-    ready_nodes: [],
+    nodes: [],
+    edges: [],
+    next_cursor: null,
+    truncated: false,
+    partial: false,
+    total_known: 0,
+    collection_meta: {},
   }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }
 
@@ -156,9 +159,9 @@ describe('useArchivalGraphSnapshot', () => {
     globalThis.fetch = async (input) => {
       const url = String(input);
       requests.push(url);
-      if (url.endsWith('/graph')) {
+      if (url.endsWith('/graph/topology?limit=1')) {
         anchorReads += 1;
-        return graphProjection(anchorReads === 1 ? 10 : 11);
+        return topologyAnchor(anchorReads === 1 ? 10 : 11);
       }
       if (url.includes('/final-blockers?expected_position=10')) {
         return new Response(JSON.stringify({
@@ -185,11 +188,11 @@ describe('useArchivalGraphSnapshot', () => {
     expect(result.current.data?.finalBlockers.blockers).toEqual([{ blocker_id: 'blocker-11' }]);
     expect(result.current.data?.regions.regions).toEqual([{ region_id: 'region-11' }]);
     expect(requests).toEqual([
-      '/api/runs/run-1/graph',
+      '/api/runs/run-1/graph/topology?limit=1',
       '/api/runs/run-1/graph/topology?expected_position=10',
       '/api/runs/run-1/graph/final-blockers?expected_position=10',
       '/api/runs/run-1/graph/regions?expected_position=10',
-      '/api/runs/run-1/graph',
+      '/api/runs/run-1/graph/topology?limit=1',
       '/api/runs/run-1/graph/topology?expected_position=11',
       '/api/runs/run-1/graph/final-blockers?expected_position=11',
       '/api/runs/run-1/graph/regions?expected_position=11',
@@ -203,9 +206,9 @@ describe('useArchivalGraphSnapshot', () => {
     globalThis.fetch = async (input) => {
       const url = String(input);
       requests.push(url);
-      if (url.endsWith('/graph')) {
+      if (url.endsWith('/graph/topology?limit=1')) {
         anchorReads += 1;
-        return graphProjection(anchorReads === 1 ? 20 : 21);
+        return topologyAnchor(anchorReads === 1 ? 20 : 21);
       }
       if (url.includes('/regions?expected_position=20') && !unavailableReturned) {
         unavailableReturned = true;
@@ -223,7 +226,7 @@ describe('useArchivalGraphSnapshot', () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data?.position).toBe(21);
-    expect(requests.filter((url) => url.endsWith('/graph'))).toHaveLength(2);
+    expect(requests.filter((url) => url.endsWith('/graph/topology?limit=1'))).toHaveLength(2);
     for (const route of ['topology', 'final-blockers', 'regions']) {
       expect(requests).toContain(`/api/runs/run-1/graph/${route}?expected_position=20`);
       expect(requests).toContain(`/api/runs/run-1/graph/${route}?expected_position=21`);

@@ -429,7 +429,7 @@ export const api = {
     return fetchApi('/api/runs/' + runId + '/pause', { method: 'POST' });
   },
 
-  resumeRun(runId: string, payload?: { agent_runner_type?: string; agent_runner_config?: Record<string, unknown>; resume_strategy?: string }): Promise<RunResponse> {
+  resumeRun(runId: string, payload?: { agent_runner_type?: string; agent_runner_config?: Record<string, unknown>; resume_strategy?: string; confirm_skip_clarifications?: boolean }): Promise<RunResponse> {
     return fetchApi('/api/runs/' + runId + '/resume', {
       method: 'POST',
       body: payload ? JSON.stringify(payload) : undefined,
@@ -552,8 +552,26 @@ export const api = {
     });
   },
 
-  getRunGraphProjection(runId: string): Promise<GraphProjectionResponse> {
-    return fetchApi('/api/runs/' + runId + '/graph');
+  async getRunGraphProjection(runId: string): Promise<GraphProjectionResponse> {
+    const [run, topology, scheduler, health] = await Promise.all([
+      api.getRun(runId), api.getRunGraphTopology(runId),
+      api.getRunGraphScheduler(runId), api.getRunGraphHealth(runId),
+    ]);
+    const nodeStates: Record<string, string> = {};
+    for (const node of topology.nodes) {
+      if (typeof node.node_id === 'string' && typeof node.state === 'string') nodeStates[node.node_id] = node.state;
+    }
+    const taskStates: Record<string, string> = {};
+    for (const step of run.steps) for (const task of step.tasks) {
+      if (task.graph_state) taskStates[task.task_region_id ?? `${step.id}/${task.id}`] = task.graph_state;
+    }
+    const leases: Record<string, Record<string, unknown>> = {};
+    for (const lease of [...scheduler.leases.active, ...scheduler.leases.suspended]) leases[lease.lease_id] = { ...lease };
+    return { run_id: runId, event_count: topology.event_count, run_state: health.run_state,
+      node_states: nodeStates, task_states: taskStates, leases, ready_nodes: scheduler.scheduler.ready,
+      partial: topology.partial || topology.truncated || !run.graph_step_summary_available
+        || scheduler.event_count !== topology.event_count || health.event_count !== topology.event_count,
+    };
   },
 
   getRunGraphScheduler(runId: string): Promise<SchedulerViewResponse> {
@@ -664,8 +682,8 @@ export const api = {
     };
   },
 
-  getRunGraphNodeDetail(runId: string, nodeId: string): Promise<NodeDetailResponse> {
-    return fetchApi('/api/runs/' + runId + '/graph/nodes/' + nodeId);
+  getRunGraphNodeDetail(runId: string, nodeId: string, expectedPosition?: number, payloadMode: 'summary' | 'full' = 'summary'): Promise<NodeDetailResponse> {
+    return fetchApi('/api/runs/' + encodeURIComponent(runId) + '/graph/nodes/' + encodeURIComponent(nodeId) + '?payload_mode=' + payloadMode + (expectedPosition !== undefined ? '&expected_position=' + expectedPosition : ''));
   },
 
   getActivity(runId: string, params?: { after?: number; limit?: number; event_type?: string; payload_mode?: 'summary' | 'full' }): Promise<ActivityResponse> {
@@ -691,8 +709,8 @@ export const api = {
     return fetchApi('/api/runs/' + runId + '/pending-actions');
   },
 
-  getPendingClarification(runId: string, taskId: string): Promise<ClarificationRequest | null> {
-    return fetchApi('/api/runs/' + runId + '/tasks/' + taskId + '/clarifications/pending');
+  getPendingClarification(runId: string, taskId: string, stepId?: string): Promise<ClarificationRequest | null> {
+    return fetchApi('/api/runs/' + encodeURIComponent(runId) + '/tasks/' + encodeURIComponent(taskId) + '/clarifications/pending' + (stepId ? '?step_id=' + encodeURIComponent(stepId) : ''));
   },
 
   async getEnvFiles(runId: string): Promise<EnvFile[]> {
@@ -733,8 +751,8 @@ export const api = {
     });
   },
 
-  respondToClarification(runId: string, taskId: string, requestId: string, data: RespondToClarificationRequest): Promise<TransitionResponse> {
-    return fetchApi('/api/runs/' + runId + '/tasks/' + taskId + '/clarifications/' + requestId + '/respond', {
+  respondToClarification(runId: string, taskId: string, requestId: string, data: RespondToClarificationRequest, stepId?: string): Promise<TransitionResponse> {
+    return fetchApi('/api/runs/' + runId + '/tasks/' + taskId + '/clarifications/' + encodeURIComponent(requestId) + '/respond' + (stepId ? '?step_id=' + encodeURIComponent(stepId) : ''), {
       method: 'POST',
       body: JSON.stringify(data),
     });

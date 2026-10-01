@@ -1,0 +1,108 @@
+{
+  "control": {
+    "step_id": "step-1",
+    "task_region_id": "step-1/task-1",
+    "graph_state": "needs_revision",
+    "graph_progress_available": true,
+    "graph_disposition": null,
+    "graph_blockers": [
+      "Independent verifier requires revision",
+      "Independent requirement remains unmet"
+    ],
+    "graph_node_states": {
+      "old-exhausted": "failed",
+      "old-verified-worker": "completed",
+      "verifier": "completed",
+      "worker": "completed",
+      "z-old-verifier": "completed"
+    },
+    "available_actions": [
+      "pause",
+      "cancel"
+    ],
+    "id": "task-1",
+    "config_id": "task-1",
+    "title": "Do one thing",
+    "status": "failed",
+    "current_attempt": 2,
+    "max_attempts": 5,
+    "grade_summary": [
+      {
+        "grade": "C",
+        "priority": "critical"
+      }
+    ],
+    "attempts_summary": [
+      {
+        "attempt_num": 1,
+        "outcome": null
+      },
+      {
+        "attempt_num": 2,
+        "outcome": "failed"
+      },
+      {
+        "attempt_num": 3,
+        "outcome": "passed"
+      }
+    ],
+    "pending_action_type": null,
+    "pending_clarification_count": 0,
+    "parent_task_id": null
+  },
+  "after": {
+    "step_id": "step-1",
+    "task_region_id": "step-1/task-1",
+    "graph_state": "needs_revision",
+    "graph_progress_available": true,
+    "graph_disposition": null,
+    "graph_blockers": [],
+    "graph_node_states": {
+      "old-exhausted": "failed",
+      "old-verified-worker": "completed",
+      "verifier": "completed",
+      "worker": "completed",
+      "z-old-verifier": "completed"
+    },
+    "available_actions": [
+      "pause",
+      "cancel"
+    ],
+    "id": "task-1",
+    "config_id": "task-1",
+    "title": "Do one thing",
+    "status": "failed",
+    "current_attempt": 2,
+    "max_attempts": 5,
+    "grade_summary": [
+      {
+        "grade": null,
+        "priority": "critical"
+      }
+    ],
+    "attempts_summary": [
+      {
+        "attempt_num": 1,
+        "outcome": null
+      },
+      {
+        "attempt_num": 2,
+        "outcome": null
+      },
+      {
+        "attempt_num": 3,
+        "outcome": "passed"
+      }
+    ],
+    "pending_action_type": null,
+    "pending_clarification_count": 0,
+    "parent_task_id": null
+  },
+  "status": 200,
+  "replay_equal": true
+}
+Traceback (most recent call last):
+  File "/private/tmp/verifier-v15/late-current-assertions.py", line 6, in <module>
+    assert t[k]==c[k],(k,c[k],t[k])
+           ^^^^^^^^^^
+AssertionError: ('grade_summary', [{'grade': 'C', 'priority': 'critical'}], [{'grade': None, 'priority': 'critical'}])

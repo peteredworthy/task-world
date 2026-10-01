@@ -1,0 +1,37 @@
+import asyncio,json,tempfile
+from pathlib import Path
+from httpx import AsyncClient,ASGITransport
+from orchestrator.api import create_app
+from orchestrator.db import create_engine,init_db,RunModel,GraphProjectionSnapshotModel
+from orchestrator.graph_runtime import GraphEventStore
+from tests.integration.test_graph_api import _save_manual_graph_run,_event,_routine
+async def main():
+ root=Path(tempfile.mkdtemp(prefix='verifier-v14-101-',dir='/private/tmp'));engine=create_engine(str(root/'test.db'));await init_db(engine)
+ app=create_app(db_path=str(root/'test.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[]);run='bounded101';await _save_manual_graph_run(app,run)
+ routine=_routine();step=routine.steps[0];task=step.tasks[0]
+ routine=routine.model_copy(update={'steps':[step.model_copy(update={'tasks':[task.model_copy(update={'id':f'T-{i:03d}'}) for i in range(101)]})]})
+ events=[_event('run_lifecycle_changed',{'to_state':'active'})]
+ for i in range(101):
+  task=f'T-{i:03d}';node='worker-'+task;region='step-1/'+task;candidate='candidate-'+task
+  events.extend([_event('node_created',{'node_id':node,'kind':'worker','role':'builder','state':'completed','task_region_id':region,'step_id':'step-1','task_id':task,'attempt_number':2,'max_attempts':3}),_event('output_record_accepted',{'record_id':candidate,'record_kind':'output','record_type':'candidate','producer_node_id':node,'port':'candidate','schema':'ImplementationCandidate','candidate_id':candidate,'task_region_id':region,'attempt_number':2,'value':{'summary':'bounded historical candidate'}})])
+ async with app.state.session_factory() as s:
+  row=await s.get(RunModel,run);row.routine_embedded=routine.model_dump(mode='json',by_alias=True)
+  store=GraphEventStore(s);await store.append_events(run,0,events);await s.commit()
+ async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as c:
+  response=await c.get('/api/runs/'+run);assert response.status_code==200,response.text
+  first=response.json();tasks=first['steps'][0]['tasks'];assert len(tasks)==101
+  by={t['id']:t for t in tasks};assert by['T-080']['graph_progress_available'] and by['T-080']['current_attempt']==2
+  assert not by['T-100']['graph_progress_available'],by['T-100']
+  async with app.state.session_factory() as s:
+   snapshot=await s.get(GraphProjectionSnapshotModel,run);authority=snapshot.decisions['task_verifications'];assert len(authority)==100 and 'step-1/T-100' not in authority
+   pos=await GraphEventStore(s).current_position(run)
+  detail=await c.get('/api/runs/'+run+'/graph/nodes/worker-T-080?payload_mode=full');assert detail.status_code==200
+  assert detail.json()['output_records'][0]['candidate_id']=='candidate-T-080'
+  again=await c.get('/api/runs/'+run)
+  async with app.state.session_factory() as s:
+   assert await GraphEventStore(s).current_position(run)==pos
+   store=GraphEventStore(s);await store.rebuild_read_models(run);await store.rebuild_archival_views(run);await s.commit()
+  rebuilt=await c.get('/api/runs/'+run);assert rebuilt.json()['steps']==first['steps']==again.json()['steps']
+  print(json.dumps({'scope':'101 declared historical candidate regions through actual API, retained typed authority cap100, late missing authority unavailable; no modern planner claim','root':str(root),'status':response.status_code,'tasks':tasks,'full_node_T080':detail.json(),'rebuild_equal':True,'events_unchanged_by_API':True},indent=2))
+ await engine.dispose()
+asyncio.run(main())

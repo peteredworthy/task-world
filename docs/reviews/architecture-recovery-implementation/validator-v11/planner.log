@@ -1,0 +1,2100 @@
+Agent 'Planner' referenced in config does not exist in the database.
+PATCH graph patch validator-generated-patch accepted; successor planner nodes: []
+Agent 'Builder' referenced in config does not exist in the database.
+Agent 'Verifier' referenced in config does not exist in the database.
+Agent 'Builder' referenced in config does not exist in the database.
+Agent 'Verifier' referenced in config does not exist in the database.
+{
+  "root": "/private/tmp/validator-v10-planner-fr3r1vop",
+  "scope": "Real leased scripted planner GraphRunDriver -> graph_patch_callback -> acceptance -> generated workers -> actual ASGI GET and archival rebuild. No paid model.",
+  "order": [
+    "planner",
+    "worker",
+    "verifier",
+    "worker",
+    "verifier"
+  ],
+  "outcome": "captured at real leased worker dispatch",
+  "fixture_completion_limit": "GraphRunOutcome(run_id='v10-production-planner', run_state='active', completed=False, blocked_reason='graph has failed node(s): verifier-generated-a: semantic correction was not authorized, verifier-generated-b: semantic correction was not authorized')",
+  "before": {
+    "id": "v10-production-planner",
+    "repo_name": "repo",
+    "status": "active",
+    "available_actions": [
+      "pause",
+      "cancel"
+    ],
+    "action_availability": {
+      "pause": {
+        "available": true,
+        "required_inputs": []
+      },
+      "cancel": {
+        "available": true,
+        "required_inputs": []
+      }
+    },
+    "pending_action_count": 0,
+    "pending_action_step_id": null,
+    "pending_action_task_id": null,
+    "pending_action_type": null,
+    "pause_reason": null,
+    "pause_kind": null,
+    "resume_warnings": [],
+    "resume_confirmation_required": false,
+    "last_error": null,
+    "is_graph_backed": true,
+    "execution_mode": "graph",
+    "routine_id": "v10-planner",
+    "routine_sha": null,
+    "routine_source": null,
+    "routine_embedded": {
+      "id": "v10-planner",
+      "name": "V10 planner",
+      "description": null,
+      "inputs": [],
+      "steps": [
+        {
+          "id": "plan",
+          "kind": "planner",
+          "file": null,
+          "title": "Plan",
+          "step_context": null,
+          "builder_agent": null,
+          "verifier_agent": null,
+          "gate": null,
+          "tasks": [],
+          "transitions": null,
+          "type": "standard",
+          "dry_run": null,
+          "child_routines": [],
+          "available_tools": null,
+          "mcp_servers": null,
+          "step_auto_verify": [],
+          "condition": null
+        }
+      ],
+      "builder_agent": null,
+      "verifier_agent": null,
+      "execution_mode": null,
+      "agent_interaction_contract": null,
+      "env_files": [],
+      "clarifications": null,
+      "strict_validation": false,
+      "planner_generation_budget": 1,
+      "file_state_policy": null,
+      "semantic_artifact_schemas": []
+    },
+    "routine_path": null,
+    "routine_commit": null,
+    "parent_run_id": null,
+    "parent_slice_id": null,
+    "oversight_state": {},
+    "agent_runner_type": "codex_server",
+    "agent_runner_type_display": "Codex Server",
+    "agent_icon": "codex",
+    "agent_runner_config": {},
+    "verifier_model": null,
+    "worktree_enabled": true,
+    "worktree_path": "/private/tmp/validator-v10-planner-fr3r1vop/repo",
+    "worktree_relative_path": "/private/tmp/validator-v10-planner-fr3r1vop/repo",
+    "source_branch": "main",
+    "source_branch_sha": null,
+    "intended_seed_sha": null,
+    "merge_strategy": "squash",
+    "config": {},
+    "env_file_specs": [],
+    "env_source_dir": null,
+    "steps": [
+      {
+        "pending_action_count": 0,
+        "id": "plan",
+        "config_id": "plan",
+        "title": "Plan",
+        "completed": false,
+        "tasks": [
+          {
+            "step_id": "shared",
+            "task_region_id": "shared/T-01",
+            "graph_state": "in_progress",
+            "graph_progress_available": true,
+            "graph_disposition": null,
+            "graph_blockers": [],
+            "graph_node_states": {
+              "verifier-generated-a": "planned",
+              "verifier-generated-b": "planned",
+              "worker-generated-a": "running",
+              "worker-generated-b": "ready"
+            },
+            "available_actions": [
+              "pause",
+              "cancel"
+            ],
+            "id": "T-01",
+            "config_id": "T-01",
+            "title": "T-01",
+            "status": "building",
+            "current_attempt": 1,
+            "max_attempts": 5,
+            "grade_summary": [],
+            "attempts_summary": [
+              {
+                "attempt_num": 1,
+                "outcome": null
+              }
+            ],
+            "pending_action_type": null,
+            "pending_clarification_count": 0,
+            "parent_task_id": null
+          }
+        ],
+        "has_approval_gate": false,
+        "approval_status": null,
+        "skipped": false,
+        "skip_reason": null,
+        "condition": null
+      }
+    ],
+    "graph_step_summary_available": true,
+    "current_step_index": 0,
+    "created_at": "2026-10-01T00:54:39.820927Z",
+    "updated_at": "2026-10-01T00:54:39.820951Z",
+    "started_at": null,
+    "completed_at": null,
+    "agent_runner_started_at": null,
+    "total_tokens_read": 0,
+    "total_tokens_write": 0,
+    "total_tokens_cache": 0,
+    "total_duration_ms": 0,
+    "total_num_actions": 0,
+    "token_usage_by_model": [],
+    "estimated_cost_usd": null,
+    "cost_disclaimer": null
+  },
+  "after": {
+    "id": "v10-production-planner",
+    "repo_name": "repo",
+    "status": "active",
+    "available_actions": [
+      "pause",
+      "cancel"
+    ],
+    "action_availability": {
+      "pause": {
+        "available": true,
+        "required_inputs": []
+      },
+      "cancel": {
+        "available": true,
+        "required_inputs": []
+      }
+    },
+    "pending_action_count": 0,
+    "pending_action_step_id": null,
+    "pending_action_task_id": null,
+    "pending_action_type": null,
+    "pause_reason": null,
+    "pause_kind": null,
+    "resume_warnings": [],
+    "resume_confirmation_required": false,
+    "last_error": null,
+    "is_graph_backed": true,
+    "execution_mode": "graph",
+    "routine_id": "v10-planner",
+    "routine_sha": null,
+    "routine_source": null,
+    "routine_embedded": {
+      "id": "v10-planner",
+      "name": "V10 planner",
+      "description": null,
+      "inputs": [],
+      "steps": [
+        {
+          "id": "plan",
+          "kind": "planner",
+          "file": null,
+          "title": "Plan",
+          "step_context": null,
+          "builder_agent": null,
+          "verifier_agent": null,
+          "gate": null,
+          "tasks": [],
+          "transitions": null,
+          "type": "standard",
+          "dry_run": null,
+          "child_routines": [],
+          "available_tools": null,
+          "mcp_servers": null,
+          "step_auto_verify": [],
+          "condition": null
+        }
+      ],
+      "builder_agent": null,
+      "verifier_agent": null,
+      "execution_mode": null,
+      "agent_interaction_contract": null,
+      "env_files": [],
+      "clarifications": null,
+      "strict_validation": false,
+      "planner_generation_budget": 1,
+      "file_state_policy": null,
+      "semantic_artifact_schemas": []
+    },
+    "routine_path": null,
+    "routine_commit": null,
+    "parent_run_id": null,
+    "parent_slice_id": null,
+    "oversight_state": {},
+    "agent_runner_type": "codex_server",
+    "agent_runner_type_display": "Codex Server",
+    "agent_icon": "codex",
+    "agent_runner_config": {},
+    "verifier_model": null,
+    "worktree_enabled": true,
+    "worktree_path": "/private/tmp/validator-v10-planner-fr3r1vop/repo",
+    "worktree_relative_path": "/private/tmp/validator-v10-planner-fr3r1vop/repo",
+    "source_branch": "main",
+    "source_branch_sha": null,
+    "intended_seed_sha": null,
+    "merge_strategy": "squash",
+    "config": {},
+    "env_file_specs": [],
+    "env_source_dir": null,
+    "steps": [
+      {
+        "pending_action_count": 0,
+        "id": "plan",
+        "config_id": "plan",
+        "title": "Plan",
+        "completed": false,
+        "tasks": [
+          {
+            "step_id": "shared",
+            "task_region_id": "shared/T-01",
+            "graph_state": "in_progress",
+            "graph_progress_available": true,
+            "graph_disposition": null,
+            "graph_blockers": [],
+            "graph_node_states": {
+              "verifier-generated-a": "planned",
+              "verifier-generated-b": "planned",
+              "worker-generated-a": "running",
+              "worker-generated-b": "ready"
+            },
+            "available_actions": [
+              "pause",
+              "cancel"
+            ],
+            "id": "T-01",
+            "config_id": "T-01",
+            "title": "T-01",
+            "status": "building",
+            "current_attempt": 1,
+            "max_attempts": 5,
+            "grade_summary": [],
+            "attempts_summary": [
+              {
+                "attempt_num": 1,
+                "outcome": null
+              }
+            ],
+            "pending_action_type": null,
+            "pending_clarification_count": 0,
+            "parent_task_id": null
+          }
+        ],
+        "has_approval_gate": false,
+        "approval_status": null,
+        "skipped": false,
+        "skip_reason": null,
+        "condition": null
+      }
+    ],
+    "graph_step_summary_available": true,
+    "current_step_index": 0,
+    "created_at": "2026-10-01T00:54:39.820927Z",
+    "updated_at": "2026-10-01T00:54:39.820951Z",
+    "started_at": null,
+    "completed_at": null,
+    "agent_runner_started_at": null,
+    "total_tokens_read": 0,
+    "total_tokens_write": 0,
+    "total_tokens_cache": 0,
+    "total_duration_ms": 0,
+    "total_num_actions": 0,
+    "token_usage_by_model": [],
+    "estimated_cost_usd": null,
+    "cost_disclaimer": null
+  },
+  "events": [
+    {
+      "event_id": "event-1",
+      "run_id": "v10-production-planner",
+      "position": 1,
+      "event_type": "node_created",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": "root",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "run_id": "v10-production-planner",
+        "node_id": "root",
+        "kind": "root",
+        "role": "run_root",
+        "state": "completed",
+        "planner_generation_budget": 1,
+        "outputs": [
+          {
+            "port": "run_context",
+            "direction": "output",
+            "schema": "RunContext",
+            "record_layers": [
+              "graph_record"
+            ]
+          },
+          {
+            "port": "routine_snapshot",
+            "direction": "output",
+            "schema": "RoutineSnapshot",
+            "record_layers": [
+              "graph_record"
+            ]
+          }
+        ],
+        "routine": {
+          "id": "v10-planner",
+          "name": "V10 planner"
+        },
+        "run_context_record": {
+          "record_type": "run_context",
+          "record_id": "run-context",
+          "record_kind": "graph_record",
+          "producer_node_id": "root",
+          "port": "run_context",
+          "schema": "RunContext",
+          "value": {
+            "routine_id": "v10-planner",
+            "routine_name": "V10 planner",
+            "planner_generation_budget": 1
+          }
+        },
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "event_id": "event-2",
+      "run_id": "v10-production-planner",
+      "position": 2,
+      "event_type": "output_record_accepted",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "record_type": "run_context",
+        "record_id": "run-context",
+        "record_kind": "graph_record",
+        "producer_node_id": "root",
+        "port": "run_context",
+        "schema": "RunContext",
+        "value": {
+          "routine_id": "v10-planner",
+          "routine_name": "V10 planner",
+          "planner_generation_budget": 1
+        },
+        "producer_port": "run_context",
+        "schema_version": 1,
+        "run_id": "v10-production-planner",
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "graph_position": 2,
+        "payload": {
+          "routine_id": "v10-planner",
+          "routine_name": "V10 planner",
+          "planner_generation_budget": 1
+        }
+      }
+    },
+    {
+      "event_id": "event-3",
+      "run_id": "v10-production-planner",
+      "position": 3,
+      "event_type": "node_created",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": "routine-snapshot",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "run_id": "v10-production-planner",
+        "node_id": "routine-snapshot",
+        "kind": "artifact",
+        "role": "routine_snapshot",
+        "state": "completed",
+        "outputs": [
+          {
+            "port": "snapshot",
+            "direction": "output",
+            "schema": "RoutineSnapshot",
+            "record_layers": [
+              "graph_record"
+            ]
+          },
+          {
+            "port": "semantic_schema_declaration",
+            "direction": "output",
+            "schema": "SemanticSchemaDeclaration",
+            "record_layers": [
+              "graph_record"
+            ],
+            "required": false
+          }
+        ],
+        "routine_snapshot_record": {
+          "record_type": "routine_snapshot",
+          "record_id": "routine-snapshot-record",
+          "record_kind": "graph_record",
+          "producer_node_id": "routine-snapshot",
+          "port": "snapshot",
+          "schema": "RoutineSnapshot",
+          "value": {
+            "routine_id": "v10-planner",
+            "name": "V10 planner",
+            "description": null,
+            "content_hash": "ee9e0abe4cf333ec4c4d7d96b596128c2faf92b037806e2643cc831e781f27b3",
+            "source_path": null,
+            "source_ref": null,
+            "step_count": 1,
+            "task_count": 0,
+            "builder_agent": null,
+            "verifier_agent": null,
+            "dynamic_feature": null,
+            "cache_authority_preimage": "{\"declarations\":[],\"scan_budget\":{\"max_bytes\":1073741824,\"max_entries\":10000},\"secret_entropy_threshold\":4.0,\"secret_name_patterns\":[\"*.pem\",\".env\",\".env*\",\"id_rsa\",\"id_rsa*\",\"*credentials*\"],\"tool_cache_patterns\":[\"__pycache__/**\",\"**/__pycache__/**\",\".pytest_cache/**\",\"**/.pytest_cache/**\",\".hypothesis/**\",\"**/.hypothesis/**\",\"node_modules/**\",\"**/node_modules/**\",\".ruff_cache/**\",\"**/.ruff_cache/**\",\".venv/**\",\"**/.venv/**\",\".mypy_cache/**\",\"**/.mypy_cache/**\",\".claude/**\",\"**/.claude/**\",\".worktree-manifest.json\"],\"version\":\"cache-authority-v1\"}",
+            "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+            "cache_authority_version": "cache-authority-v1"
+          }
+        },
+        "snapshot": {
+          "routine_id": "v10-planner",
+          "name": "V10 planner",
+          "description": null,
+          "content_hash": "ee9e0abe4cf333ec4c4d7d96b596128c2faf92b037806e2643cc831e781f27b3",
+          "source_path": null,
+          "source_ref": null,
+          "step_count": 1,
+          "task_count": 0,
+          "builder_agent": null,
+          "verifier_agent": null,
+          "dynamic_feature": null,
+          "cache_authority_preimage": "{\"declarations\":[],\"scan_budget\":{\"max_bytes\":1073741824,\"max_entries\":10000},\"secret_entropy_threshold\":4.0,\"secret_name_patterns\":[\"*.pem\",\".env\",\".env*\",\"id_rsa\",\"id_rsa*\",\"*credentials*\"],\"tool_cache_patterns\":[\"__pycache__/**\",\"**/__pycache__/**\",\".pytest_cache/**\",\"**/.pytest_cache/**\",\".hypothesis/**\",\"**/.hypothesis/**\",\"node_modules/**\",\"**/node_modules/**\",\".ruff_cache/**\",\"**/.ruff_cache/**\",\".venv/**\",\"**/.venv/**\",\".mypy_cache/**\",\"**/.mypy_cache/**\",\".claude/**\",\"**/.claude/**\",\".worktree-manifest.json\"],\"version\":\"cache-authority-v1\"}",
+          "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+          "cache_authority_version": "cache-authority-v1"
+        },
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "event_id": "event-4",
+      "run_id": "v10-production-planner",
+      "position": 4,
+      "event_type": "output_record_accepted",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "record_type": "routine_snapshot",
+        "record_id": "routine-snapshot-record",
+        "record_kind": "graph_record",
+        "producer_node_id": "routine-snapshot",
+        "port": "snapshot",
+        "schema": "RoutineSnapshot",
+        "value": {
+          "routine_id": "v10-planner",
+          "name": "V10 planner",
+          "description": null,
+          "content_hash": "ee9e0abe4cf333ec4c4d7d96b596128c2faf92b037806e2643cc831e781f27b3",
+          "source_path": null,
+          "source_ref": null,
+          "step_count": 1,
+          "task_count": 0,
+          "builder_agent": null,
+          "verifier_agent": null,
+          "dynamic_feature": null,
+          "cache_authority_preimage": "{\"declarations\":[],\"scan_budget\":{\"max_bytes\":1073741824,\"max_entries\":10000},\"secret_entropy_threshold\":4.0,\"secret_name_patterns\":[\"*.pem\",\".env\",\".env*\",\"id_rsa\",\"id_rsa*\",\"*credentials*\"],\"tool_cache_patterns\":[\"__pycache__/**\",\"**/__pycache__/**\",\".pytest_cache/**\",\"**/.pytest_cache/**\",\".hypothesis/**\",\"**/.hypothesis/**\",\"node_modules/**\",\"**/node_modules/**\",\".ruff_cache/**\",\"**/.ruff_cache/**\",\".venv/**\",\"**/.venv/**\",\".mypy_cache/**\",\"**/.mypy_cache/**\",\".claude/**\",\"**/.claude/**\",\".worktree-manifest.json\"],\"version\":\"cache-authority-v1\"}",
+          "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+          "cache_authority_version": "cache-authority-v1"
+        },
+        "producer_port": "snapshot",
+        "schema_version": 1,
+        "run_id": "v10-production-planner",
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "graph_position": 4,
+        "payload": {
+          "routine_id": "v10-planner",
+          "name": "V10 planner",
+          "description": null,
+          "content_hash": "ee9e0abe4cf333ec4c4d7d96b596128c2faf92b037806e2643cc831e781f27b3",
+          "source_path": null,
+          "source_ref": null,
+          "step_count": 1,
+          "task_count": 0,
+          "builder_agent": null,
+          "verifier_agent": null,
+          "dynamic_feature": null,
+          "cache_authority_preimage": "{\"declarations\":[],\"scan_budget\":{\"max_bytes\":1073741824,\"max_entries\":10000},\"secret_entropy_threshold\":4.0,\"secret_name_patterns\":[\"*.pem\",\".env\",\".env*\",\"id_rsa\",\"id_rsa*\",\"*credentials*\"],\"tool_cache_patterns\":[\"__pycache__/**\",\"**/__pycache__/**\",\".pytest_cache/**\",\"**/.pytest_cache/**\",\".hypothesis/**\",\"**/.hypothesis/**\",\"node_modules/**\",\"**/node_modules/**\",\".ruff_cache/**\",\"**/.ruff_cache/**\",\".venv/**\",\"**/.venv/**\",\".mypy_cache/**\",\"**/.mypy_cache/**\",\".claude/**\",\"**/.claude/**\",\".worktree-manifest.json\"],\"version\":\"cache-authority-v1\"}",
+          "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+          "cache_authority_version": "cache-authority-v1"
+        }
+      }
+    },
+    {
+      "event_id": "event-5",
+      "run_id": "v10-production-planner",
+      "position": 5,
+      "event_type": "node_created",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": "planner-plan",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "run_id": "v10-production-planner",
+        "node_id": "planner-plan",
+        "kind": "planner",
+        "role": "planner",
+        "state": "planned",
+        "base_snapshot_selection": "run_baseline",
+        "authority": {
+          "allowed_actions": [
+            "submit_patch",
+            "request_clarification"
+          ],
+          "resource_claims": [
+            {
+              "mode": "graph_write",
+              "scope": "graph"
+            }
+          ]
+        },
+        "generation_index": 0,
+        "session_intent": "retained_planner_session",
+        "inputs": [
+          {
+            "port": "routine_snapshot",
+            "direction": "input",
+            "schema": "RoutineSnapshot",
+            "required": true
+          }
+        ],
+        "outputs": [
+          {
+            "port": "graph_patch",
+            "direction": "output",
+            "schema": "GraphPatch",
+            "record_layers": [
+              "graph_record"
+            ]
+          },
+          {
+            "port": "completion",
+            "direction": "output",
+            "schema": "NodeCompletion",
+            "record_layers": [
+              "graph_record"
+            ]
+          }
+        ],
+        "available_tools": null,
+        "mcp_servers": [],
+        "step_id": "plan",
+        "step_index": 0,
+        "step_context": null,
+        "task_context": "",
+        "title": "Plan",
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "event_id": "event-6",
+      "run_id": "v10-production-planner",
+      "position": 6,
+      "event_type": "edge_created",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": "edge-routine-snapshot-snapshot-to-planner-plan-routine_snapshot",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "edge_id": "edge-routine-snapshot-snapshot-to-planner-plan-routine_snapshot",
+        "from_node_id": "routine-snapshot",
+        "from_port": "snapshot",
+        "to_node_id": "planner-plan",
+        "to_port": "routine_snapshot",
+        "required": true,
+        "purpose": "routine_snapshot",
+        "dependency_type": "input_binding",
+        "accepted_record_selector": {
+          "record_type": "routine_snapshot",
+          "schema": "RoutineSnapshot"
+        }
+      }
+    },
+    {
+      "event_id": "event-7",
+      "run_id": "v10-production-planner",
+      "position": 7,
+      "event_type": "input_bound",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "compile_routine",
+      "correlation_id": "edge-routine-snapshot-snapshot-to-planner-plan-routine_snapshot",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "edge_id": "edge-routine-snapshot-snapshot-to-planner-plan-routine_snapshot",
+        "to_node_id": "planner-plan",
+        "to_port": "routine_snapshot",
+        "record_ids": [
+          "routine-snapshot-record"
+        ],
+        "bound_at_position": 7
+      }
+    },
+    {
+      "event_id": "event-8",
+      "run_id": "v10-production-planner",
+      "position": 8,
+      "event_type": "run_lifecycle_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "accept_run",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "command_type": "accept_run",
+        "from_state": "draft",
+        "to_state": "queued",
+        "trigger": "accept_run_command_accepted"
+      }
+    },
+    {
+      "event_id": "event-9",
+      "run_id": "v10-production-planner",
+      "position": 9,
+      "event_type": "run_lifecycle_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "start",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "command_type": "start",
+        "from_state": "queued",
+        "to_state": "active",
+        "trigger": "start_command_accepted"
+      }
+    },
+    {
+      "event_id": "event-10",
+      "run_id": "v10-production-planner",
+      "position": 10,
+      "event_type": "node_ready",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "schedule_tick",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "planner-plan"
+      }
+    },
+    {
+      "event_id": "event-11",
+      "run_id": "v10-production-planner",
+      "position": 11,
+      "event_type": "node_state_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "schedule_tick",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "planner-plan",
+        "new_state": "ready",
+        "trigger": "readiness_evaluator"
+      }
+    },
+    {
+      "event_id": "event-15",
+      "run_id": "v10-production-planner",
+      "position": 12,
+      "event_type": "lease_granted",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "schedule_tick",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "lease_id": "lease-12",
+        "node_id": "planner-plan",
+        "task_region_id": null,
+        "kind": null,
+        "generation": 1,
+        "execution_id": "exec-14",
+        "base_snapshot_id": "routine-snapshot",
+        "expires_at": "2026-01-01T01:00:00+00:00",
+        "resource_claims": [
+          {
+            "mode": "graph_write",
+            "scope": "graph",
+            "paths": null,
+            "snapshot_id": null,
+            "external_resource_key": null
+          }
+        ],
+        "session_id": "session-13",
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "event_id": "event-18",
+      "run_id": "v10-production-planner",
+      "position": 13,
+      "event_type": "agent_dispatch_requested",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "schedule_tick",
+      "correlation_id": "planner-plan",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "lease_granted_event_id": "event-15",
+        "lease_id": "lease-12",
+        "node_id": "planner-plan",
+        "generation": 1,
+        "execution_id": "exec-14",
+        "base_snapshot_id": "routine-snapshot",
+        "resource_claims": [
+          {
+            "mode": "graph_write",
+            "scope": "graph"
+          }
+        ],
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "event_id": "event-16",
+      "run_id": "v10-production-planner",
+      "position": 14,
+      "event_type": "session_state_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "schedule_tick",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "session_id": "session-13",
+        "state": "attached",
+        "node_id": "planner-plan",
+        "lease_generation": 1,
+        "carryover_record_id": null
+      }
+    },
+    {
+      "event_id": "event-17",
+      "run_id": "v10-production-planner",
+      "position": 15,
+      "event_type": "node_state_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "schedule_tick",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "planner-plan",
+        "new_state": "leased",
+        "trigger": "scheduler_grants_lease"
+      }
+    },
+    {
+      "event_id": "event-19",
+      "run_id": "v10-production-planner",
+      "position": 16,
+      "event_type": "runner_baseline_recorded",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "record_runner_baseline",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "execution_id": "exec-14",
+        "node_id": "planner-plan",
+        "lease_id": "lease-12",
+        "lease_generation": 1,
+        "lease_base_snapshot_id": "routine-snapshot",
+        "baseline_snapshot_id": "c181eda3daeeecf2c10e94b372dcc53d7f9b32ac017fae0f41e895dd58ec2c48",
+        "baseline_snapshot_ref": "refs/orchestrator/snapshots/c181eda3daeeecf2c10e94b372dcc53d7f9b32ac017fae0f41e895dd58ec2c48",
+        "baseline_commit_sha": "b4f7ae6d3cdb8f15f159315bd17be42feea893d8",
+        "baseline_tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+        "execution_budget_seconds": 7200,
+        "entries": [],
+        "boundary_hash": "sha256:46d75663f563d8d74afa111fbeb0bf17ae3e746d9dc29f3e95729f772f3e957d",
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+        "cache_status_evidence": []
+      }
+    },
+    {
+      "event_id": "event-20",
+      "run_id": "v10-production-planner",
+      "position": 17,
+      "event_type": "node_state_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "acknowledge_start",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "planner-plan",
+        "new_state": "running",
+        "trigger": "runtime_start_acknowledged",
+        "prompt_summary": {
+          "node_id": "planner-plan",
+          "node_kind": "planner",
+          "node_role": "planner",
+          "packet_type": "planner",
+          "packet_keys": [
+            "accepted_planner_patches",
+            "active_intent",
+            "allowed_patch_operations",
+            "bound_requirements",
+            "current_graph_position",
+            "evidence",
+            "freshness",
+            "frontier",
+            "horizon_region_templates",
+            "node_id",
+            "node_kind",
+            "open_planner_proposals",
+            "patch_examples",
+            "patch_rejections",
+            "planner_generation",
+            "role",
+            "run_id"
+          ],
+          "prompt_sections": [
+            "planner_context_packet",
+            "planner_mutation_contract",
+            "allowed_patch_operations",
+            "horizon_region_templates",
+            "patch_examples"
+          ],
+          "available_tools": [
+            "attach_check",
+            "attach_verifier",
+            "construct_reliable_plan_region",
+            "create_discovery_region",
+            "create_effectful_batch",
+            "create_gap_planner",
+            "create_join",
+            "create_plan_verification",
+            "create_successor_planner",
+            "create_work_region",
+            "request_gate",
+            "retire_or_supersede",
+            "submit_graph_patch"
+          ],
+          "lease": {
+            "lease_id": "lease-12",
+            "generation": 1,
+            "execution_id": "exec-14",
+            "base_snapshot_id": "routine-snapshot"
+          },
+          "input_ports": {
+            "routine_snapshot": [
+              "routine-snapshot-record"
+            ]
+          },
+          "bound_records": {
+            "routine_snapshot": [
+              {
+                "record_id": "routine-snapshot-record",
+                "record_kind": "graph_record",
+                "hydration_policy": "structured_json",
+                "status": "accepted",
+                "record_type": "routine_snapshot",
+                "schema": "RoutineSnapshot",
+                "producer_node_id": "routine-snapshot",
+                "port": "snapshot",
+                "prompt_disposition": "hydrated"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "event_id": "event-21",
+      "run_id": "v10-production-planner",
+      "position": 18,
+      "event_type": "heartbeat_recorded",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "record_heartbeat",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "lease_id": "lease-12",
+        "node_id": "planner-plan",
+        "generation": 1,
+        "execution_id": "exec-14",
+        "observed_at": "2026-01-01T00:00:00+00:00",
+        "expires_at": "2026-01-01T01:00:00+00:00"
+      }
+    },
+    {
+      "event_id": "event-22",
+      "run_id": "v10-production-planner",
+      "position": 19,
+      "event_type": "lease_renewed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "record_heartbeat",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "lease_id": "lease-12",
+        "node_id": "planner-plan",
+        "observed_at": "2026-01-01T00:00:00+00:00",
+        "expires_at": "2026-01-01T01:00:00+00:00",
+        "generation": 1,
+        "execution_id": "exec-14"
+      }
+    },
+    {
+      "event_id": "event-23",
+      "run_id": "v10-production-planner",
+      "position": 20,
+      "event_type": "graph_patch_accepted",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "submit_patch",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "patch_id": "validator-generated-patch",
+        "base_graph_position": 0,
+        "actor_role": "planner",
+        "proposed_by_node_id": "planner-plan",
+        "successor_planner_node_ids": [],
+        "session_id": "session-13",
+        "carryover_record_id": null,
+        "operation_key": "validator-generated-patch",
+        "operation_fingerprint": "sha256:53b7c487a75bf80a34d19e625e516c898c8bad6fbc693da347954181911b909d"
+      }
+    },
+    {
+      "event_id": "event-24",
+      "run_id": "v10-production-planner",
+      "position": 21,
+      "event_type": "node_created",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "submit_patch",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "worker-generated-a",
+        "kind": "worker",
+        "role": "builder",
+        "state": "planned",
+        "task_region_id": "shared/T-01",
+        "attempt_number": 1,
+        "candidate_id": "candidate-generated-a",
+        "authority": {
+          "allowed_actions": [
+            "submit_records",
+            "request_clarification",
+            "raise_appeal"
+          ],
+          "resource_claims": [
+            {
+              "mode": "write",
+              "scope": "repo",
+              "paths": [
+                "."
+              ]
+            }
+          ]
+        },
+        "patch_id": "validator-generated-patch",
+        "access_mode": "write",
+        "acceptance": [
+          "The generated-a horizon implementation is complete."
+        ],
+        "effect_contract": "effectful_write",
+        "max_attempts": 5,
+        "objective": "Implement the generated-a planning horizon.",
+        "step_id": "shared",
+        "task_id": "T-01",
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "event_id": "event-25",
+      "run_id": "v10-production-planner",
+      "position": 22,
+      "event_type": "node_created",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "submit_patch",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "verifier-generated-a",
+        "kind": "verifier",
+        "role": "verifier",
+        "state": "planned",
+        "task_region_id": "shared/T-01",
+        "attempt_number": 1,
+        "patch_id": "validator-generated-patch",
+        "max_attempts": 5,
+        "step_id": "shared",
+        "task_id": "T-01",
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "event_id": "event-26",
+      "run_id": "v10-production-planner",
+      "position": 23,
+      "event_type": "edge_created",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "submit_patch",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "edge_id": "edge-candidate-generated-a",
+        "from_node_id": "worker-generated-a",
+        "from_port": "candidate",
+        "to_node_id": "verifier-generated-a",
+        "to_port": "candidate_under_test",
+        "required": true,
+        "dependency_type": "input_binding",
+        "patch_id": "validator-generated-patch"
+      }
+    },
+    {
+      "event_id": "event-27",
+      "run_id": "v10-production-planner",
+      "position": 24,
+      "event_type": "node_created",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "submit_patch",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "worker-generated-b",
+        "kind": "worker",
+        "role": "builder",
+        "state": "planned",
+        "task_region_id": "shared/T-01",
+        "attempt_number": 1,
+        "candidate_id": "candidate-generated-b",
+        "authority": {
+          "allowed_actions": [
+            "submit_records",
+            "request_clarification",
+            "raise_appeal"
+          ],
+          "resource_claims": [
+            {
+              "mode": "write",
+              "scope": "repo",
+              "paths": [
+                "."
+              ]
+            }
+          ]
+        },
+        "patch_id": "validator-generated-patch",
+        "access_mode": "write",
+        "acceptance": [
+          "The generated-b horizon implementation is complete."
+        ],
+        "effect_contract": "effectful_write",
+        "max_attempts": 5,
+        "objective": "Implement the generated-b planning horizon.",
+        "step_id": "shared",
+        "task_id": "T-01",
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "event_id": "event-28",
+      "run_id": "v10-production-planner",
+      "position": 25,
+      "event_type": "node_created",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "submit_patch",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "verifier-generated-b",
+        "kind": "verifier",
+        "role": "verifier",
+        "state": "planned",
+        "task_region_id": "shared/T-01",
+        "attempt_number": 1,
+        "patch_id": "validator-generated-patch",
+        "max_attempts": 5,
+        "step_id": "shared",
+        "task_id": "T-01",
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "event_id": "event-29",
+      "run_id": "v10-production-planner",
+      "position": 26,
+      "event_type": "edge_created",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "submit_patch",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "edge_id": "edge-candidate-generated-b",
+        "from_node_id": "worker-generated-b",
+        "from_port": "candidate",
+        "to_node_id": "verifier-generated-b",
+        "to_port": "candidate_under_test",
+        "required": true,
+        "dependency_type": "input_binding",
+        "patch_id": "validator-generated-patch"
+      }
+    },
+    {
+      "event_id": "event-35",
+      "run_id": "v10-production-planner",
+      "position": 27,
+      "event_type": "runner_submission_staged",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "stage_runner_submission",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "execution_id": "exec-14",
+        "node_id": "planner-plan",
+        "lease_id": "lease-12",
+        "lease_generation": 1,
+        "idempotency_key": "event-18:exec-14:submit",
+        "payload_ref": {
+          "artifact_id": "sha256:6e19d7f0b2b11a2ba56e21b7a39a61acee3bef132540294d621418e372fc29b6",
+          "content_hash": "sha256:6e19d7f0b2b11a2ba56e21b7a39a61acee3bef132540294d621418e372fc29b6",
+          "size_bytes": 557,
+          "media_type": "application/json",
+          "encoding": "utf-8",
+          "storage_uri": "artifact://sha256/6e19d7f0b2b11a2ba56e21b7a39a61acee3bef132540294d621418e372fc29b6"
+        },
+        "payload_hash": "sha256:6e19d7f0b2b11a2ba56e21b7a39a61acee3bef132540294d621418e372fc29b6",
+        "payload_size_bytes": 557,
+        "close_request_id": "close:exec-14:event-18:exec-14:submit",
+        "close_timeout_seconds": 180,
+        "staged_snapshot_id": "7c6a518cb4547b786c0233058be312895c64af3a954fd45b519de20226847729",
+        "staged_snapshot_ref": "refs/orchestrator/snapshots/7c6a518cb4547b786c0233058be312895c64af3a954fd45b519de20226847729",
+        "staged_commit_sha": "543692c2b9511c9d1d49a5b111ad78b752ee81dc",
+        "staged_tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+        "boundary_hash": "sha256:46d75663f563d8d74afa111fbeb0bf17ae3e746d9dc29f3e95729f772f3e957d",
+        "boundary_entries": [],
+        "base_snapshot_id": "routine-snapshot",
+        "observed_graph_position": 26,
+        "is_mutating": true,
+        "complete_node": true,
+        "new_state": "completed",
+        "owns_file_state_snapshot": true,
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+        "cache_status_evidence": [],
+        "disposition": "durably_staged"
+      }
+    },
+    {
+      "event_id": "event-36",
+      "run_id": "v10-production-planner",
+      "position": 28,
+      "event_type": "runner_close_requested",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "stage_runner_submission",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "execution_id": "exec-14",
+        "node_id": "planner-plan",
+        "lease_id": "lease-12",
+        "lease_generation": 1,
+        "close_request_id": "close:exec-14:event-18:exec-14:submit",
+        "close_timeout_seconds": 180
+      }
+    },
+    {
+      "event_id": "event-37",
+      "run_id": "v10-production-planner",
+      "position": 29,
+      "event_type": "runner_completion_witnessed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "witness_runner_completion",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "execution_id": "exec-14",
+        "node_id": "planner-plan",
+        "lease_id": "lease-12",
+        "lease_generation": 1,
+        "staged_payload_hash": "sha256:6e19d7f0b2b11a2ba56e21b7a39a61acee3bef132540294d621418e372fc29b6",
+        "staged_payload_size_bytes": 557,
+        "staged_snapshot_id": "7c6a518cb4547b786c0233058be312895c64af3a954fd45b519de20226847729",
+        "staged_snapshot_ref": "refs/orchestrator/snapshots/7c6a518cb4547b786c0233058be312895c64af3a954fd45b519de20226847729",
+        "staged_commit_sha": "543692c2b9511c9d1d49a5b111ad78b752ee81dc",
+        "staged_tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+        "staged_boundary_hash": "sha256:46d75663f563d8d74afa111fbeb0bf17ae3e746d9dc29f3e95729f772f3e957d",
+        "runner_return_kind": "terminal_answer_completed",
+        "close_request_id": "close:exec-14:event-18:exec-14:submit",
+        "disposition": "completion_witnessed",
+        "final_snapshot_id": "ab7d42ea64ab73fd46bd5317d3b5b5d3af3fef620e7f5788fe71ebd76489a8ff",
+        "final_snapshot_ref": "refs/orchestrator/snapshots/ab7d42ea64ab73fd46bd5317d3b5b5d3af3fef620e7f5788fe71ebd76489a8ff",
+        "final_commit_sha": "4461ff70bce77c18ea0f00692eded5938e87db23",
+        "final_tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+        "boundary_hash": "sha256:46d75663f563d8d74afa111fbeb0bf17ae3e746d9dc29f3e95729f772f3e957d",
+        "boundary_entries": [],
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+        "cache_status_evidence": []
+      }
+    },
+    {
+      "event_id": "event-43",
+      "run_id": "v10-production-planner",
+      "position": 30,
+      "event_type": "runner_execution_finalized",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "execution_id": "exec-14",
+        "node_id": "planner-plan",
+        "lease_id": "lease-12",
+        "lease_generation": 1,
+        "final_snapshot_id": "ab7d42ea64ab73fd46bd5317d3b5b5d3af3fef620e7f5788fe71ebd76489a8ff",
+        "final_snapshot_ref": "refs/orchestrator/snapshots/ab7d42ea64ab73fd46bd5317d3b5b5d3af3fef620e7f5788fe71ebd76489a8ff",
+        "final_commit_sha": "4461ff70bce77c18ea0f00692eded5938e87db23",
+        "final_tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+        "boundary_hash": "sha256:46d75663f563d8d74afa111fbeb0bf17ae3e746d9dc29f3e95729f772f3e957d",
+        "boundary_entries": [],
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+        "cache_status_evidence": [],
+        "disposition": "finalized_accepted"
+      }
+    },
+    {
+      "event_id": "event-44",
+      "run_id": "v10-production-planner",
+      "position": 31,
+      "event_type": "callback_accepted",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "planner-plan",
+        "lease_id": "lease-12",
+        "lease_generation": 1,
+        "execution_id": "exec-14",
+        "idempotency_key": "event-18:exec-14:submit",
+        "payload_hash": "sha256:6e19d7f0b2b11a2ba56e21b7a39a61acee3bef132540294d621418e372fc29b6",
+        "payload_size_bytes": 557,
+        "record_ids": [
+          "file-state-exec-14"
+        ],
+        "reason": "accepted"
+      }
+    },
+    {
+      "event_id": "event-45",
+      "run_id": "v10-production-planner",
+      "position": 32,
+      "event_type": "file_state_accepted",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "record_type": "file_state",
+        "record_id": "file-state-exec-14",
+        "record_kind": "file_state",
+        "snapshot_id": "7c6a518cb4547b786c0233058be312895c64af3a954fd45b519de20226847729",
+        "base_snapshot_id": "routine-snapshot",
+        "producer_node_id": "planner-plan",
+        "port": "file_state",
+        "schema": "FileStateRecord",
+        "git": {
+          "commit_sha": "543692c2b9511c9d1d49a5b111ad78b752ee81dc",
+          "tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+          "ref": "refs/orchestrator/snapshots/7c6a518cb4547b786c0233058be312895c64af3a954fd45b519de20226847729"
+        },
+        "paths": [],
+        "verdict": "captured",
+        "producer_port": "file_state",
+        "schema_version": 1,
+        "run_id": "v10-production-planner",
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "graph_position": 32,
+        "payload": {
+          "snapshot_id": "7c6a518cb4547b786c0233058be312895c64af3a954fd45b519de20226847729",
+          "base_snapshot_id": "routine-snapshot",
+          "git": {
+            "commit_sha": "543692c2b9511c9d1d49a5b111ad78b752ee81dc",
+            "tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+            "ref": "refs/orchestrator/snapshots/7c6a518cb4547b786c0233058be312895c64af3a954fd45b519de20226847729"
+          },
+          "paths": [],
+          "verdict": "captured"
+        }
+      }
+    },
+    {
+      "event_id": "event-46",
+      "run_id": "v10-production-planner",
+      "position": 33,
+      "event_type": "node_state_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "planner-plan",
+        "new_state": "completed",
+        "trigger": "callback_accepted"
+      }
+    },
+    {
+      "event_id": "event-47",
+      "run_id": "v10-production-planner",
+      "position": 34,
+      "event_type": "lease_released",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "planner-plan",
+        "lease_id": "lease-12",
+        "generation": 1
+      }
+    },
+    {
+      "event_id": "event-48",
+      "run_id": "v10-production-planner",
+      "position": 35,
+      "event_type": "session_state_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "session_id": "session-13",
+        "state": "suspended",
+        "node_id": "planner-plan",
+        "lease_generation": 1,
+        "carryover_record_id": null
+      }
+    },
+    {
+      "event_id": "event-49",
+      "run_id": "v10-production-planner",
+      "position": 36,
+      "event_type": "cleanup_requested",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "cleanup_id": "runner-snapshot:exec-14:baseline",
+        "file_state_record_id": null,
+        "snapshot_id": "c181eda3daeeecf2c10e94b372dcc53d7f9b32ac017fae0f41e895dd58ec2c48",
+        "paths": [],
+        "authority": null,
+        "reason": "managed_runner_boundary_no_longer_needed",
+        "execution_id": "exec-14",
+        "producer_node_id": null,
+        "snapshot_ref": "refs/orchestrator/snapshots/c181eda3daeeecf2c10e94b372dcc53d7f9b32ac017fae0f41e895dd58ec2c48",
+        "tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+        "commit_sha": "b4f7ae6d3cdb8f15f159315bd17be42feea893d8",
+        "node_id": "planner-plan",
+        "lease_id": "lease-12",
+        "lease_generation": 1,
+        "snapshot_role": "baseline"
+      }
+    },
+    {
+      "event_id": "event-50",
+      "run_id": "v10-production-planner",
+      "position": 37,
+      "event_type": "cleanup_requested",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "finalize_runner_execution",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "cleanup_id": "runner-snapshot:exec-14:final",
+        "file_state_record_id": null,
+        "snapshot_id": "ab7d42ea64ab73fd46bd5317d3b5b5d3af3fef620e7f5788fe71ebd76489a8ff",
+        "paths": [],
+        "authority": null,
+        "reason": "managed_runner_boundary_no_longer_needed",
+        "execution_id": "exec-14",
+        "producer_node_id": null,
+        "snapshot_ref": "refs/orchestrator/snapshots/ab7d42ea64ab73fd46bd5317d3b5b5d3af3fef620e7f5788fe71ebd76489a8ff",
+        "tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+        "commit_sha": "4461ff70bce77c18ea0f00692eded5938e87db23",
+        "node_id": "planner-plan",
+        "lease_id": "lease-12",
+        "lease_generation": 1,
+        "snapshot_role": "final"
+      }
+    },
+    {
+      "event_id": "event-51",
+      "run_id": "v10-production-planner",
+      "position": 38,
+      "event_type": "node_ready",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "schedule_tick",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "worker-generated-a"
+      }
+    },
+    {
+      "event_id": "event-52",
+      "run_id": "v10-production-planner",
+      "position": 39,
+      "event_type": "node_state_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "schedule_tick",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "worker-generated-a",
+        "new_state": "ready",
+        "trigger": "readiness_evaluator"
+      }
+    },
+    {
+      "event_id": "event-53",
+      "run_id": "v10-production-planner",
+      "position": 40,
+      "event_type": "node_deferred",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "schedule_tick",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "verifier-generated-b",
+        "reason": "missing_required_input:candidate_under_test"
+      }
+    },
+    {
+      "event_id": "event-54",
+      "run_id": "v10-production-planner",
+      "position": 41,
+      "event_type": "node_deferred",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "schedule_tick",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "verifier-generated-a",
+        "reason": "missing_required_input:candidate_under_test"
+      }
+    },
+    {
+      "event_id": "event-55",
+      "run_id": "v10-production-planner",
+      "position": 42,
+      "event_type": "node_ready",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "schedule_tick",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "worker-generated-b"
+      }
+    },
+    {
+      "event_id": "event-56",
+      "run_id": "v10-production-planner",
+      "position": 43,
+      "event_type": "node_state_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "schedule_tick",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "worker-generated-b",
+        "new_state": "ready",
+        "trigger": "readiness_evaluator"
+      }
+    },
+    {
+      "event_id": "event-59",
+      "run_id": "v10-production-planner",
+      "position": 44,
+      "event_type": "lease_granted",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "schedule_tick",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "lease_id": "lease-57",
+        "node_id": "worker-generated-a",
+        "task_region_id": null,
+        "kind": null,
+        "generation": 1,
+        "execution_id": "exec-58",
+        "base_snapshot_id": "routine-snapshot",
+        "expires_at": "2026-01-01T01:00:00+00:00",
+        "resource_claims": [
+          {
+            "mode": "write",
+            "scope": "repo",
+            "paths": [
+              "."
+            ],
+            "snapshot_id": null,
+            "external_resource_key": null
+          }
+        ],
+        "session_id": null,
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "event_id": "event-62",
+      "run_id": "v10-production-planner",
+      "position": 45,
+      "event_type": "agent_dispatch_requested",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "schedule_tick",
+      "correlation_id": "worker-generated-a",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "lease_granted_event_id": "event-59",
+        "lease_id": "lease-57",
+        "node_id": "worker-generated-a",
+        "generation": 1,
+        "execution_id": "exec-58",
+        "base_snapshot_id": "routine-snapshot",
+        "resource_claims": [
+          {
+            "mode": "write",
+            "scope": "repo",
+            "paths": [
+              "."
+            ]
+          }
+        ],
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "event_id": "event-60",
+      "run_id": "v10-production-planner",
+      "position": 46,
+      "event_type": "node_state_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "schedule_tick",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "worker-generated-a",
+        "new_state": "leased",
+        "trigger": "scheduler_grants_lease"
+      }
+    },
+    {
+      "event_id": "event-61",
+      "run_id": "v10-production-planner",
+      "position": 47,
+      "event_type": "node_deferred",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "schedule_tick",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "worker-generated-b",
+        "reason": "max_grants_reached"
+      }
+    },
+    {
+      "event_id": "event-63",
+      "run_id": "v10-production-planner",
+      "position": 48,
+      "event_type": "cleanup_applied",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "record_managed_snapshot_cleanup_applied",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "cleanup_id": "runner-snapshot:exec-14:baseline",
+        "file_state_record_id": null,
+        "superseding_record_id": null,
+        "old_snapshot_id": "c181eda3daeeecf2c10e94b372dcc53d7f9b32ac017fae0f41e895dd58ec2c48",
+        "new_snapshot_id": null,
+        "paths": [],
+        "authority": null,
+        "reason": "managed_runner_boundary_no_longer_needed",
+        "execution_id": "exec-14",
+        "deleted_snapshot_ref": true,
+        "snapshot_ref": "refs/orchestrator/snapshots/c181eda3daeeecf2c10e94b372dcc53d7f9b32ac017fae0f41e895dd58ec2c48",
+        "tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+        "commit_sha": "b4f7ae6d3cdb8f15f159315bd17be42feea893d8",
+        "node_id": "planner-plan",
+        "lease_id": "lease-12",
+        "lease_generation": 1,
+        "snapshot_role": "baseline"
+      }
+    },
+    {
+      "event_id": "event-64",
+      "run_id": "v10-production-planner",
+      "position": 49,
+      "event_type": "cleanup_applied",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "record_managed_snapshot_cleanup_applied",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "cleanup_id": "runner-snapshot:exec-14:final",
+        "file_state_record_id": null,
+        "superseding_record_id": null,
+        "old_snapshot_id": "ab7d42ea64ab73fd46bd5317d3b5b5d3af3fef620e7f5788fe71ebd76489a8ff",
+        "new_snapshot_id": null,
+        "paths": [],
+        "authority": null,
+        "reason": "managed_runner_boundary_no_longer_needed",
+        "execution_id": "exec-14",
+        "deleted_snapshot_ref": true,
+        "snapshot_ref": "refs/orchestrator/snapshots/ab7d42ea64ab73fd46bd5317d3b5b5d3af3fef620e7f5788fe71ebd76489a8ff",
+        "tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+        "commit_sha": "4461ff70bce77c18ea0f00692eded5938e87db23",
+        "node_id": "planner-plan",
+        "lease_id": "lease-12",
+        "lease_generation": 1,
+        "snapshot_role": "final"
+      }
+    },
+    {
+      "event_id": "event-65",
+      "run_id": "v10-production-planner",
+      "position": 50,
+      "event_type": "runner_baseline_recorded",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "record_runner_baseline",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "execution_id": "exec-58",
+        "node_id": "worker-generated-a",
+        "lease_id": "lease-57",
+        "lease_generation": 1,
+        "lease_base_snapshot_id": "routine-snapshot",
+        "baseline_snapshot_id": "494b322d0cefdcd25faca5809d3475b650c6764cdf590cfbb6788cb0404c4e4a",
+        "baseline_snapshot_ref": "refs/orchestrator/snapshots/494b322d0cefdcd25faca5809d3475b650c6764cdf590cfbb6788cb0404c4e4a",
+        "baseline_commit_sha": "aa4010623e76ff45a164f44ba46fd4c5271921fe",
+        "baseline_tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+        "execution_budget_seconds": 7200,
+        "entries": [],
+        "boundary_hash": "sha256:46d75663f563d8d74afa111fbeb0bf17ae3e746d9dc29f3e95729f772f3e957d",
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+        "cache_status_evidence": []
+      }
+    },
+    {
+      "event_id": "event-66",
+      "run_id": "v10-production-planner",
+      "position": 51,
+      "event_type": "node_state_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "acknowledge_start",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "worker-generated-a",
+        "new_state": "running",
+        "trigger": "runtime_start_acknowledged",
+        "prompt_summary": {
+          "node_id": "worker-generated-a",
+          "node_kind": "worker",
+          "node_role": "builder",
+          "packet_type": "worker",
+          "packet_keys": [
+            "bound_records",
+            "node_id",
+            "task_region_id",
+            "work_contract",
+            "worker_authority"
+          ],
+          "prompt_sections": [
+            "worker_instruction",
+            "work_contract",
+            "bound_evidence",
+            "worker_authority"
+          ],
+          "available_tools": [],
+          "lease": {
+            "lease_id": "lease-57",
+            "generation": 1,
+            "execution_id": "exec-58",
+            "base_snapshot_id": "routine-snapshot"
+          },
+          "input_ports": {},
+          "bound_records": {},
+          "task_region_id": "shared/T-01"
+        }
+      }
+    },
+    {
+      "event_id": "event-67",
+      "run_id": "v10-production-planner",
+      "position": 52,
+      "event_type": "heartbeat_recorded",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "record_heartbeat",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "lease_id": "lease-57",
+        "node_id": "worker-generated-a",
+        "generation": 1,
+        "execution_id": "exec-58",
+        "observed_at": "2026-01-01T00:00:00+00:00",
+        "expires_at": "2026-01-01T01:00:00+00:00"
+      }
+    },
+    {
+      "event_id": "event-68",
+      "run_id": "v10-production-planner",
+      "position": 53,
+      "event_type": "lease_renewed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "record_heartbeat",
+      "correlation_id": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "lease_id": "lease-57",
+        "node_id": "worker-generated-a",
+        "observed_at": "2026-01-01T00:00:00+00:00",
+        "expires_at": "2026-01-01T01:00:00+00:00",
+        "generation": 1,
+        "execution_id": "exec-58"
+      }
+    }
+  ]
+}

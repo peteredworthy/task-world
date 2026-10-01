@@ -1,0 +1,29 @@
+{
+  "browser": "Chromium / Playwright",
+  "protocol": "HTTP on loopback",
+  "entry_points": [
+    "architecture-recovery.html",
+    "presentation.template.html"
+  ],
+  "chapters": 12,
+  "findings": 21,
+  "module_count": 308,
+  "matrix_pairs": 90,
+  "checks": [
+    "Both HTML entry points contain rendered JSON",
+    "All chapters and findings rendered",
+    "Matrix import drill-down",
+    "Finding search and scope/status filters",
+    "Source excerpts and cited repository file readback",
+    "Every finding drawer",
+    "Module search and dependency detail",
+    "Present/read modes and keyboard navigation",
+    "Escape and dialog focus",
+    "JSON download",
+    "1440px desktop; 390px, 344px and 320px layout",
+    "Preview excludes unlisted files"
+  ],
+  "page_errors": [],
+  "console_errors": [],
+  "observed_at": "2026-09-30T05:39:16.303Z"
+}

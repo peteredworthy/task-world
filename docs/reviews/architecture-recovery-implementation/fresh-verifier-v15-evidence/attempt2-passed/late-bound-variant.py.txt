@@ -1,0 +1,12 @@
+from pathlib import Path
+root=Path('/private/tmp/verifier-v15')
+s=(root/'higher-old-budget.py').read_text()
+needle="  async with app.state.session_factory() as s:\n   store=GraphEventStore(s);await store.rebuild_read_models(run);await store.rebuild_archival_views(run);await s.commit()"
+insert="""  async with app.state.session_factory() as s:
+   store=GraphEventStore(s);await store.append_events(run,await store.current_position(run),[_event('edge_created',{'edge_id':'late-old-candidate-edge','from_node_id':'old-verified-worker','from_port':'candidate','to_node_id':'z-old-verifier','to_port':'candidate_under_test','edge_type':'data','binding_mode':'all'}),_event('input_bound',{'edge_id':'late-old-candidate-edge','to_node_id':'z-old-verifier','to_port':'candidate_under_test','record_ids':['old-candidate'],'bound_at_position':0}),_event('node_state_changed',{'node_id':'z-old-verifier','new_state':'running','attempt_number':3}),_event('lease_granted',{'node_id':'z-old-verifier','lease_id':'late-old-verifier-lease','generation':1,'execution_id':'late-old-verifier-exec','base_snapshot_id':'S0'})]);await s.commit()
+  late_old=await controller.handle_command(run,await controller.current_position(run),'agent_died',{'lease_id':'late-old-verifier-lease','execution_id':'late-old-verifier-exec','reason':'late old verifier infrastructure failure'})
+  assert not any(e.event_type=='command_rejected' for e in late_old.events)
+"""
+s=s.replace(needle,insert+needle,1)
+s=s.replace("'produced_events':[e.model_dump(mode='json') for e in produced.events]", "'produced_events':[e.model_dump(mode='json') for e in produced.events],'late_old_events':[e.model_dump(mode='json') for e in late_old.events]")
+(root/'late-bound-old-verifier.py').write_text(s)

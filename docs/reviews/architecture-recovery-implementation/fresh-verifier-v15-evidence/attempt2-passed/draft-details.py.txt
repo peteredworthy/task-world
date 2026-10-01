@@ -1,0 +1,4 @@
+from pathlib import Path
+p=Path('/private/tmp/verifier-v15/reused-worker-ready.py')
+s=p.read_text().replace("assert first['current_attempt']==3 and first['max_attempts']==5 and first['grade_summary'][0]['grade'] is None", "print(json.dumps({'first':first},indent=2),flush=True); assert first['current_attempt']==3 and first['max_attempts']==5 and first['grade_summary'][0]['grade'] is None")
+p.write_text(s)

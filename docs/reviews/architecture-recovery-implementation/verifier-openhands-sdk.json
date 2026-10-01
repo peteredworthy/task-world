@@ -1,0 +1,1 @@
+{"runner": "openhands_local", "configured_url": "http://127.0.0.1:60127/mcp-graph/sdk-probe/sse", "nondefault_port": true, "sdk_connected": true, "scoped_tools": ["submit_graph_patch"], "undeclared_tool_rejected": true, "model_calls": 0}

@@ -1,0 +1,21 @@
+from pathlib import Path
+import shutil,json,hashlib
+root=Path.cwd()/'docs/reviews/architecture-recovery-implementation';e=root/'fresh-verifier-v15-evidence'/'frozen1-failed';e.mkdir(parents=True,exist_ok=True)
+p=Path('/private/tmp/verifier-v15')
+for n in ['late-output-green.json','late-debug.json','late-debug.log','assertions-frozen1.log','focused-regression.log','frozen-source-before.json','frozen1-source-after.json','frozen-batch-result.json','red.json','different-current-counter-red.json','reused-worker-ready-red.json','reused-worker-ready-red.log','modern-blocked_environment-green.log']:
+ shutil.copy2(p/n,e/n)
+for n in ['late-output.py','late-debug.py','assertions.py','binding.py','reused-worker-ready.py']:
+ shutil.copy2(p/n,e/(n+'.txt'))
+(root/'fresh-verifier-v15-interim.md').write_text('''# Fresh verifier v15 interim — frozen1 fails preserved late-output control
+
+Criteria-v15 SHA-256 `7e506c17c7026768212c09c09019d46018b0c4e8d3de83de59c6d6558eef9482` acknowledged; full original17 requirements/21 findings reviewed. No source/tests/criteria/ledger/Git/live/paid-model edits by this verifier.
+
+Original G30 independently reproduced red (actual accepted current verifier callback API3/max3/null instead of2/max5/C). Frozen1 core G30/provenance controls pass, including current verifier1/worker2, real compiled worker+verifier accepted cycle and late actual historical worker9 death, reused-worker ready3 with no stale grade/outcome, missing authority, oldcache7 no repair and both owner rebuilds. Thirty-four raw probe programs exit0; independent106 affected regressions pass. Those results do not close the following failed retained control.
+
+Independent intended-behavior assertion `assertions-frozen1.log` exits1 for `late-output-green.json`: after genuine current `agent_died` at3/max3, a late old `fan_out_inputs` output and usage change progress to unavailable/attempt0/dispositionNone. The previous source receipt returned current3/max3/retry_exhausted. Canonical debug shows task candidate late-diagnostic/position20 with ownerNone/ambiguousTrue; old output producer work admission3 versus real current retry admission14. Canonical reducer explicitly supports `CandidateRecord | OutputRecord`, while new exact-candidate query indexes only CandidateRecord. This is an existing preserved late-output control, not permission to reinterpret phase counters or rewrite the reducer. Narrow correction and source-bound independent rerun are pending.
+
+Frozen1 before/after961 file maps match exactly. Failure, disposable canonical/readmodel debug, executable script texts, initial red and draft reused-ready failures are retained under fresh-verifier-v15-evidence/frozen1-failed. The copied exploratory modern-blocked_environment draft failed an incorrect fixture expectation: a current semantic verification_failed precedes environment classification and canonical state is needs_revision by existing reducer precedence. Root confirmed fixture correction, preserving failed receipt; corrected real worker callback→new current candidate→environment check independently passes. No production reducer change or criteria relaxation is implied.
+
+Other original requirement receipts remain attributed to their earlier verifiers/root, not regenerated here. Docker execution/container scope remains explicitly unproven under the original environment allowance. Required final source-bound gates and another fresh Astra Medium review remain necessary; no full-task completion claim.
+''')
+print(str(root/'fresh-verifier-v15-interim.md'))

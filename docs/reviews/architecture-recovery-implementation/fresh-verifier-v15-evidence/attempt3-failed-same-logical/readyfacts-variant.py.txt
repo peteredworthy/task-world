@@ -1,0 +1,14 @@
+from pathlib import Path
+root=Path('/private/tmp/verifier-v15');s=(root/'reused-worker-ready.py').read_text()
+s=s.replace('from orchestrator.db import create_engine,init_db,RunModel','from orchestrator.db import create_engine,init_db,RunModel,GraphNodeDetailSummaryModel')
+needle="  async with app.state.session_factory() as s:\n   store=GraphEventStore(s);await store.append_events"
+insert="""  async with app.state.session_factory() as s:
+   row=await s.get(GraphNodeDetailSummaryModel,(run,'worker'));prompt=dict(row.prompt_summary);progress=dict(prompt['task_progress']);progress.pop('ready_position');prompt['task_progress']=progress;row.prompt_summary=prompt;await s.commit();position_before=await GraphEventStore(s).current_position(run)
+  missing=(await c.get('/api/runs/'+run)).json();again=(await c.get('/api/runs/'+run)).json();assert missing['steps']==again['steps'];assert not missing['steps'][0]['tasks'][0]['graph_progress_available']
+  async with app.state.session_factory() as s:
+   row=await s.get(GraphNodeDetailSummaryModel,(run,'worker'));assert 'ready_position' not in row.prompt_summary['task_progress'];store=GraphEventStore(s);assert await store.current_position(run)==position_before;await store.rebuild_read_models(run);await store.rebuild_archival_views(run);await s.commit()
+  restored=(await c.get('/api/runs/'+run)).json();assert restored['steps']==first_run['steps']
+"""
+s=s.replace(needle,insert+needle,1)
+s=s.replace("'first_run':first_run", "'missing':missing,'restored':restored,'first_run':first_run")
+(root/'missing-ready-facts.py').write_text(s)

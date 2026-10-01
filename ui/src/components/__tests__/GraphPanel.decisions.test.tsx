@@ -259,14 +259,14 @@ describe('GraphPanel human-gate decisions', () => {
     let allowProjection = false;
     let releaseManualRetry: (() => void) | null = null;
     globalThis.fetch = async (input, init) => {
-      if (String(input).endsWith('/graph')) {
+      if (String(input).endsWith('/graph/topology')) {
         projectionAttempts += 1;
         if (allowProjection) {
           await new Promise<void>((resolve) => {
             releaseManualRetry = resolve;
           });
           return new Response(JSON.stringify({
-            run_id: 'run-1', event_count: 4, run_state: 'active', node_states: {}, task_states: {}, leases: {}, ready_nodes: [],
+            run_id: 'run-1', event_count: 4, nodes: [], edges: [], next_cursor: null, truncated: false, partial: false, total_known: 0, collection_meta: {},
           }), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
         return new Response(JSON.stringify({
@@ -292,7 +292,7 @@ describe('GraphPanel human-gate decisions', () => {
     await screen.findByRole('button', { name: 'Retrying graph data…' });
     releaseManualRetry?.();
 
-    expect(await screen.findByText('event_count: 4')).toBeInTheDocument();
+    expect(await screen.findByText(/event_count: 4/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Graph projection' })).toBeInTheDocument();
     expect(screen.queryByText('Graph data is catching up. Please retry shortly.')).not.toBeInTheDocument();
   });

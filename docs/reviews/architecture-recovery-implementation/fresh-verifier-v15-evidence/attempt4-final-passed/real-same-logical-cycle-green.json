@@ -1,0 +1,3853 @@
+{
+  "scope": "Independently executed inspected producer-boundary copy; real worker/lower-local verifier C/reused same verifier A callbacks, retained old records and canonical file-state; API/full-node/both-owner evidence. No full planner or model claim.",
+  "evidence": {
+    "root": "/private/tmp/v15-independent-same-logical-e3vsq5y_",
+    "initial": {
+      "id": "v15-modern-environment",
+      "repo_name": "graph-api-manual-repo-v15-modern-environment",
+      "status": "active",
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "action_availability": {
+        "pause": {
+          "available": true,
+          "required_inputs": []
+        },
+        "cancel": {
+          "available": true,
+          "required_inputs": []
+        }
+      },
+      "pending_action_count": 0,
+      "pending_action_step_id": null,
+      "pending_action_task_id": null,
+      "pending_action_type": null,
+      "pause_reason": null,
+      "pause_kind": null,
+      "resume_warnings": [],
+      "resume_confirmation_required": false,
+      "last_error": null,
+      "is_graph_backed": true,
+      "execution_mode": "graph",
+      "routine_id": "graph-api-test",
+      "routine_sha": null,
+      "routine_source": null,
+      "routine_embedded": {
+        "id": "graph-api-test",
+        "name": "Graph API Test Routine",
+        "description": null,
+        "inputs": [],
+        "steps": [
+          {
+            "id": "step-1",
+            "kind": null,
+            "file": null,
+            "title": "Step 1",
+            "step_context": null,
+            "builder_agent": null,
+            "verifier_agent": null,
+            "gate": null,
+            "tasks": [
+              {
+                "id": "task-1",
+                "title": "Do one thing",
+                "task_context": "Exercise graph projections.",
+                "work_mode": "implementation",
+                "complexity": "standard",
+                "profile": null,
+                "builder_agent": null,
+                "verifier_agent": null,
+                "available_tools": null,
+                "mcp_servers": null,
+                "model_overrides": null,
+                "requirements": [
+                  {
+                    "id": "req-1",
+                    "desc": "The implementation is correct.",
+                    "must": true,
+                    "priority": "critical"
+                  }
+                ],
+                "auto_verify": {
+                  "items": [],
+                  "tail_lines": 20
+                },
+                "accepted_baseline_failure_fingerprints": [],
+                "acceptance_command_timeout_seconds": 180.0,
+                "verifier": {
+                  "rubric": [
+                    {
+                      "id": "req-1",
+                      "text": "The implementation is correct."
+                    }
+                  ],
+                  "submission_template": {
+                    "grade_scale": [
+                      "A",
+                      "B",
+                      "C",
+                      "D",
+                      "F"
+                    ],
+                    "require_reason_if_below": "A",
+                    "require_remediation_if_below": "B"
+                  }
+                },
+                "retry": {
+                  "max_attempts": 3
+                },
+                "artifacts": [],
+                "implementation_paths": [],
+                "context_from": [],
+                "fan_out": null,
+                "script": null
+              }
+            ],
+            "transitions": null,
+            "type": "standard",
+            "dry_run": null,
+            "child_routines": [],
+            "available_tools": null,
+            "mcp_servers": null,
+            "step_auto_verify": [],
+            "condition": null
+          }
+        ],
+        "builder_agent": null,
+        "verifier_agent": null,
+        "execution_mode": null,
+        "agent_interaction_contract": null,
+        "env_files": [],
+        "clarifications": null,
+        "strict_validation": false,
+        "planner_generation_budget": 8,
+        "file_state_policy": null,
+        "semantic_artifact_schemas": []
+      },
+      "routine_path": null,
+      "routine_commit": null,
+      "parent_run_id": null,
+      "parent_slice_id": null,
+      "oversight_state": {},
+      "agent_runner_type": null,
+      "agent_runner_type_display": "No Agent Runner",
+      "agent_icon": "none",
+      "agent_runner_config": {},
+      "verifier_model": null,
+      "worktree_enabled": true,
+      "worktree_path": null,
+      "worktree_relative_path": null,
+      "source_branch": "main",
+      "source_branch_sha": null,
+      "intended_seed_sha": null,
+      "merge_strategy": "squash",
+      "config": {},
+      "env_file_specs": [],
+      "env_source_dir": null,
+      "steps": [
+        {
+          "pending_action_count": 0,
+          "id": "step-1",
+          "config_id": "step-1",
+          "title": "Step 1",
+          "completed": false,
+          "tasks": [
+            {
+              "step_id": "step-1",
+              "task_region_id": "step-1/task-1",
+              "graph_state": "in_progress",
+              "graph_progress_available": true,
+              "graph_disposition": null,
+              "graph_blockers": [],
+              "graph_node_states": {
+                "current-worker": "running",
+                "old-verifier": "completed",
+                "old-worker": "completed"
+              },
+              "available_actions": [
+                "pause",
+                "cancel"
+              ],
+              "id": "task-1",
+              "config_id": "task-1",
+              "title": "Do one thing",
+              "status": "building",
+              "current_attempt": 2,
+              "max_attempts": 5,
+              "grade_summary": [
+                {
+                  "grade": null,
+                  "priority": "critical"
+                }
+              ],
+              "attempts_summary": [
+                {
+                  "attempt_num": 2,
+                  "outcome": null
+                },
+                {
+                  "attempt_num": 3,
+                  "outcome": null
+                },
+                {
+                  "attempt_num": 9,
+                  "outcome": "passed"
+                }
+              ],
+              "pending_action_type": null,
+              "pending_clarification_count": 0,
+              "parent_task_id": null
+            }
+          ],
+          "has_approval_gate": false,
+          "approval_status": null,
+          "skipped": false,
+          "skip_reason": null,
+          "condition": null
+        }
+      ],
+      "graph_step_summary_available": true,
+      "current_step_index": 0,
+      "created_at": "2026-10-01T04:23:59.374620Z",
+      "updated_at": "2026-10-01T04:23:59.374624Z",
+      "started_at": null,
+      "completed_at": null,
+      "agent_runner_started_at": null,
+      "total_tokens_read": 0,
+      "total_tokens_write": 0,
+      "total_tokens_cache": 0,
+      "total_duration_ms": 0,
+      "total_num_actions": 0,
+      "token_usage_by_model": [],
+      "estimated_cost_usd": null,
+      "cost_disclaimer": null
+    },
+    "initial_replay": {
+      "id": "v15-modern-environment",
+      "repo_name": "graph-api-manual-repo-v15-modern-environment",
+      "status": "active",
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "action_availability": {
+        "pause": {
+          "available": true,
+          "required_inputs": []
+        },
+        "cancel": {
+          "available": true,
+          "required_inputs": []
+        }
+      },
+      "pending_action_count": 0,
+      "pending_action_step_id": null,
+      "pending_action_task_id": null,
+      "pending_action_type": null,
+      "pause_reason": null,
+      "pause_kind": null,
+      "resume_warnings": [],
+      "resume_confirmation_required": false,
+      "last_error": null,
+      "is_graph_backed": true,
+      "execution_mode": "graph",
+      "routine_id": "graph-api-test",
+      "routine_sha": null,
+      "routine_source": null,
+      "routine_embedded": {
+        "id": "graph-api-test",
+        "name": "Graph API Test Routine",
+        "description": null,
+        "inputs": [],
+        "steps": [
+          {
+            "id": "step-1",
+            "kind": null,
+            "file": null,
+            "title": "Step 1",
+            "step_context": null,
+            "builder_agent": null,
+            "verifier_agent": null,
+            "gate": null,
+            "tasks": [
+              {
+                "id": "task-1",
+                "title": "Do one thing",
+                "task_context": "Exercise graph projections.",
+                "work_mode": "implementation",
+                "complexity": "standard",
+                "profile": null,
+                "builder_agent": null,
+                "verifier_agent": null,
+                "available_tools": null,
+                "mcp_servers": null,
+                "model_overrides": null,
+                "requirements": [
+                  {
+                    "id": "req-1",
+                    "desc": "The implementation is correct.",
+                    "must": true,
+                    "priority": "critical"
+                  }
+                ],
+                "auto_verify": {
+                  "items": [],
+                  "tail_lines": 20
+                },
+                "accepted_baseline_failure_fingerprints": [],
+                "acceptance_command_timeout_seconds": 180.0,
+                "verifier": {
+                  "rubric": [
+                    {
+                      "id": "req-1",
+                      "text": "The implementation is correct."
+                    }
+                  ],
+                  "submission_template": {
+                    "grade_scale": [
+                      "A",
+                      "B",
+                      "C",
+                      "D",
+                      "F"
+                    ],
+                    "require_reason_if_below": "A",
+                    "require_remediation_if_below": "B"
+                  }
+                },
+                "retry": {
+                  "max_attempts": 3
+                },
+                "artifacts": [],
+                "implementation_paths": [],
+                "context_from": [],
+                "fan_out": null,
+                "script": null
+              }
+            ],
+            "transitions": null,
+            "type": "standard",
+            "dry_run": null,
+            "child_routines": [],
+            "available_tools": null,
+            "mcp_servers": null,
+            "step_auto_verify": [],
+            "condition": null
+          }
+        ],
+        "builder_agent": null,
+        "verifier_agent": null,
+        "execution_mode": null,
+        "agent_interaction_contract": null,
+        "env_files": [],
+        "clarifications": null,
+        "strict_validation": false,
+        "planner_generation_budget": 8,
+        "file_state_policy": null,
+        "semantic_artifact_schemas": []
+      },
+      "routine_path": null,
+      "routine_commit": null,
+      "parent_run_id": null,
+      "parent_slice_id": null,
+      "oversight_state": {},
+      "agent_runner_type": null,
+      "agent_runner_type_display": "No Agent Runner",
+      "agent_icon": "none",
+      "agent_runner_config": {},
+      "verifier_model": null,
+      "worktree_enabled": true,
+      "worktree_path": null,
+      "worktree_relative_path": null,
+      "source_branch": "main",
+      "source_branch_sha": null,
+      "intended_seed_sha": null,
+      "merge_strategy": "squash",
+      "config": {},
+      "env_file_specs": [],
+      "env_source_dir": null,
+      "steps": [
+        {
+          "pending_action_count": 0,
+          "id": "step-1",
+          "config_id": "step-1",
+          "title": "Step 1",
+          "completed": false,
+          "tasks": [
+            {
+              "step_id": "step-1",
+              "task_region_id": "step-1/task-1",
+              "graph_state": "in_progress",
+              "graph_progress_available": true,
+              "graph_disposition": null,
+              "graph_blockers": [],
+              "graph_node_states": {
+                "current-worker": "running",
+                "old-verifier": "completed",
+                "old-worker": "completed"
+              },
+              "available_actions": [
+                "pause",
+                "cancel"
+              ],
+              "id": "task-1",
+              "config_id": "task-1",
+              "title": "Do one thing",
+              "status": "building",
+              "current_attempt": 2,
+              "max_attempts": 5,
+              "grade_summary": [
+                {
+                  "grade": null,
+                  "priority": "critical"
+                }
+              ],
+              "attempts_summary": [
+                {
+                  "attempt_num": 2,
+                  "outcome": null
+                },
+                {
+                  "attempt_num": 3,
+                  "outcome": null
+                },
+                {
+                  "attempt_num": 9,
+                  "outcome": "passed"
+                }
+              ],
+              "pending_action_type": null,
+              "pending_clarification_count": 0,
+              "parent_task_id": null
+            }
+          ],
+          "has_approval_gate": false,
+          "approval_status": null,
+          "skipped": false,
+          "skip_reason": null,
+          "condition": null
+        }
+      ],
+      "graph_step_summary_available": true,
+      "current_step_index": 0,
+      "created_at": "2026-10-01T04:23:59.374620Z",
+      "updated_at": "2026-10-01T04:23:59.374624Z",
+      "started_at": null,
+      "completed_at": null,
+      "agent_runner_started_at": null,
+      "total_tokens_read": 0,
+      "total_tokens_write": 0,
+      "total_tokens_cache": 0,
+      "total_duration_ms": 0,
+      "total_num_actions": 0,
+      "token_usage_by_model": [],
+      "estimated_cost_usd": null,
+      "cost_disclaimer": null
+    },
+    "late_old_report": {
+      "id": "v15-modern-environment",
+      "repo_name": "graph-api-manual-repo-v15-modern-environment",
+      "status": "active",
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "action_availability": {
+        "pause": {
+          "available": true,
+          "required_inputs": []
+        },
+        "cancel": {
+          "available": true,
+          "required_inputs": []
+        }
+      },
+      "pending_action_count": 0,
+      "pending_action_step_id": null,
+      "pending_action_task_id": null,
+      "pending_action_type": null,
+      "pause_reason": null,
+      "pause_kind": null,
+      "resume_warnings": [],
+      "resume_confirmation_required": false,
+      "last_error": null,
+      "is_graph_backed": true,
+      "execution_mode": "graph",
+      "routine_id": "graph-api-test",
+      "routine_sha": null,
+      "routine_source": null,
+      "routine_embedded": {
+        "id": "graph-api-test",
+        "name": "Graph API Test Routine",
+        "description": null,
+        "inputs": [],
+        "steps": [
+          {
+            "id": "step-1",
+            "kind": null,
+            "file": null,
+            "title": "Step 1",
+            "step_context": null,
+            "builder_agent": null,
+            "verifier_agent": null,
+            "gate": null,
+            "tasks": [
+              {
+                "id": "task-1",
+                "title": "Do one thing",
+                "task_context": "Exercise graph projections.",
+                "work_mode": "implementation",
+                "complexity": "standard",
+                "profile": null,
+                "builder_agent": null,
+                "verifier_agent": null,
+                "available_tools": null,
+                "mcp_servers": null,
+                "model_overrides": null,
+                "requirements": [
+                  {
+                    "id": "req-1",
+                    "desc": "The implementation is correct.",
+                    "must": true,
+                    "priority": "critical"
+                  }
+                ],
+                "auto_verify": {
+                  "items": [],
+                  "tail_lines": 20
+                },
+                "accepted_baseline_failure_fingerprints": [],
+                "acceptance_command_timeout_seconds": 180.0,
+                "verifier": {
+                  "rubric": [
+                    {
+                      "id": "req-1",
+                      "text": "The implementation is correct."
+                    }
+                  ],
+                  "submission_template": {
+                    "grade_scale": [
+                      "A",
+                      "B",
+                      "C",
+                      "D",
+                      "F"
+                    ],
+                    "require_reason_if_below": "A",
+                    "require_remediation_if_below": "B"
+                  }
+                },
+                "retry": {
+                  "max_attempts": 3
+                },
+                "artifacts": [],
+                "implementation_paths": [],
+                "context_from": [],
+                "fan_out": null,
+                "script": null
+              }
+            ],
+            "transitions": null,
+            "type": "standard",
+            "dry_run": null,
+            "child_routines": [],
+            "available_tools": null,
+            "mcp_servers": null,
+            "step_auto_verify": [],
+            "condition": null
+          }
+        ],
+        "builder_agent": null,
+        "verifier_agent": null,
+        "execution_mode": null,
+        "agent_interaction_contract": null,
+        "env_files": [],
+        "clarifications": null,
+        "strict_validation": false,
+        "planner_generation_budget": 8,
+        "file_state_policy": null,
+        "semantic_artifact_schemas": []
+      },
+      "routine_path": null,
+      "routine_commit": null,
+      "parent_run_id": null,
+      "parent_slice_id": null,
+      "oversight_state": {},
+      "agent_runner_type": null,
+      "agent_runner_type_display": "No Agent Runner",
+      "agent_icon": "none",
+      "agent_runner_config": {},
+      "verifier_model": null,
+      "worktree_enabled": true,
+      "worktree_path": null,
+      "worktree_relative_path": null,
+      "source_branch": "main",
+      "source_branch_sha": null,
+      "intended_seed_sha": null,
+      "merge_strategy": "squash",
+      "config": {},
+      "env_file_specs": [],
+      "env_source_dir": null,
+      "steps": [
+        {
+          "pending_action_count": 0,
+          "id": "step-1",
+          "config_id": "step-1",
+          "title": "Step 1",
+          "completed": false,
+          "tasks": [
+            {
+              "step_id": "step-1",
+              "task_region_id": "step-1/task-1",
+              "graph_state": "in_progress",
+              "graph_progress_available": true,
+              "graph_disposition": null,
+              "graph_blockers": [],
+              "graph_node_states": {
+                "current-worker": "running",
+                "old-verifier": "completed",
+                "old-worker": "completed"
+              },
+              "available_actions": [
+                "pause",
+                "cancel"
+              ],
+              "id": "task-1",
+              "config_id": "task-1",
+              "title": "Do one thing",
+              "status": "building",
+              "current_attempt": 2,
+              "max_attempts": 5,
+              "grade_summary": [
+                {
+                  "grade": null,
+                  "priority": "critical"
+                }
+              ],
+              "attempts_summary": [
+                {
+                  "attempt_num": 2,
+                  "outcome": null
+                },
+                {
+                  "attempt_num": 3,
+                  "outcome": null
+                },
+                {
+                  "attempt_num": 9,
+                  "outcome": null
+                }
+              ],
+              "pending_action_type": null,
+              "pending_clarification_count": 0,
+              "parent_task_id": null
+            }
+          ],
+          "has_approval_gate": false,
+          "approval_status": null,
+          "skipped": false,
+          "skip_reason": null,
+          "condition": null
+        }
+      ],
+      "graph_step_summary_available": true,
+      "current_step_index": 0,
+      "created_at": "2026-10-01T04:23:59.374620Z",
+      "updated_at": "2026-10-01T04:23:59.374624Z",
+      "started_at": null,
+      "completed_at": null,
+      "agent_runner_started_at": null,
+      "total_tokens_read": 0,
+      "total_tokens_write": 0,
+      "total_tokens_cache": 0,
+      "total_duration_ms": 0,
+      "total_num_actions": 0,
+      "token_usage_by_model": [],
+      "estimated_cost_usd": null,
+      "cost_disclaimer": null
+    },
+    "current_failed": {
+      "id": "v15-modern-environment",
+      "repo_name": "graph-api-manual-repo-v15-modern-environment",
+      "status": "active",
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "action_availability": {
+        "pause": {
+          "available": true,
+          "required_inputs": []
+        },
+        "cancel": {
+          "available": true,
+          "required_inputs": []
+        }
+      },
+      "pending_action_count": 0,
+      "pending_action_step_id": null,
+      "pending_action_task_id": null,
+      "pending_action_type": null,
+      "pause_reason": null,
+      "pause_kind": null,
+      "resume_warnings": [],
+      "resume_confirmation_required": false,
+      "last_error": null,
+      "is_graph_backed": true,
+      "execution_mode": "graph",
+      "routine_id": "graph-api-test",
+      "routine_sha": null,
+      "routine_source": null,
+      "routine_embedded": {
+        "id": "graph-api-test",
+        "name": "Graph API Test Routine",
+        "description": null,
+        "inputs": [],
+        "steps": [
+          {
+            "id": "step-1",
+            "kind": null,
+            "file": null,
+            "title": "Step 1",
+            "step_context": null,
+            "builder_agent": null,
+            "verifier_agent": null,
+            "gate": null,
+            "tasks": [
+              {
+                "id": "task-1",
+                "title": "Do one thing",
+                "task_context": "Exercise graph projections.",
+                "work_mode": "implementation",
+                "complexity": "standard",
+                "profile": null,
+                "builder_agent": null,
+                "verifier_agent": null,
+                "available_tools": null,
+                "mcp_servers": null,
+                "model_overrides": null,
+                "requirements": [
+                  {
+                    "id": "req-1",
+                    "desc": "The implementation is correct.",
+                    "must": true,
+                    "priority": "critical"
+                  }
+                ],
+                "auto_verify": {
+                  "items": [],
+                  "tail_lines": 20
+                },
+                "accepted_baseline_failure_fingerprints": [],
+                "acceptance_command_timeout_seconds": 180.0,
+                "verifier": {
+                  "rubric": [
+                    {
+                      "id": "req-1",
+                      "text": "The implementation is correct."
+                    }
+                  ],
+                  "submission_template": {
+                    "grade_scale": [
+                      "A",
+                      "B",
+                      "C",
+                      "D",
+                      "F"
+                    ],
+                    "require_reason_if_below": "A",
+                    "require_remediation_if_below": "B"
+                  }
+                },
+                "retry": {
+                  "max_attempts": 3
+                },
+                "artifacts": [],
+                "implementation_paths": [],
+                "context_from": [],
+                "fan_out": null,
+                "script": null
+              }
+            ],
+            "transitions": null,
+            "type": "standard",
+            "dry_run": null,
+            "child_routines": [],
+            "available_tools": null,
+            "mcp_servers": null,
+            "step_auto_verify": [],
+            "condition": null
+          }
+        ],
+        "builder_agent": null,
+        "verifier_agent": null,
+        "execution_mode": null,
+        "agent_interaction_contract": null,
+        "env_files": [],
+        "clarifications": null,
+        "strict_validation": false,
+        "planner_generation_budget": 8,
+        "file_state_policy": null,
+        "semantic_artifact_schemas": []
+      },
+      "routine_path": null,
+      "routine_commit": null,
+      "parent_run_id": null,
+      "parent_slice_id": null,
+      "oversight_state": {},
+      "agent_runner_type": null,
+      "agent_runner_type_display": "No Agent Runner",
+      "agent_icon": "none",
+      "agent_runner_config": {},
+      "verifier_model": null,
+      "worktree_enabled": true,
+      "worktree_path": null,
+      "worktree_relative_path": null,
+      "source_branch": "main",
+      "source_branch_sha": null,
+      "intended_seed_sha": null,
+      "merge_strategy": "squash",
+      "config": {},
+      "env_file_specs": [],
+      "env_source_dir": null,
+      "steps": [
+        {
+          "pending_action_count": 0,
+          "id": "step-1",
+          "config_id": "step-1",
+          "title": "Step 1",
+          "completed": false,
+          "tasks": [
+            {
+              "step_id": "step-1",
+              "task_region_id": "step-1/task-1",
+              "graph_state": "needs_revision",
+              "graph_progress_available": true,
+              "graph_disposition": null,
+              "graph_blockers": [
+                "current exact record needs revision",
+                "current exact record grade"
+              ],
+              "graph_node_states": {
+                "current-verifier": "completed",
+                "current-worker": "running",
+                "old-verifier": "completed",
+                "old-worker": "completed"
+              },
+              "available_actions": [
+                "pause",
+                "cancel"
+              ],
+              "id": "task-1",
+              "config_id": "task-1",
+              "title": "Do one thing",
+              "status": "failed",
+              "current_attempt": 2,
+              "max_attempts": 5,
+              "grade_summary": [
+                {
+                  "grade": "C",
+                  "priority": "critical"
+                }
+              ],
+              "attempts_summary": [
+                {
+                  "attempt_num": 1,
+                  "outcome": "failed"
+                },
+                {
+                  "attempt_num": 2,
+                  "outcome": "failed"
+                },
+                {
+                  "attempt_num": 3,
+                  "outcome": null
+                },
+                {
+                  "attempt_num": 9,
+                  "outcome": null
+                }
+              ],
+              "pending_action_type": null,
+              "pending_clarification_count": 0,
+              "parent_task_id": null
+            }
+          ],
+          "has_approval_gate": false,
+          "approval_status": null,
+          "skipped": false,
+          "skip_reason": null,
+          "condition": null
+        }
+      ],
+      "graph_step_summary_available": true,
+      "current_step_index": 0,
+      "created_at": "2026-10-01T04:23:59.374620Z",
+      "updated_at": "2026-10-01T04:23:59.374624Z",
+      "started_at": null,
+      "completed_at": null,
+      "agent_runner_started_at": null,
+      "total_tokens_read": 0,
+      "total_tokens_write": 0,
+      "total_tokens_cache": 0,
+      "total_duration_ms": 0,
+      "total_num_actions": 0,
+      "token_usage_by_model": [],
+      "estimated_cost_usd": null,
+      "cost_disclaimer": null
+    },
+    "current_accepted": {
+      "id": "v15-modern-environment",
+      "repo_name": "graph-api-manual-repo-v15-modern-environment",
+      "status": "active",
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "action_availability": {
+        "pause": {
+          "available": true,
+          "required_inputs": []
+        },
+        "cancel": {
+          "available": true,
+          "required_inputs": []
+        }
+      },
+      "pending_action_count": 0,
+      "pending_action_step_id": null,
+      "pending_action_task_id": null,
+      "pending_action_type": null,
+      "pause_reason": null,
+      "pause_kind": null,
+      "resume_warnings": [],
+      "resume_confirmation_required": false,
+      "last_error": null,
+      "is_graph_backed": true,
+      "execution_mode": "graph",
+      "routine_id": "graph-api-test",
+      "routine_sha": null,
+      "routine_source": null,
+      "routine_embedded": {
+        "id": "graph-api-test",
+        "name": "Graph API Test Routine",
+        "description": null,
+        "inputs": [],
+        "steps": [
+          {
+            "id": "step-1",
+            "kind": null,
+            "file": null,
+            "title": "Step 1",
+            "step_context": null,
+            "builder_agent": null,
+            "verifier_agent": null,
+            "gate": null,
+            "tasks": [
+              {
+                "id": "task-1",
+                "title": "Do one thing",
+                "task_context": "Exercise graph projections.",
+                "work_mode": "implementation",
+                "complexity": "standard",
+                "profile": null,
+                "builder_agent": null,
+                "verifier_agent": null,
+                "available_tools": null,
+                "mcp_servers": null,
+                "model_overrides": null,
+                "requirements": [
+                  {
+                    "id": "req-1",
+                    "desc": "The implementation is correct.",
+                    "must": true,
+                    "priority": "critical"
+                  }
+                ],
+                "auto_verify": {
+                  "items": [],
+                  "tail_lines": 20
+                },
+                "accepted_baseline_failure_fingerprints": [],
+                "acceptance_command_timeout_seconds": 180.0,
+                "verifier": {
+                  "rubric": [
+                    {
+                      "id": "req-1",
+                      "text": "The implementation is correct."
+                    }
+                  ],
+                  "submission_template": {
+                    "grade_scale": [
+                      "A",
+                      "B",
+                      "C",
+                      "D",
+                      "F"
+                    ],
+                    "require_reason_if_below": "A",
+                    "require_remediation_if_below": "B"
+                  }
+                },
+                "retry": {
+                  "max_attempts": 3
+                },
+                "artifacts": [],
+                "implementation_paths": [],
+                "context_from": [],
+                "fan_out": null,
+                "script": null
+              }
+            ],
+            "transitions": null,
+            "type": "standard",
+            "dry_run": null,
+            "child_routines": [],
+            "available_tools": null,
+            "mcp_servers": null,
+            "step_auto_verify": [],
+            "condition": null
+          }
+        ],
+        "builder_agent": null,
+        "verifier_agent": null,
+        "execution_mode": null,
+        "agent_interaction_contract": null,
+        "env_files": [],
+        "clarifications": null,
+        "strict_validation": false,
+        "planner_generation_budget": 8,
+        "file_state_policy": null,
+        "semantic_artifact_schemas": []
+      },
+      "routine_path": null,
+      "routine_commit": null,
+      "parent_run_id": null,
+      "parent_slice_id": null,
+      "oversight_state": {},
+      "agent_runner_type": null,
+      "agent_runner_type_display": "No Agent Runner",
+      "agent_icon": "none",
+      "agent_runner_config": {},
+      "verifier_model": null,
+      "worktree_enabled": true,
+      "worktree_path": null,
+      "worktree_relative_path": null,
+      "source_branch": "main",
+      "source_branch_sha": null,
+      "intended_seed_sha": null,
+      "merge_strategy": "squash",
+      "config": {},
+      "env_file_specs": [],
+      "env_source_dir": null,
+      "steps": [
+        {
+          "pending_action_count": 0,
+          "id": "step-1",
+          "config_id": "step-1",
+          "title": "Step 1",
+          "completed": true,
+          "tasks": [
+            {
+              "step_id": "step-1",
+              "task_region_id": "step-1/task-1",
+              "graph_state": "accepted",
+              "graph_progress_available": true,
+              "graph_disposition": null,
+              "graph_blockers": [],
+              "graph_node_states": {
+                "current-verifier": "completed",
+                "current-worker": "running",
+                "old-verifier": "completed",
+                "old-worker": "completed"
+              },
+              "available_actions": [
+                "pause",
+                "cancel"
+              ],
+              "id": "task-1",
+              "config_id": "task-1",
+              "title": "Do one thing",
+              "status": "completed",
+              "current_attempt": 2,
+              "max_attempts": 5,
+              "grade_summary": [
+                {
+                  "grade": "A",
+                  "priority": "critical"
+                }
+              ],
+              "attempts_summary": [
+                {
+                  "attempt_num": 1,
+                  "outcome": "passed"
+                },
+                {
+                  "attempt_num": 2,
+                  "outcome": "passed"
+                },
+                {
+                  "attempt_num": 3,
+                  "outcome": null
+                },
+                {
+                  "attempt_num": 9,
+                  "outcome": null
+                }
+              ],
+              "pending_action_type": null,
+              "pending_clarification_count": 0,
+              "parent_task_id": null
+            }
+          ],
+          "has_approval_gate": false,
+          "approval_status": null,
+          "skipped": false,
+          "skip_reason": null,
+          "condition": null
+        }
+      ],
+      "graph_step_summary_available": true,
+      "current_step_index": 1,
+      "created_at": "2026-10-01T04:23:59.374620Z",
+      "updated_at": "2026-10-01T04:23:59.374624Z",
+      "started_at": null,
+      "completed_at": null,
+      "agent_runner_started_at": null,
+      "total_tokens_read": 0,
+      "total_tokens_write": 0,
+      "total_tokens_cache": 0,
+      "total_duration_ms": 0,
+      "total_num_actions": 0,
+      "token_usage_by_model": [],
+      "estimated_cost_usd": null,
+      "cost_disclaimer": null
+    },
+    "accepted_replay": {
+      "id": "v15-modern-environment",
+      "repo_name": "graph-api-manual-repo-v15-modern-environment",
+      "status": "active",
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "action_availability": {
+        "pause": {
+          "available": true,
+          "required_inputs": []
+        },
+        "cancel": {
+          "available": true,
+          "required_inputs": []
+        }
+      },
+      "pending_action_count": 0,
+      "pending_action_step_id": null,
+      "pending_action_task_id": null,
+      "pending_action_type": null,
+      "pause_reason": null,
+      "pause_kind": null,
+      "resume_warnings": [],
+      "resume_confirmation_required": false,
+      "last_error": null,
+      "is_graph_backed": true,
+      "execution_mode": "graph",
+      "routine_id": "graph-api-test",
+      "routine_sha": null,
+      "routine_source": null,
+      "routine_embedded": {
+        "id": "graph-api-test",
+        "name": "Graph API Test Routine",
+        "description": null,
+        "inputs": [],
+        "steps": [
+          {
+            "id": "step-1",
+            "kind": null,
+            "file": null,
+            "title": "Step 1",
+            "step_context": null,
+            "builder_agent": null,
+            "verifier_agent": null,
+            "gate": null,
+            "tasks": [
+              {
+                "id": "task-1",
+                "title": "Do one thing",
+                "task_context": "Exercise graph projections.",
+                "work_mode": "implementation",
+                "complexity": "standard",
+                "profile": null,
+                "builder_agent": null,
+                "verifier_agent": null,
+                "available_tools": null,
+                "mcp_servers": null,
+                "model_overrides": null,
+                "requirements": [
+                  {
+                    "id": "req-1",
+                    "desc": "The implementation is correct.",
+                    "must": true,
+                    "priority": "critical"
+                  }
+                ],
+                "auto_verify": {
+                  "items": [],
+                  "tail_lines": 20
+                },
+                "accepted_baseline_failure_fingerprints": [],
+                "acceptance_command_timeout_seconds": 180.0,
+                "verifier": {
+                  "rubric": [
+                    {
+                      "id": "req-1",
+                      "text": "The implementation is correct."
+                    }
+                  ],
+                  "submission_template": {
+                    "grade_scale": [
+                      "A",
+                      "B",
+                      "C",
+                      "D",
+                      "F"
+                    ],
+                    "require_reason_if_below": "A",
+                    "require_remediation_if_below": "B"
+                  }
+                },
+                "retry": {
+                  "max_attempts": 3
+                },
+                "artifacts": [],
+                "implementation_paths": [],
+                "context_from": [],
+                "fan_out": null,
+                "script": null
+              }
+            ],
+            "transitions": null,
+            "type": "standard",
+            "dry_run": null,
+            "child_routines": [],
+            "available_tools": null,
+            "mcp_servers": null,
+            "step_auto_verify": [],
+            "condition": null
+          }
+        ],
+        "builder_agent": null,
+        "verifier_agent": null,
+        "execution_mode": null,
+        "agent_interaction_contract": null,
+        "env_files": [],
+        "clarifications": null,
+        "strict_validation": false,
+        "planner_generation_budget": 8,
+        "file_state_policy": null,
+        "semantic_artifact_schemas": []
+      },
+      "routine_path": null,
+      "routine_commit": null,
+      "parent_run_id": null,
+      "parent_slice_id": null,
+      "oversight_state": {},
+      "agent_runner_type": null,
+      "agent_runner_type_display": "No Agent Runner",
+      "agent_icon": "none",
+      "agent_runner_config": {},
+      "verifier_model": null,
+      "worktree_enabled": true,
+      "worktree_path": null,
+      "worktree_relative_path": null,
+      "source_branch": "main",
+      "source_branch_sha": null,
+      "intended_seed_sha": null,
+      "merge_strategy": "squash",
+      "config": {},
+      "env_file_specs": [],
+      "env_source_dir": null,
+      "steps": [
+        {
+          "pending_action_count": 0,
+          "id": "step-1",
+          "config_id": "step-1",
+          "title": "Step 1",
+          "completed": true,
+          "tasks": [
+            {
+              "step_id": "step-1",
+              "task_region_id": "step-1/task-1",
+              "graph_state": "accepted",
+              "graph_progress_available": true,
+              "graph_disposition": null,
+              "graph_blockers": [],
+              "graph_node_states": {
+                "current-verifier": "completed",
+                "current-worker": "running",
+                "old-verifier": "completed",
+                "old-worker": "completed"
+              },
+              "available_actions": [
+                "pause",
+                "cancel"
+              ],
+              "id": "task-1",
+              "config_id": "task-1",
+              "title": "Do one thing",
+              "status": "completed",
+              "current_attempt": 2,
+              "max_attempts": 5,
+              "grade_summary": [
+                {
+                  "grade": "A",
+                  "priority": "critical"
+                }
+              ],
+              "attempts_summary": [
+                {
+                  "attempt_num": 1,
+                  "outcome": "passed"
+                },
+                {
+                  "attempt_num": 2,
+                  "outcome": "passed"
+                },
+                {
+                  "attempt_num": 3,
+                  "outcome": null
+                },
+                {
+                  "attempt_num": 9,
+                  "outcome": null
+                }
+              ],
+              "pending_action_type": null,
+              "pending_clarification_count": 0,
+              "parent_task_id": null
+            }
+          ],
+          "has_approval_gate": false,
+          "approval_status": null,
+          "skipped": false,
+          "skip_reason": null,
+          "condition": null
+        }
+      ],
+      "graph_step_summary_available": true,
+      "current_step_index": 1,
+      "created_at": "2026-10-01T04:23:59.374620Z",
+      "updated_at": "2026-10-01T04:23:59.374624Z",
+      "started_at": null,
+      "completed_at": null,
+      "agent_runner_started_at": null,
+      "total_tokens_read": 0,
+      "total_tokens_write": 0,
+      "total_tokens_cache": 0,
+      "total_duration_ms": 0,
+      "total_num_actions": 0,
+      "token_usage_by_model": [],
+      "estimated_cost_usd": null,
+      "cost_disclaimer": null
+    },
+    "full_nodes": {
+      "old-verifier": {
+        "graph_position": 31,
+        "run_id": "v15-modern-environment",
+        "node_id": "old-verifier",
+        "kind": "verifier",
+        "role": null,
+        "state": "completed",
+        "task_region_id": "step-1/task-1",
+        "base_snapshot_selection": null,
+        "resolved_base_snapshot_id": null,
+        "snapshot_authority": {
+          "accepted_snapshot": null,
+          "current_candidate_snapshot": null,
+          "rejected_snapshots": []
+        },
+        "contract": {
+          "node_type": "verifier",
+          "contract_version": 1,
+          "handler_type": "agent",
+          "roles": [
+            "reviewer",
+            "verifier"
+          ],
+          "input_ports": {
+            "approval": {
+              "record_types": [
+                "decision_record"
+              ],
+              "schemas": [
+                "DecisionRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "artifact_reference": {
+              "record_types": [
+                "artifact_reference"
+              ],
+              "schemas": [],
+              "required": false,
+              "cardinality": "one"
+            },
+            "authority": {
+              "record_types": [
+                "authority_decision"
+              ],
+              "schemas": [
+                "AuthorityDecision"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "base_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "candidate": {
+              "record_types": [
+                "candidate"
+              ],
+              "schemas": [
+                "ImplementationCandidate"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "candidate_under_test": {
+              "record_types": [
+                "candidate"
+              ],
+              "schemas": [
+                "ImplementationCandidate"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "check_result": {
+              "record_types": [
+                "check_result"
+              ],
+              "schemas": [
+                "CheckResult"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "file_state": {
+              "record_types": [
+                "file_state"
+              ],
+              "schemas": [
+                "FileStateRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "prior_step_completion": {
+              "record_types": [
+                "completion"
+              ],
+              "schemas": [
+                "NodeCompletion"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "requirement_record": {
+              "record_types": [
+                "requirement_record"
+              ],
+              "schemas": [
+                "Requirement",
+                "RequirementRecord"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "root_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "routine_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "semantic_artifact": {
+              "record_types": [
+                "semantic_artifact"
+              ],
+              "schemas": [
+                "SemanticArtifact"
+              ],
+              "required": false,
+              "cardinality": "one"
+            }
+          },
+          "output_ports": {
+            "completion": {
+              "record_types": [
+                "completion"
+              ],
+              "schemas": [
+                "NodeCompletion"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "decision": {
+              "record_types": [
+                "decision_answer"
+              ],
+              "schemas": [
+                "DecisionAnswer"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "file_state": {
+              "record_types": [
+                "file_state"
+              ],
+              "schemas": [
+                "FileStateRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "region_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "RegionSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "semantic_artifact": {
+              "record_types": [
+                "semantic_artifact"
+              ],
+              "schemas": [
+                "SemanticArtifact"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "verification_report": {
+              "record_types": [
+                "verification_report"
+              ],
+              "schemas": [
+                "VerificationReport"
+              ],
+              "required": true,
+              "cardinality": "one"
+            }
+          },
+          "allowed_tools": [],
+          "fulfillment": {
+            "contribution": "task_acceptance",
+            "required_outputs": [
+              "verification_report"
+            ]
+          }
+        },
+        "resource_claims": [],
+        "allowed_actions": [],
+        "preconditions": [],
+        "command_definition": null,
+        "input_ports": {},
+        "output_records": [
+          {
+            "record_id": "late-old-report",
+            "value": {
+              "grades": [
+                {
+                  "grade": "A",
+                  "reason": "late old grade",
+                  "requirement_id": "req-1"
+                }
+              ],
+              "outcome": "passed"
+            },
+            "candidate_id": "old-candidate",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "graph_position": 11,
+            "outcome": "passed",
+            "payload": {
+              "outcome": "passed",
+              "grades": [
+                {
+                  "requirement_id": "req-1",
+                  "grade": "A",
+                  "reason": "late old grade"
+                }
+              ]
+            },
+            "port": "verification_report",
+            "producer_node_id": "old-verifier",
+            "producer_port": "verification_report",
+            "record_kind": "verification",
+            "record_type": "verification_report",
+            "run_id": "v15-modern-environment",
+            "schema": "VerificationReport",
+            "schema_version": 1
+          },
+          {
+            "record_id": "old-report",
+            "value": {
+              "grades": [
+                {
+                  "grade": "A",
+                  "reason": "old grade",
+                  "requirement_id": "req-1"
+                }
+              ],
+              "outcome": "passed"
+            },
+            "candidate_id": "old-candidate",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "graph_position": 5,
+            "outcome": "passed",
+            "payload": {
+              "outcome": "passed",
+              "grades": [
+                {
+                  "requirement_id": "req-1",
+                  "grade": "A",
+                  "reason": "old grade"
+                }
+              ]
+            },
+            "port": "verification_report",
+            "producer_node_id": "old-verifier",
+            "producer_port": "verification_report",
+            "record_kind": "verification",
+            "record_type": "verification_report",
+            "run_id": "v15-modern-environment",
+            "schema": "VerificationReport",
+            "schema_version": 1
+          }
+        ],
+        "file_state_records": [],
+        "active_lease": null,
+        "callback_history": [],
+        "events": [
+          {
+            "event_id": "node_created-e6a0bf2874414a0eb0e2df5cd68ade4c",
+            "event_type": "node_created",
+            "run_id": "v15-modern-environment",
+            "position": 4,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "old-verifier",
+              "kind": "verifier",
+              "state": "completed",
+              "task_region_id": "step-1/task-1",
+              "attempt_number": 9,
+              "max_attempts": 9
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "output_record_accepted-c38f505215e64ec2842e9390be0ae3d5",
+            "event_type": "output_record_accepted",
+            "run_id": "v15-modern-environment",
+            "position": 5,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "record_id": "old-report",
+              "record_kind": "verification",
+              "record_type": "verification_report",
+              "producer_node_id": "old-verifier",
+              "port": "verification_report",
+              "schema": "VerificationReport",
+              "candidate_id": "old-candidate",
+              "outcome": "passed",
+              "producer_port": "verification_report",
+              "schema_version": 1,
+              "created_at": "2026-01-01T00:00:00+00:00",
+              "graph_position": 5,
+              "payload": {
+                "outcome": "passed"
+              },
+              "value": {
+                "outcome": "passed",
+                "grades": [
+                  {
+                    "requirement_id": "req-1",
+                    "grade": "A",
+                    "reason": "old grade"
+                  }
+                ]
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "output_record_accepted-1aae355fd222433b8d2894c2e5c8fc4d",
+            "event_type": "output_record_accepted",
+            "run_id": "v15-modern-environment",
+            "position": 11,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "record_id": "late-old-report",
+              "record_kind": "verification",
+              "record_type": "verification_report",
+              "producer_node_id": "old-verifier",
+              "port": "verification_report",
+              "schema": "VerificationReport",
+              "candidate_id": "old-candidate",
+              "outcome": "passed",
+              "producer_port": "verification_report",
+              "schema_version": 1,
+              "created_at": "2026-01-01T00:00:00+00:00",
+              "graph_position": 11,
+              "payload": {
+                "outcome": "passed"
+              },
+              "value": {
+                "outcome": "passed",
+                "grades": [
+                  {
+                    "requirement_id": "req-1",
+                    "grade": "A",
+                    "reason": "late old grade"
+                  }
+                ]
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          }
+        ],
+        "prompt_summary": {
+          "task_progress": {
+            "attempt_number": 9,
+            "failure_trigger": null,
+            "max_attempts": 9,
+            "ready_position": null,
+            "reason": null,
+            "work_started_position": 4
+          }
+        },
+        "semantic_stage": null,
+        "objective": null,
+        "work_mode": null,
+        "scope": null,
+        "bound_requirement_ids": [],
+        "correction_reason": null,
+        "planning_horizon": null,
+        "declared_artifacts": [],
+        "declared_batch_ids": [],
+        "deterministic_checks": [],
+        "verifier_obligations": [],
+        "readiness_reason": "completed",
+        "usage_summary": {},
+        "hydration_summary": {
+          "task_progress": {
+            "attempt_number": 9,
+            "failure_trigger": null,
+            "max_attempts": 9,
+            "ready_position": null,
+            "reason": null,
+            "work_started_position": 4
+          }
+        },
+        "truncated": false,
+        "total_known": 3,
+        "next_cursor": null,
+        "collection_meta": {
+          "input_ports": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "output_records": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 2,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "file_state_records": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "leases": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "callback_history": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "events": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 3,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "prompt_summary": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          }
+        }
+      },
+      "current-worker": {
+        "graph_position": 31,
+        "run_id": "v15-modern-environment",
+        "node_id": "current-worker",
+        "kind": "worker",
+        "role": "builder",
+        "state": "running",
+        "task_region_id": "step-1/task-1",
+        "base_snapshot_selection": null,
+        "resolved_base_snapshot_id": "S0",
+        "snapshot_authority": {
+          "accepted_snapshot": null,
+          "current_candidate_snapshot": null,
+          "rejected_snapshots": []
+        },
+        "contract": {
+          "node_type": "worker",
+          "contract_version": 1,
+          "handler_type": "agent",
+          "roles": [
+            "builder",
+            "discovery",
+            "fixer",
+            "implementer",
+            "reviewer",
+            "summarizer"
+          ],
+          "input_ports": {
+            "analysis_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "AnalysisSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "approval": {
+              "record_types": [
+                "decision_record"
+              ],
+              "schemas": [
+                "DecisionRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "artifact_reference": {
+              "record_types": [
+                "artifact_reference"
+              ],
+              "schemas": [],
+              "required": false,
+              "cardinality": "one"
+            },
+            "authority": {
+              "record_types": [
+                "authority_decision"
+              ],
+              "schemas": [
+                "AuthorityDecision"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "base_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "candidate": {
+              "record_types": [
+                "candidate"
+              ],
+              "schemas": [
+                "ImplementationCandidate"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "check_result": {
+              "record_types": [
+                "check_result"
+              ],
+              "schemas": [
+                "CheckResult"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "classified_gap": {
+              "record_types": [
+                "classified_gap"
+              ],
+              "schemas": [
+                "GapClassification"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "fan_out_inputs": {
+              "record_types": [
+                "fan_out_inputs"
+              ],
+              "schemas": [
+                "FanOutJoinedInputs"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "file_state": {
+              "record_types": [
+                "file_state"
+              ],
+              "schemas": [
+                "FileStateRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "prior_step_completion": {
+              "record_types": [
+                "completion"
+              ],
+              "schemas": [
+                "NodeCompletion"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "root_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "routine_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "semantic_artifact": {
+              "record_types": [
+                "semantic_artifact"
+              ],
+              "schemas": [
+                "SemanticArtifact"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "verification_report": {
+              "record_types": [
+                "verification_report"
+              ],
+              "schemas": [
+                "VerificationReport"
+              ],
+              "required": false,
+              "cardinality": "one"
+            }
+          },
+          "output_ports": {
+            "analysis_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "AnalysisSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "artifact_reference": {
+              "record_types": [
+                "artifact_reference"
+              ],
+              "schemas": [],
+              "required": false,
+              "cardinality": "one"
+            },
+            "candidate": {
+              "record_types": [
+                "candidate"
+              ],
+              "schemas": [
+                "ImplementationCandidate"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "classified_gap": {
+              "record_types": [
+                "classified_gap"
+              ],
+              "schemas": [
+                "GapClassification"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "completion": {
+              "record_types": [
+                "completion"
+              ],
+              "schemas": [
+                "NodeCompletion"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "decision": {
+              "record_types": [
+                "decision_answer"
+              ],
+              "schemas": [
+                "DecisionAnswer"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "file_state": {
+              "record_types": [
+                "file_state"
+              ],
+              "schemas": [
+                "FileStateRecord"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "gap_classification": {
+              "record_types": [
+                "classified_gap"
+              ],
+              "schemas": [
+                "GapClassification"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "region_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "AnalysisSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "semantic_artifact": {
+              "record_types": [
+                "semantic_artifact"
+              ],
+              "schemas": [
+                "SemanticArtifact"
+              ],
+              "required": false,
+              "cardinality": "one"
+            }
+          },
+          "allowed_tools": [],
+          "fulfillment": {
+            "contribution": "task_acceptance",
+            "required_outputs": [
+              "candidate",
+              "file_state"
+            ]
+          }
+        },
+        "resource_claims": [],
+        "allowed_actions": [],
+        "preconditions": [],
+        "command_definition": null,
+        "input_ports": {},
+        "output_records": [
+          {
+            "record_id": "current-candidate",
+            "value": {
+              "summary": "new current candidate"
+            },
+            "attempt_number": 2,
+            "candidate_id": "old-candidate",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "graph_position": 10,
+            "payload": {
+              "summary": "new current candidate"
+            },
+            "port": "candidate",
+            "producer_node_id": "current-worker",
+            "producer_port": "candidate",
+            "provenance": {
+              "producer_lease_id": "lease",
+              "producer_execution_id": "exec",
+              "producer_lease_generation": 1
+            },
+            "record_kind": "output",
+            "record_type": "candidate",
+            "run_id": "v15-modern-environment",
+            "schema": "ImplementationCandidate",
+            "schema_version": 1,
+            "task_region_id": "step-1/task-1"
+          }
+        ],
+        "file_state_records": [
+          {
+            "record_id": "current-file-state",
+            "base_snapshot_id": "S0",
+            "candidate_id": "old-candidate",
+            "classification_summary": {
+              "verdict": "captured",
+              "total_paths": 0,
+              "needs_gatekeeper": 0,
+              "classifications": {},
+              "paths": 0
+            },
+            "classifications": [],
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "external": [],
+            "graph_position": 31,
+            "ignored": [],
+            "paths": [],
+            "payload": {
+              "snapshot_id": "current-snapshot",
+              "base_snapshot_id": "S0",
+              "candidate_id": "old-candidate",
+              "task_region_id": "step-1/task-1",
+              "verdict": "captured",
+              "paths": []
+            },
+            "port": "file_state",
+            "producer_node_id": "current-worker",
+            "producer_port": "file_state",
+            "record_kind": "file_state",
+            "record_type": "file_state",
+            "rejected_paths": [],
+            "residue": [],
+            "run_id": "v15-modern-environment",
+            "schema": "FileStateRecord",
+            "schema_version": 1,
+            "snapshot_id": "current-snapshot",
+            "task_region_id": "step-1/task-1",
+            "tracked": [],
+            "untracked": [],
+            "verdict": "captured"
+          }
+        ],
+        "active_lease": {
+          "base_snapshot_id": "S0",
+          "execution_id": "exec",
+          "generation": 1,
+          "kind": "worker",
+          "lease_id": "lease",
+          "node_id": "current-worker",
+          "state": "active",
+          "task_region_id": "step-1/task-1"
+        },
+        "callback_history": [
+          {
+            "event_id": "v15modernenvironment-event-1",
+            "event_type": "callback_accepted",
+            "run_id": "v15-modern-environment",
+            "position": 9,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-worker",
+              "lease_id": "lease",
+              "lease_generation": 1,
+              "execution_id": "exec",
+              "idempotency_key": "current-worker-candidate",
+              "payload_hash": "sha256:9a9449cf35eafa39f2ec162e81838225fee26672611fac142cc89ac0ffdb4317",
+              "reason": "accepted"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          }
+        ],
+        "events": [
+          {
+            "event_id": "node_created-08c32a7b5e1c483594acf20a98a7da82",
+            "event_type": "node_created",
+            "run_id": "v15-modern-environment",
+            "position": 7,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-worker",
+              "kind": "worker",
+              "role": "builder",
+              "state": "running",
+              "task_region_id": "step-1/task-1",
+              "attempt_number": 2,
+              "max_attempts": 5
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "lease_granted-d43fad15e3d841daa51d921af1b4d190",
+            "event_type": "lease_granted",
+            "run_id": "v15-modern-environment",
+            "position": 8,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-worker",
+              "lease_id": "lease",
+              "generation": 1,
+              "execution_id": "exec",
+              "base_snapshot_id": "S0"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "v15modernenvironment-event-1",
+            "event_type": "callback_accepted",
+            "run_id": "v15-modern-environment",
+            "position": 9,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-worker",
+              "lease_id": "lease",
+              "lease_generation": 1,
+              "execution_id": "exec",
+              "idempotency_key": "current-worker-candidate",
+              "payload_hash": "sha256:9a9449cf35eafa39f2ec162e81838225fee26672611fac142cc89ac0ffdb4317",
+              "reason": "accepted"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "v15modernenvironment-event-2",
+            "event_type": "output_record_accepted",
+            "run_id": "v15-modern-environment",
+            "position": 10,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "record_type": "candidate",
+              "record_id": "current-candidate",
+              "record_kind": "output",
+              "producer_node_id": "current-worker",
+              "port": "candidate",
+              "schema": "ImplementationCandidate",
+              "candidate_id": "old-candidate",
+              "task_region_id": "step-1/task-1",
+              "attempt_number": 2,
+              "producer_port": "candidate",
+              "schema_version": 1,
+              "created_at": "2026-01-01T00:00:00+00:00",
+              "graph_position": 10,
+              "payload": {}
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "edge_created-4883bb7ecb884993b809e800cb4a2751",
+            "event_type": "edge_created",
+            "run_id": "v15-modern-environment",
+            "position": 15,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "edge_id": "current-verifier-edge",
+              "from_node_id": "current-worker",
+              "from_port": "candidate",
+              "to_node_id": "current-verifier",
+              "to_port": "candidate_under_test",
+              "edge_type": "data",
+              "binding_mode": "all"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "file_state_accepted-462afddab95e4eb799a0d6758c871a30",
+            "event_type": "file_state_accepted",
+            "run_id": "v15-modern-environment",
+            "position": 31,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "record_id": "current-file-state",
+              "record_kind": "file_state",
+              "record_type": "file_state",
+              "snapshot_id": "current-snapshot",
+              "base_snapshot_id": "S0",
+              "producer_node_id": "current-worker",
+              "candidate_id": "old-candidate",
+              "task_region_id": "step-1/task-1",
+              "verdict": "captured",
+              "port": "file_state",
+              "schema": "FileStateRecord",
+              "producer_port": "file_state",
+              "schema_version": 1,
+              "created_at": "2026-01-01T00:00:00+00:00",
+              "graph_position": 31,
+              "payload": {
+                "snapshot_id": "current-snapshot",
+                "base_snapshot_id": "S0",
+                "candidate_id": "old-candidate",
+                "task_region_id": "step-1/task-1",
+                "verdict": "captured"
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          }
+        ],
+        "prompt_summary": {
+          "task_progress": {
+            "attempt_number": 2,
+            "failure_trigger": null,
+            "max_attempts": 5,
+            "ready_position": null,
+            "reason": null,
+            "work_started_position": 8
+          }
+        },
+        "semantic_stage": null,
+        "objective": null,
+        "work_mode": null,
+        "scope": null,
+        "bound_requirement_ids": [],
+        "correction_reason": null,
+        "planning_horizon": null,
+        "declared_artifacts": [],
+        "declared_batch_ids": [],
+        "deterministic_checks": [],
+        "verifier_obligations": [],
+        "readiness_reason": "running",
+        "usage_summary": {},
+        "hydration_summary": {
+          "task_progress": {
+            "attempt_number": 2,
+            "failure_trigger": null,
+            "max_attempts": 5,
+            "ready_position": null,
+            "reason": null,
+            "work_started_position": 8
+          }
+        },
+        "truncated": false,
+        "total_known": 6,
+        "next_cursor": null,
+        "collection_meta": {
+          "input_ports": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "output_records": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "file_state_records": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "leases": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "callback_history": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "events": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 6,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "prompt_summary": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          }
+        }
+      },
+      "current-verifier": {
+        "graph_position": 31,
+        "run_id": "v15-modern-environment",
+        "node_id": "current-verifier",
+        "kind": "verifier",
+        "role": "verifier",
+        "state": "completed",
+        "task_region_id": "step-1/task-1",
+        "base_snapshot_selection": null,
+        "resolved_base_snapshot_id": "S0",
+        "snapshot_authority": {
+          "accepted_snapshot": null,
+          "current_candidate_snapshot": null,
+          "rejected_snapshots": []
+        },
+        "contract": {
+          "node_type": "verifier",
+          "contract_version": 1,
+          "handler_type": "agent",
+          "roles": [
+            "reviewer",
+            "verifier"
+          ],
+          "input_ports": {
+            "approval": {
+              "record_types": [
+                "decision_record"
+              ],
+              "schemas": [
+                "DecisionRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "artifact_reference": {
+              "record_types": [
+                "artifact_reference"
+              ],
+              "schemas": [],
+              "required": false,
+              "cardinality": "one"
+            },
+            "authority": {
+              "record_types": [
+                "authority_decision"
+              ],
+              "schemas": [
+                "AuthorityDecision"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "base_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "candidate": {
+              "record_types": [
+                "candidate"
+              ],
+              "schemas": [
+                "ImplementationCandidate"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "candidate_under_test": {
+              "record_types": [
+                "candidate"
+              ],
+              "schemas": [
+                "ImplementationCandidate"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "check_result": {
+              "record_types": [
+                "check_result"
+              ],
+              "schemas": [
+                "CheckResult"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "file_state": {
+              "record_types": [
+                "file_state"
+              ],
+              "schemas": [
+                "FileStateRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "prior_step_completion": {
+              "record_types": [
+                "completion"
+              ],
+              "schemas": [
+                "NodeCompletion"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "requirement_record": {
+              "record_types": [
+                "requirement_record"
+              ],
+              "schemas": [
+                "Requirement",
+                "RequirementRecord"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "root_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "routine_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "semantic_artifact": {
+              "record_types": [
+                "semantic_artifact"
+              ],
+              "schemas": [
+                "SemanticArtifact"
+              ],
+              "required": false,
+              "cardinality": "one"
+            }
+          },
+          "output_ports": {
+            "completion": {
+              "record_types": [
+                "completion"
+              ],
+              "schemas": [
+                "NodeCompletion"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "decision": {
+              "record_types": [
+                "decision_answer"
+              ],
+              "schemas": [
+                "DecisionAnswer"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "file_state": {
+              "record_types": [
+                "file_state"
+              ],
+              "schemas": [
+                "FileStateRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "region_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "RegionSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "semantic_artifact": {
+              "record_types": [
+                "semantic_artifact"
+              ],
+              "schemas": [
+                "SemanticArtifact"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "verification_report": {
+              "record_types": [
+                "verification_report"
+              ],
+              "schemas": [
+                "VerificationReport"
+              ],
+              "required": true,
+              "cardinality": "one"
+            }
+          },
+          "allowed_tools": [],
+          "fulfillment": {
+            "contribution": "task_acceptance",
+            "required_outputs": [
+              "verification_report"
+            ]
+          }
+        },
+        "resource_claims": [],
+        "allowed_actions": [],
+        "preconditions": [],
+        "command_definition": null,
+        "input_ports": {
+          "candidate_under_test": [
+            "current-candidate"
+          ]
+        },
+        "output_records": [
+          {
+            "record_id": "current-passed-report",
+            "value": {
+              "grades": [
+                {
+                  "grade": "A",
+                  "reason": "current exact record A",
+                  "requirement_id": "req-1"
+                }
+              ],
+              "outcome": "passed",
+              "reason": "current exact record accepted"
+            },
+            "candidate_id": "current-candidate",
+            "candidate_record_id": "current-candidate",
+            "candidate_record_ids": [
+              "current-candidate"
+            ],
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "evaluated_record_ids": [
+              "current-candidate"
+            ],
+            "evidence": {
+              "candidate_record_ids": [
+                "current-candidate"
+              ],
+              "evaluated_record_ids": [
+                "current-candidate"
+              ]
+            },
+            "graph_position": 27,
+            "outcome": "passed",
+            "payload": {
+              "outcome": "passed",
+              "grades": [
+                {
+                  "requirement_id": "req-1",
+                  "grade": "A",
+                  "reason": "current exact record A"
+                }
+              ],
+              "reason": "current exact record accepted"
+            },
+            "port": "verification_report",
+            "producer_node_id": "current-verifier",
+            "producer_port": "verification_report",
+            "provenance": {
+              "candidate_record_ids": [
+                "current-candidate"
+              ],
+              "evaluated_record_ids": [
+                "current-candidate"
+              ]
+            },
+            "record_kind": "verification",
+            "record_type": "verification_report",
+            "run_id": "v15-modern-environment",
+            "schema": "VerificationReport",
+            "schema_version": 1
+          },
+          {
+            "record_id": "current-report",
+            "value": {
+              "grades": [
+                {
+                  "grade": "C",
+                  "reason": "current exact record grade",
+                  "requirement_id": "req-1"
+                }
+              ],
+              "outcome": "failed",
+              "reason": "current exact record needs revision"
+            },
+            "candidate_id": "current-candidate",
+            "candidate_record_id": "current-candidate",
+            "candidate_record_ids": [
+              "current-candidate"
+            ],
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "evaluated_record_ids": [
+              "current-candidate"
+            ],
+            "evidence": {
+              "candidate_record_ids": [
+                "current-candidate"
+              ],
+              "evaluated_record_ids": [
+                "current-candidate"
+              ]
+            },
+            "graph_position": 20,
+            "outcome": "failed",
+            "payload": {
+              "outcome": "failed",
+              "grades": [
+                {
+                  "requirement_id": "req-1",
+                  "grade": "C",
+                  "reason": "current exact record grade"
+                }
+              ],
+              "reason": "current exact record needs revision"
+            },
+            "port": "verification_report",
+            "producer_node_id": "current-verifier",
+            "producer_port": "verification_report",
+            "provenance": {
+              "candidate_record_ids": [
+                "current-candidate"
+              ],
+              "evaluated_record_ids": [
+                "current-candidate"
+              ]
+            },
+            "record_kind": "verification",
+            "record_type": "verification_report",
+            "run_id": "v15-modern-environment",
+            "schema": "VerificationReport",
+            "schema_version": 1
+          }
+        ],
+        "file_state_records": [],
+        "active_lease": {
+          "base_snapshot_id": "S0",
+          "execution_id": "current-verifier-exec",
+          "generation": 1,
+          "kind": "verifier",
+          "lease_id": "current-verifier-lease",
+          "node_id": "current-verifier",
+          "state": "released",
+          "task_region_id": "step-1/task-1"
+        },
+        "callback_history": [
+          {
+            "event_id": "v15modernenvironment-event-3",
+            "event_type": "callback_rejected_conflict",
+            "run_id": "v15-modern-environment",
+            "position": 18,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-verifier",
+              "lease_id": "current-verifier-lease",
+              "lease_generation": 1,
+              "execution_id": "current-verifier-exec",
+              "idempotency_key": "logical-alias-report",
+              "payload_hash": "sha256:baec164c788c049f4195a15c580453fd74efdf275e92b498f63b55d73f9b2ec5",
+              "payload_size_bytes": 427,
+              "record_ids": [
+                "current-report"
+              ],
+              "reason": "verification record candidate_id at index 0 is not bound to verifier input: old-candidate"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "v15modernenvironment-event-4",
+            "event_type": "callback_accepted",
+            "run_id": "v15-modern-environment",
+            "position": 19,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-verifier",
+              "lease_id": "current-verifier-lease",
+              "lease_generation": 1,
+              "execution_id": "current-verifier-exec",
+              "idempotency_key": "literal-current-report",
+              "payload_hash": "sha256:e55f8c82b327c8166f6522b81b01e2f587c02b77a02b7d07188e26ece2e6dbf1",
+              "reason": "accepted"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "v15modernenvironment-event-9",
+            "event_type": "callback_accepted",
+            "run_id": "v15-modern-environment",
+            "position": 26,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-verifier",
+              "lease_id": "current-verifier-lease2",
+              "lease_generation": 2,
+              "execution_id": "current-verifier-exec2",
+              "idempotency_key": "literal-current-passed-report",
+              "payload_hash": "sha256:fc8734b5a518b3dc6eb67e365e213b5608340591767fba90eb4364dba0e242a7",
+              "reason": "accepted"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          }
+        ],
+        "events": [
+          {
+            "event_id": "node_created-0bbf920654eb411fa9cc68e709afbdd8",
+            "event_type": "node_created",
+            "run_id": "v15-modern-environment",
+            "position": 14,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-verifier",
+              "kind": "verifier",
+              "role": "verifier",
+              "state": "running",
+              "task_region_id": "step-1/task-1",
+              "attempt_number": 1,
+              "max_attempts": 3
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "edge_created-4883bb7ecb884993b809e800cb4a2751",
+            "event_type": "edge_created",
+            "run_id": "v15-modern-environment",
+            "position": 15,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "edge_id": "current-verifier-edge",
+              "from_node_id": "current-worker",
+              "from_port": "candidate",
+              "to_node_id": "current-verifier",
+              "to_port": "candidate_under_test",
+              "edge_type": "data",
+              "binding_mode": "all"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "input_bound-8c97e575a76348c98a18bd66b3dfbaa0",
+            "event_type": "input_bound",
+            "run_id": "v15-modern-environment",
+            "position": 16,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "edge_id": "current-verifier-edge",
+              "to_node_id": "current-verifier",
+              "to_port": "candidate_under_test",
+              "record_ids": [
+                "current-candidate"
+              ],
+              "bound_at_position": 16
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "lease_granted-bc72d3ebcff844e7a806fdee0321c9c1",
+            "event_type": "lease_granted",
+            "run_id": "v15-modern-environment",
+            "position": 17,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-verifier",
+              "lease_id": "current-verifier-lease",
+              "generation": 1,
+              "execution_id": "current-verifier-exec",
+              "base_snapshot_id": "S0"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "v15modernenvironment-event-3",
+            "event_type": "callback_rejected_conflict",
+            "run_id": "v15-modern-environment",
+            "position": 18,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-verifier",
+              "lease_id": "current-verifier-lease",
+              "lease_generation": 1,
+              "execution_id": "current-verifier-exec",
+              "idempotency_key": "logical-alias-report",
+              "payload_hash": "sha256:baec164c788c049f4195a15c580453fd74efdf275e92b498f63b55d73f9b2ec5",
+              "payload_size_bytes": 427,
+              "record_ids": [
+                "current-report"
+              ],
+              "reason": "verification record candidate_id at index 0 is not bound to verifier input: old-candidate"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "v15modernenvironment-event-4",
+            "event_type": "callback_accepted",
+            "run_id": "v15-modern-environment",
+            "position": 19,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-verifier",
+              "lease_id": "current-verifier-lease",
+              "lease_generation": 1,
+              "execution_id": "current-verifier-exec",
+              "idempotency_key": "literal-current-report",
+              "payload_hash": "sha256:e55f8c82b327c8166f6522b81b01e2f587c02b77a02b7d07188e26ece2e6dbf1",
+              "reason": "accepted"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "v15modernenvironment-event-5",
+            "event_type": "output_record_accepted",
+            "run_id": "v15-modern-environment",
+            "position": 20,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "record_type": "verification_report",
+              "record_id": "current-report",
+              "record_kind": "verification",
+              "producer_node_id": "current-verifier",
+              "port": "verification_report",
+              "schema": "VerificationReport",
+              "candidate_id": "current-candidate",
+              "outcome": "failed",
+              "producer_port": "verification_report",
+              "schema_version": 1,
+              "created_at": "2026-01-01T00:00:00+00:00",
+              "graph_position": 20,
+              "payload": {
+                "outcome": "failed",
+                "reason": "current exact record needs revision"
+              },
+              "value": {
+                "outcome": "failed",
+                "grades": [
+                  {
+                    "requirement_id": "req-1",
+                    "grade": "C",
+                    "reason": "current exact record grade"
+                  }
+                ],
+                "reason": "current exact record needs revision"
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "v15modernenvironment-event-6",
+            "event_type": "verification_failed",
+            "run_id": "v15-modern-environment",
+            "position": 21,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-verifier",
+              "verifier_node_id": "current-verifier",
+              "candidate_id": "current-candidate",
+              "task_region_id": "step-1/task-1",
+              "record_id": "current-report",
+              "outcome": "failed",
+              "evidence": [
+                {
+                  "candidate_record_ids": [
+                    "current-candidate"
+                  ],
+                  "evaluated_record_ids": [
+                    "current-candidate"
+                  ]
+                }
+              ],
+              "value": {
+                "outcome": "failed",
+                "grades": [
+                  {
+                    "requirement_id": "req-1",
+                    "grade": "C",
+                    "reason": "current exact record grade"
+                  }
+                ],
+                "reason": "current exact record needs revision"
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "v15modernenvironment-event-7",
+            "event_type": "node_state_changed",
+            "run_id": "v15-modern-environment",
+            "position": 22,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-verifier",
+              "new_state": "completed",
+              "trigger": "callback_accepted"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "v15modernenvironment-event-8",
+            "event_type": "lease_released",
+            "run_id": "v15-modern-environment",
+            "position": 23,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-verifier",
+              "lease_id": "current-verifier-lease",
+              "generation": 1
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "lease_granted-456927d52b314846960869b34770e521",
+            "event_type": "lease_granted",
+            "run_id": "v15-modern-environment",
+            "position": 24,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-verifier",
+              "lease_id": "current-verifier-lease2",
+              "generation": 2,
+              "execution_id": "current-verifier-exec2",
+              "base_snapshot_id": "S0"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "node_state_changed-b3ddafb76f5d4afdaa1d7b746ce254e2",
+            "event_type": "node_state_changed",
+            "run_id": "v15-modern-environment",
+            "position": 25,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-verifier",
+              "new_state": "running",
+              "attempt_number": 1
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "v15modernenvironment-event-9",
+            "event_type": "callback_accepted",
+            "run_id": "v15-modern-environment",
+            "position": 26,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-verifier",
+              "lease_id": "current-verifier-lease2",
+              "lease_generation": 2,
+              "execution_id": "current-verifier-exec2",
+              "idempotency_key": "literal-current-passed-report",
+              "payload_hash": "sha256:fc8734b5a518b3dc6eb67e365e213b5608340591767fba90eb4364dba0e242a7",
+              "reason": "accepted"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "v15modernenvironment-event-10",
+            "event_type": "output_record_accepted",
+            "run_id": "v15-modern-environment",
+            "position": 27,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "record_type": "verification_report",
+              "record_id": "current-passed-report",
+              "record_kind": "verification",
+              "producer_node_id": "current-verifier",
+              "port": "verification_report",
+              "schema": "VerificationReport",
+              "candidate_id": "current-candidate",
+              "outcome": "passed",
+              "producer_port": "verification_report",
+              "schema_version": 1,
+              "created_at": "2026-01-01T00:00:00+00:00",
+              "graph_position": 27,
+              "payload": {
+                "outcome": "passed",
+                "reason": "current exact record accepted"
+              },
+              "value": {
+                "outcome": "passed",
+                "grades": [
+                  {
+                    "requirement_id": "req-1",
+                    "grade": "A",
+                    "reason": "current exact record A"
+                  }
+                ],
+                "reason": "current exact record accepted"
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "v15modernenvironment-event-11",
+            "event_type": "verification_passed",
+            "run_id": "v15-modern-environment",
+            "position": 28,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-verifier",
+              "verifier_node_id": "current-verifier",
+              "candidate_id": "current-candidate",
+              "task_region_id": "step-1/task-1",
+              "record_id": "current-passed-report",
+              "outcome": "passed",
+              "evidence": [
+                {
+                  "candidate_record_ids": [
+                    "current-candidate"
+                  ],
+                  "evaluated_record_ids": [
+                    "current-candidate"
+                  ]
+                }
+              ],
+              "value": {
+                "outcome": "passed",
+                "grades": [
+                  {
+                    "requirement_id": "req-1",
+                    "grade": "A",
+                    "reason": "current exact record A"
+                  }
+                ],
+                "reason": "current exact record accepted"
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "v15modernenvironment-event-12",
+            "event_type": "node_state_changed",
+            "run_id": "v15-modern-environment",
+            "position": 29,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-verifier",
+              "new_state": "completed",
+              "trigger": "callback_accepted"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "v15modernenvironment-event-13",
+            "event_type": "lease_released",
+            "run_id": "v15-modern-environment",
+            "position": 30,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "current-verifier",
+              "lease_id": "current-verifier-lease2",
+              "generation": 2
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          }
+        ],
+        "prompt_summary": {
+          "task_progress": {
+            "attempt_number": 1,
+            "failure_trigger": "callback_accepted",
+            "max_attempts": 3,
+            "ready_position": null,
+            "reason": null,
+            "work_started_position": 25
+          }
+        },
+        "semantic_stage": null,
+        "objective": null,
+        "work_mode": null,
+        "scope": null,
+        "bound_requirement_ids": [],
+        "correction_reason": null,
+        "planning_horizon": null,
+        "declared_artifacts": [],
+        "declared_batch_ids": [],
+        "deterministic_checks": [],
+        "verifier_obligations": [],
+        "readiness_reason": "completed",
+        "usage_summary": {},
+        "hydration_summary": {
+          "task_progress": {
+            "attempt_number": 1,
+            "failure_trigger": "callback_accepted",
+            "max_attempts": 3,
+            "ready_position": null,
+            "reason": null,
+            "work_started_position": 25
+          }
+        },
+        "truncated": false,
+        "total_known": 17,
+        "next_cursor": null,
+        "collection_meta": {
+          "input_ports": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "output_records": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 2,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "file_state_records": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "leases": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 2,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "callback_history": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 3,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "events": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 17,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "prompt_summary": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          }
+        }
+      }
+    },
+    "candidate_callback": [
+      {
+        "event_id": "v15modernenvironment-event-1",
+        "run_id": "v15-modern-environment",
+        "position": 9,
+        "event_type": "callback_accepted",
+        "schema_version": 1,
+        "actor": {
+          "kind": "controller"
+        },
+        "causation_id": "submit_callback",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "payload": {
+          "node_id": "current-worker",
+          "lease_id": "lease",
+          "lease_generation": 1,
+          "execution_id": "exec",
+          "idempotency_key": "current-worker-candidate",
+          "payload_hash": "sha256:9a9449cf35eafa39f2ec162e81838225fee26672611fac142cc89ac0ffdb4317",
+          "payload_size_bytes": 320,
+          "record_ids": [
+            "current-candidate"
+          ],
+          "reason": "accepted"
+        }
+      },
+      {
+        "event_id": "v15modernenvironment-event-2",
+        "run_id": "v15-modern-environment",
+        "position": 10,
+        "event_type": "output_record_accepted",
+        "schema_version": 1,
+        "actor": {
+          "kind": "controller"
+        },
+        "causation_id": "submit_callback",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "payload": {
+          "record_type": "candidate",
+          "provenance": {
+            "producer_lease_id": "lease",
+            "producer_execution_id": "exec",
+            "producer_lease_generation": 1
+          },
+          "record_id": "current-candidate",
+          "record_kind": "output",
+          "producer_node_id": "current-worker",
+          "port": "candidate",
+          "schema": "ImplementationCandidate",
+          "candidate_id": "old-candidate",
+          "task_region_id": "step-1/task-1",
+          "attempt_number": 2,
+          "value": {
+            "summary": "new current candidate"
+          },
+          "producer_port": "candidate",
+          "schema_version": 1,
+          "run_id": "v15-modern-environment",
+          "created_at": "2026-01-01T00:00:00+00:00",
+          "graph_position": 10,
+          "payload": {
+            "summary": "new current candidate"
+          }
+        }
+      }
+    ],
+    "rejected_alias_callback": [
+      {
+        "event_id": "v15modernenvironment-event-3",
+        "run_id": "v15-modern-environment",
+        "position": 18,
+        "event_type": "callback_rejected_conflict",
+        "schema_version": 1,
+        "actor": {
+          "kind": "controller"
+        },
+        "causation_id": "submit_callback",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "payload": {
+          "node_id": "current-verifier",
+          "lease_id": "current-verifier-lease",
+          "lease_generation": 1,
+          "execution_id": "current-verifier-exec",
+          "idempotency_key": "logical-alias-report",
+          "payload_hash": "sha256:baec164c788c049f4195a15c580453fd74efdf275e92b498f63b55d73f9b2ec5",
+          "payload_size_bytes": 427,
+          "record_ids": [
+            "current-report"
+          ],
+          "reason": "verification record candidate_id at index 0 is not bound to verifier input: old-candidate"
+        }
+      }
+    ],
+    "failed_callback": [
+      {
+        "event_id": "v15modernenvironment-event-4",
+        "run_id": "v15-modern-environment",
+        "position": 19,
+        "event_type": "callback_accepted",
+        "schema_version": 1,
+        "actor": {
+          "kind": "controller"
+        },
+        "causation_id": "submit_callback",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "payload": {
+          "node_id": "current-verifier",
+          "lease_id": "current-verifier-lease",
+          "lease_generation": 1,
+          "execution_id": "current-verifier-exec",
+          "idempotency_key": "literal-current-report",
+          "payload_hash": "sha256:e55f8c82b327c8166f6522b81b01e2f587c02b77a02b7d07188e26ece2e6dbf1",
+          "payload_size_bytes": 431,
+          "record_ids": [
+            "current-report"
+          ],
+          "reason": "accepted"
+        }
+      },
+      {
+        "event_id": "v15modernenvironment-event-5",
+        "run_id": "v15-modern-environment",
+        "position": 20,
+        "event_type": "output_record_accepted",
+        "schema_version": 1,
+        "actor": {
+          "kind": "controller"
+        },
+        "causation_id": "submit_callback",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "payload": {
+          "record_type": "verification_report",
+          "provenance": {
+            "candidate_record_ids": [
+              "current-candidate"
+            ],
+            "evaluated_record_ids": [
+              "current-candidate"
+            ]
+          },
+          "record_id": "current-report",
+          "record_kind": "verification",
+          "producer_node_id": "current-verifier",
+          "port": "verification_report",
+          "schema": "VerificationReport",
+          "candidate_id": "current-candidate",
+          "outcome": "failed",
+          "value": {
+            "outcome": "failed",
+            "grades": [
+              {
+                "requirement_id": "req-1",
+                "grade": "C",
+                "reason": "current exact record grade"
+              }
+            ],
+            "reason": "current exact record needs revision"
+          },
+          "evidence": {
+            "candidate_record_ids": [
+              "current-candidate"
+            ],
+            "evaluated_record_ids": [
+              "current-candidate"
+            ]
+          },
+          "candidate_record_id": "current-candidate",
+          "candidate_record_ids": [
+            "current-candidate"
+          ],
+          "evaluated_record_ids": [
+            "current-candidate"
+          ],
+          "producer_port": "verification_report",
+          "schema_version": 1,
+          "run_id": "v15-modern-environment",
+          "created_at": "2026-01-01T00:00:00+00:00",
+          "graph_position": 20,
+          "payload": {
+            "outcome": "failed",
+            "grades": [
+              {
+                "requirement_id": "req-1",
+                "grade": "C",
+                "reason": "current exact record grade"
+              }
+            ],
+            "reason": "current exact record needs revision"
+          }
+        }
+      },
+      {
+        "event_id": "v15modernenvironment-event-6",
+        "run_id": "v15-modern-environment",
+        "position": 21,
+        "event_type": "verification_failed",
+        "schema_version": 1,
+        "actor": {
+          "kind": "controller"
+        },
+        "causation_id": "submit_callback",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "payload": {
+          "node_id": "current-verifier",
+          "verifier_node_id": "current-verifier",
+          "candidate_id": "current-candidate",
+          "task_region_id": "step-1/task-1",
+          "record_id": "current-report",
+          "outcome": "failed",
+          "evidence": [
+            {
+              "candidate_record_ids": [
+                "current-candidate"
+              ],
+              "evaluated_record_ids": [
+                "current-candidate"
+              ]
+            }
+          ],
+          "value": {
+            "outcome": "failed",
+            "grades": [
+              {
+                "requirement_id": "req-1",
+                "grade": "C",
+                "reason": "current exact record grade"
+              }
+            ],
+            "reason": "current exact record needs revision"
+          }
+        }
+      },
+      {
+        "event_id": "v15modernenvironment-event-7",
+        "run_id": "v15-modern-environment",
+        "position": 22,
+        "event_type": "node_state_changed",
+        "schema_version": 1,
+        "actor": {
+          "kind": "controller"
+        },
+        "causation_id": "submit_callback",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "payload": {
+          "node_id": "current-verifier",
+          "new_state": "completed",
+          "trigger": "callback_accepted"
+        }
+      },
+      {
+        "event_id": "v15modernenvironment-event-8",
+        "run_id": "v15-modern-environment",
+        "position": 23,
+        "event_type": "lease_released",
+        "schema_version": 1,
+        "actor": {
+          "kind": "controller"
+        },
+        "causation_id": "submit_callback",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "payload": {
+          "node_id": "current-verifier",
+          "lease_id": "current-verifier-lease",
+          "generation": 1
+        }
+      }
+    ],
+    "passed_callback": [
+      {
+        "event_id": "v15modernenvironment-event-9",
+        "run_id": "v15-modern-environment",
+        "position": 26,
+        "event_type": "callback_accepted",
+        "schema_version": 1,
+        "actor": {
+          "kind": "controller"
+        },
+        "causation_id": "submit_callback",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "payload": {
+          "node_id": "current-verifier",
+          "lease_id": "current-verifier-lease2",
+          "lease_generation": 2,
+          "execution_id": "current-verifier-exec2",
+          "idempotency_key": "literal-current-passed-report",
+          "payload_hash": "sha256:fc8734b5a518b3dc6eb67e365e213b5608340591767fba90eb4364dba0e242a7",
+          "payload_size_bytes": 428,
+          "record_ids": [
+            "current-passed-report"
+          ],
+          "reason": "accepted"
+        }
+      },
+      {
+        "event_id": "v15modernenvironment-event-10",
+        "run_id": "v15-modern-environment",
+        "position": 27,
+        "event_type": "output_record_accepted",
+        "schema_version": 1,
+        "actor": {
+          "kind": "controller"
+        },
+        "causation_id": "submit_callback",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "payload": {
+          "record_type": "verification_report",
+          "provenance": {
+            "candidate_record_ids": [
+              "current-candidate"
+            ],
+            "evaluated_record_ids": [
+              "current-candidate"
+            ]
+          },
+          "record_id": "current-passed-report",
+          "record_kind": "verification",
+          "producer_node_id": "current-verifier",
+          "port": "verification_report",
+          "schema": "VerificationReport",
+          "candidate_id": "current-candidate",
+          "outcome": "passed",
+          "value": {
+            "outcome": "passed",
+            "grades": [
+              {
+                "requirement_id": "req-1",
+                "grade": "A",
+                "reason": "current exact record A"
+              }
+            ],
+            "reason": "current exact record accepted"
+          },
+          "evidence": {
+            "candidate_record_ids": [
+              "current-candidate"
+            ],
+            "evaluated_record_ids": [
+              "current-candidate"
+            ]
+          },
+          "candidate_record_id": "current-candidate",
+          "candidate_record_ids": [
+            "current-candidate"
+          ],
+          "evaluated_record_ids": [
+            "current-candidate"
+          ],
+          "producer_port": "verification_report",
+          "schema_version": 1,
+          "run_id": "v15-modern-environment",
+          "created_at": "2026-01-01T00:00:00+00:00",
+          "graph_position": 27,
+          "payload": {
+            "outcome": "passed",
+            "grades": [
+              {
+                "requirement_id": "req-1",
+                "grade": "A",
+                "reason": "current exact record A"
+              }
+            ],
+            "reason": "current exact record accepted"
+          }
+        }
+      },
+      {
+        "event_id": "v15modernenvironment-event-11",
+        "run_id": "v15-modern-environment",
+        "position": 28,
+        "event_type": "verification_passed",
+        "schema_version": 1,
+        "actor": {
+          "kind": "controller"
+        },
+        "causation_id": "submit_callback",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "payload": {
+          "node_id": "current-verifier",
+          "verifier_node_id": "current-verifier",
+          "candidate_id": "current-candidate",
+          "task_region_id": "step-1/task-1",
+          "record_id": "current-passed-report",
+          "outcome": "passed",
+          "evidence": [
+            {
+              "candidate_record_ids": [
+                "current-candidate"
+              ],
+              "evaluated_record_ids": [
+                "current-candidate"
+              ]
+            }
+          ],
+          "value": {
+            "outcome": "passed",
+            "grades": [
+              {
+                "requirement_id": "req-1",
+                "grade": "A",
+                "reason": "current exact record A"
+              }
+            ],
+            "reason": "current exact record accepted"
+          }
+        }
+      },
+      {
+        "event_id": "v15modernenvironment-event-12",
+        "run_id": "v15-modern-environment",
+        "position": 29,
+        "event_type": "node_state_changed",
+        "schema_version": 1,
+        "actor": {
+          "kind": "controller"
+        },
+        "causation_id": "submit_callback",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "payload": {
+          "node_id": "current-verifier",
+          "new_state": "completed",
+          "trigger": "callback_accepted"
+        }
+      },
+      {
+        "event_id": "v15modernenvironment-event-13",
+        "run_id": "v15-modern-environment",
+        "position": 30,
+        "event_type": "lease_released",
+        "schema_version": 1,
+        "actor": {
+          "kind": "controller"
+        },
+        "causation_id": "submit_callback",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "payload": {
+          "node_id": "current-verifier",
+          "lease_id": "current-verifier-lease2",
+          "generation": 2
+        }
+      }
+    ]
+  },
+  "source_digests": {
+    "src/orchestrator/graph/projection_queries.py": "1c39ea43634e9c9c5fa146cf358c4f5ba24c54f7b0f62fd86a039d4019a3a00c",
+    "src/orchestrator/graph/projections.py": "a29009d61fdcdfedc011f955e9ee6454076d2f4a35be5f4d20ba34d7e9d2febb",
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "9b6eddf8e98d159a4659f10da64764049e25b0c22d662c7bd0433f634151e196",
+    "tests/integration/test_graph_progress_retry_ownership.py": "67b5ef9d4c7e40099f71c73e6bb8b4a9097dff765b8dec433e8c0c4683bb56c6"
+  }
+}

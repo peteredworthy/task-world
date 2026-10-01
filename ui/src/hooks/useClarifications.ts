@@ -2,23 +2,23 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { ClarificationHistoryItem, ClarificationHistoryResponse, RespondToClarificationRequest } from '../types';
 
-export function usePendingClarification(runId: string, taskId: string | undefined) {
+export function usePendingClarification(runId: string, taskId: string | undefined, stepId?: string) {
   return useQuery({
-    queryKey: ['pending-clarification', runId, taskId],
-    queryFn: () => api.getPendingClarification(runId, taskId!),
+    queryKey: ['pending-clarification', runId, stepId, taskId],
+    queryFn: () => api.getPendingClarification(runId, taskId!, stepId),
     enabled: !!taskId,
     refetchInterval: 10000,
   });
 }
 
-export function useRespondToClarification(runId: string, taskId: string) {
+export function useRespondToClarification(runId: string, taskId: string, stepId?: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ requestId, data }: { requestId: string; data: RespondToClarificationRequest }) =>
-      api.respondToClarification(runId, taskId, requestId, data),
+      api.respondToClarification(runId, taskId, requestId, data, stepId),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['pending-clarification', runId, taskId] });
-      qc.invalidateQueries({ queryKey: ['task', runId, taskId] });
+      qc.invalidateQueries({ queryKey: ['pending-clarification', runId, stepId, taskId] });
+      qc.invalidateQueries({ queryKey: ['task', runId, stepId, taskId] });
       qc.invalidateQueries({ queryKey: ['run', runId] });
       qc.invalidateQueries({ queryKey: ['pending-actions', runId] });
     },
@@ -28,11 +28,13 @@ export function useRespondToClarification(runId: string, taskId: string) {
 export function useClarificationHistory(
   runId: string | undefined,
   taskId: string | undefined,
+  stepId?: string,
 ) {
   return useQuery<ClarificationHistoryItem[]>({
-    queryKey: ['clarification-history', runId, taskId],
+    queryKey: ['clarification-history', runId, stepId, taskId],
     queryFn: async () => {
-      const response = await fetch(`/api/runs/${runId}/tasks/${taskId}/clarifications`);
+      const suffix = stepId ? `?step_id=${encodeURIComponent(stepId)}` : '';
+      const response = await fetch(`/api/runs/${encodeURIComponent(runId!)}/tasks/${encodeURIComponent(taskId!)}/clarifications${suffix}`);
       if (!response.ok) {
         throw new Error(`Failed to fetch clarification history: ${response.status}`);
       }

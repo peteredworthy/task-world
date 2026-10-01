@@ -1,0 +1,21 @@
+# Builder v13 — R04/G28
+
+Acknowledged criteria-v13 SHA-256 298b60d2550d0ae5d758a1becfa8ad8a189ea278e5556a0d4797a53e6af8d17f and full original architecture-recovery specification. Root owns criteria and ledger. This is a corrective pass, not whole-task acceptance.
+
+Independent initial owning-producer probe reproduced all three G28 action states: historical agent_died worker1/max1 masked current worker2/max3 needs_revision, blocked_environment and blocked_invalid_test. The genuine current worker3/max3 exhausted-after-verification control retained retry_exhausted. Retained red API/event evidence is in builder-v13-evidence.
+
+The maintained writer now records work_started_position from canonical per-event lease-grant admission, with progressed historical node/state carriers as fallback. Planned/ready siblings do not acquire this ownership merely by creation; later usage/output records do not advance it. Reused node lease admission advances the work incarnation independently of phase-local attempt numbers. The bounded lifecycle task-progress reader excludes failure/blocker classification owned by superseded work. It retains all node states/history, existing active/accepted/runnable behavior, grade/outcome/budget semantics and typed failure cause independent of display wording. A genuinely current exhausted retry after an older verification or blocker remains exhausted.
+
+Attempt1 failed independent rebuild validation: the initial implementation used the writer's batch-end summary position, collapsing all provenance during archival rebuild. Corrective attempt2 uses EventEnvelope.position for every provenance write; summary freshness retains its separate checkpoint position. This failure and correction are explicit, not a relaxed criterion.
+
+Serving contract is revision6. Prior revision5 progress caches return honest unavailable state on repeated API reads; existing explicit owner maintenance restores revision6. No API reader performs replay or repair. docs/ARCHITECTURE.md documents this contract.
+
+Seven lasting nonparameterized integration cases join real agent_died acceptance, durable events, retained multi-node shared-region history, actual ASGI GET, owner rebuild/replay, current exhaustion, late usage and pending-verifier controls. Supported modern shared-region planning is retained in prior independent evidence; retained-history fixtures are not presented as modern planner admission proof. Independent v13 verifier additionally challenged reused-node lease generation, late generic output, and pending siblings. Its evidence belongs to the root-owned validation record.
+
+Command: uv run pytest --run-slow -n 0 tests/integration/test_graph_progress_failure_ownership.py tests/integration/test_graph_api.py -k 'execution_owns or typed_agent_death or exhausted_history or old_current_node or ready_revision'. Expected/observed: 14 passed, including typed cause wording, old cache5 unavailability/maintenance, running/ready/accepted replacement and revision-ready controls. uv run pyright:0 errors; affected uv run ruff check:passed. See regression.log/pyright.log/ruff.log and source binding.
+
+Actual downstream RunBoard SSR from the corrected actual API responses displays all three action labels, no retry-exhausted label, and no historical blocker. render.ts.txt/render.json retain reproduction and observed output. This proves component rendering; browser interaction is not claimed.
+
+Reproduce producer.py.txt/current-control.py.txt after copying each to a /private/tmp .py path: PYTHONPATH=. uv run python /private/tmp/<probe>.py from this worktree. Both create fresh disposable SQLite/filesystem state. The rendering source expects /private/tmp/builder-v13-green.json; run the producer there, bundle with ui/node_modules/.bin/esbuild --bundle --platform=node --format=cjs --jsx=automatic --alias:react=<worktree>/ui/node_modules/react, then node the resulting .cjs file.
+
+All prior17 requirement rows and21 finding dispositions remain authoritative, including exact58 owner-approved retirement, Docker unavailable proof disposition and full final gates. Existing overlay preserved. No production DB/journal/history/Git/auth changes, paid transport, commit or merge. Root must run required final gates and obtain another fresh Astra Medium full-target review before whole-task closure.

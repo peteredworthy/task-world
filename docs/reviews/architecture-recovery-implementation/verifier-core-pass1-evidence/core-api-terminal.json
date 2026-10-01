@@ -1,0 +1,96 @@
+{
+  "budget": [
+    {
+      "value": 0,
+      "HTTP": 422,
+      "persisted": null,
+      "stored_validation": false
+    },
+    {
+      "value": 1,
+      "HTTP": 201,
+      "persisted": 1,
+      "stored_validation": true
+    },
+    {
+      "value": 16,
+      "HTTP": 201,
+      "persisted": 16,
+      "stored_validation": true
+    },
+    {
+      "value": 17,
+      "HTTP": 422,
+      "persisted": null,
+      "stored_validation": false
+    }
+  ],
+  "terminal": [
+    {
+      "state": "completed",
+      "decision": [
+        "command_rejected"
+      ],
+      "callback": [
+        [
+          "callback_accepted",
+          {
+            "node_id": "worker-1",
+            "lease_id": "lease-1",
+            "lease_generation": 1,
+            "execution_id": "exec-1",
+            "idempotency_key": "key-1",
+            "payload_hash": "sha256:ded0b5c32315814e1e4674df4b87ccdc81cd9e73461b75572935f62d25f44214",
+            "payload_size_bytes": 48,
+            "record_ids": [],
+            "reason": "accepted"
+          }
+        ]
+      ]
+    },
+    {
+      "state": "failed",
+      "decision": [
+        "command_rejected"
+      ],
+      "callback": [
+        [
+          "callback_rejected_stale",
+          {
+            "node_id": "worker-1",
+            "lease_id": "lease-1",
+            "lease_generation": 1,
+            "execution_id": "exec-1",
+            "idempotency_key": "key-1",
+            "payload_hash": "sha256:ded0b5c32315814e1e4674df4b87ccdc81cd9e73461b75572935f62d25f44214",
+            "payload_size_bytes": 48,
+            "record_ids": [],
+            "reason": "run failed"
+          }
+        ]
+      ]
+    },
+    {
+      "state": "cancelled",
+      "decision": [
+        "command_rejected"
+      ],
+      "callback": [
+        [
+          "callback_rejected_stale",
+          {
+            "node_id": "worker-1",
+            "lease_id": "lease-1",
+            "lease_generation": 1,
+            "execution_id": "exec-1",
+            "idempotency_key": "key-1",
+            "payload_hash": "sha256:ded0b5c32315814e1e4674df4b87ccdc81cd9e73461b75572935f62d25f44214",
+            "payload_size_bytes": 48,
+            "record_ids": [],
+            "reason": "run cancelled"
+          }
+        ]
+      ]
+    }
+  ]
+}

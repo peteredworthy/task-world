@@ -1,0 +1,1946 @@
+uv run pytest
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-9.0.2, pluggy-1.6.0
+rootdir: /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.9.0, libtmux-0.53.0, xdist-3.8.0, timeout-2.4.0, hypothesis-6.156.1, asyncio-1.3.0, testmon-2.2.0
+timeout: 30.0s
+timeout method: signal
+timeout func_only: False
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=module, asyncio_default_test_loop_scope=function
+created: 8/8 workers
+8 workers [6268 items]
+
+........................................................................ [  1%]
+........................................................................ [  2%]
+........................................................................ [  3%]
+........................................................................ [  4%]
+........................................................................ [  5%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [  9%]
+........................................................................ [ 10%]
+........................................................................ [ 11%]
+........................................................................ [ 12%]
+........................................................................ [ 13%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 17%]
+........................................................................ [ 18%]
+........................................................................ [ 19%]
+........................................................................ [ 20%]
+........................................................................ [ 21%]
+........................................................................ [ 22%]
+........................................................................ [ 24%]
+........................................................................ [ 25%]
+........................................................................ [ 26%]
+........................................................................ [ 27%]
+........................................................................ [ 28%]
+........................................................................ [ 29%]
+........................................................................ [ 31%]
+........................................................................ [ 32%]
+........................................................................ [ 33%]
+........................................................................ [ 34%]
+........................................................................ [ 35%]
+........................................................................ [ 36%]
+........................................................................ [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 40%]
+........................................................................ [ 41%]
+........................................................................ [ 42%]
+........................................................................ [ 43%]
+........................................................................ [ 44%]
+........................................................................ [ 45%]
+........................................................................ [ 47%]
+........................................................................ [ 48%]
+........................................................................ [ 49%]
+........................................................................ [ 50%]
+........................................................................ [ 51%]
+........................................................................ [ 52%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 56%]
+........................................................................ [ 57%]
+........................................................................ [ 58%]
+........................................................................ [ 59%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 63%]
+........................................................................ [ 64%]
+........................................................................ [ 65%]
+........................................................................ [ 66%]
+......................................................................s. [ 67%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 71%]
+........................................................................ [ 72%]
+........................................................................ [ 73%]
+........................................................................ [ 74%]
+........................................................................ [ 75%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 79%]
+........................................................................ [ 80%]
+........................................................................ [ 81%]
+........................................................................ [ 82%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+........................................................................ [ 86%]
+........................................................................ [ 87%]
+........................................................................ [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 90%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 94%]
+.........................s.ss........................................... [ 95%]
+........................................................................ [ 96%]
+........................................................................ [ 97%]
+........................................................................ [ 98%]
+........................................................................ [ 99%]
+....                                                                     [100%]
+=============================== warnings summary ===============================
+tests/unit/test_transition_ownership_boundaries.py::test_orm_row_write_forms_are_rejected_and_execute_on_sqlite[item=session.query(RunModel).get('r'); item.status='completed']
+  /private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/pytest-of-peter/pytest-6872/popen-gw0/test_orm_row_write_forms_are_r27/src/orchestrator/api/routers/probe.py:7: LegacyAPIWarning: The Query.get() method is considered legacy as of the 1.x series of SQLAlchemy and becomes a legacy construct in 2.0. The method is now available as Session.get() (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    item=session.query(RunModel).get('r'); item.status='completed'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+============ 6264 passed, 4 skipped, 1 warning in 116.31s (0:01:56) ============
+/Library/Developer/CommandLineTools/usr/bin/make test-graph-qualification
+uv run pytest --run-slow --run-e2e --audit-graph-qualification --collect-only -q \
+		-m graph_qualification tests/unit tests/integration > /dev/null
+uv run pytest --run-slow --run-e2e -n 0 --timeout=180 -q \
+		-m graph_qualification tests/unit/test_graph_projection_performance.py
+
+[boundary-check] 0.137s | files_checked=236 ast_parsed=3
+........                                                                 [100%]
+8 passed in 7.50s
+uv run pytest --run-slow --run-e2e --timeout=180 -q --dist loadgroup \
+		-m graph_qualification --deselect=tests/unit/test_graph_projection_performance.py tests/unit tests/integration
+bringing up nodes...
+bringing up nodes...
+
+........................................................................ [ 80%]
+..................                                                       [100%]
+90 passed in 108.34s (0:01:48)
+/Library/Developer/CommandLineTools/usr/bin/make test-ui
+npm --prefix ui run lint
+
+> ui@0.0.0 lint
+> eslint .
+
+npm --prefix ui run typecheck
+
+> ui@0.0.0 typecheck
+> tsc -b
+
+npm --prefix ui test
+
+> ui@0.0.0 test
+> vitest run
+
+
+ RUN  v4.1.5 /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui
+
+(node:87500) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/components/TaskDetailCard.agent.test.tsx (7 tests | 7 failed) 423ms
+       × shows agent icon and type when attempt has agent_runner_type 198ms
+       × shows agent model when present 66ms
+       × shows token count when available 54ms
+       × handles null agent_runner_type gracefully 26ms
+       × shows different agent icons for different types 28ms
+       × uses CLI command name when present 25ms
+       × falls back to formatted agent runner type when command is unavailable 24ms
+ ❯ src/components/run/__tests__/ResumeDialog.test.tsx (5 tests | 3 failed) 392ms
+     × hides reset for a graph run and resumes without a reset strategy 34ms
+     × offers reset for a legacy run and submits the selected strategy 52ms
+     × requires an operator-selected replacement for a retired runner 92ms
+ ❯ tests/components/RunCard.test.tsx (43 tests | 1 failed) 820ms
+     × shows pending badge in collapsed view for step approval gate even without task-level pending action 55ms
+ ❯ src/components/__tests__/GraphPanel.activity.test.tsx (5 tests | 3 failed) 367ms
+     × renders node detail sections from fixture data 7ms
+     × opens node detail when a node row is clicked 164ms
+     × task card graph label opens the linked node facts 39ms
+ ❯ src/hooks/useApi.graphEvents.test.tsx (5 tests | 2 failed) 359ms
+     × restarts all three views from a fresh anchor when one view returns position 409 62ms
+     × retries a retryable 503 by assembling all three views again from a new anchor 63ms
+ ❯ src/components/__tests__/GraphDiagnostics.hidden.test.tsx (2 tests | 1 failed) 323ms
+     × renders compact graph health and opens causal node detail without raw payloads 306ms
+ ❯ tests/components/TaskDetailCard.test.tsx (20 tests | 10 failed) 350ms
+       × renders the step title 6ms
+       × renders a status badge for pending status 2ms
+       × renders a status badge for building status 7ms
+       × renders a status badge for completed status 2ms
+       × renders a status badge for failed status 1ms
+       × renders compact grade badges when grades are present 1ms
+       × shows attempt count when more than 1 attempt 1ms
+       × shows a chevron indicator 93ms
+       × renders grade badges with priority in title attribute 2ms
+       × component structure includes attempt summary data 2ms
+ ❯ src/components/__tests__/GraphPanel.decisions.test.tsx (18 tests | 1 failed) 7380ms
+     × keeps the panel visible through loading, catch-up exhaustion, and manual retry 1029ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 28 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/hooks/useApi.graphEvents.test.tsx > useArchivalGraphSnapshot > restarts all three views from a fresh anchor when one view returns position 409
+AssertionError: expected [ …(4) ] to deeply equal [ '/api/runs/run-1/graph', …(7) ]
+
+- Expected
++ Received
+
+  [
+-   "/api/runs/run-1/graph",
+-   "/api/runs/run-1/graph/topology?expected_position=10",
+-   "/api/runs/run-1/graph/final-blockers?expected_position=10",
+-   "/api/runs/run-1/graph/regions?expected_position=10",
+-   "/api/runs/run-1/graph",
++   "/api/runs/run-1/graph/topology?limit=1",
+    "/api/runs/run-1/graph/topology?expected_position=11",
+    "/api/runs/run-1/graph/final-blockers?expected_position=11",
+    "/api/runs/run-1/graph/regions?expected_position=11",
+  ]
+
+ ❯ src/hooks/useApi.graphEvents.test.tsx:187:22
+    185|     expect(result.current.data?.finalBlockers.blockers).toEqual([{ blo…
+    186|     expect(result.current.data?.regions.regions).toEqual([{ region_id:…
+    187|     expect(requests).toEqual([
+       |                      ^
+    188|       '/api/runs/run-1/graph',
+    189|       '/api/runs/run-1/graph/topology?expected_position=10',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/28]⎯
+
+ FAIL  src/hooks/useApi.graphEvents.test.tsx > useArchivalGraphSnapshot > retries a retryable 503 by assembling all three views again from a new anchor
+AssertionError: expected [] to have a length of 2 but got +0
+
+- Expected
++ Received
+
+- 2
++ 0
+
+ ❯ src/hooks/useApi.graphEvents.test.tsx:226:62
+    224|     await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    225|     expect(result.current.data?.position).toBe(21);
+    226|     expect(requests.filter((url) => url.endsWith('/graph'))).toHaveLen…
+       |                                                              ^
+    227|     for (const route of ['topology', 'final-blockers', 'regions']) {
+    228|       expect(requests).toContain(`/api/runs/run-1/graph/${route}?expec…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/28]⎯
+
+ FAIL  tests/components/RunCard.test.tsx > RunCard > shows pending badge in collapsed view for step approval gate even without task-level pending action
+TestingLibraryElementError: Unable to find an accessible element with the role "button" and name `/1 pending action - open now/i`
+
+Here are the accessible roles:
+
+  button:
+
+  Name "Expand run my-routine":
+  [36m<div[39m
+    [33maria-expanded[39m=[32m"false"[39m
+    [33maria-label[39m=[32m"Expand run my-routine"[39m
+    [33mclass[39m=[32m"flex min-w-0 items-center gap-3 px-4 py-3 cursor-pointer"[39m
+    [33mrole[39m=[32m"button"[39m
+    [33mtabindex[39m=[32m"0"[39m
+  [36m/>[39m
+
+  Name "Pause run":
+  [36m<button[39m
+    [33maria-label[39m=[32m"Pause run"[39m
+    [33mclass[39m=[32m"px-3 py-1 text-[11px] font-semibold rounded border transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed border-status-paused/40 text-status-paused hover:bg-status-paused/15"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  group:
+
+  Name "Step progress":
+  [36m<div[39m
+    [33maria-label[39m=[32m"Step progress"[39m
+    [33mclass[39m=[32m"flex items-center gap-1 flex-wrap"[39m
+    [33mrole[39m=[32m"group"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  img:
+
+  Name "Step 1: 0/1 tasks, active":
+  [36m<div[39m
+    [33maria-label[39m=[32m"Step 1: 0/1 tasks, active"[39m
+    [33mclass[39m=[32m"relative flex items-center justify-center rounded font-mono text-[10px] font-bold leading-none w-7 h-[22px] group/steptip bg-status-active text-white animate-pulse-glow"[39m
+    [33mrole[39m=[32m"img"[39m
+    [33mtabindex[39m=[32m"0"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"rounded-lg border bg-bg-card transition-colors border-status-active/30 animate-pulse-glow"[39m
+    [36m>[39m
+      [36m<div[39m
+        [33maria-expanded[39m=[32m"false"[39m
+        [33maria-label[39m=[32m"Expand run my-routine"[39m
+        [33mclass[39m=[32m"flex min-w-0 items-center gap-3 px-4 py-3 cursor-pointer"[39m
+        [33mrole[39m=[32m"button"[39m
+        [33mtabindex[39m=[32m"0"[39m
+      [36m>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"flex min-w-0 flex-1 items-center gap-3 overflow-hidden"[39m
+        [36m>[39m
+          [36m<span[39m
+            [33maria-hidden[39m=[32m"true"[39m
+            [33mclass[39m=[32m"inline-block h-2.5 w-2.5 rounded-full bg-status-active animate-pulse-dot shrink-0"[39m
+          [36m/>[39m
+          [36m<span[39m
+            [33mclass[39m=[32m"inline-flex items-center rounded px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide bg-status-active/20 text-status-active"[39m
+          [36m>[39m
+            [0mactive[0m
+          [36m</span>[39m
+          [36m<span[39m
+            [33mclass[39m=[32m"min-w-0 truncate text-sm font-semibold text-text-primary"[39m
+          [36m>[39m
+            [0mmy-routine[0m
+          [36m</span>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"ml-1 flex min-w-0 items-center gap-2 overflow-hidden font-mono text-[11px] text-text-muted"[39m
+          [36m>[39m
+            [36m<span[39m
+              [33mclass[39m=[32m"truncate"[39m
+              [33mtitle[39m=[32m"run-1"[39m
+            [36m>[39m
+              [0mrun-1[0m
+            [36m</span>[39m
+            [36m<span[39m
+              [33mclass[39m=[32m"text-border-hover"[39m
+            [36m>[39m
+              [0m|[0m
+            [36m</span>[39m
+            [36m<span[39m
+              [33mclass[39m=[32m"truncate"[39m
+            [36m>[39m
+              [0mmy-routine[0m
+            [36m</span>[39m
+            [36m<span[39m
+              [33mclass[39m=[32m"text-border-hover"[39m
+            [36m>[39m
+              [0m|[0m
+            [36m</span>[39m
+            [36m<span[39m
+              [33mclass[39m=[32m"truncate"[39m
+              [33mtitle[39m=[32m"/home/user/project"[39m
+            [36m>[39m
+              [0m/home/user/project[0m
+            [36m</span>[39m
+            [36m<span[39m
+              [33mclass[39m=[32m"text-border-hover"[39m
+            [36m>[39m
+              [0m|[0m
+            [36m</span>[39m
+            [36m<span[39m
+              [33mclass[39m=[32m"flex items-center gap-1.5"[39m
+            [36m>[39m
+              [36m<svg[39m
+                [33maria-hidden[39m=[32m"true"[39m
+                [33mclass[39m=[32m"h-3.5 w-3.5 shrink-0"[39m
+                [33mfill[39m=[32m"none"[39m
+                [33mstroke[39m=[32m"currentColor"[39m
+                [33mstroke-width[39m=[32m"2"[39m
+                [33mviewBox[39m=[32m"0 0 24 24"[39m
+              [36m>[39m
+                [36m<path[39m
+                  [33md[39m=[32m"M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"[39m
+                  [33mstroke-linecap[39m=[32m"round"[39m
+                  [33mstroke-linejoin[39m=[32m"round"[39m
+                [36m/>[39m
+              [36m</svg>[39m
+              [36m<span[39m
+                [33mclass[39m=[32m"truncate"[39m
+              [36m>[39m
+                [0mCLI subprocess[0m
+              [36m</span>[39m
+            [36m</span>[39m
+          [36m</div>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"ml-auto flex min-w-0 flex-1 items-center justify-end gap-2"[39m
+        [36m>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"w-0 flex-1 overflow-x-auto scrollbar-dark"[39m
+          [36m>[39m
+            [36m<div[39m
+              [33maria-label[39m=[32m"Step progress"[39m
+              [33mclass[39m=[32m"flex items-center gap-1 flex-wrap"[39m
+              [33mrole[39m=[32m"group"[39m
+            [36m>[39m
+              [36m<div[39m
+                [33mclass[39m=[32m"flex flex-col items-center gap-1"[39m
+              [36m>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"flex items-center gap-1"[39m
+                [36m>[39m
+                  [36m<div[39m
+                    [33maria-label[39m=[32m"Step 1: 0/1 tasks, active"[39m
+                    [33mclass[39m=[32m"relative flex items-center justify-center rounded font-mono text-[10px] font-bold leading-none w-7 h-[22px] group/steptip bg-status-active text-white animate-pulse-glow"[39m
+                    [33mrole[39m=[32m"img"[39m
+                    [33mtabindex[39m=[32m"0"[39m
+                  [36m>[39m
+                    [0mS1[0m
+                    [36m<div[39m
+                      [33mclass[39m=[32m"absolute bottom-full left-1/2 -translate-x-1/2 mb-1 px-2 py-1 bg-bg-elevated border border-border rounded text-[10px] text-text-secondary whitespace-nowrap opacity-0 group-hover/steptip:opacity-100 pointer-events-none transition-opacity z-20"[39m
+                    [36m>[39m
+                      [0mStep 1: 0/1 tasks[0m
+                    [36m</div>[39m
+                  [36m</div>[39m
+                [36m</div>[39m
+              [36m</div>[39m
+            [36m</div>[39m
+          [36m</div>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"shrink-0"[39m
+          [36m>[39m
+            [36m<div[39m
+              [33mclass[39m=[32m"flex items-center gap-1.5"[39m
+            [36m>[39m
+              [36m<button[39m
+                [33maria-label[39m=[32m"Pause run"[39m
+                [33mclass[39m=[32m"px-3 py-1 text-[11px] font-semibold rounded border transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed border-status-paused/40 text-status-paused hover:bg-status-paused/15"[39m
+              [36m>[39m
+                [0mPause[0m
+              [36m</button>[39m
+            [36m</div>[39m
+          [36m</div>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"shrink-0"[39m
+          [36m>[39m
+            [36m<svg[39m
+              [33maria-hidden[39m=[32m"true"[39m
+              [33mclass[39m=[32m"h-4 w-4 text-text-muted transition-transform duration-200 "[39m
+              [33mfill[39m=[32m"none"[39m
+              [33mstroke[39m=[32m"currentColor"[39m
+              [33mstroke-width[39m=[32m"2"[39m
+              [33mviewBox[39m=[32m"0 0 24 24"[39m
+            [36m>[39m
+              [36m<path[39m
+                [33md[39m=[32m"M9 5l7 7-7 7"[39m
+                [33mstroke-linecap[39m=[32m"round"[39m
+                [33mstroke-linejoin[39m=[32m"round"[39m
+              [36m/>[39m
+            [36m</svg>[39m
+          [36m</div>[39m
+        [36m</div>[39m
+      [36m</div>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ tests/components/RunCard.test.tsx:556:19
+    554|
+    555|     renderCard(run, { expanded: false });
+    556|     expect(screen.getByRole('button', { name: /1 pending action - open…
+       |                   ^
+    557|   });
+    558|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/28]⎯
+
+ FAIL  tests/components/TaskDetailCard.agent.test.tsx > TaskDetailCard - Agent Display > attempt agent info rendering > shows agent icon and type when attempt has agent_runner_type
+TestingLibraryElementError: Unable to find an accessible element with the role "button" and name `/Attempt #1/i`
+
+Here are the accessible roles:
+
+  button:
+
+  Name "Toggle details for task: Implement feature":
+  [36m<button[39m
+    [33maria-expanded[39m=[32m"true"[39m
+    [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+    [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  status:
+
+  Name "":
+  [36m<p[39m
+    [33mrole[39m=[32m"status"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"rounded-lg border border-border bg-bg-card overflow-hidden"[39m
+    [36m>[39m
+      [36m<button[39m
+        [33maria-expanded[39m=[32m"true"[39m
+        [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+        [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+        [33mtype[39m=[32m"button"[39m
+      [36m>[39m
+        [0mImplement feature[0m
+      [36m</button>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"px-3 py-3"[39m
+      [36m>[39m
+        [36m<p[39m
+          [33mrole[39m=[32m"status"[39m
+        [36m>[39m
+          [0mGraph task detail unavailable.[0m
+        [36m</p>[39m
+      [36m</div>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ expandTaskAndAttempts tests/components/TaskDetailCard.agent.test.tsx:59:35
+     57|   }
+     58|
+     59|   const attemptOneButton = screen.getByRole('button', { name: /Attempt…
+       |                                   ^
+     60|   await userEvent.click(attemptOneButton);
+     61| }
+ ❯ tests/components/TaskDetailCard.agent.test.tsx:107:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/28]⎯
+
+ FAIL  tests/components/TaskDetailCard.agent.test.tsx > TaskDetailCard - Agent Display > attempt agent info rendering > shows agent model when present
+TestingLibraryElementError: Unable to find an accessible element with the role "button" and name `/Attempt #1/i`
+
+Here are the accessible roles:
+
+  button:
+
+  Name "Toggle details for task: Implement feature":
+  [36m<button[39m
+    [33maria-expanded[39m=[32m"true"[39m
+    [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+    [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  status:
+
+  Name "":
+  [36m<p[39m
+    [33mrole[39m=[32m"status"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"rounded-lg border border-border bg-bg-card overflow-hidden"[39m
+    [36m>[39m
+      [36m<button[39m
+        [33maria-expanded[39m=[32m"true"[39m
+        [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+        [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+        [33mtype[39m=[32m"button"[39m
+      [36m>[39m
+        [0mImplement feature[0m
+      [36m</button>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"px-3 py-3"[39m
+      [36m>[39m
+        [36m<p[39m
+          [33mrole[39m=[32m"status"[39m
+        [36m>[39m
+          [0mGraph task detail unavailable.[0m
+        [36m</p>[39m
+      [36m</div>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ expandTaskAndAttempts tests/components/TaskDetailCard.agent.test.tsx:59:35
+     57|   }
+     58|
+     59|   const attemptOneButton = screen.getByRole('button', { name: /Attempt…
+       |                                   ^
+     60|   await userEvent.click(attemptOneButton);
+     61| }
+ ❯ tests/components/TaskDetailCard.agent.test.tsx:159:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/28]⎯
+
+ FAIL  tests/components/TaskDetailCard.agent.test.tsx > TaskDetailCard - Agent Display > attempt agent info rendering > shows token count when available
+TestingLibraryElementError: Unable to find an accessible element with the role "button" and name `/Attempt #1/i`
+
+Here are the accessible roles:
+
+  button:
+
+  Name "Toggle details for task: Implement feature":
+  [36m<button[39m
+    [33maria-expanded[39m=[32m"true"[39m
+    [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+    [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  status:
+
+  Name "":
+  [36m<p[39m
+    [33mrole[39m=[32m"status"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"rounded-lg border border-border bg-bg-card overflow-hidden"[39m
+    [36m>[39m
+      [36m<button[39m
+        [33maria-expanded[39m=[32m"true"[39m
+        [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+        [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+        [33mtype[39m=[32m"button"[39m
+      [36m>[39m
+        [0mImplement feature[0m
+      [36m</button>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"px-3 py-3"[39m
+      [36m>[39m
+        [36m<p[39m
+          [33mrole[39m=[32m"status"[39m
+        [36m>[39m
+          [0mGraph task detail unavailable.[0m
+        [36m</p>[39m
+      [36m</div>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ expandTaskAndAttempts tests/components/TaskDetailCard.agent.test.tsx:59:35
+     57|   }
+     58|
+     59|   const attemptOneButton = screen.getByRole('button', { name: /Attempt…
+       |                                   ^
+     60|   await userEvent.click(attemptOneButton);
+     61| }
+ ❯ tests/components/TaskDetailCard.agent.test.tsx:209:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/28]⎯
+
+ FAIL  tests/components/TaskDetailCard.agent.test.tsx > TaskDetailCard - Agent Display > attempt agent info rendering > handles null agent_runner_type gracefully
+TestingLibraryElementError: Unable to find an accessible element with the role "button" and name `/Attempt #1/i`
+
+Here are the accessible roles:
+
+  button:
+
+  Name "Toggle details for task: Implement feature":
+  [36m<button[39m
+    [33maria-expanded[39m=[32m"true"[39m
+    [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+    [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  status:
+
+  Name "":
+  [36m<p[39m
+    [33mrole[39m=[32m"status"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"rounded-lg border border-border bg-bg-card overflow-hidden"[39m
+    [36m>[39m
+      [36m<button[39m
+        [33maria-expanded[39m=[32m"true"[39m
+        [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+        [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+        [33mtype[39m=[32m"button"[39m
+      [36m>[39m
+        [0mImplement feature[0m
+      [36m</button>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"px-3 py-3"[39m
+      [36m>[39m
+        [36m<p[39m
+          [33mrole[39m=[32m"status"[39m
+        [36m>[39m
+          [0mGraph task detail unavailable.[0m
+        [36m</p>[39m
+      [36m</div>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ expandTaskAndAttempts tests/components/TaskDetailCard.agent.test.tsx:59:35
+     57|   }
+     58|
+     59|   const attemptOneButton = screen.getByRole('button', { name: /Attempt…
+       |                                   ^
+     60|   await userEvent.click(attemptOneButton);
+     61| }
+ ❯ tests/components/TaskDetailCard.agent.test.tsx:259:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/28]⎯
+
+ FAIL  tests/components/TaskDetailCard.agent.test.tsx > TaskDetailCard - Agent Display > attempt agent info rendering > shows different agent icons for different types
+TestingLibraryElementError: Unable to find an accessible element with the role "button" and name `/Attempt #1/i`
+
+Here are the accessible roles:
+
+  button:
+
+  Name "Toggle details for task: Implement feature":
+  [36m<button[39m
+    [33maria-expanded[39m=[32m"true"[39m
+    [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+    [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  status:
+
+  Name "":
+  [36m<p[39m
+    [33mrole[39m=[32m"status"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"rounded-lg border border-border bg-bg-card overflow-hidden"[39m
+    [36m>[39m
+      [36m<button[39m
+        [33maria-expanded[39m=[32m"true"[39m
+        [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+        [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+        [33mtype[39m=[32m"button"[39m
+      [36m>[39m
+        [0mImplement feature[0m
+      [36m</button>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"px-3 py-3"[39m
+      [36m>[39m
+        [36m<p[39m
+          [33mrole[39m=[32m"status"[39m
+        [36m>[39m
+          [0mGraph task detail unavailable.[0m
+        [36m</p>[39m
+      [36m</div>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ expandTaskAndAttempts tests/components/TaskDetailCard.agent.test.tsx:59:35
+     57|   }
+     58|
+     59|   const attemptOneButton = screen.getByRole('button', { name: /Attempt…
+       |                                   ^
+     60|   await userEvent.click(attemptOneButton);
+     61| }
+ ❯ tests/components/TaskDetailCard.agent.test.tsx:350:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/28]⎯
+
+ FAIL  tests/components/TaskDetailCard.agent.test.tsx > TaskDetailCard - Agent Display > agent label rendering > uses CLI command name when present
+TestingLibraryElementError: Unable to find an accessible element with the role "button" and name `/Attempt #1/i`
+
+Here are the accessible roles:
+
+  button:
+
+  Name "Toggle details for task: Implement feature":
+  [36m<button[39m
+    [33maria-expanded[39m=[32m"true"[39m
+    [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+    [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  status:
+
+  Name "":
+  [36m<p[39m
+    [33mrole[39m=[32m"status"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"rounded-lg border border-border bg-bg-card overflow-hidden"[39m
+    [36m>[39m
+      [36m<button[39m
+        [33maria-expanded[39m=[32m"true"[39m
+        [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+        [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+        [33mtype[39m=[32m"button"[39m
+      [36m>[39m
+        [0mImplement feature[0m
+      [36m</button>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"px-3 py-3"[39m
+      [36m>[39m
+        [36m<p[39m
+          [33mrole[39m=[32m"status"[39m
+        [36m>[39m
+          [0mGraph task detail unavailable.[0m
+        [36m</p>[39m
+      [36m</div>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ expandTaskAndAttempts tests/components/TaskDetailCard.agent.test.tsx:59:35
+     57|   }
+     58|
+     59|   const attemptOneButton = screen.getByRole('button', { name: /Attempt…
+       |                                   ^
+     60|   await userEvent.click(attemptOneButton);
+     61| }
+ ❯ tests/components/TaskDetailCard.agent.test.tsx:402:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/28]⎯
+
+ FAIL  tests/components/TaskDetailCard.agent.test.tsx > TaskDetailCard - Agent Display > agent label rendering > falls back to formatted agent runner type when command is unavailable
+TestingLibraryElementError: Unable to find an accessible element with the role "button" and name `/Attempt #1/i`
+
+Here are the accessible roles:
+
+  button:
+
+  Name "Toggle details for task: Implement feature":
+  [36m<button[39m
+    [33maria-expanded[39m=[32m"true"[39m
+    [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+    [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  status:
+
+  Name "":
+  [36m<p[39m
+    [33mrole[39m=[32m"status"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"rounded-lg border border-border bg-bg-card overflow-hidden"[39m
+    [36m>[39m
+      [36m<button[39m
+        [33maria-expanded[39m=[32m"true"[39m
+        [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+        [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+        [33mtype[39m=[32m"button"[39m
+      [36m>[39m
+        [0mImplement feature[0m
+      [36m</button>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"px-3 py-3"[39m
+      [36m>[39m
+        [36m<p[39m
+          [33mrole[39m=[32m"status"[39m
+        [36m>[39m
+          [0mGraph task detail unavailable.[0m
+        [36m</p>[39m
+      [36m</div>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ expandTaskAndAttempts tests/components/TaskDetailCard.agent.test.tsx:59:35
+     57|   }
+     58|
+     59|   const attemptOneButton = screen.getByRole('button', { name: /Attempt…
+       |                                   ^
+     60|   await userEvent.click(attemptOneButton);
+     61| }
+ ❯ tests/components/TaskDetailCard.agent.test.tsx:451:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/28]⎯
+
+ FAIL  tests/components/TaskDetailCard.test.tsx > TaskDetailCard > collapsed state > renders the step title
+TestingLibraryElementError: Unable to find an element with the text: Verification. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"rounded-lg border border-border bg-bg-card overflow-hidden"[39m
+    [36m>[39m
+      [36m<button[39m
+        [33maria-expanded[39m=[32m"false"[39m
+        [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+        [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+        [33mtype[39m=[32m"button"[39m
+      [36m>[39m
+        [0mImplement feature[0m
+      [36m</button>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ tests/components/TaskDetailCard.test.tsx:62:21
+     60|     it('renders the step title', () => {
+     61|       renderCard({ stepTitle: 'Verification' });
+     62|       expect(screen.getByText('Verification')).toBeInTheDocument();
+       |                     ^
+     63|     });
+     64|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/28]⎯
+
+ FAIL  tests/components/TaskDetailCard.test.tsx > TaskDetailCard > collapsed state > renders a status badge for pending status
+TestingLibraryElementError: Unable to find an element with the text: pending. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"rounded-lg border border-border bg-bg-card overflow-hidden"[39m
+    [36m>[39m
+      [36m<button[39m
+        [33maria-expanded[39m=[32m"false"[39m
+        [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+        [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+        [33mtype[39m=[32m"button"[39m
+      [36m>[39m
+        [0mImplement feature[0m
+      [36m</button>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ tests/components/TaskDetailCard.test.tsx:67:21
+     65|     it('renders a status badge for pending status', () => {
+     66|       renderCard({ status: 'pending' });
+     67|       expect(screen.getByText('pending')).toBeInTheDocument();
+       |                     ^
+     68|     });
+     69|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/28]⎯
+
+ FAIL  tests/components/TaskDetailCard.test.tsx > TaskDetailCard > collapsed state > renders a status badge for building status
+TestingLibraryElementError: Unable to find an element with the text: building. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"rounded-lg border border-border bg-bg-card overflow-hidden"[39m
+    [36m>[39m
+      [36m<button[39m
+        [33maria-expanded[39m=[32m"false"[39m
+        [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+        [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+        [33mtype[39m=[32m"button"[39m
+      [36m>[39m
+        [0mImplement feature[0m
+      [36m</button>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ tests/components/TaskDetailCard.test.tsx:72:21
+     70|     it('renders a status badge for building status', () => {
+     71|       renderCard({ status: 'building' });
+     72|       expect(screen.getByText('building')).toBeInTheDocument();
+       |                     ^
+     73|     });
+     74|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/28]⎯
+
+ FAIL  tests/components/TaskDetailCard.test.tsx > TaskDetailCard > collapsed state > renders a status badge for completed status
+TestingLibraryElementError: Unable to find an element with the text: completed. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"rounded-lg border border-border bg-bg-card overflow-hidden"[39m
+    [36m>[39m
+      [36m<button[39m
+        [33maria-expanded[39m=[32m"false"[39m
+        [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+        [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+        [33mtype[39m=[32m"button"[39m
+      [36m>[39m
+        [0mImplement feature[0m
+      [36m</button>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ tests/components/TaskDetailCard.test.tsx:77:21
+     75|     it('renders a status badge for completed status', () => {
+     76|       renderCard({ status: 'completed' });
+     77|       expect(screen.getByText('completed')).toBeInTheDocument();
+       |                     ^
+     78|     });
+     79|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/28]⎯
+
+ FAIL  tests/components/TaskDetailCard.test.tsx > TaskDetailCard > collapsed state > renders a status badge for failed status
+TestingLibraryElementError: Unable to find an element with the text: failed. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"rounded-lg border border-border bg-bg-card overflow-hidden"[39m
+    [36m>[39m
+      [36m<button[39m
+        [33maria-expanded[39m=[32m"false"[39m
+        [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+        [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+        [33mtype[39m=[32m"button"[39m
+      [36m>[39m
+        [0mImplement feature[0m
+      [36m</button>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ tests/components/TaskDetailCard.test.tsx:82:21
+     80|     it('renders a status badge for failed status', () => {
+     81|       renderCard({ status: 'failed' });
+     82|       expect(screen.getByText('failed')).toBeInTheDocument();
+       |                     ^
+     83|     });
+     84|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/28]⎯
+
+ FAIL  tests/components/TaskDetailCard.test.tsx > TaskDetailCard > collapsed state > renders compact grade badges when grades are present
+TestingLibraryElementError: Unable to find an element with the text: A. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"rounded-lg border border-border bg-bg-card overflow-hidden"[39m
+    [36m>[39m
+      [36m<button[39m
+        [33maria-expanded[39m=[32m"false"[39m
+        [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+        [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+        [33mtype[39m=[32m"button"[39m
+      [36m>[39m
+        [0mImplement feature[0m
+      [36m</button>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ tests/components/TaskDetailCard.test.tsx:92:21
+     90|         ],
+     91|       });
+     92|       expect(screen.getByText('A')).toBeInTheDocument();
+       |                     ^
+     93|       expect(screen.getByText('B')).toBeInTheDocument();
+     94|     });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/28]⎯
+
+ FAIL  tests/components/TaskDetailCard.test.tsx > TaskDetailCard > collapsed state > shows attempt count when more than 1 attempt
+TestingLibraryElementError: Unable to find an element with the text: x3. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"rounded-lg border border-border bg-bg-card overflow-hidden"[39m
+    [36m>[39m
+      [36m<button[39m
+        [33maria-expanded[39m=[32m"false"[39m
+        [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+        [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+        [33mtype[39m=[32m"button"[39m
+      [36m>[39m
+        [0mImplement feature[0m
+      [36m</button>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ tests/components/TaskDetailCard.test.tsx:123:21
+    121|         ],
+    122|       });
+    123|       expect(screen.getByText('x3')).toBeInTheDocument();
+       |                     ^
+    124|     });
+    125|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[17/28]⎯
+
+ FAIL  tests/components/TaskDetailCard.test.tsx > TaskDetailCard > collapsed state > shows a chevron indicator
+AssertionError: expected 0 to be greater than 0
+ ❯ tests/components/TaskDetailCard.test.tsx:147:27
+    145|       const svgs = toggleBtn.querySelectorAll('svg');
+    146|       // At least one SVG should be the chevron (the last one)
+    147|       expect(svgs.length).toBeGreaterThan(0);
+       |                           ^
+    148|     });
+    149|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[18/28]⎯
+
+ FAIL  tests/components/TaskDetailCard.test.tsx > TaskDetailCard > grade badge tooltips > renders grade badges with priority in title attribute
+TestingLibraryElementError: Unable to find an element with the text: A. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"rounded-lg border border-border bg-bg-card overflow-hidden"[39m
+    [36m>[39m
+      [36m<button[39m
+        [33maria-expanded[39m=[32m"false"[39m
+        [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+        [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+        [33mtype[39m=[32m"button"[39m
+      [36m>[39m
+        [0mImplement feature[0m
+      [36m</button>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ tests/components/TaskDetailCard.test.tsx:240:29
+    238|       });
+    239|
+    240|       const gradeA = screen.getByText('A');
+       |                             ^
+    241|       expect(gradeA).toHaveAttribute('title', 'critical: A');
+    242|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[19/28]⎯
+
+ FAIL  tests/components/TaskDetailCard.test.tsx > TaskDetailCard > per-attempt agent display > component structure includes attempt summary data
+TestingLibraryElementError: Unable to find an element with the text: x2. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"rounded-lg border border-border bg-bg-card overflow-hidden"[39m
+    [36m>[39m
+      [36m<button[39m
+        [33maria-expanded[39m=[32m"false"[39m
+        [33maria-label[39m=[32m"Toggle details for task: Implement feature"[39m
+        [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+        [33mtype[39m=[32m"button"[39m
+      [36m>[39m
+        [0mImplement feature[0m
+      [36m</button>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ tests/components/TaskDetailCard.test.tsx:283:21
+    281|       renderCard({ attemptsSummary });
+    282|       // Multiple attempts should show count badge
+    283|       expect(screen.getByText('x2')).toBeInTheDocument();
+       |                     ^
+    284|     });
+    285|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[20/28]⎯
+
+ FAIL  src/components/__tests__/GraphDiagnostics.hidden.test.tsx > S3 graph diagnostics hidden oracle > renders compact graph health and opens causal node detail without raw payloads
+TestingLibraryElementError: Unable to find an element with the text: candidate_under_test. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"fixed inset-0 z-50 pointer-events-none"[39m
+    [36m>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"absolute inset-0 bg-black/60 pointer-events-auto"[39m
+      [36m/>[39m
+      [36m<aside[39m
+        [33mclass[39m=[32m"absolute inset-y-0 right-0 w-full max-w-lg border-l border-border bg-bg-elevated pointer-events-auto p-4 overflow-y-auto animate-slide-in-right"[39m
+      [36m>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"flex items-start justify-between"[39m
+        [36m>[39m
+          [36m<div>[39m
+            [36m<h2[39m
+              [33mclass[39m=[32m"text-sm font-semibold text-text-primary"[39m
+            [36m>[39m
+              [0mGraph projection[0m
+            [36m</h2>[39m
+            [36m<p[39m
+              [33mclass[39m=[32m"text-xs text-text-muted mt-1 break-all"[39m
+            [36m>[39m
+              [0ms3-ui-run[0m
+            [36m</p>[39m
+          [36m</div>[39m
+          [36m<button[39m
+            [33maria-label[39m=[32m"Close graph panel"[39m
+            [33mclass[39m=[32m"p-1 rounded text-text-muted hover:bg-bg-hover hover:text-text-primary transition-colors"[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [36m<svg[39m
+              [33mclass[39m=[32m"h-4 w-4"[39m
+              [33mfill[39m=[32m"none"[39m
+              [33mstroke[39m=[32m"currentColor"[39m
+              [33mstroke-width[39m=[32m"2"[39m
+              [33mviewBox[39m=[32m"0 0 24 24"[39m
+            [36m>[39m
+              [36m<path[39m
+                [33md[39m=[32m"M6 18L18 6M6 6l12 12"[39m
+                [33mstroke-linecap[39m=[32m"round"[39m
+                [33mstroke-linejoin[39m=[32m"round"[39m
+              [36m/>[39m
+            [36m</svg>[39m
+          [36m</button>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"mt-4 flex items-center gap-2"[39m
+        [36m>[39m
+          [36m<span[39m
+            [33mclass[39m=[32m"inline-flex rounded px-2 py-0.5 text-xs font-semibold bg-accent-cyan/15 text-accent-cyan"[39m
+          [36m>[39m
+            [0mactive[0m
+          [36m</span>[39m
+          [36m<span[39m
+            [33mclass[39m=[32m"text-xs text-text-muted"[39m
+          [36m>[39m
+            [0mevent_count: [0m
+            [0m24[0m
+          [36m</span>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"mt-4 space-y-4"[39m
+        [36m>[39m
+          [36m<section[39m
+            [33mclass[39m=[32m"space-y-2 text-xs"[39m
+          [36m>[39m
+            [36m<h3[39m
+              [33mclass[39m=[32m"text-sm font-semibold text-text-primary"[39m
+            [36m>[39m
+              [0mGraph health[0m
+            [36m</h3>[39m
+            [36m<p[39m
+              [33mclass[39m=[32m"text-text-muted"[39m
+            [36m>[39m
+              [0mHealth facts are [0m
+              [0m; unavailable checks are not reported as zero.[0m
+            [36m</p>[39m
+            [36m<div[39m
+              [33mclass[39m=[32m"grid grid-cols-2 gap-2"[39m
+            [36m>[39m
+              [36m<div[39m
+                [33mclass[39m=[32m"rounded border border-border bg-bg-card px-2 py-1.5"[39m
+              [36m>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"text-[10px] uppercase tracking-normal text-text-muted"[39m
+                [36m>[39m
+                  [0mExpired leases[0m
+                [36m</div>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"mt-0.5 text-sm font-semibold text-text-primary"[39m
+                [36m>[39m
+                  [0m1[0m
+                [36m</div>[39m
+              [36m</div>[39m
+              [36m<div[39m
+                [33mclass[39m=[32m"rounded border border-border bg-bg-card px-2 py-1.5"[39m
+              [36m>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"text-[10px] uppercase tracking-normal text-text-muted"[39m
+                [36m>[39m
+                  [0mFinal blockers[0m
+                [36m</div>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"mt-0.5 text-sm font-semibold text-text-primary"[39m
+                [36m>[39m
+                  [0m1[0m
+                [36m</div>[39m
+              [36m</div>[39m
+              [36m<div[39m
+                [33mclass[39m=[32m"rounded border border-border bg-bg-card px-2 py-1.5"[39m
+              [36m>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"text-[10px] uppercase tracking-normal text-text-muted"[39m
+                [36m>[39m
+                  [0mVerifier pass/fail[0m
+                [36m</div>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"mt-0.5 text-sm font-semibold text-text-primary"[39m
+                [36m>[39m
+                  [0m1/1[0m
+                [36m</div>[39m
+              [36m</div>[39m
+            [36m</div>[39m
+            [36m<p[39m
+              [33mclass[39m=[32m"text-text-muted"[39m
+            [36m>[39m
+              [0mShowing [0m
+              [0m1[0m
+              [0m of [0m
+              [0m3[0m
+              [0m expired leases[0m
+            [36m</p>[39m
+            [36m<div>[39m
+              [0mlease_expired_without_callback[0m
+            [36m</div>[39m
+          [36m</section>[39m
+          [36m<section>[39m
+            [36m<h3[39m
+              [33mclass[39m=[32m"mb-2 text-sm font-semibold text-text-primary"[39m
+            [36m>[39m
+              [0mOperator summary[0m
+            [36m</h3>[39m
+            [36m<div[39m
+              [33mclass[39m=[32m"grid grid-cols-2 gap-2 sm:grid-cols-3"[39m
+            [36m>[39m
+              [36m<div[39m
+                [33mclass[39m=[32m"rounded border border-border bg-bg-card px-2 py-1.5"[39m
+              [36m>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"text-[10px] uppercase tracking-normal text-text-muted"[39m
+                [36m>[39m
+                  [0mGraph state[0m
+                [36m</div>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"mt-0.5 text-sm font-semibold text-text-primary"[39m
+                [36m>[39m
+                  [0mactive[0m
+                [36m</div>[39m
+              [36m</div>[39m
+              [36m<div[39m
+                [33mclass[39m=[32m"rounded border border-border bg-bg-card px-2 py-1.5"[39m
+              [36m>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"text-[10px] uppercase tracking-normal text-text-muted"[39m
+                [36m>[39m
+                  [0mEvents[0m
+                [36m</div>[39m
+        ...
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/components/__tests__/GraphDiagnostics.hidden.test.tsx:431:19
+    429|
+    430|     expect(screen.getByTestId('node-detail-panel')).toBeInTheDocument(…
+    431|     expect(screen.getByText('candidate_under_test')).toBeInTheDocument…
+       |                   ^
+    432|     expect(screen.getByText('verification-failed')).toBeInTheDocument(…
+    433|     expect(screen.getByText(/patch-1/)).toBeInTheDocument();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[21/28]⎯
+
+ FAIL  src/components/__tests__/GraphPanel.activity.test.tsx > GraphPanel activity > renders node detail sections from fixture data
+TestingLibraryElementError: Unable to find an element with the text: Inputs. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"mt-4 rounded border border-border bg-bg-elevated p-3"[39m
+      [33mdata-testid[39m=[32m"node-detail-panel"[39m
+    [36m>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"mb-3 flex items-start justify-between gap-3"[39m
+      [36m>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"min-w-0"[39m
+        [36m>[39m
+          [36m<h3[39m
+            [33mclass[39m=[32m"text-sm font-semibold text-text-primary"[39m
+          [36m>[39m
+            [0mNode detail[0m
+          [36m</h3>[39m
+          [36m<p[39m
+            [33mclass[39m=[32m"mt-1 break-all font-mono text-xs text-text-muted"[39m
+          [36m>[39m
+            [0mworker-1[0m
+          [36m</p>[39m
+        [36m</div>[39m
+        [36m<button[39m
+          [33mclass[39m=[32m"rounded px-2 py-1 text-xs text-text-muted hover:bg-bg-hover hover:text-text-primary"[39m
+          [33mtype[39m=[32m"button"[39m
+        [36m>[39m
+          [0mClose[0m
+        [36m</button>[39m
+      [36m</div>[39m
+      [36m<p[39m
+        [33mclass[39m=[32m"text-xs text-text-muted"[39m
+      [36m>[39m
+        [0mLoading node facts...[0m
+      [36m</p>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/components/__tests__/GraphPanel.activity.test.tsx:542:19
+    540|
+    541|     expect(screen.getByText('Node detail')).toBeInTheDocument();
+    542|     expect(screen.getByText('Inputs')).toBeInTheDocument();
+       |                   ^
+    543|     expect(screen.getByText('record-input-1')).toBeInTheDocument();
+    544|     expect(screen.getByText('Outputs')).toBeInTheDocument();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[22/28]⎯
+
+ FAIL  src/components/__tests__/GraphPanel.activity.test.tsx > GraphPanel activity > opens node detail when a node row is clicked
+TestingLibraryElementError: Unable to find an element with the text: candidate-1. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"fixed inset-0 z-50 pointer-events-none"[39m
+    [36m>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"absolute inset-0 bg-black/60 pointer-events-auto"[39m
+      [36m/>[39m
+      [36m<aside[39m
+        [33mclass[39m=[32m"absolute inset-y-0 right-0 w-full max-w-lg border-l border-border bg-bg-elevated pointer-events-auto p-4 overflow-y-auto animate-slide-in-right"[39m
+      [36m>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"flex items-start justify-between"[39m
+        [36m>[39m
+          [36m<div>[39m
+            [36m<h2[39m
+              [33mclass[39m=[32m"text-sm font-semibold text-text-primary"[39m
+            [36m>[39m
+              [0mGraph projection[0m
+            [36m</h2>[39m
+            [36m<p[39m
+              [33mclass[39m=[32m"text-xs text-text-muted mt-1 break-all"[39m
+            [36m>[39m
+              [0mrun-1[0m
+            [36m</p>[39m
+          [36m</div>[39m
+          [36m<button[39m
+            [33maria-label[39m=[32m"Close graph panel"[39m
+            [33mclass[39m=[32m"p-1 rounded text-text-muted hover:bg-bg-hover hover:text-text-primary transition-colors"[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [36m<svg[39m
+              [33mclass[39m=[32m"h-4 w-4"[39m
+              [33mfill[39m=[32m"none"[39m
+              [33mstroke[39m=[32m"currentColor"[39m
+              [33mstroke-width[39m=[32m"2"[39m
+              [33mviewBox[39m=[32m"0 0 24 24"[39m
+            [36m>[39m
+              [36m<path[39m
+                [33md[39m=[32m"M6 18L18 6M6 6l12 12"[39m
+                [33mstroke-linecap[39m=[32m"round"[39m
+                [33mstroke-linejoin[39m=[32m"round"[39m
+              [36m/>[39m
+            [36m</svg>[39m
+          [36m</button>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"mt-4 flex items-center gap-2"[39m
+        [36m>[39m
+          [36m<span[39m
+            [33mclass[39m=[32m"inline-flex rounded px-2 py-0.5 text-xs font-semibold bg-accent-cyan/15 text-accent-cyan"[39m
+          [36m>[39m
+            [0mactive[0m
+          [36m</span>[39m
+          [36m<span[39m
+            [33mclass[39m=[32m"text-xs text-text-muted"[39m
+          [36m>[39m
+            [0mevent_count: [0m
+            [0m2[0m
+          [36m</span>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"mt-4 space-y-4"[39m
+        [36m>[39m
+          [36m<section>[39m
+            [36m<h3[39m
+              [33mclass[39m=[32m"mb-2 text-sm font-semibold text-text-primary"[39m
+            [36m>[39m
+              [0mOperator summary[0m
+            [36m</h3>[39m
+            [36m<div[39m
+              [33mclass[39m=[32m"grid grid-cols-2 gap-2 sm:grid-cols-3"[39m
+            [36m>[39m
+              [36m<div[39m
+                [33mclass[39m=[32m"rounded border border-border bg-bg-card px-2 py-1.5"[39m
+              [36m>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"text-[10px] uppercase tracking-normal text-text-muted"[39m
+                [36m>[39m
+                  [0mGraph state[0m
+                [36m</div>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"mt-0.5 text-sm font-semibold text-text-primary"[39m
+                [36m>[39m
+                  [0mactive[0m
+                [36m</div>[39m
+              [36m</div>[39m
+              [36m<div[39m
+                [33mclass[39m=[32m"rounded border border-border bg-bg-card px-2 py-1.5"[39m
+              [36m>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"text-[10px] uppercase tracking-normal text-text-muted"[39m
+                [36m>[39m
+                  [0mEvents[0m
+                [36m</div>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"mt-0.5 text-sm font-semibold text-text-primary"[39m
+                [36m>[39m
+                  [0m2[0m
+                [36m</div>[39m
+              [36m</div>[39m
+              [36m<div[39m
+                [33mclass[39m=[32m"rounded border border-border bg-bg-card px-2 py-1.5"[39m
+              [36m>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"text-[10px] uppercase tracking-normal text-text-muted"[39m
+                [36m>[39m
+                  [0mReady[0m
+                [36m</div>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"mt-0.5 text-sm font-semibold text-text-primary"[39m
+                [36m>[39m
+                  [0m1[0m
+                [36m</div>[39m
+              [36m</div>[39m
+              [36m<div[39m
+                [33mclass[39m=[32m"rounded border border-border bg-bg-card px-2 py-1.5"[39m
+              [36m>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"text-[10px] uppercase tracking-normal text-text-muted"[39m
+                [36m>[39m
+                  [0mBlocked[0m
+                [36m</div>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"mt-0.5 text-sm font-semibold text-text-primary"[39m
+                [36m>[39m
+                  [0m1[0m
+                [36m</div>[39m
+              [36m</div>[39m
+              [36m<div[39m
+                [33mclass[39m=[32m"rounded border border-border bg-bg-card px-2 py-1.5"[39m
+              [36m>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"text-[10px] uppercase tracking-normal text-text-muted"[39m
+                [36m>[39m
+                  [0mWaiting resources[0m
+                [36m</div>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"mt-0.5 text-sm font-semibold text-text-primary"[39m
+                [36m>[39m
+                  [0m1[0m
+                [36m</div>[39m
+              [36m</div>[39m
+              [36m<div[39m
+                [33mclass[39m=[32m"rounded border border-border bg-bg-card px-2 py-1.5"[39m
+              [36m>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"text-[10px] uppercase tracking-normal text-text-muted"[39m
+                [36m>[39m
+                  [0mWaiting gates[0m
+                [36m</div>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"mt-0.5 text-sm font-semibold text-text-primary"[39m
+                [36m>[39m
+                  [0m1[0m
+                [36m</div>[39m
+              [36m</div>[39m
+              [36m<div[39m
+                [33mclass[39m=[32m"rounded border border-border bg-bg-card px-2 py-1.5"[39m
+              [36m>[39m
+                [36m<div[39m
+                  [33mclass[39m=[32m"text-[10px] uppercase tracking-normal text-text-mu...
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/components/__tests__/GraphPanel.activity.test.tsx:559:19
+    557|
+    558|     expect(screen.getByTestId('node-detail-panel')).toBeInTheDocument(…
+    559|     expect(screen.getByText('candidate-1')).toBeInTheDocument();
+       |                   ^
+    560|   });
+    561|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[23/28]⎯
+
+ FAIL  src/components/__tests__/GraphPanel.activity.test.tsx > GraphPanel activity > task card graph label opens the linked node facts
+TestingLibraryElementError: Unable to find an accessible element with the role "button" and name "graph: in_progress"
+
+Here are the accessible roles:
+
+  feed:
+
+  Name "Activity log":
+  [36m<div[39m
+    [33maria-label[39m=[32m"Activity log"[39m
+    [33mclass[39m=[32m"space-y-3"[39m
+    [33mrole[39m=[32m"feed"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  button:
+
+  Name "1Step 10 / 1 tasks":
+  [36m<button[39m
+    [33maria-expanded[39m=[32m"true"[39m
+    [33mclass[39m=[32m"w-full text-left px-3 py-2.5 flex items-center gap-2.5 hover:bg-bg-hover transition-colors"[39m
+    [33mid[39m=[32m"step-step-runtime-1"[39m
+  [36m/>[39m
+
+  Name "Toggle details for task: Emit output":
+  [36m<button[39m
+    [33maria-expanded[39m=[32m"false"[39m
+    [33maria-label[39m=[32m"Toggle details for task: Emit output"[39m
+    [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33maria-label[39m=[32m"Activity log"[39m
+      [33mclass[39m=[32m"space-y-3"[39m
+      [33mrole[39m=[32m"feed"[39m
+    [36m>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"rounded-lg border border-border-hover bg-bg-elevated overflow-hidden"[39m
+      [36m>[39m
+        [36m<button[39m
+          [33maria-expanded[39m=[32m"true"[39m
+          [33mclass[39m=[32m"w-full text-left px-3 py-2.5 flex items-center gap-2.5 hover:bg-bg-hover transition-colors"[39m
+          [33mid[39m=[32m"step-step-runtime-1"[39m
+        [36m>[39m
+          [36m<span[39m
+            [33mclass[39m=[32m"inline-flex items-center justify-center h-5 w-5 rounded-full bg-accent-purple/20 text-accent-purple text-[11px] font-bold shrink-0"[39m
+          [36m>[39m
+            [0m1[0m
+          [36m</span>[39m
+          [36m<span[39m
+            [33mclass[39m=[32m"text-sm font-semibold text-text-primary truncate flex-1 min-w-0"[39m
+            [33mtitle[39m=[32m"Step 1"[39m
+          [36m>[39m
+            [0mStep 1[0m
+          [36m</span>[39m
+          [36m<span[39m
+            [33mclass[39m=[32m"text-[11px] font-mono text-text-muted shrink-0 bg-bg-card border border-border rounded px-1.5 py-0.5"[39m
+          [36m>[39m
+            [0m0[0m
+            [0m / [0m
+            [0m1[0m
+            [0m tasks[0m
+          [36m</span>[39m
+          [36m<svg[39m
+            [33mclass[39m=[32m"h-4 w-4 text-text-muted shrink-0 transition-transform rotate-90"[39m
+            [33mfill[39m=[32m"none"[39m
+            [33mstroke[39m=[32m"currentColor"[39m
+            [33mstroke-width[39m=[32m"2"[39m
+            [33mviewBox[39m=[32m"0 0 24 24"[39m
+          [36m>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M9 5l7 7-7 7"[39m
+              [33mstroke-linecap[39m=[32m"round"[39m
+              [33mstroke-linejoin[39m=[32m"round"[39m
+            [36m/>[39m
+          [36m</svg>[39m
+        [36m</button>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"border-t border-border-hover px-3 py-3 space-y-2"[39m
+        [36m>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"rounded-lg border border-border bg-bg-card overflow-hidden"[39m
+          [36m>[39m
+            [36m<button[39m
+              [33maria-expanded[39m=[32m"false"[39m
+              [33maria-label[39m=[32m"Toggle details for task: Emit output"[39m
+              [33mclass[39m=[32m"w-full text-left px-3 py-2.5"[39m
+              [33mtype[39m=[32m"button"[39m
+            [36m>[39m
+              [0mEmit output[0m
+            [36m</button>[39m
+          [36m</div>[39m
+        [36m</div>[39m
+      [36m</div>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/components/__tests__/GraphPanel.activity.test.tsx:581:28
+    579|     );
+    580|
+    581|     fireEvent.click(screen.getByRole('button', { name: 'graph: in_prog…
+       |                            ^
+    582|
+    583|     expect(opened).toEqual(['worker-1']);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[24/28]⎯
+
+ FAIL  src/components/__tests__/GraphPanel.decisions.test.tsx > GraphPanel human-gate decisions > keeps the panel visible through loading, catch-up exhaustion, and manual retry
+Error: expect(element).toHaveTextContent()
+
+Expected element to have text content:
+  Graph data is catching up
+Received:
+  Could not load graph data: topology.nodes is not iterableRetry graph data
+
+Ignored nodes: comments, script, style
+[36m<html>[39m
+  [36m<head />[39m
+  [36m<body>[39m
+    [36m<div>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"fixed inset-0 z-50 pointer-events-none"[39m
+      [36m>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"absolute inset-0 bg-black/60 pointer-events-auto"[39m
+        [36m/>[39m
+        [36m<aside[39m
+          [33mclass[39m=[32m"absolute inset-y-0 right-0 w-full max-w-lg border-l border-border bg-bg-elevated pointer-events-auto p-4"[39m
+        [36m>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"flex items-start justify-between"[39m
+          [36m>[39m
+            [36m<div>[39m
+              [36m<h2[39m
+                [33mclass[39m=[32m"text-sm font-semibold text-text-primary"[39m
+              [36m>[39m
+                [0mGraph projection[0m
+              [36m</h2>[39m
+              [36m<p[39m
+                [33mclass[39m=[32m"text-xs text-text-muted mt-1 break-all"[39m
+              [36m>[39m
+                [0mrun-1[0m
+              [36m</p>[39m
+            [36m</div>[39m
+            [36m<button[39m
+              [33maria-label[39m=[32m"Close graph panel"[39m
+              [33mclass[39m=[32m"p-1 rounded text-text-muted hover:bg-bg-hover hover:text-text-primary transition-colors"[39m
+              [33mtype[39m=[32m"button"[39m
+            [36m>[39m
+              [0m×[0m
+            [36m</button>[39m
+          [36m</div>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"mt-6 rounded border border-border bg-bg-card p-3 text-xs text-text-muted"[39m
+            [33mrole[39m=[32m"alert"[39m
+          [36m>[39m
+            [36m<p>[39m
+              [0mCould not load graph data: topology.nodes is not iterable[0m
+            [36m</p>[39m
+            [36m<button[39m
+              [33mclass[39m=[32m"mt-2 text-accent-purple hover:text-accent-purple/80 underline decoration-dotted disabled:cursor-wait disabled:opacity-60"[39m
+              [33mtype[39m=[32m"button"[39m
+            [36m>[39m
+              [0mRetry graph data[0m
+            [36m</button>[39m
+          [36m</div>[39m
+        [36m</aside>[39m
+      [36m</div>[39m
+    [36m</div>[39m
+  [36m</body>[39m
+[36m</html>[39m
+ ❯ src/components/__tests__/GraphPanel.decisions.test.tsx:285:41
+    283|
+    284|     await waitFor(() => {
+    285|       expect(screen.getByRole('alert')).toHaveTextContent('Graph data …
+       |                                         ^
+    286|     });
+    287|     expect(screen.getByRole('heading', { name: 'Graph projection' })).…
+ ❯ runWithExpensiveErrorDiagnosticsDisabled node_modules/@testing-library/dom/dist/config.js:47:12
+ ❯ checkCallback node_modules/@testing-library/dom/dist/wait-for.js:124:77
+ ❯ Timeout.checkRealTimersCallback node_modules/@testing-library/dom/dist/wait-for.js:118:16
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[25/28]⎯
+
+ FAIL  src/components/run/__tests__/ResumeDialog.test.tsx > ResumeDialog worktree strategy > hides reset for a graph run and resumes without a reset strategy
+AssertionError: expected "vi.fn()" to be called with arguments: [ { runId: 'graph-run', …(1) } ]
+
+Received:
+
+  1st vi.fn() call:
+
+  [
+    {
++     "confirmSkipClarifications": false,
+      "resumeStrategy": undefined,
+      "runId": "graph-run",
+    },
+  ]
+
+
+Number of calls: 1
+
+ ❯ src/components/run/__tests__/ResumeDialog.test.tsx:131:25
+    129|     expect(screen.queryByRole('button', { name: /Revert changes/ })).n…
+    130|     await userEvent.click(screen.getByRole('button', { name: 'Resume w…
+    131|     expect(mutateAsync).toHaveBeenCalledWith({ runId: run.id, resumeSt…
+       |                         ^
+    132|   });
+    133|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[26/28]⎯
+
+ FAIL  src/components/run/__tests__/ResumeDialog.test.tsx > ResumeDialog worktree strategy > offers reset for a legacy run and submits the selected strategy
+AssertionError: expected "vi.fn()" to be called with arguments: [ { runId: 'legacy-run', …(1) } ]
+
+Received:
+
+  1st vi.fn() call:
+
+  [
+    {
++     "confirmSkipClarifications": false,
+      "resumeStrategy": "reset_worktree",
+      "runId": "legacy-run",
+    },
+  ]
+
+
+Number of calls: 1
+
+ ❯ src/components/run/__tests__/ResumeDialog.test.tsx:140:25
+    138|     await userEvent.click(screen.getByRole('button', { name: /Revert c…
+    139|     await userEvent.click(screen.getByRole('button', { name: 'Resume w…
+    140|     expect(mutateAsync).toHaveBeenCalledWith({ runId: run.id, resumeSt…
+       |                         ^
+    141|   });
+    142|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[27/28]⎯
+
+ FAIL  src/components/run/__tests__/ResumeDialog.test.tsx > ResumeDialog worktree strategy > requires an operator-selected replacement for a retired runner
+AssertionError: expected "vi.fn()" to be called with arguments: [ { runId: 'legacy-run', …(3) } ]
+
+Received:
+
+  1st vi.fn() call:
+
+@@ -2,9 +2,10 @@
+    {
+      "agentConfig": {
+        "command": "Codex CLI",
+      },
+      "agentType": "cli_subprocess",
++     "confirmSkipClarifications": false,
+      "resumeStrategy": "continue",
+      "runId": "legacy-run",
+    },
+  ]
+
+
+Number of calls: 1
+
+ ❯ src/components/run/__tests__/ResumeDialog.test.tsx:166:25
+    164|     await userEvent.click(screen.getByRole('button', { name: 'Resume w…
+    165|
+    166|     expect(mutateAsync).toHaveBeenCalledWith({
+       |                         ^
+    167|       runId: run.id,
+    168|       agentType: 'cli_subprocess',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[28/28]⎯
+
+
+ Test Files  8 failed | 56 passed (64)
+      Tests  28 failed | 476 passed (504)
+   Start at  16:48:25
+   Duration  8.71s (transform 4.20s, setup 3.38s, import 10.10s, tests 20.04s, environment 31.05s)
+
+make[1]: *** [test-ui] Error 1
+make: *** [test] Error 2

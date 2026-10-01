@@ -758,3 +758,63 @@ async def test_graph_broadcast_events_carry_node_id(
     assert all(event["payload"].get("node_id") is not None for event in events), (
         "Persisted agent_output events must include node_id for graph node attribution"
     )
+
+
+@pytest.mark.graph_qualification
+async def test_completed_graph_retains_node_detail_attempts_and_canonical_grades(
+    file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+    tmp_path: Path,
+) -> None:
+    """Canonical lifecycle completion does not invalidate unrelated archived worker/verifier owners."""
+    _, factory = file_db
+    repo = tmp_path / "repo-completed-detail"
+    _init_repo(repo)
+    run_id = "completed-node-detail"
+    await _create_run(factory, _routine(), run_id=run_id, repo=repo)
+    contexts: list[GraphDispatchContext] = []
+    driver = _driver(
+        factory,
+        repo=repo,
+        agents={"worker": OutputAgent([]), "verifier": OutputAgent([], grade="A")},
+        on_agent_output=None,
+        dispatch_contexts=contexts,
+    )
+    outcome = await driver.run(run_id)
+    assert outcome.completed
+    async with factory() as session:
+        store = GraphEventStore(session)
+        events = await store.read_run(run_id)
+        assert any(
+            event.event_type == "output_record_accepted"
+            and event.payload.get("producer_node_id") == "run_lifecycle"
+            and event.payload.get("schema") == "CompletionDecision"
+            for event in events
+        )
+        await store.rebuild_archival_views(run_id)
+        await store.ensure_read_models(run_id)
+        await session.commit()
+    app = create_app(
+        db_path=str(tmp_path / "graph-activity.db"),
+        spawn_agents=False,
+        artifact_project_root=tmp_path / "isolated-artifacts",
+    )
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for context in contexts:
+            if context.node_kind not in {"worker", "verifier"}:
+                continue
+            response = await client.get(
+                f"/api/runs/{run_id}/graph/nodes/{context.node_id}?payload_mode=full"
+            )
+            assert response.status_code == 200, response.text
+            assert response.json()["state"] == "completed"
+        pseudo_node = await client.get(
+            f"/api/runs/{run_id}/graph/nodes/run_lifecycle?payload_mode=full"
+        )
+        assert pseudo_node.status_code == 404
+        response = await client.get(f"/api/runs/{run_id}")
+        assert response.status_code == 200
+        task = response.json()["steps"][0]["tasks"][0]
+        assert task["graph_progress_available"]
+        assert task["current_attempt"] == 1
+        assert task["attempts_summary"] == [{"attempt_num": 1, "outcome": "passed"}]
+        assert task["grade_summary"][0]["grade"] == "A"

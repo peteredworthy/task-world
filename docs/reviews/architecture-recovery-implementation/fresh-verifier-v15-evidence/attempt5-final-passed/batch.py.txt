@@ -1,0 +1,12 @@
+import subprocess,sys,os,json
+from pathlib import Path
+root=Path('/private/tmp/verifier-v15')
+names=sys.argv[1:]
+summary=[]
+for name in names:
+ with (root/(name+'-green.json')).open('w') as out,(root/(name+'-green.log')).open('w') as err:
+  result=subprocess.run([sys.executable,str(root/(name+'.py'))],stdout=out,stderr=err,env=os.environ.copy())
+ summary.append({'name':name,'exit':result.returncode})
+ print(name,result.returncode,flush=True)
+(root/'batch-result.json').write_text(json.dumps(summary,indent=2))
+raise SystemExit(any(r['exit'] for r in summary))

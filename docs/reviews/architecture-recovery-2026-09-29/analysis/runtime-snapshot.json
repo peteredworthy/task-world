@@ -1,0 +1,6 @@
+{
+  "captured_at": "2026-09-30T02:03:48.371833+00:00",
+  "method": "Read-only GET /health and GET /api/runs?limit=300 via local API. No mutations, no database access, no model calls.",
+  "health_error": "All connection attempts failed",
+  "runs_error": "All connection attempts failed"
+}

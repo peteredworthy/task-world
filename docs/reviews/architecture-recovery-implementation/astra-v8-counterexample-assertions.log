@@ -1,0 +1,7 @@
+active: canonical max_attempts=3 but API=1
+exhausted: canonical max_attempts=3 but API=1
+exhausted canonical failed node: API status=pending
+planner display group reports0 pending although2 exact owned pending actions exist
+Traceback (most recent call last):
+  File "<stdin>", line 10, in <module>
+AssertionError: Generated task summary violates graph-authoritative progress and displayed-group pending ownership

@@ -1,0 +1,27 @@
+{
+  "criteria_acknowledged": "v7",
+  "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+  "tested_before_criteria": "v6 R07/R10 unchanged in v7",
+  "changed_files": {
+    "src/orchestrator/graph/__init__.py": {
+      "before": "df1f74477930fbf3908a50ee446a769f6f38bb151e4b23e54067c51cf20406aa",
+      "after": "e77e74f301e8bb2057a3a85666205f60c6f6439145803f66a994e336e4a126d4"
+    },
+    "src/orchestrator/graph_runtime/lifecycle_service.py": {
+      "before": "7642042416d1366648e3f3beac86422150c79710e054d586b1fcf2e8eeeda050",
+      "after": "6f4ed874123d760efddb735fe105b3f2d86e441aa2e2ab52dcd12f5fc5093b59"
+    },
+    "src/orchestrator/graph_runtime/run_budget.py": {
+      "before": "b088cbc4f928ec75be673af5e7e6e6cd3c2855328d1a4c20010558fbe3b2c7bd",
+      "after": "3089248fd4d365e0dc6b22c543e1243ca45106c1c159f984fa7802b31bce8010"
+    },
+    "src/orchestrator/graph_runtime/store.py": {
+      "before": "4c3160ac6b94957721013faa1c2c31a981a019a92a1e05a3ee2512c479596d79",
+      "after": "0e8a87d7d2171b5fe6c5c4de727499ff431a667edca469de73cbb6c5ac3fe599"
+    },
+    "src/orchestrator/workflow/graph_driver.py": {
+      "before": "a0ab1e22ea2f95abc6e647d570f8524d9a934bbd0c30090584445ed2344a2655",
+      "after": "4d9503fd8343056f99ba6af3b6ab9b5c4860e8052ce177efd201fb7fc96b962f"
+    }
+  }
+}

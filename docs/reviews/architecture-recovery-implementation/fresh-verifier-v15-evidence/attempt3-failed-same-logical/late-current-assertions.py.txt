@@ -1,0 +1,7 @@
+import json
+from pathlib import Path
+p=Path('/private/tmp/verifier-v15');x=json.loads((p/'late-current-report-green.json').read_text());r=x['results'][0];t=r['body']['steps'][0]['tasks'][0];c=r['control'];print(json.dumps({'control':c,'after':t,'status':r['status'],'replay_equal':r['replay_equal']},indent=2))
+assert r['status']==200 and r['replay_equal']
+for k in ['current_attempt','max_attempts','grade_summary','graph_blockers']:
+ assert t[k]==c[k],(k,c[k],t[k])
+assert next(a['outcome'] for a in t['attempts_summary'] if a['attempt_num']==2)=='failed'

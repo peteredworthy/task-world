@@ -12980,10 +12980,11 @@ def test_record_decision_rejects_terminal_target() -> None:
     assert "terminal target node" in output[0].payload["reason"]
 
 
-def test_record_decision_rejects_terminal_run() -> None:
+@pytest.mark.parametrize("run_state", ["cancelled", "failed", "completed"])
+def test_record_decision_rejects_terminal_run(run_state: str) -> None:
     output = _apply(
         [
-            _event("run_lifecycle_changed", {"to_state": "cancelled"}, 0),
+            _event("run_lifecycle_changed", {"to_state": run_state}, 0),
             _event("node_created", {"node_id": "gate-1", "kind": "gate", "state": "blocked"}, 1),
         ],
         "record_decision",

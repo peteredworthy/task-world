@@ -1,0 +1,14 @@
+{
+  "frozen_files": 961,
+  "identical": true,
+  "criteria_sha256": "7e506c17c7026768212c09c09019d46018b0c4e8d3de83de59c6d6558eef9482",
+  "requirements": 17,
+  "findings": 21,
+  "source_sha256": {
+    "src/orchestrator/graph/projection_queries.py": "df1361b2f71d5188c502175bc73ba69dc0e9784d24347359b1a7009bddbd3e18",
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "20dc6171bfcded634bbec1effec14e015e5b90a2c304d0e9d5f2d9038e9bd62a",
+    "src/orchestrator/graph_runtime/maintained_writers.py": "0655f0a77732e68fd8c2ff4b5ec18c7d831121a37c10e02404bdf50fcbe905fd",
+    "src/orchestrator/graph_runtime/store.py": "54eeb931bebf49860c190d6c05159325ef7ce3732c117bb8549d53a03728949b",
+    "src/orchestrator/graph/commands/callbacks.py": "16a92fa29aaf7037010c5a0c369fc2d293a36d8cb74e895a2a983589b8945dfb"
+  }
+}

@@ -1,5 +1,19 @@
 """Effectful runtime adapters for the pure execution graph kernel."""
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from orchestrator.graph_runtime.reliable_plan_scenarios import (
+        ReliablePlanJoinedCaseRun,
+        ReliablePlanProductPathRunner,
+        ReliablePlanQualificationRun,
+        ReliablePlanScenarioAssertionError,
+        qualify_reliable_plan_joined_run,
+        run_reliable_plan_joined_cases,
+        run_reliable_plan_product_path_scenarios,
+    )
+
+
 from orchestrator.graph_runtime.controller import GraphCommandResult, GraphController
 from orchestrator.graph_runtime.worktree_preparation import (
     GraphWorktreePreparer,
@@ -11,7 +25,15 @@ from orchestrator.graph_runtime.conflict_resolution import (
     ConflictResolutionUnavailableError,
     GraphConflictResolutionJobs,
 )
-from orchestrator.graph_runtime.lifecycle_service import GraphRunLifecycleService
+from orchestrator.graph_runtime.lifecycle_service import (
+    GraphRunLifecycleService,
+    GraphTaskProgressValue,
+    GraphTaskWorkValue,
+    current_task_work_owners,
+    GraphShutdownResumeIdentity,
+    read_graph_shutdown_resume_identity,
+    GraphResumeConfirmationRequiredError,
+)
 from orchestrator.graph_runtime.clarifications import (
     answer_graph_clarification,
     read_graph_clarifications,
@@ -142,15 +164,7 @@ from orchestrator.graph_runtime.prompts import (
     summarize_graph_node_prompt,
 )
 from orchestrator.graph_runtime.recovery import RecoveryReport, recover, reconcile_graph
-from orchestrator.graph_runtime.reliable_plan_scenarios import (
-    ReliablePlanJoinedCaseRun,
-    ReliablePlanProductPathRunner,
-    ReliablePlanQualificationRun,
-    ReliablePlanScenarioAssertionError,
-    qualify_reliable_plan_joined_run,
-    run_reliable_plan_joined_cases,
-    run_reliable_plan_product_path_scenarios,
-)
+
 from orchestrator.graph_runtime.reliable_plan_qualification import (
     consume_reliable_plan_qualification,
     has_caller_supplied_reliable_plan_authorization,
@@ -265,6 +279,12 @@ __all__ = [
     "ConflictResolutionUnavailableError",
     "GraphConflictResolutionJobs",
     "GraphRunLifecycleService",
+    "GraphTaskProgressValue",
+    "GraphTaskWorkValue",
+    "current_task_work_owners",
+    "GraphShutdownResumeIdentity",
+    "read_graph_shutdown_resume_identity",
+    "GraphResumeConfirmationRequiredError",
     "answer_graph_clarification",
     "read_graph_clarifications",
     "read_latest_graph_clarification_answer_id",
@@ -463,3 +483,20 @@ __all__ = [
     "verified_reliable_plan_seed_config",
     "seed_run",
 ]
+
+
+def __getattr__(name: str) -> object:
+    """Load qualification helpers only when the public entry point is requested."""
+    if name in {
+        "qualify_reliable_plan_joined_run",
+        "ReliablePlanJoinedCaseRun",
+        "ReliablePlanQualificationRun",
+        "run_reliable_plan_product_path_scenarios",
+        "run_reliable_plan_joined_cases",
+        "ReliablePlanProductPathRunner",
+        "ReliablePlanScenarioAssertionError",
+    }:
+        from orchestrator.graph_runtime import reliable_plan_scenarios
+
+        return getattr(reliable_plan_scenarios, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

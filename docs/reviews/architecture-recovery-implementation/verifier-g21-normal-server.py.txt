@@ -1,0 +1,12 @@
+import asyncio,contextlib,json,hashlib,socket
+from pathlib import Path
+import uvicorn
+from orchestrator.api import create_app
+from orchestrator.config import GlobalConfig
+class OwnedServer(uvicorn.Server):
+ @contextlib.contextmanager
+ def capture_signals(self):yield
+root=Path(json.loads(Path('/private/tmp/verifier-g17-compound-dispatch-fixture.json').read_text())['root'])
+app=create_app(db_path=str(root/'test.db'),routine_dirs=[],auth_disabled=True,spawn_agents=False,artifact_project_root=root,global_config=GlobalConfig())
+server=OwnedServer(uvicorn.Config(app,host='127.0.0.1',port=18277,log_level='warning'))
+asyncio.run(server.serve())

@@ -128,7 +128,7 @@ describe('ResumeDialog worktree strategy', () => {
 
     expect(screen.queryByRole('button', { name: /Revert changes/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Resume with Current Agent' }));
-    expect(mutateAsync).toHaveBeenCalledWith({ runId: run.id, resumeStrategy: undefined });
+    expect(mutateAsync).toHaveBeenCalledWith({ runId: run.id, resumeStrategy: undefined, confirmSkipClarifications: false });
   });
 
   it('offers reset for a legacy run and submits the selected strategy', async () => {
@@ -137,7 +137,7 @@ describe('ResumeDialog worktree strategy', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /Revert changes/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Resume with Current Agent' }));
-    expect(mutateAsync).toHaveBeenCalledWith({ runId: run.id, resumeStrategy: 'reset_worktree' });
+    expect(mutateAsync).toHaveBeenCalledWith({ runId: run.id, resumeStrategy: 'reset_worktree', confirmSkipClarifications: false });
   });
 
   it('requires an operator-selected replacement for a retired runner', async () => {
@@ -168,6 +168,7 @@ describe('ResumeDialog worktree strategy', () => {
       agentType: 'cli_subprocess',
       agentConfig: { command: 'Codex CLI' },
       resumeStrategy: 'continue',
+      confirmSkipClarifications: false,
     });
   });
 });

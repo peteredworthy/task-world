@@ -1,0 +1,71 @@
+{
+  "findings": [
+    {
+      "id": "STRUCT-01", "name": "Package APIs spread import effects across the runtime",
+      "category": "7 Load-Bearing Accidents", "scope": "STABILITY BLOCKER", "confidence": "HIGH", "status": "DERIVED", "concept": "Module boundaries and initialization",
+      "symptom": "Moving an export or helper can alter imports for unrelated API, runner, or recovery flows.",
+      "why": "The potential import graph has a 64-module strongly connected component after excluding type-only imports. Only five modules form the largest eager component, so many of the larger cycle edges are deferred. Package barrels expose broad APIs and import their implementations. A local extraction can change initialization order or side effects without changing the helper's signature. This is structural evidence of modification risk, not a reproduced import failure.",
+      "paths": ["API create_app and dependency factories", "CLI main and run commands", "graph_runtime dispatch, store and recovery imports"],
+      "competing": ["Workflow __getattr__ defers selected exports", "graph_runtime public exports eagerly include deterministic qualification harness modules"],
+      "gap": "CONTRACT GAP", "missing": "Which exports need initialization side effects, and which imports can change order without altering factory registration or public behavior?", "question": null, "automatable": "PARTIAL",
+      "load_bearing": {"accidentalness": "The public API policy creates broad barrels, while lazy imports and __getattr__ compensate for cyclic initialization.", "dependency": "Graph's public barrel has 635 exported names and 45 distinct direct production importers.", "sensitivity": "Consumers rely on import timing, registration side effects, and public symbol availability in addition to function signatures."},
+      "evidence": [{"path": "src/orchestrator/graph/__init__.py", "line": 1, "symbol": "Public graph API", "note": "AST: 635 names in __all__, 45 distinct importing production modules."}, {"path": "src/orchestrator/graph_runtime/__init__.py", "line": 145, "symbol": "Qualification scenario exports", "end": 153}, {"path": "src/orchestrator/workflow/__init__.py", "line": 336, "symbol": "__getattr__", "end": 363}, {"path": "docs/reviews/architecture-recovery-2026-09-29/analysis/structure-summary.json", "line": 1, "symbol": "Current dependency extraction", "note": "Deterministic import edges, type-only exclusion, potential/eager SCCs and source-level edge evidence. Large JSON is available as a sidecar."}]
+    },
+    {
+      "id": "STRUCT-02", "name": "A narrow submission port still carries the executor's private contract",
+      "category": "4 Contradictory Needs Hidden Behind Shared Code", "scope": "STABILITY BLOCKER", "confidence": "HIGH", "status": "OBSERVED", "concept": "Decision submission and execution ownership",
+      "symptom": "Changing a private execution field can break submission coordination outside the executor's apparent interface.",
+      "why": "_DecisionSubmissionRuntimeAdapter accepts executor: Any and accesses private locks, baselines, controller, artifact store, session factory, crash barrier and operations. The adapter's 29 methods do not give those resources independent ownership. General submission has a different injected adapter, so visually similar seams expose different coupling. An extraction can preserve this hidden dependency even while reducing file size.",
+      "paths": ["GraphDispatchExecutor decision callback registration", "ExecutionSubmissionCoordinator decision and successor submission"],
+      "competing": ["_GeneralSubmissionRuntimeAdapter uses explicit injected dependencies", "_CompletionRuntimeAdapter has a separate completion port"],
+      "gap": "CONTRACT GAP", "missing": "Recover which operations own lock acquisition, durable admission, acknowledgment retries and cleanup before moving private executor state.", "question": null, "automatable": "PARTIAL",
+      "evidence": [{"path": "src/orchestrator/graph_runtime/dispatch.py", "line": 1661, "symbol": "_DecisionSubmissionRuntimeAdapter", "end": 1703}, {"path": "src/orchestrator/graph_runtime/dispatch.py", "line": 1820, "symbol": "_GeneralSubmissionRuntimeAdapter", "end": 1849}, {"path": "src/orchestrator/graph_runtime/general_submission.py", "line": 101, "symbol": "SubmissionState protocol", "end": 119}]
+    },
+    {
+      "id": "STRUCT-03", "name": "Runner detection has a convincing unused registry beside the live detector",
+      "category": "5 Ghost Path Overlap", "scope": "LATENT RISK", "confidence": "HIGH", "status": "ORPHANED", "concept": "Discovering selectable runners",
+      "symptom": "A new runner integration can register with the wrong detector mechanism and never appear in the product.",
+      "why": "agent_detector.py defines register_detector, detect_all and a module registry, but source searches find no registration calls or consumers of that module-level detect_all. API and CLI instantiate ToolDetector and call its async detect_all, which explicitly appends OpenHands, CLI and Codex checks. Factory registration is a third, live mechanism used for construction. Similar names and registry-oriented documentation can cause an agent to wire functionality into the wrong path.",
+      "paths": ["GET /api/agent-runners -> ToolDetector.detect_all", "CLI agents -> ToolDetector.detect_all", "create_agent -> agent_factory registry"],
+      "competing": ["Unused module-level AgentDetector registry", "Live ToolDetector host checks", "Live factory registration triggered by pkgutil discovery"],
+      "gap": "NONE / MECHANICAL", "missing": "No in-repository detector-registry consumer or registration is present. External plugin consumers are not inventoried.", "question": null, "automatable": "PARTIAL",
+      "evidence": [{"path": "src/orchestrator/runners/agent_detector.py", "line": 45, "symbol": "Unused AgentDetector registry", "end": 94}, {"path": "src/orchestrator/runners/agent_detector.py", "line": 359, "symbol": "Live ToolDetector.detect_all", "end": 381}, {"path": "src/orchestrator/api/routers/runners.py", "line": 180, "symbol": "Live runner discovery route", "end": 187}, {"path": "src/orchestrator/runners/agents/__init__.py", "line": 17, "symbol": "Dynamic factory discovery", "end": 35}]
+    },
+    {
+      "id": "STRUCT-04", "name": "HTTP conflict semantics still depend on error wording",
+      "category": "14 Hidden Contract Load", "scope": "LATENT RISK", "confidence": "HIGH", "status": "OBSERVED", "concept": "Reliable-plan qualification admission",
+      "symptom": "Editing an exception message can change an API response from conflict to invalid input.",
+      "why": "The create-run route chooses 409 if the exception text contains consumed, otherwise 422. A single exception type covers multiple causes and the cause is recovered from prose. Clients depend on the resulting status, so wording becomes a hidden API contract. Recorded D5 already chose typed errors.",
+      "paths": ["POST /api/runs with reliable_plan_qualification_reference"], "competing": ["Domain error type ReliablePlanQualificationReferenceError", "Route-level message substring classification"],
+      "gap": "NONE / MECHANICAL", "missing": "D5 answers the intended direction. Recover each existing cause/status mapping before replacing text classification.", "question": null, "automatable": "YES",
+      "evidence": [{"path": "src/orchestrator/api/routers/runs.py", "line": 765, "symbol": "Qualification reference error classification", "end": 775}, {"path": "docs/reviews/architecture-recovery-2026-09-27/DECISIONS.md", "line": 15, "symbol": "D5 typed errors", "end": 16}]
+    },
+    {
+      "id": "STRUCT-05", "name": "Whole projections are broad dependencies, with no proven identity-only replacement",
+      "category": "9 Missing Reference Objects / Object Drag", "scope": "ENHANCEMENT", "confidence": "HIGH", "status": "DERIVED", "concept": "Graph state passed to pure decisions",
+      "symptom": "Simple rule tests often need a large graph fixture, making the rule's actual inputs difficult to see.",
+      "why": "The AST finds GraphProjection parameters in 395 production functions. In 244 parameter occurrences there is no direct attribute or subscript access, but those functions may pass the projection to public queries that read real state. That does not establish identity-only consumption. The projection is deeply immutable and has no ORM lazy loading. Narrow input facts might clarify some rules, but replacing the projection with a reference solely on these counts would remove needed state.",
+      "paths": ["Pure graph command predicates", "Public projection queries", "Graph scheduling, completion and recovery policy"], "competing": ["Immutable grouped GraphProjection", "Existing query-specific facts and summaries"],
+      "gap": "CONTRACT GAP", "missing": "For each candidate function, follow query calls to recover the actual group/field reads. No entity-identity-only percentage is established.", "question": null, "automatable": "PARTIAL",
+      "evidence": [{"path": "src/orchestrator/graph/projection_models.py", "line": 1, "symbol": "Immutable projection groups", "note": "This is an in-memory immutable state value, not a hydrated ORM entity."}, {"path": "docs/reviews/architecture-recovery-2026-09-29/analysis/structure-summary.json", "line": 1, "symbol": "object_parameters inventory", "note": "397 GraphProjection parameter occurrences across 395 functions; 244 have no direct attribute/subscript access. Indirect public-query reads are not counted as identity-only."}]
+    },
+    {
+      "id": "STRUCT-06", "name": "Terminal-node membership is copied while node transitions remain distributed",
+      "category": "1 Decision Scatter", "scope": "LATENT RISK", "confidence": "HIGH", "status": "DERIVED", "concept": "Node lifecycle",
+      "symptom": "Adding a node state can update transition producers while leaving readers with an old interpretation of finished work.",
+      "why": "The exact terminal-node set completed/failed/cancelled/retired appears in eleven AST set literals across seven production modules. They agree today. Run lifecycle has a central transition table, while node progress is emitted by scheduling, callback, record and boundary commands. Consumers make context-specific decisions, so identical current sets are not sufficient evidence that all callers should share one helper.",
+      "paths": ["Scheduler admission and retirement", "Callback/decision admission", "Projection-derived readiness", "Prompt input selection"], "competing": ["Central RUN_LIFECYCLE_TRANSITIONS", "Distributed node state emitters and terminal membership sets"],
+      "gap": "LIFECYCLE GAP", "missing": "Document which node transitions and terminal meanings apply to each consumer. The eleven sets currently agree; no active set disagreement is established.", "question": null, "automatable": "PARTIAL",
+      "evidence": [{"path": "src/orchestrator/graph/commands/lifecycle.py", "line": 35, "symbol": "Run lifecycle transition table", "end": 52}, {"path": "src/orchestrator/graph/callbacks.py", "line": 62, "symbol": "Terminal-node set", "end": 64}, {"path": "src/orchestrator/graph/commands/callbacks.py", "line": 2118, "symbol": "Decision node admission", "end": 2126}, {"path": "src/orchestrator/graph_runtime/prompts.py", "line": 1397, "symbol": "Prompt terminal-node membership", "end": 1409}]
+    },
+    {
+      "id": "STRUCT-07", "name": "A base-URL test proves wiring without proving a reachable MCP endpoint",
+      "category": "12 Test Evidence Quality", "scope": "LATENT RISK", "confidence": "HIGH", "status": "OBSERVED", "concept": "Runner MCP connection configuration",
+      "symptom": "The test can pass while a subprocess still receives a URL it cannot use.",
+      "why": "Two unit tests replace GraphRunDriver, use MagicMock/AsyncMock factories, and assert a partial's keyword field. They prove value forwarding, not process networking, mounted MCP routing or agent completion. This is useful local evidence but cannot close the cross-process behavior described in the file's regression comment. The explicit no-mocking instruction also disagrees with these tests.",
+      "paths": ["make_graph_runner -> GraphRunDriver runtime builder -> scoped MCP configuration -> runner process"], "competing": ["Implementation wiring assertion", "Required real process and MCP route proof"],
+      "gap": "INVARIANT GAP", "missing": "Find or add independent evidence that the exact configured URL is reachable from each supported runner transport on a nondefault port. This pass has not proved that all such evidence is absent.", "question": null, "automatable": "YES",
+      "evidence": [{"path": "tests/unit/test_make_graph_runner.py", "line": 13, "symbol": "Mocked factories and driver replacement", "end": 44}, {"path": "src/orchestrator/api/app.py", "line": 622, "symbol": "Lifespan vs no-lifespan factory distinction", "end": 635}, {"path": "docs/dynamic-graph/testing-methodology-ledger-2026-09-24.md", "line": 15, "symbol": "T04 process boundary proof gap", "end": 18}]
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "results": [
+    {
+      "case": "pure-command-human-repair",
+      "exit": 0,
+      "command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "python",
+        "/private/tmp/verifier-v15-attempt5/pure-command-human-repair.py"
+      ]
+    },
+    {
+      "case": "prospective-candidate",
+      "exit": 0,
+      "command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "python",
+        "/private/tmp/verifier-v15-attempt5/prospective-candidate.py"
+      ]
+    },
+    {
+      "case": "historical-replay-api",
+      "exit": 1,
+      "command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "python",
+        "/private/tmp/verifier-v15-attempt5/historical-replay-api.py"
+      ]
+    },
+    {
+      "case": "deterministic-lifecycle",
+      "exit": 0,
+      "command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "python",
+        "examples/recovery/deterministic_lifecycle.py",
+        "--workspace",
+        "/private/tmp/v15-independent-decision-v1-e2ufwe6w"
+      ]
+    }
+  ],
+  "lifecycle_workspace": "/private/tmp/v15-independent-decision-v1-e2ufwe6w"
+}

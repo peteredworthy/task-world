@@ -1,7 +1,11 @@
 """Error handler registration for the API."""
 
+from typing import cast
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+
+from orchestrator.graph_runtime import GraphReadModelUnavailable
 
 from orchestrator.runners.errors import (
     AgentCancelledError,
@@ -32,6 +36,23 @@ from orchestrator.workflow.locks import TaskLockedError
 
 def register_error_handlers(app: FastAPI) -> None:
     """Register domain exception -> HTTP response mappings."""
+
+    async def graph_read_model_unavailable(_request: Request, error: Exception) -> JSONResponse:
+        exc = cast(GraphReadModelUnavailable, error)
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": {
+                    "code": "graph_read_model_unavailable",
+                    "run_id": exc.run_id,
+                    "owner_read_model": exc.owner_read_model_name,
+                    "reason": exc.reason,
+                    "current_position": exc.current_position,
+                }
+            },
+        )
+
+    app.add_exception_handler(GraphReadModelUnavailable, graph_read_model_unavailable)
 
     @app.exception_handler(AuthError)
     async def auth_error(  # type: ignore[reportUnusedFunction]

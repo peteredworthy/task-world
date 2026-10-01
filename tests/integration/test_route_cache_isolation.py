@@ -2,9 +2,9 @@
 
 ``create_app`` caches compiled API routes and grafts them onto each new app
 (see ``set_route_cache_enabled``, enabled for the suite in
-``tests/conftest.py``). That is only safe because ``APIRoute`` objects are not
-bound to the app they were registered on — endpoints reach their collaborators
-through ``request.app.state`` at request time.
+``tests/conftest.py``). Compiled dependency topology and response fields are
+reused, while route handlers bind dependency overrides to the receiving app.
+Request-state dependencies and injected overrides must stay app-local.
 
 If that ever stops holding, apps built from the cache would start sharing a
 database or a manager, and the symptom would be a confusing cross-test failure
@@ -139,3 +139,75 @@ async def test_cached_and_uncached_apps_expose_the_same_routes() -> None:
     finally:
         for app in (uncached, first, grafted):
             await app.state.engine.dispose()  # type: ignore[attr-defined]
+
+
+async def _assert_injected_barriers_belong_to_each_cached_app(
+    tmp_path: Path, reverse: bool
+) -> None:
+    from fastapi.routing import APIRoute
+
+    from orchestrator.api import get_crash_barrier_status_reader
+    from orchestrator.graph_runtime import (
+        CRASH_BARRIER_AUTHORIZATION,
+        CrashBarrierPlanConfig,
+        CrashBarrierTarget,
+        FileCrashBarrier,
+    )
+    from tests.integration.test_graph_api import _save_manual_graph_run
+
+    set_route_cache_enabled(True)
+    app_a = create_app(db_path=":memory:", routine_dirs=[])
+    app_b = create_app(db_path=":memory:", routine_dirs=[])
+    run_id = "cached-override-isolation"
+    await init_db(app_a.state.engine)
+    await init_db(app_b.state.engine)
+    try:
+        for app, nonce in [(app_a, "first_app_nonce_123"), (app_b, "second_app_nonce_456")]:
+            await _save_manual_graph_run(app, run_id)
+            config = CrashBarrierPlanConfig(
+                schema_version=2,
+                authorization=CRASH_BARRIER_AUTHORIZATION,
+                run_id=run_id,
+                nonce=nonce,
+                target=CrashBarrierTarget(kind="worker", semantic_stage="effectful_batch"),
+                slots=("after_staging_pre_witness", "after_witness_pre_finalization"),
+            )
+            barrier = FileCrashBarrier(config, state_dir=tmp_path / nonce)
+            app.dependency_overrides[get_crash_barrier_status_reader] = (
+                lambda selected=barrier: selected
+            )
+        path = "/api/runs/{run_id}/graph/crash-barrier"
+        route_a = next(r for r in app_a.routes if isinstance(r, APIRoute) and r.path == path)
+        route_b = next(r for r in app_b.routes if isinstance(r, APIRoute) and r.path == path)
+        # Expensive compiled dependency topology is reused; request binding is per app.
+        assert route_a.dependant is route_b.dependant
+        ordered = [(app_a, "first_app_nonce_123"), (app_b, "second_app_nonce_456")]
+        if reverse:
+            ordered.reverse()
+        for app, nonce in ordered:
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                response = await client.get(f"/api/runs/{run_id}/graph/crash-barrier")
+            assert response.status_code == 200
+            assert response.json()["enabled"] is True
+            assert response.json()["state"]["nonce"] == nonce
+        app_b.dependency_overrides.clear()
+        async with AsyncClient(
+            transport=ASGITransport(app=app_a), base_url="http://test"
+        ) as client:
+            response = await client.get(f"/api/runs/{run_id}/graph/crash-barrier")
+        assert response.json()["state"]["nonce"] == "first_app_nonce_123"
+    finally:
+        await app_a.state.engine.dispose()
+        await app_b.state.engine.dispose()
+
+
+async def test_cached_apps_use_their_own_injected_barriers_in_creation_order(
+    tmp_path: Path,
+) -> None:
+    await _assert_injected_barriers_belong_to_each_cached_app(tmp_path, False)
+
+
+async def test_cached_apps_use_their_own_injected_barriers_in_reverse_order(tmp_path: Path) -> None:
+    await _assert_injected_barriers_belong_to_each_cached_app(tmp_path, True)

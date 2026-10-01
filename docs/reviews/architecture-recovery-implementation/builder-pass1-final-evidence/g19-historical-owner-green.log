@@ -1,0 +1,13 @@
+
+> ui@0.0.0 test
+> vitest run --run src/components/__tests__/GraphPanel.activity.test.tsx
+
+
+ RUN  v4.1.5 /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui
+
+
+ Test Files  1 passed (1)
+      Tests  7 passed (7)
+   Start at  17:03:39
+   Duration  911ms (transform 176ms, setup 47ms, import 224ms, tests 276ms, environment 270ms)
+

@@ -1,0 +1,25 @@
+import asyncio,json,tempfile
+from pathlib import Path
+from httpx import AsyncClient,ASGITransport
+from orchestrator.api import create_app
+from orchestrator.db import create_engine,init_db,RunModel
+from orchestrator.graph_runtime import GraphEventStore
+from tests.integration.test_graph_api import _seed_worker_verifier_cycle,_event,_routine
+async def main():
+ root=Path(tempfile.mkdtemp(prefix='astra-v10-accepted-',dir='/private/tmp'));db=root/'probe.db';engine=create_engine(str(db));await init_db(engine)
+ app=create_app(db_path=str(db),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[])
+ run='accepted-with-exhausted-history';await _seed_worker_verifier_cycle(app,run)
+ async with app.state.session_factory() as s:
+  row=await s.get(RunModel,run);row.routine_embedded=_routine().model_dump(mode='json',by_alias=True);await s.commit()
+ async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as c:
+  r=await c.get('/api/runs/'+run);before=r.json();assert r.status_code==200
+  region=before['steps'][0]['tasks'][0]['task_region_id']
+  async with app.state.session_factory() as s:
+   store=GraphEventStore(s)
+   await store.append_events(run,await store.current_position(run),[_event('node_created',{'node_id':'historical-exhausted','kind':'worker','role':'builder','state':'running','task_region_id':region,'attempt_number':3,'max_attempts':3}),_event('node_state_changed',{'node_id':'historical-exhausted','new_state':'failed','reason':'max_attempts_exhausted','attempt_number':3})]);await s.commit()
+  current=(await c.get('/api/runs/'+run)).json()
+  async with app.state.session_factory() as s:
+   store=GraphEventStore(s);await store.rebuild_read_models(run);await store.rebuild_archival_views(run);await s.commit()
+  rebuilt=(await c.get('/api/runs/'+run)).json()
+ print(json.dumps({'scope':'Real controller accepted worker/verifier baseline plus independently retained failed historical carrier; actual ASGI API and canonical owner rebuild. No modern patch admission claim for added carrier.','root':str(root),'before':before,'current':current,'rebuilt':rebuilt},indent=2));await engine.dispose()
+asyncio.run(main())

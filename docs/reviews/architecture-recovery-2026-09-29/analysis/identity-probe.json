@@ -1,0 +1,26 @@
+{
+  "boundary": "RoutineConfig -> compile_routine -> GraphEventStore -> request_graph_clarification",
+  "workers": [
+    {
+      "node_id": "worker-s-01-t-01",
+      "step_id": "S-01",
+      "task_id": "T-01",
+      "task_region_id": "S-01/T-01",
+      "execution_id": "exec-worker-s-01-t-01-1"
+    },
+    {
+      "node_id": "worker-s-02-t-01",
+      "step_id": "S-02",
+      "task_id": "T-01",
+      "task_region_id": "S-02/T-01",
+      "execution_id": "exec-worker-s-02-t-01-1"
+    }
+  ],
+  "limitations": "Direct production writer with a compiled graph and real SQLite. No runner lease/callback, HTTP UI path, paid model or live database is exercised. Signal dependency is a real in-memory transport.",
+  "request_1": "accepted",
+  "request_2": {
+    "error_type": "ClarificationConflictError",
+    "message": "task T-01 already has a pending clarification from another execution"
+  },
+  "result": "Distinct step/task regions with the same bare task ID share the pending-clarification key."
+}

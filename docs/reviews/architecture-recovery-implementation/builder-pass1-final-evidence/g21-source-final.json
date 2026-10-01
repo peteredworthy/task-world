@@ -1,0 +1,8 @@
+{
+  "src/orchestrator/graph_runtime/maintained_writers.py": "79e3fb0683ee8c2a5befdf4f04a4490069b31653b6111eb5f290f1aec8401642",
+  "src/orchestrator/graph_runtime/lifecycle_service.py": "5373aaf9343bc52dfdac480c9f5811f1be2aec3d1e7d1059b0d5aace141cd2c2",
+  "src/orchestrator/api/presenters/graph_steps.py": "f998ad013123f9dff33f9f8c711dcf8994a7e3127fc61d5a8c6cbaa2f776691f",
+  "tests/unit/test_graph_node_detail_lifecycle_owner.py": "78e270b79e2b2943c7cada7b290695c19b0a73f031a5662cd1323634da7a4291",
+  "tests/integration/test_graph_activity_stream.py": "b9b26f63d3ef2d81abee51ff7e15885d1d7a8fc5225e3980b0e2e9f474192394",
+  "tests/integration/test_graph_api.py": "afccad922dd86fa53844315c40f58b70af65c92a4458ab5294c1daf36f71c6da"
+}

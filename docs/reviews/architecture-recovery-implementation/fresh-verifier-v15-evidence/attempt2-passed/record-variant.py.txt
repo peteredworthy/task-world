@@ -1,0 +1,6 @@
+from pathlib import Path
+root=Path('/private/tmp/verifier-v15')
+s=(root/'higher-old-budget.py').read_text()
+s=s.replace("'record_id':candidate,'record_kind':'output'", "'record_id':'current-candidate-record','record_kind':'output'")
+s=s.replace("'record_ids':[candidate]", "'record_ids':['current-candidate-record']")
+(root/'distinct-candidate-record.py').write_text(s)

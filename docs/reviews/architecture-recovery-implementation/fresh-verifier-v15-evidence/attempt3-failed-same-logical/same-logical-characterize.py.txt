@@ -1,0 +1,5 @@
+from pathlib import Path
+p=Path('/private/tmp/verifier-v15');s=(p/'same-logical-new-record.py').read_text();s=s.replace("  print(json.dumps({'body':response.json(),'callback_events':[e.model_dump(mode='json') for e in callback.events]},indent=2),flush=True)\n",'')
+s=s.replace("  assert (t['current_attempt'],t['max_attempts'],t['grade_summary'][0]['grade'])==(2,5,None),t\n",'')
+s=s.replace('Retained old candidate/report -> actual current worker submit_callback admission','Retained old candidate/report -> actual newer current worker callback accepts distinct exact record but same logical candidate ID; characterization only, expected-value acceptance assertion separate')
+(p/'same-logical-new-record-characterization.py').write_text(s)

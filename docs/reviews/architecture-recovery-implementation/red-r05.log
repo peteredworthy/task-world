@@ -1,0 +1,36 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+__ test_resume_requires_explicit_confirmation_before_skipping_graph_question ___
+
+_shared_app_fixture = (<httpx.AsyncClient object at 0x10f157740>, <function make_drain_fn.<locals>._drain at 0x10e0de020>, PosixPath('/priva...0hbr0000gn/T/pytest-of-peter/pytest-6806/shared_app0/worktrees'), <fastapi.applications.FastAPI object at 0x10e0c2930>)
+
+    @pytest.mark.graph_qualification
+    async def test_resume_requires_explicit_confirmation_before_skipping_graph_question(
+        _shared_app_fixture,
+    ) -> None:
+        client, _drain, _, _, app = _shared_app_fixture
+        run_id = "resume-confirm-skipped-question"
+        await _seed_graph_run(app, run_id)
+        async with app.state.session_factory() as session:
+            row = await session.get(RunModel, run_id)
+            assert row is not None
+            row.runner_type = "cli_subprocess"
+            row.runner_config = {"command": "scripted"}
+            store = GraphEventStore(session)
+            projection, _, _ = await store.load_projection_with_tail(run_id)
+            lease = next(iter(leases_view(projection).values()))
+            await request_graph_clarification(session, SignalQueue(EventSignalTransport(create_wired_event_store_v2(session))), run_id=run_id, node_id=lease.node_id, task_id="task-1", step_id="step-1", execution_id=lease.execution_id, attempt_num=1, request_id="resume-unanswered", questions=[ClarificationQuestion(id="q", question="Choose a path", question_type="free_text")], requested_at=FakeClock().now())
+            await session.commit()
+        async def make_service(session):
+            return WorkflowService(session)
+        await SignalConsumer(app.state.session_factory, make_service)._process_run(run_id)
+        response = await client.post(f"/api/runs/{run_id}/resume")
+>       assert response.status_code == 409, response.text
+E       AssertionError: {"id":"resume-confirm-skipped-question","repo_name":"graph-api-test-repo","status":"paused","available_actions":["resume","cancel"],"action_availability":{"resume":{"available":true,"required_inputs":[]},"cancel":{"available":true,"required_inputs":[]}},"pending_action_count":1,"pending_action_task_id":"task-1","pending_action_type":"clarification","pause_reason":"awaiting_user_input","last_error":null,"is_graph_backed":true,"execution_mode":"graph","routine_id":"graph-api-test","routine_sha":null,"routine_source":null,"routine_embedded":null,"routine_path":null,"routine_commit":null,"parent_run_id":null,"parent_slice_id":null,"oversight_state":{},"agent_runner_type":"cli_subprocess","agent_runner_type_display":"scripted CLI","agent_icon":"cli","agent_runner_config":{"command":"scripted"},"verifier_model":null,"worktree_enabled":true,"worktree_path":null,"worktree_relative_path":null,"source_branch":"main","source_branch_sha":null,"intended_seed_sha":null,"merge_strategy":"squash","config":{},"env_file_specs":[],"env_source_dir":null,"steps":[],"graph_step_summary_available":true,"current_step_index":0,"created_at":"2026-09-30T17:33:17.291446Z","updated_at":"2026-09-30T17:33:17.291462Z","started_at":null,"completed_at":null,"agent_runner_started_at":null,"total_tokens_read":0,"total_tokens_write":0,"total_tokens_cache":0,"total_duration_ms":0,"total_num_actions":0,"token_usage_by_model":[],"estimated_cost_usd":null,"cost_disclaimer":null}
+E       assert 202 == 409
+E        +  where 202 = <Response [202 Accepted]>.status_code
+
+tests/integration/test_graph_api.py:4027: AssertionError
+=========================== short test summary info ============================
+FAILED tests/integration/test_graph_api.py::test_resume_requires_explicit_confirmation_before_skipping_graph_question
+1 failed, 61 deselected in 0.97s

@@ -1,0 +1,21 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-9.0.2, pluggy-1.6.0
+rootdir: /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world
+configfile: pyproject.toml
+plugins: anyio-4.9.0, libtmux-0.53.0, xdist-3.8.0, timeout-2.4.0, hypothesis-6.156.1, asyncio-1.3.0, testmon-2.2.0
+timeout: 30.0s
+timeout method: signal
+timeout func_only: False
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=module, asyncio_default_test_loop_scope=function
+collected 66 items / 65 deselected / 1 selected
+
+tests/integration/test_graph_api.py F                                    [100%]
+
+=================================== FAILURES ===================================
+___ test_dynamic_progress_preserves_retry_policy_and_compound_clarifications ___
+tests/integration/test_graph_api.py:4252: in test_dynamic_progress_preserves_retry_policy_and_compound_clarifications
+    assert tasks["generated-a/task-1"]["max_attempts"] == 5
+E   assert 1 == 5
+=========================== short test summary info ============================
+FAILED tests/integration/test_graph_api.py::test_dynamic_progress_preserves_retry_policy_and_compound_clarifications
+======================= 1 failed, 65 deselected in 0.66s =======================

@@ -1,0 +1,455 @@
+{
+  "health": {
+    "status": "ok"
+  },
+  "runner_status": 200,
+  "runners": [
+    {
+      "agent_runner_type": "openhands_local",
+      "name": "OpenHands (local)",
+      "title": "OpenHands Local Agent",
+      "description": "In-process LLM agent using the OpenHands SDK. Runs entirely locally with no remote server required.",
+      "available": true,
+      "detail": "openhands-ai SDK installed",
+      "install_hint": "",
+      "config_schema": [
+        {
+          "name": "model",
+          "field_type": "string",
+          "required": false,
+          "default": "gpt-5-mini",
+          "description": "LLM model to use",
+          "options": null,
+          "allow_custom": false
+        },
+        {
+          "name": "max_iterations",
+          "field_type": "number",
+          "required": false,
+          "default": 100,
+          "description": "Maximum agent iterations per run",
+          "options": null,
+          "allow_custom": false
+        },
+        {
+          "name": "max_actions",
+          "field_type": "number",
+          "required": false,
+          "default": 200,
+          "description": "Hard ceiling on total agent actions (0 = disabled)",
+          "options": null,
+          "allow_custom": false
+        },
+        {
+          "name": "reasoning_effort",
+          "field_type": "select",
+          "required": false,
+          "default": "high",
+          "description": "LLM reasoning effort level",
+          "options": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "allow_custom": false
+        },
+        {
+          "name": "base_url",
+          "field_type": "string",
+          "required": false,
+          "default": null,
+          "description": "Local LLM base URL (e.g. http://localhost:1234/v1). Leave blank to use OpenAI.",
+          "options": null,
+          "allow_custom": false
+        },
+        {
+          "name": "timeout",
+          "field_type": "number",
+          "required": false,
+          "default": 1800,
+          "description": "HTTP request timeout in seconds. Local LLMs may need 900-1800+.",
+          "options": null,
+          "allow_custom": false
+        },
+        {
+          "name": "model_canonical_name",
+          "field_type": "string",
+          "required": false,
+          "default": null,
+          "description": "Canonical model name for capability lookups (e.g. openai/gpt-4o). Required when using a local LLM with a custom model name.",
+          "options": null,
+          "allow_custom": false
+        }
+      ],
+      "quota": null
+    },
+    {
+      "agent_runner_type": "openhands_docker",
+      "name": "OpenHands (Docker)",
+      "title": "OpenHands Docker Agent",
+      "description": "LLM agent running in an isolated Docker container. Provides full sandboxing and reproducible execution environments.",
+      "available": true,
+      "detail": "DockerWorkspace available, Docker daemon running",
+      "install_hint": "",
+      "config_schema": [
+        {
+          "name": "model",
+          "field_type": "string",
+          "required": false,
+          "default": "gpt-5-mini",
+          "description": "LLM model to use",
+          "options": null,
+          "allow_custom": false
+        },
+        {
+          "name": "max_iterations",
+          "field_type": "number",
+          "required": false,
+          "default": 100,
+          "description": "Maximum agent iterations per run",
+          "options": null,
+          "allow_custom": false
+        },
+        {
+          "name": "max_actions",
+          "field_type": "number",
+          "required": false,
+          "default": 200,
+          "description": "Hard ceiling on total agent actions (0 = disabled)",
+          "options": null,
+          "allow_custom": false
+        },
+        {
+          "name": "server_image",
+          "field_type": "string",
+          "required": false,
+          "default": "orchestrator/agent-server:patched",
+          "description": "Docker image for the agent server",
+          "options": null,
+          "allow_custom": false
+        },
+        {
+          "name": "reasoning_effort",
+          "field_type": "select",
+          "required": false,
+          "default": "high",
+          "description": "LLM reasoning effort level",
+          "options": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "allow_custom": false
+        },
+        {
+          "name": "base_url",
+          "field_type": "string",
+          "required": false,
+          "default": null,
+          "description": "Local LLM base URL (e.g. http://localhost:1234/v1). Leave blank to use OpenAI.",
+          "options": null,
+          "allow_custom": false
+        },
+        {
+          "name": "timeout",
+          "field_type": "number",
+          "required": false,
+          "default": 1800,
+          "description": "HTTP request timeout in seconds. Local LLMs may need 900-1800+.",
+          "options": null,
+          "allow_custom": false
+        },
+        {
+          "name": "model_canonical_name",
+          "field_type": "string",
+          "required": false,
+          "default": null,
+          "description": "Canonical model name for capability lookups (e.g. openai/gpt-4o). Required when using a local LLM with a custom model name.",
+          "options": null,
+          "allow_custom": false
+        }
+      ],
+      "quota": null
+    },
+    {
+      "agent_runner_type": "cli_subprocess",
+      "name": "claude",
+      "title": "Claude CLI Agent",
+      "description": "Subprocess agent running the claude CLI tool. Sends prompts via stdin and reads outputs from stdout.",
+      "available": true,
+      "detail": "Found at /Users/peter/.local/bin/claude",
+      "install_hint": "",
+      "config_schema": [
+        {
+          "name": "command",
+          "field_type": "string",
+          "required": false,
+          "default": "claude",
+          "description": "CLI command to run (read-only, set by detection)",
+          "options": null,
+          "allow_custom": false
+        },
+        {
+          "name": "model",
+          "field_type": "string",
+          "required": false,
+          "default": null,
+          "description": "Model to pass as --model flag",
+          "options": null,
+          "allow_custom": false
+        },
+        {
+          "name": "callback_channel",
+          "field_type": "select",
+          "required": false,
+          "default": "rest",
+          "description": "How the subprocess calls back to the orchestrator",
+          "options": [
+            "rest",
+            "mcp"
+          ],
+          "allow_custom": false
+        },
+        {
+          "name": "stdin_mode",
+          "field_type": "select",
+          "required": false,
+          "default": "close",
+          "description": "Whether to close stdin after sending the prompt",
+          "options": [
+            "close",
+            "open"
+          ],
+          "allow_custom": false
+        },
+        {
+          "name": "args",
+          "field_type": "string",
+          "required": false,
+          "default": null,
+          "description": "Override CLI args list (JSON array). Replaces all defaults including -p and --output-format.",
+          "options": null,
+          "allow_custom": false
+        },
+        {
+          "name": "max_turns",
+          "field_type": "number",
+          "required": false,
+          "default": 200,
+          "description": "Maximum Claude Code agentic turns per subprocess task",
+          "options": null,
+          "allow_custom": false
+        },
+        {
+          "name": "bare",
+          "field_type": "boolean",
+          "required": false,
+          "default": false,
+          "description": "Run Claude with --bare to reduce startup context by skipping auto-memory, CLAUDE.md discovery, hooks, plugins, LSP, background prefetches, and keychain reads. Requires ANTHROPIC_API_KEY or an explicit apiKeyHelper; Claude subscription OAuth/keychain auth is not available in bare mode.",
+          "options": null,
+          "allow_custom": false
+        }
+      ],
+      "quota": null
+    },
+    {
+      "agent_runner_type": "cli_subprocess",
+      "name": "codex",
+      "title": "Codex CLI Agent",
+      "description": "Subprocess agent running the codex CLI tool. Sends prompts via stdin and reads outputs from stdout.",
+      "available": true,
+      "detail": "Found at /opt/homebrew/bin/codex",
+      "install_hint": "",
+      "config_schema": [
+        {
+          "name": "command",
+          "field_type": "string",
+          "required": false,
+          "default": "codex",
+          "description": "CLI command to run (read-only, set by detection)",
+          "options": null,
+          "allow_custom": false
+        },
+        {
+          "name": "model",
+          "field_type": "select",
+          "required": false,
+          "default": "gpt-6-astra",
+          "description": "Model to pass as --model flag",
+          "options": [
+            "gpt-6-astra",
+            "gpt-6-sol",
+            "gpt-6-luna",
+            "gpt-5.6-sol",
+            "gpt-5.6-terra",
+            "gpt-5.6-luna",
+            "gpt-5.5"
+          ],
+          "allow_custom": false
+        },
+        {
+          "name": "callback_channel",
+          "field_type": "select",
+          "required": false,
+          "default": "rest",
+          "description": "How the subprocess calls back to the orchestrator",
+          "options": [
+            "rest",
+            "mcp"
+          ],
+          "allow_custom": false
+        },
+        {
+          "name": "stdin_mode",
+          "field_type": "select",
+          "required": false,
+          "default": "close",
+          "description": "Whether to close stdin after sending the prompt",
+          "options": [
+            "close",
+            "open"
+          ],
+          "allow_custom": false
+        },
+        {
+          "name": "args",
+          "field_type": "string",
+          "required": false,
+          "default": null,
+          "description": "Override CLI args list (JSON array). Replaces all defaults including -p and --output-format.",
+          "options": null,
+          "allow_custom": false
+        },
+        {
+          "name": "max_turns",
+          "field_type": "number",
+          "required": false,
+          "default": 200,
+          "description": "Maximum Claude Code agentic turns per subprocess task",
+          "options": null,
+          "allow_custom": false
+        },
+        {
+          "name": "bare",
+          "field_type": "boolean",
+          "required": false,
+          "default": false,
+          "description": "Run Claude with --bare to reduce startup context by skipping auto-memory, CLAUDE.md discovery, hooks, plugins, LSP, background prefetches, and keychain reads. Requires ANTHROPIC_API_KEY or an explicit apiKeyHelper; Claude subscription OAuth/keychain auth is not available in bare mode.",
+          "options": null,
+          "allow_custom": false
+        }
+      ],
+      "quota": null
+    },
+    {
+      "agent_runner_type": "codex_server",
+      "name": "Codex Server",
+      "title": "Codex Server (local)",
+      "description": "Managed local Codex app server. Launches `codex app-server` as a local process using stdio transport (JSON-RPC over JSONL). Supports experimental dynamic tools for orchestrator callbacks.",
+      "available": true,
+      "detail": "codex binary found at /opt/homebrew/bin/codex",
+      "install_hint": "",
+      "config_schema": [
+        {
+          "name": "model",
+          "field_type": "combobox",
+          "required": false,
+          "default": "gpt-6-astra",
+          "description": "Model to use for Codex agent sessions",
+          "options": [
+            "gpt-6-astra",
+            "gpt-6-sol",
+            "gpt-6-luna",
+            "gpt-5.6-sol",
+            "gpt-5.6-terra",
+            "gpt-5.6-luna",
+            "gpt-5.5",
+            "qwen3.8-27b-mlx@4bit",
+            "qwen3.8-27b-mlx@8bit"
+          ],
+          "allow_custom": true
+        },
+        {
+          "name": "callback_channel",
+          "field_type": "select",
+          "required": false,
+          "default": "rest",
+          "description": "How the Codex server calls back to the orchestrator",
+          "options": [
+            "rest",
+            "mcp"
+          ],
+          "allow_custom": false
+        },
+        {
+          "name": "restrictions",
+          "field_type": "select",
+          "required": false,
+          "default": "managed",
+          "description": "How strictly to sandbox Codex. 'none' runs with workspace-write and network enabled. 'managed' uses orchestrator-managed writable roots; network is currently enabled so package-manager caches and hook environments can refresh. 'use-local' hands control to your local Codex config.toml (may be read-only).",
+          "options": [
+            "none",
+            "managed",
+            "use-local"
+          ],
+          "allow_custom": false
+        },
+        {
+          "name": "reasoning_effort",
+          "field_type": "select",
+          "required": false,
+          "default": "high",
+          "description": "Reasoning effort for Codex model turns",
+          "options": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "allow_custom": false
+        },
+        {
+          "name": "local_provider",
+          "field_type": "select",
+          "required": false,
+          "default": "openai",
+          "description": "Codex inference provider. Select LM Studio to use a locally loaded model while retaining Codex Server's native orchestration tools.",
+          "options": [
+            "openai",
+            "lmstudio"
+          ],
+          "allow_custom": false
+        }
+      ],
+      "quota": null
+    }
+  ],
+  "runs": {
+    "runs": []
+  },
+  "port": 61568,
+  "root": "/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/architecture-normal-startup-hd4mmdjh",
+  "server_exit": null,
+  "source_before": {
+    "src/orchestrator/api/app.py": "99ebaee3aea4e905f0cb3c98caafb50e809eb4ae43196d40dd9aa6cde2bcc09b",
+    "src/orchestrator/graph_runtime/__init__.py": "cc3a58e33ce481491adadf71a49826ab95e9d9cf0240835f8a11d5050a1587a7",
+    "src/orchestrator/graph/__init__.py": "2800cee5207ed56da69e4254f641afc3cac41631ccd5e593ce3cdc597ec03b61",
+    "src/orchestrator/graph/projection_models.py": "b893d4fd75a8bc56c3c264e33f2e942dcf71df946816400ca19ccba72bc7a147",
+    "src/orchestrator/graph/projection_codec.py": "3763d26ffcb900eef27f379a1b739086070dd21225af9c1311398c49c000132d",
+    "src/orchestrator/graph/projection_queries.py": "010ccecae4c58d5d206cd1e69328d2052aa0f93f47abf38289143fa709ce8145",
+    "src/orchestrator/graph/projections.py": "4274818b6592d4df7209fef2dc1163c9f217da83705ea69cd8823436b56d455d",
+    "src/orchestrator/graph/commands/callbacks.py": "f0a13e033c77b8b94e029c4ba0bd74447d78ec5c00914942872b1afe783008ff"
+  },
+  "source_after": {
+    "src/orchestrator/api/app.py": "99ebaee3aea4e905f0cb3c98caafb50e809eb4ae43196d40dd9aa6cde2bcc09b",
+    "src/orchestrator/graph_runtime/__init__.py": "cc3a58e33ce481491adadf71a49826ab95e9d9cf0240835f8a11d5050a1587a7",
+    "src/orchestrator/graph/__init__.py": "2800cee5207ed56da69e4254f641afc3cac41631ccd5e593ce3cdc597ec03b61",
+    "src/orchestrator/graph/projection_models.py": "b893d4fd75a8bc56c3c264e33f2e942dcf71df946816400ca19ccba72bc7a147",
+    "src/orchestrator/graph/projection_codec.py": "3763d26ffcb900eef27f379a1b739086070dd21225af9c1311398c49c000132d",
+    "src/orchestrator/graph/projection_queries.py": "010ccecae4c58d5d206cd1e69328d2052aa0f93f47abf38289143fa709ce8145",
+    "src/orchestrator/graph/projections.py": "4274818b6592d4df7209fef2dc1163c9f217da83705ea69cd8823436b56d455d",
+    "src/orchestrator/graph/commands/callbacks.py": "f0a13e033c77b8b94e029c4ba0bd74447d78ec5c00914942872b1afe783008ff"
+  },
+  "source_equal": true,
+  "criteria": "criteria-v15",
+  "proof": "actual TCP server with normal lifespan startup and shutdown; disposable empty SQLite/artifacts; no runs or model transport"
+}

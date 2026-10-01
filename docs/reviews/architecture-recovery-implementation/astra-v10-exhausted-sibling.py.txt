@@ -1,0 +1,32 @@
+import asyncio, hashlib, json, tempfile
+from pathlib import Path
+from httpx import ASGITransport, AsyncClient
+from orchestrator.api import create_app
+from orchestrator.db import create_engine, init_db, RunModel
+from orchestrator.graph_runtime import GraphEventStore
+from tests.integration.test_graph_api import _save_manual_graph_run, _event, _routine
+
+async def main():
+    root=Path(tempfile.mkdtemp(prefix='astra-v10-interaction-',dir='/private/tmp'))
+    engine=create_engine(str(root/'probe.db')); await init_db(engine)
+    app=create_app(db_path=str(root/'probe.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[])
+    result=[]
+    for case in ['active','exhausted']:
+        run_id='dynamic-'+case
+        await _save_manual_graph_run(app,run_id)
+        async with app.state.session_factory() as s:
+            row=await s.get(RunModel,run_id);row.routine_embedded=_routine().model_dump(mode='json',by_alias=True);await s.commit()
+        events=[_event('run_lifecycle_changed',{'to_state':'active'}), _event('node_created',{'node_id':'worker-generated','kind':'worker','role':'builder','state':'running','task_region_id':'step-1/generated-task','attempt_number':2,'max_attempts':3,'step_id':'step-1','task_id':'generated-task'})]
+        if case=='active':
+            events += [_event('node_created',{'node_id':'prior-exhausted','kind':'worker','role':'builder','state':'running','task_region_id':'step-1/generated-task','attempt_number':3,'max_attempts':3,'step_id':'step-1','task_id':'generated-task'}), _event('node_state_changed',{'node_id':'prior-exhausted','new_state':'failed','reason':'max_attempts_exhausted','attempt_number':3})]
+        if case=='active': events.append(_event('lease_granted',{'node_id':'worker-generated','lease_id':'lease','generation':1,'execution_id':'exec-generated'}))
+        else: events.append(_event('node_state_changed',{'node_id':'worker-generated','new_state':'failed','reason':'max_attempts_exhausted','attempt_number':3}))
+        async with app.state.session_factory() as s:
+            store=GraphEventStore(s);await store.append_events(run_id,0,events);await store.rebuild_read_models(run_id);await store.rebuild_archival_views(run_id);await s.commit()
+        async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as c:
+            response=await c.get('/api/runs/'+run_id)
+            node=await c.get('/api/runs/'+run_id+'/graph/nodes/worker-generated?payload_mode=full')
+            result.append({'case':case,'status':response.status_code,'body':response.json(),'node_status':node.status_code,'node':node.json()})
+    print(json.dumps({'scope':'Canonical historical event carrier -> production GraphEventStore maintained owners -> actual ASGI GET. Not a modern planner-admission proof.','root':str(root),'results':result,'digests':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in ['src/orchestrator/api/presenters/graph_steps.py','src/orchestrator/graph_runtime/lifecycle_service.py','src/orchestrator/graph_runtime/maintained_writers.py']}},indent=2))
+    await engine.dispose()
+asyncio.run(main())

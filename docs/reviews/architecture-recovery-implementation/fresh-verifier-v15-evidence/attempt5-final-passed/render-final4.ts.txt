@@ -1,0 +1,15 @@
+import {createElement} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/node_modules/react/index.js';
+import {renderToStaticMarkup} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/node_modules/react-dom/server.node.js';
+import {RunBoard} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/src/components/dashboard/RunBoard';
+import {readFileSync} from 'node:fs';
+const base='/private/tmp/verifier-v15/';const results=[];
+function add(name:string,r:any){const task=r.steps[0].tasks[0];const html=renderToStaticMarkup(createElement(RunBoard,{runId:r.id,steps:r.steps,currentStepIndex:0}));results.push({name,task,html,showsC:html.includes('>C<'),showsA:html.includes('>A<'),unavailable:html.includes('Attempt progress unavailable')});}
+for(const name of ['late-output','pending','reused','current','higher-old-budget','lower-old-budget','higher-old-exhausted','higher-old-active','higher-old-ready','higher-old-passed','different-current-counter','renamed-higher-old','higher-old-budget9','late-bound-old-verifier','replacement-routine-input','current-task-accepted','accepted-real-cycle','same-candidate-producer','reused-verifier-producer','missing-report','ambiguous-authority','malformed-authority','historical-ambiguity','oldcache7','missing-ready-facts','malformed-ready-facts','missing-candidate-work','malformed-candidate-work','oldcache8','oldcache9','late-current-report','late-current-report-analysis','late-current-report-typed','late-current-passed','unique-unbound-history','reused-unbound-history','reused-modern-candidate','same-logical-new-record','same-logical-new-report','semantic-facts','semantic-results']){
+ const input=JSON.parse(readFileSync(base+name+'-green.json','utf8'));add(name,input.results?.[0]?.body??input.body??input.missing);
+}
+const combined=JSON.parse(readFileSync(base+'real-same-logical-cycle-green.json','utf8')).evidence;
+for(const key of ['initial','late_old_report','current_failed','current_accepted'])add('same-logical-cycle-'+key,combined[key]);
+const fanout=JSON.parse(readFileSync(base+'real-fanout-green.json','utf8'));
+for(const c of fanout.cases)for(const r of c.reads)add('fanout-'+c.schema+'-rebuild-'+r.rebuilt,r.body);
+add('reused-worker-ready',JSON.parse(readFileSync(base+'reused-worker-ready-green.json','utf8')).first_run);
+console.log(JSON.stringify({scope:'Actual RunBoard SSR from independently executed real API responses, 24 retained controls plus current provenance/semantic/producer controls; no browser interaction claim',results},null,2));

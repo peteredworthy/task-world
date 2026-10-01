@@ -7,7 +7,7 @@ mutate projection containers.
 from datetime import datetime, timedelta
 from typing import Any, Literal, Mapping, TypedDict, cast
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from orchestrator.graph.models import (
     AcceptedOutputRecordPayload,
@@ -30,6 +30,9 @@ from orchestrator.graph.models import (
     RegionSnapshotProjection,
     TaskRegionSnapshotAuthorityProjection,
     VerificationResultProjection,
+    VerificationReportRecord,
+    CandidateRecord,
+    OutputRecord,
     VerifierVerdictProjection,
 )
 from orchestrator.graph.cache_authority import (
@@ -68,29 +71,43 @@ class EvidenceClosureError(ValueError):
     """Raised when accepted evidence cannot form a deterministic closure."""
 
 
+class ClarificationIdentityAmbiguousError(ValueError):
+    """A historical or unscoped clarification cannot identify one routine task."""
+
+
 def clarifications_for_task(
-    projection: GraphProjection, task_id: str
+    projection: GraphProjection, task_id: str, *, step_id: str | None = None
 ) -> tuple[ClarificationValue, ...]:
-    """Return the question history owned by one routine task."""
+    """Resolve a complete routine task identity, refusing ambiguous histories."""
+    values = tuple(
+        value
+        for value in projection.governance.clarifications_by_id.values()
+        if value.task_id == task_id
+    )
+    owners = {value.step_id for value in values}
+    if step_id is None and len(owners) > 1:
+        raise ClarificationIdentityAmbiguousError(
+            f"task {task_id!r} has multiple clarification owners; select step_id"
+        )
+    if step_id is not None and any(value.step_id is None for value in values):
+        raise ClarificationIdentityAmbiguousError(
+            f"historical clarification for task {task_id!r} lacks step identity"
+        )
     return tuple(
         sorted(
-            (
-                value
-                for value in projection.governance.clarifications_by_id.values()
-                if value.task_id == task_id
-            ),
+            (value for value in values if step_id is None or value.step_id == step_id),
             key=lambda value: (value.requested_at, value.request_id),
         )
     )
 
 
 def pending_clarification_for_task(
-    projection: GraphProjection, task_id: str
+    projection: GraphProjection, task_id: str, *, step_id: str | None = None
 ) -> ClarificationValue | None:
     return next(
         (
             value
-            for value in reversed(clarifications_for_task(projection, task_id))
+            for value in reversed(clarifications_for_task(projection, task_id, step_id=step_id))
             if value.responded_at is None
         ),
         None,
@@ -111,7 +128,7 @@ def pending_clarifications_view(projection: GraphProjection) -> tuple[Clarificat
 
 
 def clarification_decisions_for_task(
-    projection: GraphProjection, task_id: str
+    projection: GraphProjection, task_id: str, *, step_id: str | None = None
 ) -> tuple[dict[str, str], ...]:
     """Give every later node the task's answered decisions in request order."""
     return tuple(
@@ -120,7 +137,7 @@ def clarification_decisions_for_task(
             "decision": decision.decision,
             "rationale": decision.rationale,
         }
-        for request in clarifications_for_task(projection, task_id)
+        for request in clarifications_for_task(projection, task_id, step_id=step_id)
         if request.responded_at is not None
         for decision in request.decisions
     )
@@ -680,7 +697,9 @@ def last_deferred_reasons_view(projection: GraphProjection) -> dict[str, str]:
 def leases_view(projection: GraphProjection) -> dict[str, LeaseProjection]:
     return {
         lease_id: LeaseProjection.model_validate(
-            projection.execution.leases[lease_id].model_dump(mode="json")
+            projection.execution.leases[lease_id].model_dump(
+                mode="json", exclude={"grant_position"}
+            )
         )
         for lease_id in projection.execution.lease_ids_in_grant_order
     }
@@ -800,7 +819,9 @@ def node_payload_view(projection: GraphProjection, node_id: str) -> dict[str, An
     stable.pop("dispatch_payload", None)
     stable.pop("creation_position", None)
     payload.update(stable)
-    runtime = node.runtime.model_dump(mode="json", exclude_none=True)
+    runtime = node.runtime.model_dump(
+        mode="json", exclude_none=True, exclude={"work_started_position", "previous_work_position"}
+    )
     payload.update(runtime)
     command_definition = payload.get("command_definition")
     if isinstance(command_definition, dict) and "value" in command_definition:
@@ -1262,7 +1283,9 @@ def lease_by_id(projection: GraphProjection, lease_id: str) -> LeaseProjection |
     """Return an independent lease copy, if it exists."""
     lease = projection.execution.leases.get(lease_id)
     return (
-        LeaseProjection.model_validate(lease.model_dump(mode="json")) if lease is not None else None
+        LeaseProjection.model_validate(lease.model_dump(mode="json", exclude={"grant_position"}))
+        if lease is not None
+        else None
     )
 
 
@@ -1349,3 +1372,265 @@ def cache_authority_is_new_format(projection: GraphProjection) -> bool:
         record is not None
         and getattr(getattr(record, "value", None), "cache_authority_version", None)
     )
+
+
+class TaskVerificationAuthority(BaseModel):
+    """Exact current candidate and semantic verification owner for bounded serving."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    candidate_id: str | None = None
+    candidate_position: int | None = None
+    candidate_work_position: int | None = Field(default=None, ge=0, strict=True)
+    candidate_node_id: str | None = None
+    candidate_record_id: str | None = None
+    report_position: int | None = None
+    report_id: str | None = None
+    node_id: str | None = None
+    ambiguous: bool = False
+
+
+def task_verification_authority_view(
+    projection: GraphProjection,
+) -> dict[str, TaskVerificationAuthority]:
+    reports_by_candidate: dict[str, list[VerificationReportRecord]] = {}
+    candidates_by_id: dict[str, list[CandidateRecord | OutputRecord]] = {}
+    for record in projection.records.by_id.values():
+        if isinstance(record, CandidateRecord | OutputRecord):
+            candidates_by_id.setdefault(record.candidate_id or record.record_id, []).append(record)
+        if isinstance(record, VerificationReportRecord):
+            reports_by_candidate.setdefault(record.candidate_id, []).append(record)
+    output: dict[str, TaskVerificationAuthority] = {}
+    for region_id, task in projection.tasks.items():
+        if not task.candidates:
+            output[region_id] = TaskVerificationAuthority()
+            continue
+        # Receipt order cannot promote an output from an obsolete producing incarnation.
+        positioned = [
+            candidate
+            for candidate in task.candidates
+            if candidate.producer_work_position is not None
+        ]
+        if len(positioned) != len(task.candidates):
+            output[region_id] = TaskVerificationAuthority(ambiguous=True)
+            continue
+        latest_work = max(
+            candidate.producer_work_position
+            for candidate in positioned
+            if candidate.producer_work_position is not None
+        )
+        position = max(
+            candidate.position
+            for candidate in positioned
+            if candidate.producer_work_position == latest_work
+        )
+        candidates = {
+            candidate.candidate_id
+            for candidate in task.candidates
+            if candidate.position == position
+        }
+        if len(candidates) != 1:
+            output[region_id] = TaskVerificationAuthority(ambiguous=True)
+            continue
+        candidate_id = next(iter(candidates))
+        candidate_records = candidates_by_id.get(candidate_id, [])
+        selected_candidate = next(
+            candidate for candidate in task.candidates if candidate.candidate_id == candidate_id
+        )
+        positioned_candidates = [
+            record
+            for record in candidate_records
+            if record.record_id == selected_candidate.producer_record_id
+        ]
+        if positioned_candidates:
+            candidate_records = positioned_candidates
+        candidate_record = candidate_records[0] if len(candidate_records) == 1 else None
+        candidate_node_id = (
+            candidate_record.producer_node_id if candidate_record is not None else None
+        )
+        candidate_record_id = candidate_record.record_id if candidate_record is not None else None
+        semantic_results = {
+            **projection.verification.passed_results_by_record_id,
+            **projection.verification.failed_results_by_record_id,
+        }
+        candidate_identities = {candidate_id, candidate_record_id}
+        reports: list[VerificationReportRecord] = []
+        ambiguous = candidate_record is None
+        possible_reports = {
+            record.record_id: record
+            for identity in candidate_identities
+            if identity is not None
+            for record in reports_by_candidate.get(identity, [])
+        }
+        for record in possible_reports.values():
+            result = semantic_results.get(record.record_id)
+            if result is not None:
+                if (
+                    result.candidate_record_id is not None
+                    and result.candidate_record_id != candidate_record_id
+                ):
+                    continue
+                if result.candidate_record_id is None or result.position is None:
+                    owner = projection.nodes.get(record.producer_node_id)
+                    owner_work = (
+                        (
+                            owner.runtime.work_started_position
+                            if owner.runtime.work_started_position is not None
+                            else owner.spec.creation_position
+                        )
+                        if owner is not None
+                        else None
+                    )
+                    if (
+                        result.candidate_record_id is None
+                        and owner_work is not None
+                        and owner_work < latest_work
+                    ):
+                        # Known obsolete producing work is history; missing current
+                        # semantic facts cannot become report-only authority.
+                        continue
+                    ambiguous = True
+                    continue
+            else:
+                bindings = projection.topology.input_bindings.get(record.producer_node_id, {})
+                bound_ids = {
+                    record_id
+                    for port, binding in bindings.items()
+                    if port in {"candidate_under_test", "candidate", "semantic_artifact"}
+                    for record_id in binding.record_ids
+                }
+                if bound_ids and candidate_record_id not in bound_ids:
+                    continue
+                owner = projection.nodes.get(record.producer_node_id)
+                owner_work = (
+                    (
+                        owner.runtime.work_started_position
+                        if owner.runtime.work_started_position is not None
+                        else owner.spec.creation_position
+                    )
+                    if owner is not None
+                    else None
+                )
+                if (
+                    owner_work is None
+                    or owner_work < latest_work
+                    or (
+                        len(candidates_by_id.get(candidate_id, [])) != 1
+                        and record.candidate_id != candidate_record_id
+                    )
+                ):
+                    continue
+            region = record.task_region_id or projection.nodes.get(record.producer_node_id)
+            if isinstance(region, str):
+                if region != region_id:
+                    continue
+            elif region is None or region.spec.task_region_id != region_id:
+                ambiguous = True
+                continue
+            reports.append(record)
+        verdicts = [
+            (node_id, verdict)
+            for node_id, verdict in projection.verification.verdicts_by_node.items()
+            if verdict.candidate_id in candidate_identities
+            and any(
+                result.node_id == node_id
+                and result.position == verdict.position
+                and result.candidate_record_id == candidate_record_id
+                for result in semantic_results.values()
+            )
+        ]
+        current = reports
+        if verdicts:
+            verdict_position = max(verdict.position for _, verdict in verdicts)
+            owners = [
+                (node_id, verdict)
+                for node_id, verdict in verdicts
+                if verdict.position == verdict_position
+            ]
+            if len(owners) != 1:
+                ambiguous = True
+                current = []
+            else:
+                node_id, verdict = owners[0]
+                results = (
+                    projection.verification.passed_results_by_record_id
+                    if verdict.verdict == "passed"
+                    else projection.verification.failed_results_by_record_id
+                )
+                record_ids = {
+                    result.record_id
+                    for result in results.values()
+                    if result.node_id == node_id
+                    and result.candidate_id in candidate_identities
+                    and result.candidate_record_id == candidate_record_id
+                    and result.position == verdict.position
+                    and result.task_region_id in {None, region_id}
+                }
+                current = [
+                    record
+                    for record in reports
+                    if record.record_id in record_ids
+                    and record.producer_node_id == node_id
+                    and record.outcome == verdict.verdict
+                ]
+                if len(current) > 1:
+                    positioned = [
+                        record
+                        for record in current
+                        if record.graph_position is not None
+                        and record.graph_position <= verdict.position
+                    ]
+                    if len(positioned) != len(current):
+                        ambiguous = True
+                    else:
+                        report_position = max(
+                            cast(int, record.graph_position) for record in positioned
+                        )
+                        current = [
+                            record
+                            for record in positioned
+                            if record.graph_position == report_position
+                        ]
+                if not current:
+                    ambiguous = True
+        if reports:
+            if len(current) == 1 and not ambiguous:
+                output[region_id] = TaskVerificationAuthority(
+                    candidate_id=candidate_id,
+                    candidate_position=position,
+                    candidate_work_position=latest_work,
+                    candidate_node_id=candidate_node_id,
+                    candidate_record_id=candidate_record_id,
+                    report_position=current[0].graph_position,
+                    report_id=current[0].record_id,
+                    node_id=current[0].producer_node_id,
+                )
+                continue
+            ambiguous = True
+        output[region_id] = TaskVerificationAuthority(
+            candidate_id=candidate_id,
+            candidate_position=position,
+            candidate_work_position=latest_work,
+            candidate_node_id=candidate_node_id,
+            candidate_record_id=candidate_record_id,
+            ambiguous=ambiguous,
+        )
+    return output
+
+
+def candidate_producing_work_positions_view(projection: GraphProjection) -> dict[str, int | None]:
+    """Canonical scalar record-incarnation facts for maintained serving writers."""
+    candidates = {
+        candidate.candidate_id: candidate
+        for task in projection.tasks.values()
+        for candidate in task.candidates
+    }
+    return {
+        record.record_id: candidates[record.candidate_id or record.record_id].producer_work_position
+        for record in projection.records.by_id.values()
+        if isinstance(record, CandidateRecord | OutputRecord)
+        and (record.candidate_id or record.record_id) in candidates
+        and (
+            record.record_id
+            == candidates[record.candidate_id or record.record_id].producer_record_id
+        )
+    }

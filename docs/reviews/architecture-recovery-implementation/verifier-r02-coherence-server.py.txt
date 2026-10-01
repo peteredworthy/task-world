@@ -1,0 +1,27 @@
+import asyncio,tempfile,shutil,json
+from pathlib import Path
+from datetime import datetime,UTC
+from uuid import uuid4
+import uvicorn
+from orchestrator.api import create_app
+from orchestrator.db import create_engine,create_session_factory
+from orchestrator.graph import EventEnvelope,Actor,ActorKind
+from orchestrator.graph_runtime import GraphEventStore
+root=Path(tempfile.mkdtemp(prefix='verifier-r02-coherence-',dir='/private/tmp'));shutil.copyfile('/private/tmp/verifier-compound-splrn26m/test.db',root/'test.db');factory=create_session_factory(create_engine(str(root/'test.db')))
+async def rebuild():
+ async with factory() as s:
+  for run in ['verifier-compound','verifier-files','verifier-late-page']:
+   store=GraphEventStore(s);await store.rebuild_read_models(run);await store.rebuild_archival_views(run)
+  await s.commit()
+asyncio.run(rebuild());app=create_app(db_path=str(root/'test.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[]);advanced=[]
+@app.middleware('http')
+async def concurrent_advance(request,call_next):
+ response=await call_next(request)
+ if request.url.path=='/api/runs/verifier-late-page/graph/topology' and 'cursor' not in request.query_params and not advanced and response.status_code==200:
+  async with factory() as s:
+   store=GraphEventStore(s);projection,_,position=await store.load_projection_with_tail('verifier-late-page',persist_checkpoint=False)
+   event=EventEnvelope(event_id=str(uuid4()),run_id='verifier-late-page',position=-1,event_type='node_state_changed',schema_version=1,actor=Actor(kind=ActorKind.SYSTEM),timestamp=datetime.now(UTC),payload={'node_id':'worker-s-01-t-080','new_state':'ready','reason':'Independent concurrent position advancement'})
+   await store.append_events('verifier-late-page',position,[event],authoritative_projection=projection);await store.rebuild_archival_views('verifier-late-page');await s.commit();advanced.append({'before':position,'after':position+1})
+  (root/'advancement.json').write_text(json.dumps(advanced))
+ return response
+print(json.dumps({'root':str(root),'port':18273}),flush=True);uvicorn.run(app,host='127.0.0.1',port=18273,lifespan='off',log_level='warning')

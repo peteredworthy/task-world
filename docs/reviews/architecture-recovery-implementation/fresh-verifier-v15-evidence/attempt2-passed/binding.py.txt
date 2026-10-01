@@ -1,0 +1,8 @@
+from pathlib import Path
+import hashlib,json,sys
+root=Path.cwd()
+paths=[]
+for folder in ['src','tests','scripts','ui/src']:
+ paths.extend(p for p in (root/folder).rglob('*') if p.is_file() and p.suffix in {'.py','.ts','.tsx','.json'})
+paths.extend([root/'AGENTS.md',root/'docs/ARCHITECTURE.md',root/'docs/reviews/architecture-recovery-implementation/criteria-v15.md'])
+print(json.dumps({str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(set(paths))},indent=2))

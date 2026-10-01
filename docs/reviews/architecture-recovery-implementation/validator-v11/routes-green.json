@@ -1,0 +1,154 @@
+{
+  "scope": "Two real create_app instances with route cache enabled, separate real SQLite DBs and injected real disabled/file crash-barrier collaborators; request bothorders and exchange overrides.",
+  "root": "/private/tmp/validator-v12-route-pp06wri0",
+  "results": [
+    {
+      "enabled_app": 1,
+      "requested_app": 0,
+      "request_order": [
+        0,
+        1
+      ],
+      "body": {
+        "run_id": "two-app-owning-barrier",
+        "enabled": false,
+        "state": null
+      }
+    },
+    {
+      "enabled_app": 1,
+      "requested_app": 1,
+      "request_order": [
+        0,
+        1
+      ],
+      "body": {
+        "run_id": "two-app-owning-barrier",
+        "enabled": true,
+        "state": {
+          "schema_version": 1,
+          "barrier_id": "61443de0b66483ed4fdca05e290aa562909abad6be3f4e5bac66e47af33043ec",
+          "run_id": "two-app-owning-barrier",
+          "execution_id": "owned-exec",
+          "point": "after_staging_pre_witness",
+          "status": "reached",
+          "owner_pid": 512,
+          "owner_create_time": 1790816593.568528,
+          "reached_at": "2026-10-01T01:03:15.084231+00:00",
+          "released_at": null
+        }
+      }
+    },
+    {
+      "enabled_app": 1,
+      "requested_app": 1,
+      "request_order": [
+        1,
+        0
+      ],
+      "body": {
+        "run_id": "two-app-owning-barrier",
+        "enabled": true,
+        "state": {
+          "schema_version": 1,
+          "barrier_id": "61443de0b66483ed4fdca05e290aa562909abad6be3f4e5bac66e47af33043ec",
+          "run_id": "two-app-owning-barrier",
+          "execution_id": "owned-exec",
+          "point": "after_staging_pre_witness",
+          "status": "reached",
+          "owner_pid": 512,
+          "owner_create_time": 1790816593.568528,
+          "reached_at": "2026-10-01T01:03:15.084231+00:00",
+          "released_at": null
+        }
+      }
+    },
+    {
+      "enabled_app": 1,
+      "requested_app": 0,
+      "request_order": [
+        1,
+        0
+      ],
+      "body": {
+        "run_id": "two-app-owning-barrier",
+        "enabled": false,
+        "state": null
+      }
+    },
+    {
+      "enabled_app": 0,
+      "requested_app": 0,
+      "request_order": [
+        0,
+        1
+      ],
+      "body": {
+        "run_id": "two-app-owning-barrier",
+        "enabled": true,
+        "state": {
+          "schema_version": 1,
+          "barrier_id": "61443de0b66483ed4fdca05e290aa562909abad6be3f4e5bac66e47af33043ec",
+          "run_id": "two-app-owning-barrier",
+          "execution_id": "owned-exec",
+          "point": "after_staging_pre_witness",
+          "status": "reached",
+          "owner_pid": 512,
+          "owner_create_time": 1790816593.568528,
+          "reached_at": "2026-10-01T01:03:15.084231+00:00",
+          "released_at": null
+        }
+      }
+    },
+    {
+      "enabled_app": 0,
+      "requested_app": 1,
+      "request_order": [
+        0,
+        1
+      ],
+      "body": {
+        "run_id": "two-app-owning-barrier",
+        "enabled": false,
+        "state": null
+      }
+    },
+    {
+      "enabled_app": 0,
+      "requested_app": 1,
+      "request_order": [
+        1,
+        0
+      ],
+      "body": {
+        "run_id": "two-app-owning-barrier",
+        "enabled": false,
+        "state": null
+      }
+    },
+    {
+      "enabled_app": 0,
+      "requested_app": 0,
+      "request_order": [
+        1,
+        0
+      ],
+      "body": {
+        "run_id": "two-app-owning-barrier",
+        "enabled": true,
+        "state": {
+          "schema_version": 1,
+          "barrier_id": "61443de0b66483ed4fdca05e290aa562909abad6be3f4e5bac66e47af33043ec",
+          "run_id": "two-app-owning-barrier",
+          "execution_id": "owned-exec",
+          "point": "after_staging_pre_witness",
+          "status": "reached",
+          "owner_pid": 512,
+          "owner_create_time": 1790816593.568528,
+          "reached_at": "2026-10-01T01:03:15.084231+00:00",
+          "released_at": null
+        }
+      }
+    }
+  ]
+}

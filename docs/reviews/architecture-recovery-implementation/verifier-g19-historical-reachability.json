@@ -1,0 +1,202 @@
+{
+  "criteria": "v7",
+  "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+  "observed_source_digests": {
+    "ui/src/components/detail/ActivityFeed.tsx": "18636f8b08c09fdc0040b2ec5852d7b4c940ad72bf0e747d268f0813ad2d7474",
+    "ui/src/components/__tests__/GraphPanel.activity.test.tsx": "1afed14b59823d1f3bfa11321d076eafe5d6a640c726504414dc79f0a60d8358",
+    "src/orchestrator/api/routers/runs.py": "73d0fe12a10c74b37e9777ce033e3fa87620fc875795cdf01aa05f1053c0280d"
+  },
+  "component_command": "npm test -- src/components/__tests__/GraphPanel.activity.test.tsx -t 'assigns a unique historical runtime task ID'",
+  "component_observed": "1 passed,6 deselected,724ms; real QueryClient injected data, not backend acceptance",
+  "responses": {
+    "run": {
+      "status": 200,
+      "body": {
+        "id": "verifier-historical-owners",
+        "repo_name": "proj-1",
+        "status": "draft",
+        "available_actions": [
+          "start"
+        ],
+        "action_availability": {
+          "start": {
+            "available": true,
+            "required_inputs": []
+          }
+        },
+        "pending_action_count": 0,
+        "pending_action_step_id": null,
+        "pending_action_task_id": null,
+        "pending_action_type": null,
+        "pause_reason": null,
+        "pause_kind": null,
+        "resume_warnings": [],
+        "resume_confirmation_required": false,
+        "last_error": null,
+        "is_graph_backed": false,
+        "execution_mode": "graph",
+        "routine_id": "simple-routine",
+        "routine_sha": null,
+        "routine_source": "local",
+        "routine_embedded": null,
+        "routine_path": null,
+        "routine_commit": null,
+        "parent_run_id": null,
+        "parent_slice_id": null,
+        "oversight_state": {},
+        "agent_runner_type": "cli_subprocess",
+        "agent_runner_type_display": "Claude CLI",
+        "agent_icon": "cli",
+        "agent_runner_config": {},
+        "verifier_model": null,
+        "worktree_enabled": true,
+        "worktree_path": null,
+        "worktree_relative_path": null,
+        "source_branch": "main",
+        "source_branch_sha": null,
+        "intended_seed_sha": null,
+        "merge_strategy": "squash",
+        "config": {},
+        "env_file_specs": [],
+        "env_source_dir": null,
+        "steps": [],
+        "graph_step_summary_available": true,
+        "current_step_index": 0,
+        "created_at": "2025-01-15T10:30:00Z",
+        "updated_at": "2025-01-15T10:30:00Z",
+        "started_at": null,
+        "completed_at": null,
+        "agent_runner_started_at": null,
+        "total_tokens_read": 0,
+        "total_tokens_write": 0,
+        "total_tokens_cache": 0,
+        "total_duration_ms": 0,
+        "total_num_actions": 0,
+        "token_usage_by_model": [],
+        "estimated_cost_usd": null,
+        "cost_disclaimer": null
+      }
+    },
+    "activity": {
+      "status": 200,
+      "body": {
+        "run_id": "verifier-historical-owners",
+        "events": [
+          {
+            "id": 1,
+            "event_type": "run_created",
+            "timestamp": "2026-09-30T21:13:29.794540Z",
+            "payload": {
+              "timestamp": "2026-09-30T21:13:29.794540Z",
+              "run_id": "verifier-historical-owners",
+              "event_type": "run_created",
+              "routine_id": "simple-routine",
+              "project_path": "",
+              "repo_name": "proj-1",
+              "status": "draft",
+              "pause_reason": null,
+              "last_error": null,
+              "execution_mode": "graph",
+              "config": {},
+              "parent_run_id": null,
+              "parent_task_id": null,
+              "routine_sha": null,
+              "routine_source": "local",
+              "routine_embedded": null,
+              "routine_path": null,
+              "routine_commit": null,
+              "parent_slice_id": null,
+              "oversight_state": {},
+              "runner_type": "cli_subprocess",
+              "runner_config": {},
+              "verifier_model": null,
+              "worktree_enabled": true,
+              "worktree_path": null,
+              "delete_worktree_on_completion": false,
+              "source_branch": "main",
+              "source_branch_sha": null,
+              "intended_seed_sha": null,
+              "merge_strategy": "squash",
+              "env_file_specs": [],
+              "env_source_dir": null,
+              "current_step_index": 0,
+              "created_at": "2025-01-15T10:30:00+00:00",
+              "updated_at": "2025-01-15T10:30:00+00:00",
+              "started_at": null,
+              "completed_at": null,
+              "agent_runner_started_at": null,
+              "total_duration_ms": 0,
+              "total_num_actions": 0,
+              "token_usage_by_model": null,
+              "transition_tracker": {
+                "counts": {}
+              },
+              "run_snapshot": {}
+            },
+            "task_title": null,
+            "step_title": null
+          },
+          {
+            "id": 2,
+            "event_type": "agent_output",
+            "timestamp": "2026-09-30T21:13:29.879609Z",
+            "payload": {
+              "timestamp": "2026-09-30T21:13:29.879609Z",
+              "run_id": "verifier-historical-owners",
+              "event_type": "agent_output",
+              "task_id": "runtime-a",
+              "attempt_num": 1,
+              "lines": [
+                "VERIFIER UNIQUE HISTORICAL OWNER A"
+              ],
+              "line_offset": 0,
+              "node_id": null
+            },
+            "task_title": null,
+            "step_title": null
+          },
+          {
+            "id": 3,
+            "event_type": "agent_output",
+            "timestamp": "2026-09-30T21:13:29.884362Z",
+            "payload": {
+              "timestamp": "2026-09-30T21:13:29.884362Z",
+              "run_id": "verifier-historical-owners",
+              "event_type": "agent_output",
+              "task_id": "runtime-b",
+              "attempt_num": 1,
+              "lines": [
+                "VERIFIER UNIQUE HISTORICAL OWNER B"
+              ],
+              "line_offset": 0,
+              "node_id": null
+            },
+            "task_title": null,
+            "step_title": null
+          },
+          {
+            "id": 4,
+            "event_type": "agent_output",
+            "timestamp": "2026-09-30T21:13:29.889591Z",
+            "payload": {
+              "timestamp": "2026-09-30T21:13:29.889591Z",
+              "run_id": "verifier-historical-owners",
+              "event_type": "agent_output",
+              "task_id": "T-01",
+              "attempt_num": 1,
+              "lines": [
+                "VERIFIER AMBIGUOUS HISTORICAL OWNER"
+              ],
+              "line_offset": 0,
+              "node_id": null
+            },
+            "task_title": null,
+            "step_title": null
+          }
+        ],
+        "has_more": false
+      }
+    }
+  },
+  "limitation": "Fixture supplied historical execution_mode/steps to modern WorkflowService.create_run, which intentionally creates graph-backed structure irrespective supplied legacy state. This procedure cannot seed genuine historical legacy records; steps[] is a fixture construction limit, not a claim of generally unavailable legacy readback. Independent real QueryClient interacting component proof is narrow G19 supplement; no new full legacy-card product gate inferred."
+}

@@ -26,7 +26,6 @@ class _BufferEntry:
     lines: list[str]
     start_time: float
     next_line_offset: int
-    node_id: str | None = None
     timer_task: asyncio.Task[None] | None = None
 
 
@@ -57,7 +56,7 @@ class OutputBatcher:
         self._flush_interval_s = flush_interval_ms / 1000.0
         self._clock = clock
         self._connection_manager = connection_manager
-        self._buffer: dict[tuple[str, str, int], _BufferEntry] = {}
+        self._buffer: dict[tuple[str, str, int, str | None], _BufferEntry] = {}
         self._lock = asyncio.Lock()
         self._closed = False
 
@@ -74,13 +73,12 @@ class OutputBatcher:
         async with self._lock:
             if self._closed:
                 raise RuntimeError("OutputBatcher is closed")
-            key = (run_id, task_id, attempt_id)
+            key = (run_id, task_id, attempt_id, node_id)
             if key not in self._buffer:
                 self._buffer[key] = _BufferEntry(
                     lines=[],
                     start_time=self._clock(),
                     next_line_offset=0,
-                    node_id=node_id,
                 )
             entry = self._buffer[key]
             if not entry.lines:
@@ -137,7 +135,7 @@ class OutputBatcher:
             if cancelled_tasks:
                 await asyncio.gather(*cancelled_tasks, return_exceptions=True)
 
-    def _ensure_timer(self, key: tuple[str, str, int], entry: _BufferEntry) -> None:
+    def _ensure_timer(self, key: tuple[str, str, int, str | None], entry: _BufferEntry) -> None:
         if self._flush_interval_s <= 0:
             return
         if entry.timer_task is not None and not entry.timer_task.done():
@@ -152,7 +150,7 @@ class OutputBatcher:
             return task
         return None
 
-    async def _flush_after_interval(self, key: tuple[str, str, int]) -> None:
+    async def _flush_after_interval(self, key: tuple[str, str, int, str | None]) -> None:
         try:
             await asyncio.sleep(self._flush_interval_s)
             async with self._lock:
@@ -169,8 +167,10 @@ class OutputBatcher:
         except Exception:
             logger.debug("Failed to flush batched agent output from timer", exc_info=True)
 
-    async def _flush_entry(self, key: tuple[str, str, int], entry: _BufferEntry) -> None:
-        run_id, task_id, attempt_id = key
+    async def _flush_entry(
+        self, key: tuple[str, str, int, str | None], entry: _BufferEntry
+    ) -> None:
+        run_id, task_id, attempt_id, node_id = key
         lines_to_flush = list(entry.lines)
         event = AgentOutputEvent(
             timestamp=datetime.now(timezone.utc),
@@ -180,7 +180,7 @@ class OutputBatcher:
             attempt_num=attempt_id,
             lines=lines_to_flush,
             line_offset=entry.next_line_offset,
-            node_id=entry.node_id,
+            node_id=node_id,
         )
         if self._fixed_store is not None:
             await self._fixed_store.append(event)

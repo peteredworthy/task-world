@@ -1,0 +1,7 @@
+from pathlib import Path
+root=Path('/private/tmp/verifier-v15')
+s=(root/'higher-old-active.py').read_text()
+s=s.replace("'node_id':'replacement-worker','kind':'worker','role':'builder','state':'running','task_region_id':region,'attempt_number':2", "'node_id':'replacement-worker','kind':'worker','role':'builder','state':'running','task_region_id':region,'attempt_number':4")
+s=s.replace("'node_id':'replacement-worker','lease_id':'replacement-lease'", "'node_id':'replacement-worker','lease_id':'replacement-lease'")
+s=s.replace("'execution_id':'replacement-exec'})]", "'execution_id':'replacement-exec'}),_event('input_bound',{'edge_id':'routine-edge','to_node_id':'replacement-worker','to_port':'routine_snapshot','record_ids':['routine-snapshot-record'],'bound_at_position':0})]")
+(root/'replacement-routine-input.py').write_text(s)

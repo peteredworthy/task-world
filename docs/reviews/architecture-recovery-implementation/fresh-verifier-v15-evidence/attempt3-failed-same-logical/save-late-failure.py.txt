@@ -1,0 +1,22 @@
+from pathlib import Path
+import shutil,json,hashlib
+p=Path('/private/tmp/verifier-v15');r=Path('docs/reviews/architecture-recovery-implementation');e=r/'fresh-verifier-v15-evidence'/'attempt2-failed-late-current';e.mkdir(parents=True,exist_ok=True)
+shutil.copy2(r/'fresh-verifier-v15.md',e/'superseded-preliminary-pass.md')
+for n in ['late-current-report-green.json','late-current-assertions.log','render-late-current.json','binding-frozen2.json','frozen2-source-before.json','frozen2-source-after.json']:
+ shutil.copy2(p/n,e/n)
+for n in ['late-current-report.py','late-current-assertions.py','render-late-current.ts']:
+ shutil.copy2(p/n,e/(n+'.txt'))
+(e/'evidence-digests.json').write_text(json.dumps({f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in e.iterdir() if f.is_file()},indent=2))
+(r/'fresh-verifier-v15.md').write_text('''# Fresh verifier v15 — attempt 2 FAIL, correction required
+
+Criteria-v15 SHA-256 remains exactly `7e506c17c7026768212c09c09019d46018b0c4e8d3de83de59c6d6558eef9482`. The earlier preliminary PASS is superseded by an independently reproduced interacting provenance failure on the same frozen source. Source/tests/criteria/ledger were not changed by this verifier.
+
+A fresh disposable run accepts the actual current verifier callback. Public API control is current2/max5/C, current attempt outcome failed, and exact current revision reasons. A subsequently retained old generic fan_out_inputs candidate from the old producer's earlier work incarnation is accepted into historical input, then both existing maintenance owners rebuild. Public API200 and replay remain stable current2/max5, but current grade becomesNone, current outcomeNone and current revision reasons disappear. The independently asserted control-versus-after invariance exits1. Actual RunBoard SSR of this response shows the current budget and loses C. This violates coherent current-family/report metadata; passing current exhaustion alone did not cover the retained current-report interaction.
+
+Failure, asserted pre-carrier control, actual callback events, API/full-node responses, both-owner replay and unchanged source bindings are durable under `fresh-verifier-v15-evidence/attempt2-failed-late-current`. Executable independent Python and actual RunBoard TypeScript texts are retained. The source is identical to the earlier attempt2 freeze; criteria were not revised.
+
+The previously passing independent 205 affected regressions (37.17s), 24 SSR controls, exact product assertions, missing/malformed provenance/no-API-repair controls, real leased fanout callback cases and 961-file before/after source binding remain valid receipts in `attempt2-passed`. Its prior report is preserved as `attempt2-failed-late-current/superseded-preliminary-pass.md`; those receipts do not close this newly combined failure. The first frozen failure remains preserved under `frozen1-failed`.
+
+All17 original requirements and21 findings remain in scope. Other original receipts stay attributed to earlier independent verifiers/root. Docker/container execution remains explicitly unproven per the original environment allowance. Formal attempt3 correction and independent frozen rerun, full final gates, and another fresh Astra Medium review are still required before full-task acceptance.
+''')
+print(r/'fresh-verifier-v15.md')

@@ -1,0 +1,44 @@
+import json,hashlib
+from pathlib import Path
+p=Path('/private/tmp/astra-v14')
+def read(n):return json.loads((p/(n+'-green.json')).read_text())
+def task(r):return r['body']['steps'][0]['tasks'][0]
+for n in ['passed','passed-renamed','same','renamed']:
+ for r in read(n)['results']:
+  t=task(r);assert r['status']==200 and r['replay_equal'];assert (t['current_attempt'],t['max_attempts'])==(2,3)
+  if r['case']=='needs_revision':assert t['grade_summary'][0]['grade']=='C' and t['attempts_summary'][-1]['outcome']=='failed' and t['graph_blockers']==['Independent verifier requires revision','Independent requirement remains unmet']
+  else:assert t['grade_summary'][0]['grade'] is None and t['attempts_summary'][-1]['outcome'] is None
+  if r['case']!='active':assert not any('OBSOLETE:' in x for x in t['graph_blockers'])
+ for r in read(n)['results']:
+  if r['case']=='needs_revision':
+   old='a-old-verifier' if 'renamed' in n else 'z-old-verifier'
+   assert r['full_nodes'][old]['status']==r['full_nodes']['verifier']['status']==200
+   assert r['full_nodes'][old]['body']['output_records'][0]['record_id']=='old-report'
+   assert r['full_nodes']['verifier']['body']['output_records'][0]['record_id']=='report'
+for base,rename in [('passed','passed-renamed'),('same','renamed')]:
+ for a,b in zip(read(base)['results'],read(rename)['results'],strict=True):
+  ta=task(a).copy();tb=task(b).copy();ta.pop('graph_node_states');tb.pop('graph_node_states');assert ta==tb
+for n in ['missing-report','ambiguous-authority','malformed-authority']:
+ r=read(n)['results'][0];assert r['status']==200 and r['event_position_unchanged'] and r['replay_equal'];assert not r['incomplete']['graph_progress_available'];assert r['replay']['steps'][0]['tasks'][0]['grade_summary'][0]['grade']=='C'
+r=read('historical-ambiguity')['results'][0];assert r['status']==200 and r['replay_equal'] and not task(r)['graph_progress_available']
+for n in ['modern-producer','same-candidate-producer','reused-verifier-producer']:
+ r=read(n)['results'][0];t=task(r);assert r['status']==200 and r['replay_equal'];assert (t['current_attempt'],t['max_attempts'])==(2,3);assert t['grade_summary'][0]['grade']=='C' and t['attempts_summary'][-1]['outcome']=='failed';assert any(e['event_type']=='callback_accepted' for e in r['callback_events']);assert any(e['event_type']=='verification_failed' for e in r['callback_events'])
+ if n!='modern-producer':assert any(e['event_type']=='callback_accepted' for e in r['prior_callback_events']) and any(e['event_type']=='verification_passed' for e in r['prior_callback_events'])
+ values=[z for v in r['full_nodes'].values() if v['status']==200 for z in v['body']['output_records']]
+ assert any(z['record_id']=='report' and z['value']['grades'][0]['grade']=='C' for z in values)
+ assert any(z['record_id']=='old-report' and z['value']['grades'][0]['grade']=='A' for z in values)
+ if n!='modern-producer':assert any(z['record_id']=='previous-current-report' and z['value']['grades'][0]['grade']=='A' for z in values)
+for r in read('historical')['results'][:3]:assert not any('OBSOLETE:' in x for x in task(r)['graph_blockers'])
+for r in read('producer')['results']:assert r['status']==200 and r['replay_equal'] and task(r)['graph_disposition'] is None and 'historical infrastructure failure' not in task(r)['graph_blockers']
+for n in ['current','pending','reused','late-output']:
+ for r in read(n)['results']:assert r['status']==200 and r['replay_equal'] and task(r)['graph_disposition']=='retry_exhausted' and 'current infrastructure failure' in task(r)['graph_blockers']
+for r in read('matrix')['results']:
+ t=r['current']['steps'][0]['tasks'][0];assert t['graph_disposition']==('retry_exhausted' if r['case'] in ['process_exit','different_words'] else None);assert r['current']['steps']==r['rebuilt']['steps']==r['recovered']['steps'];assert not r['stale']['steps'][0]['tasks'][0]['graph_progress_available'];assert r['event_positions_unchanged'] and r['stale_retained']['revision']==4
+assert len(read('route-isolation')['results'])==8
+assert read('recovery')['current']['steps'][0]['tasks'][0]['graph_disposition']=='retry_exhausted'
+b=read('bounded-101');assert b['rebuild_equal'] and b['events_unchanged_by_API'];assert b['tasks'][80]['graph_progress_available'] and not b['tasks'][100]['graph_progress_available']
+assert len(read('render')['results'])==19
+files=sorted(x for root in ['src','ui/src','tests','scripts'] for x in Path(root).rglob('*') if x.is_file() and x.suffix in {'.py','.ts','.tsx','.json'})
+after={str(x):hashlib.sha256(x.read_bytes()).hexdigest() for x in files}
+p.joinpath('frozen-source-after.json').write_text(json.dumps(after,indent=2));assert after==json.loads(p.joinpath('frozen-source-before.json').read_text())
+print('PASS: G29 canonical currentreport, rename invariant, actual modern samecandidate/differentnode and same-verifier generation2 callbacks; old full-node history retained; genuine historical ambiguity/missing/malformed authority and bounded101 unavailable without repair; G25-G28 typed producer/recovery/cache/current ownership controls; G27 two cached apps8requests; preserved grade-budget/revision-ready; actual RunBoard19 SSR cases; frozen956source hashes unchanged.')

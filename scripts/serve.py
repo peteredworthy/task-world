@@ -138,4 +138,5 @@ app = create_app(
         (_ROOT / "tests" / "fixtures" / "routines", RoutineSource.LOCAL),
     ],
     auth_disabled=True,
+    maintenance_mode=os.environ.get("ORCHESTRATOR_MAINTENANCE") == "1",
 )

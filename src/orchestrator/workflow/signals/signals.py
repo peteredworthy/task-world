@@ -157,6 +157,18 @@ class EventSignalTransport(SignalTransport):
         from orchestrator.db import EventV2Model
 
         session = self._store._session  # pyright: ignore[reportPrivateUsage]
+        if (
+            await session.scalar(
+                select(EventV2Model.position)
+                .where(
+                    EventV2Model.aggregate_id == run_id,
+                    EventV2Model.event_type == "run_deleted",
+                )
+                .limit(1)
+            )
+            is not None
+        ):
+            return []
 
         # Fetch all SignalEnqueued events for this run (FIFO order)
         result = await session.execute(
@@ -197,6 +209,18 @@ class EventSignalTransport(SignalTransport):
         from orchestrator.db import EventV2Model
 
         session = self._store._session  # pyright: ignore[reportPrivateUsage]
+        if (
+            await session.scalar(
+                select(EventV2Model.position)
+                .where(
+                    EventV2Model.aggregate_id == run_id,
+                    EventV2Model.event_type == "run_deleted",
+                )
+                .limit(1)
+            )
+            is not None
+        ):
+            return []
 
         result = await session.execute(
             select(EventV2Model)

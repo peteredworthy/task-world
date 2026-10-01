@@ -1,0 +1,587 @@
+{
+  "scope": "Real controller baseline\u2192request recovery\u2192complete recovery with empty selective restoration proof, exhausted3/3, durable events/publicAPI/ownerrebuild; no physicalrunnerfilesystemrestorationclaimed.",
+  "root": "/private/tmp/validator-v11-recovery-edir_p88",
+  "produced_events": [
+    {
+      "event_id": "event-1",
+      "run_id": "real-complete-recovery",
+      "position": 4,
+      "event_type": "runner_baseline_recorded",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller"
+      },
+      "causation_id": "record_runner_baseline",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "execution_id": "exec",
+        "node_id": "worker",
+        "lease_id": "lease",
+        "lease_generation": 1,
+        "baseline_snapshot_id": "snap",
+        "baseline_snapshot_ref": "refs/orchestrator/snapshots/snap",
+        "baseline_commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "baseline_tree_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution_budget_seconds": 7200,
+        "entries": [],
+        "boundary_hash": "sha256:bb63f88cc582a14de1f1ed827224cc4512c5bd761ca762d437dc8799ce227198",
+        "cache_status_evidence": []
+      }
+    },
+    {
+      "event_id": "event-2",
+      "run_id": "real-complete-recovery",
+      "position": 5,
+      "event_type": "runner_recovery_requested",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller"
+      },
+      "causation_id": "request_runner_recovery",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "execution_id": "exec",
+        "recovery_id": "recovery:exec:runner_died",
+        "node_id": "worker",
+        "lease_id": "lease",
+        "lease_generation": 1,
+        "reason": "runner_died",
+        "error_detail": "distinct cleanup completion display reason",
+        "max_attempts": 3,
+        "retry_after_recovery": false,
+        "baseline_snapshot_id": "snap",
+        "baseline_tree_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "final_tree_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "final_boundary_hash": "sha256:bb63f88cc582a14de1f1ed827224cc4512c5bd761ca762d437dc8799ce227198",
+        "final_boundary_entries": [],
+        "cache_status_evidence": [],
+        "paths": [],
+        "recovery_scope": "selective"
+      }
+    },
+    {
+      "event_id": "event-5",
+      "run_id": "real-complete-recovery",
+      "position": 6,
+      "event_type": "runner_recovery_completed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller"
+      },
+      "causation_id": "complete_runner_recovery",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "execution_id": "exec",
+        "recovery_id": "recovery:exec:runner_died",
+        "node_id": "worker",
+        "lease_id": "lease",
+        "lease_generation": 1,
+        "baseline_snapshot_id": "snap",
+        "baseline_tree_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "requested_paths": [],
+        "proof_hash": "sha256:343c61be9b294085a9e4af5cb68531803938f263ba81f90fc9ccb880461b4c46",
+        "restored_paths": [],
+        "removed_paths": [],
+        "recovery_scope": "selective",
+        "disposition": "restored_unwitnessed"
+      }
+    },
+    {
+      "event_id": "event-3",
+      "run_id": "real-complete-recovery",
+      "position": 7,
+      "event_type": "lease_revoked",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller"
+      },
+      "causation_id": "complete_runner_recovery",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "lease_id": "lease",
+        "node_id": "worker",
+        "generation": 1,
+        "execution_id": "exec",
+        "trigger": "runner_recovery_completed",
+        "reason": "runner_died"
+      }
+    },
+    {
+      "event_id": "event-4",
+      "run_id": "real-complete-recovery",
+      "position": 8,
+      "event_type": "node_state_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller"
+      },
+      "causation_id": "complete_runner_recovery",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "worker",
+        "new_state": "failed",
+        "trigger": "max_attempts_exhausted",
+        "reason": "distinct cleanup completion display reason",
+        "attempt_number": 3,
+        "max_attempts": 3
+      }
+    },
+    {
+      "event_id": "event-6",
+      "run_id": "real-complete-recovery",
+      "position": 9,
+      "event_type": "cleanup_requested",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller"
+      },
+      "causation_id": "complete_runner_recovery",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "cleanup_id": "runner-snapshot:exec:baseline",
+        "file_state_record_id": null,
+        "snapshot_id": "snap",
+        "paths": [],
+        "authority": null,
+        "reason": "managed_runner_boundary_no_longer_needed",
+        "execution_id": "exec",
+        "producer_node_id": null,
+        "snapshot_ref": "refs/orchestrator/snapshots/snap",
+        "tree_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "node_id": "worker",
+        "lease_id": "lease",
+        "lease_generation": 1,
+        "snapshot_role": "baseline"
+      }
+    }
+  ],
+  "current": {
+    "id": "real-complete-recovery",
+    "repo_name": "graph-api-manual-repo-real-complete-recovery",
+    "status": "active",
+    "available_actions": [
+      "pause",
+      "cancel"
+    ],
+    "action_availability": {
+      "pause": {
+        "available": true,
+        "required_inputs": []
+      },
+      "cancel": {
+        "available": true,
+        "required_inputs": []
+      }
+    },
+    "pending_action_count": 0,
+    "pending_action_step_id": null,
+    "pending_action_task_id": null,
+    "pending_action_type": null,
+    "pause_reason": null,
+    "pause_kind": null,
+    "resume_warnings": [],
+    "resume_confirmation_required": false,
+    "last_error": null,
+    "is_graph_backed": true,
+    "execution_mode": "graph",
+    "routine_id": "graph-api-test",
+    "routine_sha": null,
+    "routine_source": null,
+    "routine_embedded": {
+      "id": "graph-api-test",
+      "name": "Graph API Test Routine",
+      "description": null,
+      "inputs": [],
+      "steps": [
+        {
+          "id": "step-1",
+          "kind": null,
+          "file": null,
+          "title": "Step 1",
+          "step_context": null,
+          "builder_agent": null,
+          "verifier_agent": null,
+          "gate": null,
+          "tasks": [
+            {
+              "id": "task-1",
+              "title": "Do one thing",
+              "task_context": "Exercise graph projections.",
+              "work_mode": "implementation",
+              "complexity": "standard",
+              "profile": null,
+              "builder_agent": null,
+              "verifier_agent": null,
+              "available_tools": null,
+              "mcp_servers": null,
+              "model_overrides": null,
+              "requirements": [
+                {
+                  "id": "req-1",
+                  "desc": "The implementation is correct.",
+                  "must": true,
+                  "priority": "critical"
+                }
+              ],
+              "auto_verify": {
+                "items": [],
+                "tail_lines": 20
+              },
+              "accepted_baseline_failure_fingerprints": [],
+              "acceptance_command_timeout_seconds": 180.0,
+              "verifier": {
+                "rubric": [
+                  {
+                    "id": "req-1",
+                    "text": "The implementation is correct."
+                  }
+                ],
+                "submission_template": {
+                  "grade_scale": [
+                    "A",
+                    "B",
+                    "C",
+                    "D",
+                    "F"
+                  ],
+                  "require_reason_if_below": "A",
+                  "require_remediation_if_below": "B"
+                }
+              },
+              "retry": {
+                "max_attempts": 3
+              },
+              "artifacts": [],
+              "implementation_paths": [],
+              "context_from": [],
+              "fan_out": null,
+              "script": null
+            }
+          ],
+          "transitions": null,
+          "type": "standard",
+          "dry_run": null,
+          "child_routines": [],
+          "available_tools": null,
+          "mcp_servers": null,
+          "step_auto_verify": [],
+          "condition": null
+        }
+      ],
+      "builder_agent": null,
+      "verifier_agent": null,
+      "execution_mode": null,
+      "agent_interaction_contract": null,
+      "env_files": [],
+      "clarifications": null,
+      "strict_validation": false,
+      "planner_generation_budget": 8,
+      "file_state_policy": null,
+      "semantic_artifact_schemas": []
+    },
+    "routine_path": null,
+    "routine_commit": null,
+    "parent_run_id": null,
+    "parent_slice_id": null,
+    "oversight_state": {},
+    "agent_runner_type": null,
+    "agent_runner_type_display": "No Agent Runner",
+    "agent_icon": "none",
+    "agent_runner_config": {},
+    "verifier_model": null,
+    "worktree_enabled": true,
+    "worktree_path": null,
+    "worktree_relative_path": null,
+    "source_branch": "main",
+    "source_branch_sha": null,
+    "intended_seed_sha": null,
+    "merge_strategy": "squash",
+    "config": {},
+    "env_file_specs": [],
+    "env_source_dir": null,
+    "steps": [
+      {
+        "pending_action_count": 0,
+        "id": "step-1",
+        "config_id": "step-1",
+        "title": "Step 1",
+        "completed": false,
+        "tasks": [
+          {
+            "step_id": "step-1",
+            "task_region_id": "step-1/task-1",
+            "graph_state": "pending",
+            "graph_progress_available": true,
+            "graph_disposition": "retry_exhausted",
+            "graph_blockers": [
+              "distinct cleanup completion display reason"
+            ],
+            "graph_node_states": {
+              "worker": "failed"
+            },
+            "available_actions": [
+              "pause",
+              "cancel"
+            ],
+            "id": "task-1",
+            "config_id": "task-1",
+            "title": "Do one thing",
+            "status": "failed",
+            "current_attempt": 3,
+            "max_attempts": 3,
+            "grade_summary": [
+              {
+                "grade": null,
+                "priority": "critical"
+              }
+            ],
+            "attempts_summary": [
+              {
+                "attempt_num": 3,
+                "outcome": null
+              }
+            ],
+            "pending_action_type": null,
+            "pending_clarification_count": 0,
+            "parent_task_id": null
+          }
+        ],
+        "has_approval_gate": false,
+        "approval_status": null,
+        "skipped": false,
+        "skip_reason": null,
+        "condition": null
+      }
+    ],
+    "graph_step_summary_available": true,
+    "current_step_index": 0,
+    "created_at": "2026-10-01T03:07:44.011094Z",
+    "updated_at": "2026-10-01T03:07:44.011098Z",
+    "started_at": null,
+    "completed_at": null,
+    "agent_runner_started_at": null,
+    "total_tokens_read": 0,
+    "total_tokens_write": 0,
+    "total_tokens_cache": 0,
+    "total_duration_ms": 0,
+    "total_num_actions": 0,
+    "token_usage_by_model": [],
+    "estimated_cost_usd": null,
+    "cost_disclaimer": null
+  },
+  "rebuilt": {
+    "id": "real-complete-recovery",
+    "repo_name": "graph-api-manual-repo-real-complete-recovery",
+    "status": "active",
+    "available_actions": [
+      "pause",
+      "cancel"
+    ],
+    "action_availability": {
+      "pause": {
+        "available": true,
+        "required_inputs": []
+      },
+      "cancel": {
+        "available": true,
+        "required_inputs": []
+      }
+    },
+    "pending_action_count": 0,
+    "pending_action_step_id": null,
+    "pending_action_task_id": null,
+    "pending_action_type": null,
+    "pause_reason": null,
+    "pause_kind": null,
+    "resume_warnings": [],
+    "resume_confirmation_required": false,
+    "last_error": null,
+    "is_graph_backed": true,
+    "execution_mode": "graph",
+    "routine_id": "graph-api-test",
+    "routine_sha": null,
+    "routine_source": null,
+    "routine_embedded": {
+      "id": "graph-api-test",
+      "name": "Graph API Test Routine",
+      "description": null,
+      "inputs": [],
+      "steps": [
+        {
+          "id": "step-1",
+          "kind": null,
+          "file": null,
+          "title": "Step 1",
+          "step_context": null,
+          "builder_agent": null,
+          "verifier_agent": null,
+          "gate": null,
+          "tasks": [
+            {
+              "id": "task-1",
+              "title": "Do one thing",
+              "task_context": "Exercise graph projections.",
+              "work_mode": "implementation",
+              "complexity": "standard",
+              "profile": null,
+              "builder_agent": null,
+              "verifier_agent": null,
+              "available_tools": null,
+              "mcp_servers": null,
+              "model_overrides": null,
+              "requirements": [
+                {
+                  "id": "req-1",
+                  "desc": "The implementation is correct.",
+                  "must": true,
+                  "priority": "critical"
+                }
+              ],
+              "auto_verify": {
+                "items": [],
+                "tail_lines": 20
+              },
+              "accepted_baseline_failure_fingerprints": [],
+              "acceptance_command_timeout_seconds": 180.0,
+              "verifier": {
+                "rubric": [
+                  {
+                    "id": "req-1",
+                    "text": "The implementation is correct."
+                  }
+                ],
+                "submission_template": {
+                  "grade_scale": [
+                    "A",
+                    "B",
+                    "C",
+                    "D",
+                    "F"
+                  ],
+                  "require_reason_if_below": "A",
+                  "require_remediation_if_below": "B"
+                }
+              },
+              "retry": {
+                "max_attempts": 3
+              },
+              "artifacts": [],
+              "implementation_paths": [],
+              "context_from": [],
+              "fan_out": null,
+              "script": null
+            }
+          ],
+          "transitions": null,
+          "type": "standard",
+          "dry_run": null,
+          "child_routines": [],
+          "available_tools": null,
+          "mcp_servers": null,
+          "step_auto_verify": [],
+          "condition": null
+        }
+      ],
+      "builder_agent": null,
+      "verifier_agent": null,
+      "execution_mode": null,
+      "agent_interaction_contract": null,
+      "env_files": [],
+      "clarifications": null,
+      "strict_validation": false,
+      "planner_generation_budget": 8,
+      "file_state_policy": null,
+      "semantic_artifact_schemas": []
+    },
+    "routine_path": null,
+    "routine_commit": null,
+    "parent_run_id": null,
+    "parent_slice_id": null,
+    "oversight_state": {},
+    "agent_runner_type": null,
+    "agent_runner_type_display": "No Agent Runner",
+    "agent_icon": "none",
+    "agent_runner_config": {},
+    "verifier_model": null,
+    "worktree_enabled": true,
+    "worktree_path": null,
+    "worktree_relative_path": null,
+    "source_branch": "main",
+    "source_branch_sha": null,
+    "intended_seed_sha": null,
+    "merge_strategy": "squash",
+    "config": {},
+    "env_file_specs": [],
+    "env_source_dir": null,
+    "steps": [
+      {
+        "pending_action_count": 0,
+        "id": "step-1",
+        "config_id": "step-1",
+        "title": "Step 1",
+        "completed": false,
+        "tasks": [
+          {
+            "step_id": "step-1",
+            "task_region_id": "step-1/task-1",
+            "graph_state": "pending",
+            "graph_progress_available": true,
+            "graph_disposition": "retry_exhausted",
+            "graph_blockers": [
+              "distinct cleanup completion display reason"
+            ],
+            "graph_node_states": {
+              "worker": "failed"
+            },
+            "available_actions": [
+              "pause",
+              "cancel"
+            ],
+            "id": "task-1",
+            "config_id": "task-1",
+            "title": "Do one thing",
+            "status": "failed",
+            "current_attempt": 3,
+            "max_attempts": 3,
+            "grade_summary": [
+              {
+                "grade": null,
+                "priority": "critical"
+              }
+            ],
+            "attempts_summary": [
+              {
+                "attempt_num": 3,
+                "outcome": null
+              }
+            ],
+            "pending_action_type": null,
+            "pending_clarification_count": 0,
+            "parent_task_id": null
+          }
+        ],
+        "has_approval_gate": false,
+        "approval_status": null,
+        "skipped": false,
+        "skip_reason": null,
+        "condition": null
+      }
+    ],
+    "graph_step_summary_available": true,
+    "current_step_index": 0,
+    "created_at": "2026-10-01T03:07:44.011094Z",
+    "updated_at": "2026-10-01T03:07:44.011098Z",
+    "started_at": null,
+    "completed_at": null,
+    "agent_runner_started_at": null,
+    "total_tokens_read": 0,
+    "total_tokens_write": 0,
+    "total_tokens_cache": 0,
+    "total_duration_ms": 0,
+    "total_num_actions": 0,
+    "token_usage_by_model": [],
+    "estimated_cost_usd": null,
+    "cost_disclaimer": null
+  }
+}

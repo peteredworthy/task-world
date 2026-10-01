@@ -1,0 +1,12 @@
+import {createElement} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/node_modules/react/index.js';
+import {renderToStaticMarkup} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/node_modules/react-dom/server.node.js';
+import {RunBoard} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/src/components/dashboard/RunBoard';
+import {readFileSync} from 'node:fs';
+const results=[];
+for(const name of ['late-current-report']) {
+ const input=JSON.parse(readFileSync('/private/tmp/verifier-v15/'+name+'-green.json','utf8'));
+ const r=input.results?.[0]?.body??input.body;
+ const html=renderToStaticMarkup(createElement(RunBoard,{runId:r.id,steps:r.steps,currentStepIndex:0}));
+ results.push({name,html,showsC:html.includes('>C<'),showsA:html.includes('>A<'),showsCurrentBudget:html.includes('Attempt 2 of 5'),showsHistoricalBudget:html.includes('Attempt 3 of 3'),unavailable:html.includes('Attempt progress unavailable')});
+}
+console.log(JSON.stringify({scope:'Actual RunBoard SSR from independently generated actual API responses; no browser interaction claim',results},null,2));

@@ -1,0 +1,64 @@
+
+> ui@0.0.0 test
+> vitest run src/components/dashboard/__tests__/RunCard.dynamicIdentity.test.tsx
+
+
+ RUN  v4.1.5 /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui
+
+stderr | src/components/dashboard/__tests__/RunCard.dynamicIdentity.test.tsx > retains each generated task element when same-name tasks change display order
+Encountered two children with the same key, `T-01`. Keys should be unique so that components maintain their identity across updates. Non-unique keys may cause children to be duplicated and/or omitted — the behavior is unsupported and could change in a future version.
+Encountered two children with the same key, `T-01`. Keys should be unique so that components maintain their identity across updates. Non-unique keys may cause children to be duplicated and/or omitted — the behavior is unsupported and could change in a future version.
+
+ ❯ src/components/dashboard/__tests__/RunCard.dynamicIdentity.test.tsx (2 tests | 2 failed) 141ms
+   × opens a generated task owner from the containing planner pending badge 107ms
+   × retains each generated task element when same-name tasks change display order 34ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/components/dashboard/__tests__/RunCard.dynamicIdentity.test.tsx > opens a generated task owner from the containing planner pending badge
+AssertionError: expected '?action=clarification&task_id=T-01&st…' to be '?action=clarification&task_id=T-01&st…' // Object.is equality
+
+Expected: "?action=clarification&task_id=T-01&step_id=generated-a"
+Received: "?action=clarification&task_id=T-01&step_id=plan"
+
+ ❯ src/components/dashboard/__tests__/RunCard.dynamicIdentity.test.tsx:25:54
+     23|   </MemoryRouter></QueryClientProvider>);
+     24|   await userEvent.click(screen.getByRole('button', { name: '2 pending …
+     25|   expect(screen.getByTestId('location').textContent).toBe('?action=cla…
+       |                                                      ^
+     26| });
+     27|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/components/dashboard/__tests__/RunCard.dynamicIdentity.test.tsx > retains each generated task element when same-name tasks change display order
+AssertionError: expected <a …(3)></a> to be <a …(3)></a> // Object.is equality
+
+- Expected
++ Received
+
+  <a
+    class="inline-flex items-center rounded border border-status-paused/40 bg-status-paused/10 px-2 py-0.5 text-[10px] font-semibold text-status-paused hover:bg-status-paused/20 transition-colors"
+    data-discover="true"
+-   href="/runs/dynamic-pending/history?action=clarification&task_id=T-01&step_id=generated-a"
++   href="/runs/dynamic-pending/history?action=clarification&task_id=T-01&step_id=generated-b"
+  >
+    Answer Questions
+  </a>
+
+ ❯ src/components/dashboard/__tests__/RunCard.dynamicIdentity.test.tsx:38:22
+     36|   view.rerender(<MemoryRouter><RunBoard runId={run.id} steps={reordere…
+     37|   const updated = screen.getAllByRole('link', { name: 'Answer Question…
+     38|   expect(updated[0]).toBe(links[1]);
+       |                      ^
+     39|   expect(updated[1]).toBe(links[0]);
+     40| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  19:58:27
+   Duration  705ms (transform 90ms, setup 42ms, import 156ms, tests 141ms, environment 267ms)
+

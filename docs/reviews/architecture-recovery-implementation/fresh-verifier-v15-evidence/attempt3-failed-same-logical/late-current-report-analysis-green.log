@@ -1,0 +1,591 @@
+Traceback (most recent call last):
+  File "/private/tmp/verifier-v15/late-current-report-analysis.py", line 74, in <module>
+    asyncio.run(main())
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/private/tmp/verifier-v15/late-current-report-analysis.py", line 57, in main
+    await store.append_events(run,await store.current_position(run),[_event('output_record_accepted',{'record_id':'late-old-candidate','record_kind':'output','record_type':'analysis','producer_node_id':'old-exhausted','port':'diagnostic','schema':'AnalysisSummary','task_region_id':region,'attempt_number':1,'value':{'message':'old late carrier'}})])
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/src/orchestrator/graph_runtime/store.py", line 2632, in append_events
+    projection = reduce_event(
+                 ^^^^^^^^^^^^^
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/src/orchestrator/graph/projections.py", line 2600, in reduce_event
+    return _finalize_projection(_reduce_record_event(state, event), event)
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/src/orchestrator/graph/projections.py", line 1947, in _reduce_record_event
+    else OutputRecordAcceptedPayload.model_validate(event.payload).root
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/pydantic/main.py", line 716, in model_validate
+    return cls.__pydantic_validator__.validate_python(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+pydantic_core._pydantic_core.ValidationError: 188 validation errors for OutputRecordAcceptedPayload
+function-after[generic_output_record_type_is_explicit(), function-after[base_fields_are_consistent(), OutputRecord]]
+  Value error, record_type must be fan_out_inputs [type=value_error, input_value={'record_type': 'analysis...'matrix-needs_revision'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/value_error
+function-after[run_context_fields_are_consistent(), function-after[base_fields_are_consistent(), RunContextRecord]].record_kind
+  Input should be 'graph_record' [type=literal_error, input_value='output', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[run_context_fields_are_consistent(), function-after[base_fields_are_consistent(), RunContextRecord]].port
+  Input should be 'run_context' [type=literal_error, input_value='diagnostic', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[run_context_fields_are_consistent(), function-after[base_fields_are_consistent(), RunContextRecord]].schema
+  Input should be 'RunContext' [type=literal_error, input_value='AnalysisSummary', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[run_context_fields_are_consistent(), function-after[base_fields_are_consistent(), RunContextRecord]].value.routine_id
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[run_context_fields_are_consistent(), function-after[base_fields_are_consistent(), RunContextRecord]].value.routine_name
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[run_context_fields_are_consistent(), function-after[base_fields_are_consistent(), RunContextRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[run_context_fields_are_consistent(), function-after[base_fields_are_consistent(), RunContextRecord]].task_region_id
+  Extra inputs are not permitted [type=extra_forbidden, input_value='step-1/task-1', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[run_context_fields_are_consistent(), function-after[base_fields_are_consistent(), RunContextRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[routine_snapshot_fields_are_consistent(), function-after[base_fields_are_consistent(), RoutineSnapshotRecord]].record_kind
+  Input should be 'graph_record' [type=literal_error, input_value='output', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[routine_snapshot_fields_are_consistent(), function-after[base_fields_are_consistent(), RoutineSnapshotRecord]].port
+  Input should be 'routine_snapshot' or 'snapshot' [type=literal_error, input_value='diagnostic', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[routine_snapshot_fields_are_consistent(), function-after[base_fields_are_consistent(), RoutineSnapshotRecord]].schema
+  Input should be 'RoutineSnapshot' [type=literal_error, input_value='AnalysisSummary', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[routine_snapshot_fields_are_consistent(), function-after[base_fields_are_consistent(), RoutineSnapshotRecord]].value.routine_id
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[routine_snapshot_fields_are_consistent(), function-after[base_fields_are_consistent(), RoutineSnapshotRecord]].value.name
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[routine_snapshot_fields_are_consistent(), function-after[base_fields_are_consistent(), RoutineSnapshotRecord]].value.content_hash
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[routine_snapshot_fields_are_consistent(), function-after[base_fields_are_consistent(), RoutineSnapshotRecord]].value.step_count
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[routine_snapshot_fields_are_consistent(), function-after[base_fields_are_consistent(), RoutineSnapshotRecord]].value.task_count
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[routine_snapshot_fields_are_consistent(), function-after[base_fields_are_consistent(), RoutineSnapshotRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[routine_snapshot_fields_are_consistent(), function-after[base_fields_are_consistent(), RoutineSnapshotRecord]].task_region_id
+  Extra inputs are not permitted [type=extra_forbidden, input_value='step-1/task-1', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[routine_snapshot_fields_are_consistent(), function-after[base_fields_are_consistent(), RoutineSnapshotRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[artifact_reference_fields_are_consistent(), function-after[base_fields_are_consistent(), ArtifactReferenceRecord]].record_kind
+  Input should be 'graph_record' [type=literal_error, input_value='output', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[artifact_reference_fields_are_consistent(), function-after[base_fields_are_consistent(), ArtifactReferenceRecord]].port
+  Input should be 'artifact_reference' or 'artifact' [type=literal_error, input_value='diagnostic', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[artifact_reference_fields_are_consistent(), function-after[base_fields_are_consistent(), ArtifactReferenceRecord]].schema
+  Input should be 'ContextArtifact' or 'ArtifactReference' [type=literal_error, input_value='AnalysisSummary', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[artifact_reference_fields_are_consistent(), function-after[base_fields_are_consistent(), ArtifactReferenceRecord]].value.artifact_id
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[artifact_reference_fields_are_consistent(), function-after[base_fields_are_consistent(), ArtifactReferenceRecord]].value.artifact_type
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[artifact_reference_fields_are_consistent(), function-after[base_fields_are_consistent(), ArtifactReferenceRecord]].value.uri
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[artifact_reference_fields_are_consistent(), function-after[base_fields_are_consistent(), ArtifactReferenceRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[artifact_reference_fields_are_consistent(), function-after[base_fields_are_consistent(), ArtifactReferenceRecord]].task_region_id
+  Extra inputs are not permitted [type=extra_forbidden, input_value='step-1/task-1', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[artifact_reference_fields_are_consistent(), function-after[base_fields_are_consistent(), ArtifactReferenceRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[verification_report_fields_are_consistent(), function-after[base_fields_are_consistent(), VerificationReportRecord]].record_kind
+  Input should be 'verification' [type=literal_error, input_value='output', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[verification_report_fields_are_consistent(), function-after[base_fields_are_consistent(), VerificationReportRecord]].port
+  Input should be 'verification_report' [type=literal_error, input_value='diagnostic', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[verification_report_fields_are_consistent(), function-after[base_fields_are_consistent(), VerificationReportRecord]].schema
+  Input should be 'VerificationReport' [type=literal_error, input_value='AnalysisSummary', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[verification_report_fields_are_consistent(), function-after[base_fields_are_consistent(), VerificationReportRecord]].candidate_id
+  Field required [type=missing, input_value={'record_type': 'analysis...'matrix-needs_revision'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[verification_report_fields_are_consistent(), function-after[base_fields_are_consistent(), VerificationReportRecord]].outcome
+  Field required [type=missing, input_value={'record_type': 'analysis...'matrix-needs_revision'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[verification_report_fields_are_consistent(), function-after[base_fields_are_consistent(), VerificationReportRecord]].value.outcome
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[verification_report_fields_are_consistent(), function-after[base_fields_are_consistent(), VerificationReportRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[verification_report_fields_are_consistent(), function-after[base_fields_are_consistent(), VerificationReportRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[completion_decision_fields_are_consistent(), function-after[base_fields_are_consistent(), CompletionDecisionRecord]].value.status
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[completion_decision_fields_are_consistent(), function-after[base_fields_are_consistent(), CompletionDecisionRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[completion_decision_fields_are_consistent(), function-after[base_fields_are_consistent(), CompletionDecisionRecord]].task_region_id
+  Extra inputs are not permitted [type=extra_forbidden, input_value='step-1/task-1', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[completion_decision_fields_are_consistent(), function-after[base_fields_are_consistent(), CompletionDecisionRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[join_result_fields_are_consistent(), function-after[base_fields_are_consistent(), JoinResultRecord]].value.status
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[join_result_fields_are_consistent(), function-after[base_fields_are_consistent(), JoinResultRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[join_result_fields_are_consistent(), function-after[base_fields_are_consistent(), JoinResultRecord]].task_region_id
+  Extra inputs are not permitted [type=extra_forbidden, input_value='step-1/task-1', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[join_result_fields_are_consistent(), function-after[base_fields_are_consistent(), JoinResultRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[check_result_fields_are_consistent(), function-after[base_fields_are_consistent(), CheckResultRecord]].candidate_id
+  Field required [type=missing, input_value={'record_type': 'analysis...'matrix-needs_revision'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[check_result_fields_are_consistent(), function-after[base_fields_are_consistent(), CheckResultRecord]].value.status
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[check_result_fields_are_consistent(), function-after[base_fields_are_consistent(), CheckResultRecord]].value.classification
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[check_result_fields_are_consistent(), function-after[base_fields_are_consistent(), CheckResultRecord]].value.command_id
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[check_result_fields_are_consistent(), function-after[base_fields_are_consistent(), CheckResultRecord]].value.command_text
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[check_result_fields_are_consistent(), function-after[base_fields_are_consistent(), CheckResultRecord]].value.command
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[check_result_fields_are_consistent(), function-after[base_fields_are_consistent(), CheckResultRecord]].value.worktree_path
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[check_result_fields_are_consistent(), function-after[base_fields_are_consistent(), CheckResultRecord]].value.base_snapshot_id
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[check_result_fields_are_consistent(), function-after[base_fields_are_consistent(), CheckResultRecord]].value.execution_id
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[check_result_fields_are_consistent(), function-after[base_fields_are_consistent(), CheckResultRecord]].value.duration_ms
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[check_result_fields_are_consistent(), function-after[base_fields_are_consistent(), CheckResultRecord]].value.stdout_tail
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[check_result_fields_are_consistent(), function-after[base_fields_are_consistent(), CheckResultRecord]].value.stderr_tail
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[check_result_fields_are_consistent(), function-after[base_fields_are_consistent(), CheckResultRecord]].value.stdout_truncated
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[check_result_fields_are_consistent(), function-after[base_fields_are_consistent(), CheckResultRecord]].value.stderr_truncated
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[check_result_fields_are_consistent(), function-after[base_fields_are_consistent(), CheckResultRecord]].value.timeout_seconds
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[check_result_fields_are_consistent(), function-after[base_fields_are_consistent(), CheckResultRecord]].value.environment_policy
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[check_result_fields_are_consistent(), function-after[base_fields_are_consistent(), CheckResultRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[candidate_fields_are_consistent(), function-after[base_fields_are_consistent(), CandidateRecord]].candidate_id
+  Field required [type=missing, input_value={'record_type': 'analysis...'matrix-needs_revision'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[candidate_fields_are_consistent(), function-after[base_fields_are_consistent(), CandidateRecord]].value.summary
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[candidate_fields_are_consistent(), function-after[base_fields_are_consistent(), CandidateRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[gap_classification_fields_are_consistent(), function-after[base_fields_are_consistent(), GapClassificationRecord]].value.milestone_kind
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[gap_classification_fields_are_consistent(), function-after[base_fields_are_consistent(), GapClassificationRecord]].value.classification
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[gap_classification_fields_are_consistent(), function-after[base_fields_are_consistent(), GapClassificationRecord]].value.source
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[gap_classification_fields_are_consistent(), function-after[base_fields_are_consistent(), GapClassificationRecord]].value.task_region_id
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[gap_classification_fields_are_consistent(), function-after[base_fields_are_consistent(), GapClassificationRecord]].value.attempt_number
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[gap_classification_fields_are_consistent(), function-after[base_fields_are_consistent(), GapClassificationRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[gap_classification_fields_are_consistent(), function-after[base_fields_are_consistent(), GapClassificationRecord]].task_region_id
+  Extra inputs are not permitted [type=extra_forbidden, input_value='step-1/task-1', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[gap_classification_fields_are_consistent(), function-after[base_fields_are_consistent(), GapClassificationRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[decision_record_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionRecord]].port
+  Input should be 'decision_record' [type=literal_error, input_value='diagnostic', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[decision_record_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionRecord]].schema
+  Input should be 'DecisionRecord' [type=literal_error, input_value='AnalysisSummary', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[decision_record_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionRecord]].value.decision
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[decision_record_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionRecord]].value.decision_type
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[decision_record_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionRecord]].value.decider
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[decision_record_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[decision_record_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionRecord]].task_region_id
+  Extra inputs are not permitted [type=extra_forbidden, input_value='step-1/task-1', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[decision_record_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[decision_answer_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionAnswerRecord]].record_kind
+  Input should be 'graph_record' [type=literal_error, input_value='output', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[decision_answer_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionAnswerRecord]].port
+  Input should be 'decision' [type=literal_error, input_value='diagnostic', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[decision_answer_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionAnswerRecord]].schema
+  Input should be 'DecisionAnswer' [type=literal_error, input_value='AnalysisSummary', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[decision_answer_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionAnswerRecord]].value.interaction_contract
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[decision_answer_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionAnswerRecord]].value.family
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[decision_answer_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionAnswerRecord]].value.decision_request_id
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[decision_answer_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionAnswerRecord]].value.answer_schema_id
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[decision_answer_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionAnswerRecord]].value.answer_schema_version
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[decision_answer_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionAnswerRecord]].value.answer_schema_sha256
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[decision_answer_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionAnswerRecord]].value.compiler_contract_version
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[decision_answer_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionAnswerRecord]].value.answer_sha256
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[decision_answer_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionAnswerRecord]].value.answer
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[decision_answer_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionAnswerRecord]].value.consequence_patch_id
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[decision_answer_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionAnswerRecord]].value.bound_input_record_ids
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[decision_answer_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionAnswerRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[decision_answer_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionAnswerRecord]].task_region_id
+  Extra inputs are not permitted [type=extra_forbidden, input_value='step-1/task-1', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[decision_answer_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionAnswerRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[authority_decision_fields_are_consistent(), function-after[base_fields_are_consistent(), AuthorityDecisionRecord]].port
+  Input should be 'authority_decision' [type=literal_error, input_value='diagnostic', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[authority_decision_fields_are_consistent(), function-after[base_fields_are_consistent(), AuthorityDecisionRecord]].schema
+  Input should be 'AuthorityDecision' [type=literal_error, input_value='AnalysisSummary', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[authority_decision_fields_are_consistent(), function-after[base_fields_are_consistent(), AuthorityDecisionRecord]].value.decision
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[authority_decision_fields_are_consistent(), function-after[base_fields_are_consistent(), AuthorityDecisionRecord]].value.decision_type
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[authority_decision_fields_are_consistent(), function-after[base_fields_are_consistent(), AuthorityDecisionRecord]].value.decider
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[authority_decision_fields_are_consistent(), function-after[base_fields_are_consistent(), AuthorityDecisionRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[authority_decision_fields_are_consistent(), function-after[base_fields_are_consistent(), AuthorityDecisionRecord]].task_region_id
+  Extra inputs are not permitted [type=extra_forbidden, input_value='step-1/task-1', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[authority_decision_fields_are_consistent(), function-after[base_fields_are_consistent(), AuthorityDecisionRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[analysis_summary_fields_are_consistent(), function-after[base_fields_are_consistent(), AnalysisSummaryRecord]].port
+  Input should be 'analysis_summary', 'planning_summary' or 'region_summary' [type=literal_error, input_value='diagnostic', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[analysis_summary_fields_are_consistent(), function-after[base_fields_are_consistent(), AnalysisSummaryRecord]].value.summary
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[analysis_summary_fields_are_consistent(), function-after[base_fields_are_consistent(), AnalysisSummaryRecord]].value.source_record_ids
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[analysis_summary_fields_are_consistent(), function-after[base_fields_are_consistent(), AnalysisSummaryRecord]].value.lossy
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[analysis_summary_fields_are_consistent(), function-after[base_fields_are_consistent(), AnalysisSummaryRecord]].value.omitted_details
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[analysis_summary_fields_are_consistent(), function-after[base_fields_are_consistent(), AnalysisSummaryRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[analysis_summary_fields_are_consistent(), function-after[base_fields_are_consistent(), AnalysisSummaryRecord]].task_region_id
+  Extra inputs are not permitted [type=extra_forbidden, input_value='step-1/task-1', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[analysis_summary_fields_are_consistent(), function-after[base_fields_are_consistent(), AnalysisSummaryRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[graph_patch_proposal_fields_are_consistent(), function-after[base_fields_are_consistent(), GraphPatchProposalRecord]].port
+  Input should be 'graph_patch_proposal' or 'graph_patch' [type=literal_error, input_value='diagnostic', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[graph_patch_proposal_fields_are_consistent(), function-after[base_fields_are_consistent(), GraphPatchProposalRecord]].schema
+  Input should be 'GraphPatch' [type=literal_error, input_value='AnalysisSummary', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[graph_patch_proposal_fields_are_consistent(), function-after[base_fields_are_consistent(), GraphPatchProposalRecord]].value.patch_id
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[graph_patch_proposal_fields_are_consistent(), function-after[base_fields_are_consistent(), GraphPatchProposalRecord]].value.proposed_by_node_id
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[graph_patch_proposal_fields_are_consistent(), function-after[base_fields_are_consistent(), GraphPatchProposalRecord]].value.base_graph_position
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[graph_patch_proposal_fields_are_consistent(), function-after[base_fields_are_consistent(), GraphPatchProposalRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[graph_patch_proposal_fields_are_consistent(), function-after[base_fields_are_consistent(), GraphPatchProposalRecord]].task_region_id
+  Extra inputs are not permitted [type=extra_forbidden, input_value='step-1/task-1', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[graph_patch_proposal_fields_are_consistent(), function-after[base_fields_are_consistent(), GraphPatchProposalRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[requirement_fields_are_consistent(), function-after[base_fields_are_consistent(), RequirementRecord]].record_kind
+  Input should be 'graph_record' [type=literal_error, input_value='output', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[requirement_fields_are_consistent(), function-after[base_fields_are_consistent(), RequirementRecord]].port
+  Input should be 'requirement' [type=literal_error, input_value='diagnostic', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[requirement_fields_are_consistent(), function-after[base_fields_are_consistent(), RequirementRecord]].schema
+  Input should be 'RequirementRecord' [type=literal_error, input_value='AnalysisSummary', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[requirement_fields_are_consistent(), function-after[base_fields_are_consistent(), RequirementRecord]].value.id
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[requirement_fields_are_consistent(), function-after[base_fields_are_consistent(), RequirementRecord]].value.text
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[requirement_fields_are_consistent(), function-after[base_fields_are_consistent(), RequirementRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[requirement_fields_are_consistent(), function-after[base_fields_are_consistent(), RequirementRecord]].task_region_id
+  Extra inputs are not permitted [type=extra_forbidden, input_value='step-1/task-1', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[requirement_fields_are_consistent(), function-after[base_fields_are_consistent(), RequirementRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[decision_request_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionRequestRecord]].record_kind
+  Input should be 'graph_record' [type=literal_error, input_value='output', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[decision_request_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionRequestRecord]].port
+  Input should be 'decision_request' [type=literal_error, input_value='diagnostic', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[decision_request_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionRequestRecord]].schema
+  Input should be 'DecisionRequest' [type=literal_error, input_value='AnalysisSummary', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[decision_request_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionRequestRecord]].value.decision_type
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[decision_request_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionRequestRecord]].value.options
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[decision_request_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionRequestRecord]].value.consequence_summary
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[decision_request_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionRequestRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[decision_request_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionRequestRecord]].task_region_id
+  Extra inputs are not permitted [type=extra_forbidden, input_value='step-1/task-1', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[decision_request_fields_are_consistent(), function-after[base_fields_are_consistent(), DecisionRequestRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[authority_request_fields_are_consistent(), function-after[base_fields_are_consistent(), AuthorityRequestRecord]].record_kind
+  Input should be 'graph_record' [type=literal_error, input_value='output', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[authority_request_fields_are_consistent(), function-after[base_fields_are_consistent(), AuthorityRequestRecord]].port
+  Input should be 'authority_request_record' [type=literal_error, input_value='diagnostic', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[authority_request_fields_are_consistent(), function-after[base_fields_are_consistent(), AuthorityRequestRecord]].schema
+  Input should be 'AuthorityRequest' [type=literal_error, input_value='AnalysisSummary', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[authority_request_fields_are_consistent(), function-after[base_fields_are_consistent(), AuthorityRequestRecord]].value.requested_authority
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[authority_request_fields_are_consistent(), function-after[base_fields_are_consistent(), AuthorityRequestRecord]].value.reason
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[authority_request_fields_are_consistent(), function-after[base_fields_are_consistent(), AuthorityRequestRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[authority_request_fields_are_consistent(), function-after[base_fields_are_consistent(), AuthorityRequestRecord]].task_region_id
+  Extra inputs are not permitted [type=extra_forbidden, input_value='step-1/task-1', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[authority_request_fields_are_consistent(), function-after[base_fields_are_consistent(), AuthorityRequestRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[failure_record_fields_are_consistent(), function-after[base_fields_are_consistent(), FailureRecord]].record_kind
+  Input should be 'graph_record' [type=literal_error, input_value='output', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[failure_record_fields_are_consistent(), function-after[base_fields_are_consistent(), FailureRecord]].port
+  Input should be 'failure_record' [type=literal_error, input_value='diagnostic', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[failure_record_fields_are_consistent(), function-after[base_fields_are_consistent(), FailureRecord]].schema
+  Input should be 'FailureRecord' [type=literal_error, input_value='AnalysisSummary', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[failure_record_fields_are_consistent(), function-after[base_fields_are_consistent(), FailureRecord]].value.failed_node_id
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[failure_record_fields_are_consistent(), function-after[base_fields_are_consistent(), FailureRecord]].value.phase
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[failure_record_fields_are_consistent(), function-after[base_fields_are_consistent(), FailureRecord]].value.error_class
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[failure_record_fields_are_consistent(), function-after[base_fields_are_consistent(), FailureRecord]].value.retryable
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[failure_record_fields_are_consistent(), function-after[base_fields_are_consistent(), FailureRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[failure_record_fields_are_consistent(), function-after[base_fields_are_consistent(), FailureRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[recovery_plan_fields_are_consistent(), function-after[base_fields_are_consistent(), RecoveryPlanRecord]].port
+  Input should be 'recovery_plan' [type=literal_error, input_value='diagnostic', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[recovery_plan_fields_are_consistent(), function-after[base_fields_are_consistent(), RecoveryPlanRecord]].schema
+  Input should be 'RecoveryPlan' [type=literal_error, input_value='AnalysisSummary', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[recovery_plan_fields_are_consistent(), function-after[base_fields_are_consistent(), RecoveryPlanRecord]].value.action
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[recovery_plan_fields_are_consistent(), function-after[base_fields_are_consistent(), RecoveryPlanRecord]].value.responsible_actor
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[recovery_plan_fields_are_consistent(), function-after[base_fields_are_consistent(), RecoveryPlanRecord]].value.graph_changes
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[recovery_plan_fields_are_consistent(), function-after[base_fields_are_consistent(), RecoveryPlanRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[recovery_plan_fields_are_consistent(), function-after[base_fields_are_consistent(), RecoveryPlanRecord]].task_region_id
+  Extra inputs are not permitted [type=extra_forbidden, input_value='step-1/task-1', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[recovery_plan_fields_are_consistent(), function-after[base_fields_are_consistent(), RecoveryPlanRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[declaration_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticSchemaDeclarationRecord]].record_kind
+  Input should be 'graph_record' [type=literal_error, input_value='output', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[declaration_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticSchemaDeclarationRecord]].port
+  Input should be 'semantic_schema_declaration' [type=literal_error, input_value='diagnostic', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[declaration_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticSchemaDeclarationRecord]].schema
+  Input should be 'SemanticSchemaDeclaration' [type=literal_error, input_value='AnalysisSummary', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[declaration_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticSchemaDeclarationRecord]].value.schema_id
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[declaration_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticSchemaDeclarationRecord]].value.version
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[declaration_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticSchemaDeclarationRecord]].value.semantic_role
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[declaration_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticSchemaDeclarationRecord]].value.json_schema
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[declaration_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticSchemaDeclarationRecord]].value.authority
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[declaration_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticSchemaDeclarationRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[declaration_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticSchemaDeclarationRecord]].task_region_id
+  Extra inputs are not permitted [type=extra_forbidden, input_value='step-1/task-1', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[declaration_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticSchemaDeclarationRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[artifact_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticArtifactRecord]].record_kind
+  Input should be 'graph_record' [type=literal_error, input_value='output', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[artifact_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticArtifactRecord]].port
+  Input should be 'semantic_artifact' [type=literal_error, input_value='diagnostic', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[artifact_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticArtifactRecord]].schema
+  Input should be 'SemanticArtifact' [type=literal_error, input_value='AnalysisSummary', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[artifact_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticArtifactRecord]].value.semantic_role
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[artifact_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticArtifactRecord]].value.schema_id
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[artifact_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticArtifactRecord]].value.schema_version
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[artifact_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticArtifactRecord]].value.authority_status
+  Field required [type=missing, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/missing
+function-after[artifact_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticArtifactRecord]].value.message
+  Extra inputs are not permitted [type=extra_forbidden, input_value='old late carrier', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[artifact_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticArtifactRecord]].task_region_id
+  Extra inputs are not permitted [type=extra_forbidden, input_value='step-1/task-1', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[artifact_fields_are_consistent(), function-after[base_fields_are_consistent(), SemanticArtifactRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[file_state_record_type_is_canonical(), function-after[base_fields_are_consistent(), FileStateRecord]].record_kind
+  Input should be 'file_state' [type=literal_error, input_value='output', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.12/v/literal_error
+function-after[file_state_record_type_is_canonical(), function-after[base_fields_are_consistent(), FileStateRecord]].value
+  Extra inputs are not permitted [type=extra_forbidden, input_value={'message': 'old late carrier'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+function-after[file_state_record_type_is_canonical(), function-after[base_fields_are_consistent(), FileStateRecord]].attempt_number
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden

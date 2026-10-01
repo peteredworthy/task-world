@@ -1,0 +1,214 @@
+
+[boundary-check] 0.625s | files_checked=472 ast_parsed=6
+........................F............................................... [ 76%]
+.....F................                                                   [100%]
+=================================== FAILURES ===================================
+___ test_stale_execution_cannot_write_clarification_after_stage_interleaving ___
+
+recovery_db = (<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x11142ac10>, async_sessionmaker(class_='_ResilientAsyncSession', bind=<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x11142ac10>, autoflush=True, expire_on_commit=False))
+tmp_path = PosixPath('/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/pytest-of-peter/pytest-6848/test_stale_execution_cannot_wr0')
+
+    async def test_stale_execution_cannot_write_clarification_after_stage_interleaving(
+        recovery_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+        tmp_path: Path,
+    ) -> None:
+        """Admission is rechecked under the same write lock as workflow writes."""
+        _, session_factory = recovery_db
+        run_id = "clarification-authority-race"
+        repo = tmp_path / "clarification-repo"
+        _init_repo(repo)
+        baseline = snapshot(repo, "clarification baseline")
+        clock = FixedClock()
+        ids = SequentialIds()
+        await seed_run(session_factory, _routine(), run_id=run_id, clock=clock, id_gen=ids)
+        controller = GraphController(session_factory, clock, ids, auto_dispatch=False)
+        await _command(controller, run_id, "accept_run")
+        await _command(controller, run_id, "start")
+        scheduled = await _command(
+            controller,
+            run_id,
+            "schedule_tick",
+            {"base_snapshot_id": baseline.id, "max_grants": 1, "lease_seconds": 60},
+        )
+        lease = next(event.payload for event in scheduled.events if event.event_type == "lease_granted")
+        identity = {
+            "execution_id": str(lease["execution_id"]),
+            "node_id": str(lease["node_id"]),
+            "lease_id": str(lease["lease_id"]),
+            "lease_generation": int(lease["generation"]),
+        }
+        baseline_entries = [_entry("README.md", "clean", _fingerprint("baseline\n"))]
+        await _command(
+            controller,
+            run_id,
+            "record_runner_baseline",
+            {
+                **identity,
+                "baseline_snapshot_id": baseline.id,
+                "baseline_snapshot_ref": baseline.ref,
+                "baseline_commit_sha": baseline.commit_sha,
+                "baseline_tree_sha": baseline.tree_sha,
+                "entries": baseline_entries,
+                "boundary_hash": boundary_manifest_hash(baseline.tree_sha, baseline_entries),
+                "cache_roots": [],
+            },
+        )
+        prechecked = await controller.read_projection(run_id)
+        precheck = execution_admission(
+            prechecked,
+            actor=Actor(kind=ActorKind.AGENT, node_id=identity["node_id"]),
+            operation="clarification",
+            **identity,
+            now=clock.now(),
+        )
+        assert precheck.outcome == "allowed"
+    
+        staged = snapshot(repo, "clarification staged boundary")
+        staged_result = await _command(
+            controller,
+            run_id,
+            "stage_runner_submission",
+            {
+                **identity,
+                "base_snapshot_id": baseline.id,
+                "observed_graph_position": await controller.current_position(run_id),
+                "idempotency_key": "clarification-authority-race-stage",
+                "payload": {},
+                "is_mutating": False,
+                "complete_node": False,
+                "new_state": "completed",
+                "staged_snapshot_id": staged.id,
+                "staged_snapshot_ref": staged.ref,
+                "staged_commit_sha": staged.commit_sha,
+                "staged_tree_sha": staged.tree_sha,
+                "boundary_entries": baseline_entries,
+            },
+        )
+        assert any(event.event_type == "runner_submission_staged" for event in staged_result.events)
+    
+        routine = _routine()
+        async with session_factory() as session:
+            service = WorkflowService(session)
+            await service.create_run(
+                Run(
+                    id=run_id,
+                    repo_name="test",
+                    status=RunStatus.ACTIVE,
+                    routine_id=routine.id,
+                    routine_embedded=routine.model_dump(mode="json"),
+                )
+            )
+    
+        mutation_called = False
+    
+        async def mutate_graph(_session: AsyncSession) -> None:
+            nonlocal mutation_called
+            mutation_called = True
+    
+        with pytest.raises(ValueError, match="submission is already staged"):
+            await controller.run_agent_mutation_with_admission(
+                run_id=run_id,
+                **identity,
+                operation="clarification",
+                mutation=mutate_graph,
+            )
+    
+        assert mutation_called is False
+        async with session_factory() as session:
+            service = WorkflowService(session)
+            persisted = await service.get_run(run_id)
+            # The compatibility workflow row remains draft; graph lifecycle is
+            # authoritative for this run and was already active above.
+            assert persisted.status == RunStatus.DRAFT
+            assert persisted.steps == []
+>           assert await GraphEventStore(session).read_clarification_events(run_id) == []
+E           AssertionError: assert [EventEnvelop...2442da1be7'})] == []
+E             
+E             Left contains 5 more items, first extra item: EventEnvelope(event_id='event-1', run_id='clarification-authority-race', position=1, event_type='node_created', schema...eneration_budget': None}}, 'cache_authority_hash': '839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7'})
+E             Use -v to get more diff
+
+tests/integration/test_graph_runner_recovery_dispatch.py:492: AssertionError
+_ test_rehydrated_managed_general_rejections_enforce_delivery_receipts_and_budget _
+
+    @pytest.mark.asyncio
+    async def test_rehydrated_managed_general_rejections_enforce_delivery_receipts_and_budget() -> None:
+        runtime = _Runtime()
+        coordinator = ExecutionSubmissionCoordinator(
+            runtime,
+            _DecisionSubmission(),
+            _AcceptedGeneralSubmission(),
+        )
+        context = _context()
+        state = _State()
+        diagnostic = FailureDiagnostic(
+            category="answer_validation",
+            code="answer.invalid",
+            message="invalid typed output",
+            next_action="correct_answer",
+            correction_allowed=True,
+        )
+        original = SubmissionInvocation(
+            execution_id="execution-1",
+            answer_attempt_id="attempt-1",
+            transport_channel="codex_dynamic_tool",
+            transport_session_id="thread-1:turn-1",
+            transport_request_id="request-1",
+            arguments={"outputs": {"answer": "invalid"}},
+        )
+        payload_hash = hashlib.sha256(canonical_callback_payload_bytes(original.arguments)).hexdigest()
+        rejection = DecisionAnswerRejectionValue(
+            execution_id=original.execution_id,
+            node_id="worker-1",
+            lease_id="lease-1",
+            lease_generation=1,
+            answer_attempt_id=original.answer_attempt_id,
+            delivery_id=submission_delivery_id(original),
+            transport_channel=original.transport_channel,
+            transport_session_id=original.transport_session_id,
+            transport_request_id=original.transport_request_id,
+            answer_sha256=payload_hash,
+            failure_diagnostic=diagnostic,
+            position=4,
+        )
+        second = original.model_copy(
+            update={
+                "answer_attempt_id": "attempt-2",
+                "transport_request_id": "request-2",
+                "transport_session_id": "thread-1:turn-2",
+            }
+        )
+        second_rejection = rejection.model_copy(
+            update={
+                "answer_attempt_id": second.answer_attempt_id,
+                "delivery_id": submission_delivery_id(second),
+                "transport_request_id": second.transport_request_id,
+                "transport_session_id": second.transport_session_id,
+                "position": 5,
+            }
+        )
+        restored = initial_projection().model_dump(mode="python")
+        restored["execution"]["attempts_by_execution_id"] = {
+            "execution-1": {
+                "execution_id": "execution-1",
+                "state": "baseline_captured",
+                "node_id": "worker-1",
+                "lease_id": "lease-1",
+                "lease_generation": 1,
+                "decision_answer_rejections": [
+                    rejection.model_dump(mode="python"),
+                    second_rejection.model_dump(mode="python"),
+                ],
+            }
+        }
+>       runtime.projection = GraphProjection.model_validate(restored)
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       pydantic_core._pydantic_core.ValidationError: 1 validation error for GraphProjection
+E       execution.attempts_by_execution_id.execution-1
+E         Value error, baseline_captured execution is missing phase evidence: baseline_snapshot_id, baseline_tree_sha, baseline_boundary_hash [type=value_error, input_value={'execution_id': 'executi...: None, 'position': 5}]}, input_type=dict]
+E           For further information visit https://errors.pydantic.dev/2.12/v/value_error
+
+tests/unit/test_general_submission_coordinator.py:419: ValidationError
+=========================== short test summary info ============================
+FAILED tests/integration/test_graph_runner_recovery_dispatch.py::test_stale_execution_cannot_write_clarification_after_stage_interleaving
+FAILED tests/unit/test_general_submission_coordinator.py::test_rehydrated_managed_general_rejections_enforce_delivery_receipts_and_budget
+2 failed, 92 passed in 161.08s (0:02:41)

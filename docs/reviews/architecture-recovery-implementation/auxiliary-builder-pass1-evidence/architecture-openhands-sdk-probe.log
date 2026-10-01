@@ -1,0 +1,13 @@
+/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+  warnings.warn(  # deprecated in 14.0 - 2024-11-09
+/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+  from websockets.server import WebSocketServerProtocol
+[09/30/26 14:10:54] INFO     Processing request of type            server.py:720
+                             ListToolsRequest                                   
+[09/30/26 14:10:54] INFO     Created 1 MCP tools:                    utils.py:90
+                             ['submit_graph_patch']                             
+[09/30/26 14:10:54] INFO     Processing request of type            server.py:720
+                             CallToolRequest                                    
+[09/30/26 14:10:54] WARNING  Tool 'graph_grade' not listed, no     server.py:488
+                             validation will be performed                       
+{"runner": "openhands_local", "configured_url": "http://127.0.0.1:58450/mcp-graph/sdk-probe/sse", "nondefault_port": true, "sdk_connected": true, "scoped_tools": ["submit_graph_patch"], "undeclared_tool_rejected": true, "model_calls": 0}

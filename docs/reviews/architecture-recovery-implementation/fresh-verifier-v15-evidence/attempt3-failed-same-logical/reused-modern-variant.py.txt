@@ -1,0 +1,9 @@
+from pathlib import Path
+p=Path('/private/tmp/verifier-v15');s=(p/'modern-environment.py').read_text();needle=" controller=GraphController"
+block=""" async with app.state.session_factory() as session:
+  store=GraphEventStore(session)
+  await store.append_events(run,await store.current_position(run),[_event('lease_released',{'lease_id':'lease'}),_event('node_state_changed',{'node_id':'current-worker','new_state':'ready','attempt_number':2}),_event('node_state_changed',{'node_id':'current-worker','new_state':'running','attempt_number':2}),_event('lease_granted',{'node_id':'current-worker','lease_id':'lease2','generation':2,'execution_id':'exec2','base_snapshot_id':'S0'})]);await session.commit()
+"""
+s=s.replace(needle,block+needle).replace("'execution_id':'exec','lease_id':'lease','lease_generation':1","'execution_id':'exec2','lease_id':'lease2','lease_generation':2")
+s=s.replace('Retained old candidate/report -> actual current worker submit_callback admission','Retained old candidate/report -> same-attempt reused current worker and generation2 exact leased submit_callback admission')
+(p/'reused-modern-candidate.py').write_text(s)

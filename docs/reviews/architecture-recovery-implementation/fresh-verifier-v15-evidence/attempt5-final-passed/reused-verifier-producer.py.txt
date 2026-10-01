@@ -1,0 +1,74 @@
+import asyncio,json,tempfile,hashlib
+from pathlib import Path
+from httpx import AsyncClient,ASGITransport
+from orchestrator.api import create_app
+from orchestrator.db import create_engine,init_db,RunModel
+from orchestrator.graph_runtime import GraphEventStore,GraphController
+from tests.integration.test_graph_api import FakeClock,_RunSeedIdGenerator
+from tests.integration.test_graph_api import _save_manual_graph_run,_event,_verification_report_accepted,_routine
+root=Path(tempfile.mkdtemp(prefix='verifier-r04-',dir='/private/tmp'))
+async def main():
+ await init_db(create_engine(str(root/'test.db')))
+ app=create_app(db_path=str(root/'test.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[])
+ results=[]
+ for case in ['needs_revision']:
+  run='matrix-'+case;await _save_manual_graph_run(app,run)
+  async with app.state.session_factory() as metadata_session:
+   row=await metadata_session.get(RunModel,run);row.routine_embedded=_routine().model_dump(mode='json',by_alias=True);await metadata_session.commit()
+  region='step-1/task-1';candidate='candidate-'+case
+  events=[_event('run_lifecycle_changed',{'to_state':'active'}),_event('node_created',{'node_id':'worker','kind':'worker','role':'builder','state':'running' if case=='active' else 'completed','task_region_id':region,'attempt_number':2,'max_attempts':3})]
+  if case=='active':events.append(_event('lease_granted',{'node_id':'worker','lease_id':'lease-active','generation':1,'execution_id':'exec-active'}))
+  elif case=='exhausted':events.append(_event('node_state_changed',{'node_id':'worker','new_state':'failed','reason':'max_attempts_exhausted','attempt_number':3}))
+  else:
+   events.append(_event('output_record_accepted',{'record_id':candidate,'record_kind':'output','record_type':'candidate','producer_node_id':'worker','port':'candidate','schema':'ImplementationCandidate','candidate_id':candidate,'task_region_id':region,'attempt_number':2,'value':{'summary':'canonical historical candidate'}}))
+   if case=='needs_revision':
+    events.extend([_event('node_created',{'node_id':'verifier','kind':'verifier','role':'verifier','state':'completed','task_region_id':region,'attempt_number':2}),_verification_report_accepted(node_id='verifier',candidate_id=candidate,record_id='report',outcome='failed',value={'outcome':'failed','reason':'Independent verifier requires revision','grades':[{'requirement_id':'req-1','grade':'C','reason':'Independent requirement remains unmet'}]}),_event('verification_failed',{'verifier_node_id':'verifier','candidate_id':candidate,'task_region_id':region,'record_id':'report','value':{'outcome':'failed','reason':'Independent verifier requires revision','grades':[{'requirement_id':'req-1','grade':'C','reason':'Independent requirement remains unmet'}]}})])
+   elif case=='blocked_invalid_test':events.append(_event('oversight_decision_recorded',{'node_id':'oversight','decision':'invalid_test_accepted','task_region_id':region,'candidate_id':candidate,'appeal_type':'invalid_test'}))
+   else:events.extend([_event('node_created',{'node_id':'check','kind':'check','role':'invariant_gate','state':'completed','task_region_id':region}),_event('output_record_accepted',{'record_id':'check-result','record_kind':'output','record_type':'check_result','producer_node_id':'check','port':'check_result','schema':'CheckResult','task_region_id':region,'candidate_id':candidate,'attempt_number':2,'value':{'status':'failed','classification':'tool_unavailable','command_id':'check','command_text':'check','command':{'cmd':'check'},'worktree_path':'.','base_snapshot_id':'S0','execution_id':'exec-check','exit_code':127,'duration_ms':1,'stdout_tail':'','stderr_tail':'not found','stdout_truncated':False,'stderr_truncated':False,'timeout_seconds':60,'environment_policy':{}}})])
+  async with app.state.session_factory() as s:
+   store=GraphEventStore(s)
+   await store.append_events(run,0,[_event('run_lifecycle_changed',{'to_state':'active'}),_event('node_created',{'node_id':'old-exhausted','kind':'worker','role':'builder','state':'running','task_region_id':region,'attempt_number':1,'max_attempts':1,'step_id':'step-1','task_id':'task-1'}),_event('lease_granted',{'node_id':'old-exhausted','lease_id':'old-lease','generation':1,'execution_id':'old-exec'})]);await s.commit();pos=await store.current_position(run)
+  controller=GraphController(app.state.session_factory,FakeClock(),_RunSeedIdGenerator(run),auto_dispatch=False)
+  produced=await controller.handle_command(run,pos,'agent_died',{'lease_id':'old-lease','execution_id':'old-exec','reason':'historical infrastructure failure'})
+  assert not any(e.event_type=='command_rejected' for e in produced.events)
+  report_event=events[4]
+  events=events[:4]
+  events[3]=_event('node_created',{'node_id':'verifier','kind':'verifier','role':'verifier','state':'running','task_region_id':region,'attempt_number':2})
+  events.extend([_event('requirement_revision_recorded',{'requirement_id':'req-1','version_id':'req-1.v1','classification':'initial'}),_event('edge_created',{'edge_id':'current-candidate-edge','from_node_id':'worker','from_port':'candidate','to_node_id':'verifier','to_port':'candidate_under_test','edge_type':'data','binding_mode':'all'}),_event('input_bound',{'edge_id':'current-candidate-edge','to_node_id':'verifier','to_port':'candidate_under_test','record_ids':[candidate],'bound_at_position':0}),_event('lease_granted',{'node_id':'verifier','lease_id':'verifier-lease','generation':1,'execution_id':'verifier-exec','base_snapshot_id':'S0'})])
+  async with app.state.session_factory() as s:
+   store=GraphEventStore(s);await store.append_events(run,await store.current_position(run),[
+    _event('node_created',{'node_id':'old-verified-worker','kind':'worker','role':'builder','state':'completed','task_region_id':region,'attempt_number':1,'max_attempts':3}),
+    _event('output_record_accepted',{'record_id':'old-candidate','record_kind':'output','record_type':'candidate','producer_node_id':'old-verified-worker','port':'candidate','schema':'ImplementationCandidate','candidate_id':'old-candidate','task_region_id':region,'attempt_number':1,'value':{'summary':'old candidate'}}),
+    _event('node_created',{'node_id':'z-old-verifier','kind':'verifier','role':'verifier','state':'completed','task_region_id':region,'attempt_number':2}),
+    _verification_report_accepted(node_id='z-old-verifier',candidate_id='old-candidate',record_id='old-report',outcome='passed',value={'outcome':'passed','reason':'Prior candidate was accepted','grades':[{'requirement_id':'req-1','grade':'A','reason':'Prior candidate met the requirement'}]}),
+    _event('verification_passed',{'verifier_node_id':'z-old-verifier','candidate_id':'old-candidate','task_region_id':region,'record_id':'old-report','value':{'outcome':'passed','reason':'Prior candidate was accepted','grades':[{'requirement_id':'req-1','grade':'A','reason':'Prior candidate met the requirement'}]}}),
+   *events[1:]]);await s.commit()
+  previous_report=_verification_report_accepted(node_id='verifier',candidate_id=candidate,record_id='previous-current-report',outcome='passed',value={'outcome':'passed','reason':'previous verification passed','grades':[{'requirement_id':'req-1','grade':'A','reason':'previous verification grade'}]})
+  prior_callback=await controller.handle_command(run,await controller.current_position(run),'submit_callback',{'node_id':'verifier','execution_id':'verifier-exec','lease_id':'verifier-lease','lease_generation':1,'base_snapshot_id':'S0','observed_graph_position':await controller.current_position(run),'idempotency_key':'independent-previous-report','payload_hash':'unused-identity','payload':{'output_records':[previous_report.payload]}})
+  assert any(e.event_type=='callback_accepted' for e in prior_callback.events),[e.model_dump(mode='json') for e in prior_callback.events]
+  assert any(e.event_type=='verification_passed' for e in prior_callback.events),[e.model_dump(mode='json') for e in prior_callback.events]
+  async with app.state.session_factory() as s:
+   store=GraphEventStore(s)
+   await store.append_events(run,await store.current_position(run),[_event('node_state_changed',{'node_id':'verifier','new_state':'running','attempt_number':2}),_event('lease_granted',{'node_id':'verifier','lease_id':'current-verifier-newlease','generation':2,'execution_id':'current-verifier-newexec','base_snapshot_id':'S0'})])
+   await s.commit()
+  callback=await controller.handle_command(run,await controller.current_position(run),'submit_callback',{'node_id':'verifier','execution_id':'current-verifier-newexec','lease_id':'current-verifier-newlease','lease_generation':2,'base_snapshot_id':'S0','observed_graph_position':await controller.current_position(run),'idempotency_key':'independent-current-report','payload_hash':'unused-identity','payload':{'output_records':[report_event.payload]}})
+  assert any(e.event_type=='callback_accepted' for e in callback.events),[e.model_dump(mode='json') for e in callback.events]
+  assert any(e.event_type=='verification_failed' for e in callback.events),[e.model_dump(mode='json') for e in callback.events]
+  async with app.state.session_factory() as s:
+   store=GraphEventStore(s);await store.rebuild_read_models(run);await store.rebuild_archival_views(run);await s.commit()
+  async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as client:
+   response=await client.get('/api/runs/'+run)
+   details={}
+   for node_id in ['z-old-verifier','verifier']:
+    node_response=await client.get('/api/runs/'+run+'/graph/nodes/'+node_id+'?payload_mode=full')
+    details[node_id]={'status':node_response.status_code,'body':node_response.json()}
+   async with app.state.session_factory() as s:
+    store=GraphEventStore(s);await store.rebuild_read_models(run);await store.rebuild_archival_views(run);await s.commit()
+   replay=await client.get('/api/runs/'+run)
+   equal=response.json()['steps']==replay.json()['steps']
+   results.append({'case':case,'status':response.status_code,'body':response.json(),'replay':replay.json(),'replay_equal':equal,'full_nodes':details,'prior_callback_events':[e.model_dump(mode='json') for e in prior_callback.events],'callback_events':[e.model_dump(mode='json') for e in callback.events],'produced_events':[e.model_dump(mode='json') for e in produced.events]})
+ for r in results:
+  t=r['body']['steps'][0]['tasks'][0]
+  assert r['status']==200 and r['replay_equal'] and t['grade_summary'][0]['grade']=='C' and t['attempts_summary'][-1]['outcome']=='failed',t
+ print(json.dumps({'root':str(root),'fixture_kind':'canonical historical event readback; not modern producer admission','results':results,'source_digests':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in ['src/orchestrator/graph_runtime/lifecycle_service.py','src/orchestrator/graph_runtime/maintained_writers.py','src/orchestrator/api/presenters/graph_steps.py']}},indent=2))
+asyncio.run(main())

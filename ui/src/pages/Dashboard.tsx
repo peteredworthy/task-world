@@ -59,7 +59,9 @@ export function Dashboard() {
   }, [searchParams, createRunModal, setSearchParams]);
 
   function handleTaskClick(runId: string, task: TaskSummary) {
-    if (inspectorTarget?.task.id === task.id) {
+    if (inspectorTarget?.runId === runId
+      && (inspectorTarget.task.task_region_id ?? `${inspectorTarget.task.step_id}/${inspectorTarget.task.id}`)
+        === (task.task_region_id ?? `${task.step_id}/${task.id}`)) {
       setInspectorTarget(null); // toggle off
     } else {
       setInspectorTarget({ runId, task });

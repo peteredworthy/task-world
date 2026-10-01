@@ -1,0 +1,24 @@
+"""Independent public checkpoint round-trips for all six canonical attempt phases."""
+import json,hashlib
+from pathlib import Path
+from orchestrator.graph import reduce_event,projection_to_checkpoint,projection_from_checkpoint,execution_attempts_view,GraphProjection
+from tests.unit.test_graph_runner_boundary_commands import _projection,_apply,_staged_projection,_witness_payload,_pending_recovery_request,_recovery_projection,OID,HASH
+baseline=_projection();events=_apply(baseline,'record_runner_baseline',{'execution_id':'exec','node_id':'node','lease_id':'lease','lease_generation':1,'baseline_snapshot_id':'snap','baseline_tree_sha':OID,'entries':[],'cache_roots':[]});baseline=reduce_event(baseline,events[0])
+stage=_staged_projection();witnessed=stage
+for event in _apply(stage,'witness_runner_completion',_witness_payload(stage)):witnessed=reduce_event(witnessed,event)
+final_payload={k:v for k,v in _witness_payload(stage).items() if not k.startswith('staged_') and k not in {'runner_return_kind','close_request_id'}}
+finalized=witnessed
+for event in _apply(witnessed,'finalize_runner_execution',final_payload):finalized=reduce_event(finalized,event)
+requested,_,_=_pending_recovery_request();recovered,_,_=_recovery_projection()
+rows=[]
+for expected,p in [('baseline_captured',baseline),('submission_staged',stage),('completion_witnessed',witnessed),('recovery_requested',requested),('recovered',recovered),('finalized',finalized)]:
+ assert execution_attempts_view(p)['exec'].state==expected
+ checkpoint=projection_to_checkpoint(p,position=20);again=projection_from_checkpoint(checkpoint)
+ assert again==p
+ rows.append({'state':expected,'legacy_inline_payload':execution_attempts_view(p)['exec'].payload is not None,'round_trip_equal':True})
+for generation in [-1,1]:
+ try:
+  p=GraphProjection.model_validate({'execution':{'attempts_by_execution_id':{'invalid':{'execution_id':'invalid','node_id':'node','lease_id':'lease','lease_generation':generation,'state':'finalized'}}}});projection_from_checkpoint(projection_to_checkpoint(p,position=0))
+ except ValueError as e:rows.append({'invalid_generation':generation,'rejected':True,'error_type':type(e).__name__})
+ else:raise AssertionError('Invalid finalized state admitted')
+print(json.dumps({'rows':rows,'source_digests':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in ['src/orchestrator/graph/projection_models.py','src/orchestrator/graph/projection_codec.py','src/orchestrator/graph/commands/boundary.py','src/orchestrator/graph/projections.py']}},indent=2))

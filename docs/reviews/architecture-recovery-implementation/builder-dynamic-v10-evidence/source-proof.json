@@ -1,0 +1,27 @@
+{
+  "criteria": "criteria-v10.md",
+  "criteria_sha256": "13a9c0710cd68f3da51378b6b062edb18ce85ee3f29e221229517f44a4410736",
+  "status": "builder-corrective-attempt2-source-frozen-awaiting-independent-browser-validation",
+  "source": {
+    "src/orchestrator/api/presenters/graph_steps.py": "60b36a2d6bf404fe2b91db20ad258a32895a0e3675a9f18984d910b134d2db55",
+    "src/orchestrator/api/schemas/runs.py": "05519ca6c19d1e7452903276276b00126b92719a0ea86b032c1cb90ca8e90187",
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "3aa2097ae6fd406e36d0a0af9740ed0a20a84a76cc317edd2b42a7bf5a3e3180",
+    "tests/integration/test_graph_api.py": "a2a6250bb98781b25189002c5fc58eb94ef5816dc24b27206e58e8bc6fd4d561",
+    "ui/src/components/dashboard/RunBoard.tsx": "f80cd5a6edb0a7c05149312481993ae1234609eb185f8ce31a6c8658a8b6d31f",
+    "ui/src/components/dashboard/RunCard.tsx": "e0b65f57356fccd72c4c099b0ff358e25f39687a5d062f149bee3f5f69364ecf",
+    "ui/src/components/dashboard/__tests__/RunCard.dynamicIdentity.test.tsx": "05e17ed54707df2b137125aa2948ebfdf83b004465971ce29aa793fdabcdfc17",
+    "ui/src/components/dashboard/__tests__/fixtures/dynamic-run-summary.json": "66ccd6d25fee3674d8977406902c2c1096d84301dc43f7cd667e8dcad4727ae7",
+    "ui/src/hooks/useApi.ts": "15f321e3cf5431eb21f66f1896a0aecc7551aaf815487b4860f71ee11694c057",
+    "ui/src/lib/runStuck.ts": "6912637f3e27805ab44aa353b26a7509d85498150ebea692c6e92f7c2f331260",
+    "ui/src/types/runs.ts": "55d326369ae4f479bfc771404eaf214e103eff1f2256faf7996d375991728309",
+    "ui/src/types/tasks.ts": "aa6be9ebda1648bacc4bca1be86bbd03511b0f41cf54bc3e42bfb520a90531df",
+    "ui/src/components/detail/ActivityFeed.tsx": "64e64a7aec54884f5c35a3723e92018b1433be819e6374a158956021d5ae8a01",
+    "ui/src/components/detail/__tests__/ActivityFeed.dynamicIdentity.test.tsx": "8a21ab555586f3d1578a8159046834f368f9bf5ad7880026a9e205e68d59fc5c",
+    "ui/src/components/detail/__tests__/dynamic-activity-fixture.json": "ba2a8bf3b1d752e6982df628bfc2471d6cad612a6d510d08755a97ac59429c24",
+    "ui/src/components/GraphPanel.tsx": "f6e91ec0e7ada676e9edbbfa9a9ecfd2b4a94303f07d8de1a8aa19e92124e2c0",
+    "ui/src/components/dashboard/RunDetail.tsx": "e3ca81f2f4f4cba3469bafc8152e49a7dac09f53d22bd6da313b6bad4a40086b",
+    "ui/src/pages/Dashboard.tsx": "d89df45c22e463e6fbfab33007b1ebb69f372148f133fa2d8038674c3375f221",
+    "ui/src/components/review/TaskRangeSelectorBar.tsx": "01e7e9057ee59d61456781ab611cbbd785dcf5b715b111082a28edd92ed0b56f"
+  },
+  "scope": "G22/R04 canonical effective retry policy, exhaustion and unavailable; G23/R01 compound generated clarification counts, display-group badges, routing and stable React keys. No modern planner-admission proof claimed for historical carrier API fixtures."
+}

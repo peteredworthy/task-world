@@ -2334,7 +2334,7 @@ async def test_run_api_consumes_server_qualification_once_and_rejects_forgery(
         },
     )
     assert copied.status_code == 409
-    assert "already been consumed" in copied.json()["detail"]
+    assert "already assigned" in copied.json()["detail"]
 
     unknown = await client.post(
         "/api/runs",

@@ -21,6 +21,9 @@ export interface ClarificationAnswer {
 }
 
 export interface ClarificationRequest {
+  step_id?: string | null;
+  node_id?: string | null;
+  execution_id?: string | null;
   id: string;
   run_id: string;
   task_id: string;

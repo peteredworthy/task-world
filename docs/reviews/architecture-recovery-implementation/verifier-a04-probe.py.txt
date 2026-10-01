@@ -1,0 +1,30 @@
+"""Independent historical marker readback with real Git, SQLite and HTTP routes."""
+import asyncio,tempfile,json,hashlib
+from pathlib import Path
+from httpx import AsyncClient,ASGITransport
+from orchestrator.api import create_app
+from orchestrator.db import create_engine,create_session_factory,init_db,RunModel
+from tests.integration.test_graph_run_driver import _create_graph_run,_init_repo,_routine,_seed_and_force_failed_graph,FixedClock,SequentialIds
+async def main():
+ with tempfile.TemporaryDirectory(prefix='verifier-a04-',dir='/private/tmp') as td:
+  root=Path(td);engine=create_engine(str(root/'test.db'));await init_db(engine);factory=create_session_factory(engine)
+  try:
+   for id in ['plain-failed','historical-failed']:
+    repo=root/id;_init_repo(repo);r=_routine();await _create_graph_run(factory,r,run_id=id,repo=repo);await _seed_and_force_failed_graph(factory,r,run_id=id,clock=FixedClock(),ids=SequentialIds())
+   async with factory() as s:
+    row=await s.get(RunModel,'historical-failed');row.status='active';row.pause_reason='graph_operator_reopen';await s.commit()
+   app=create_app(db_path=str(root/'test.db'),spawn_agents=False,auth_disabled=True,routine_dirs=[],artifact_project_root=root)
+   async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as c:
+    details=[]
+    for id in ['plain-failed','historical-failed']:
+     r=await c.get('/api/runs/'+id);d=r.json();assert r.status_code==200;assert d['status']=='failed';assert d['available_actions']==['resume'];details.append({'id':id,**{k:d.get(k) for k in ['status','last_error','available_actions','pause_reason']}})
+    assert details[0]['last_error']=='forced_for_test'
+    assert details[1]['last_error']=='Historical reopen marker was not accepted; send a new operator resume request'
+    r=await c.get('/api/runs?limit=1000');assert r.status_code==200
+    rows=[{k:d.get(k) for k in ['id','status','last_error','available_actions','pause_reason']} for d in r.json()['runs']]
+    assert sorted(rows,key=lambda r:r['id'])==sorted(details,key=lambda r:r['id'])
+    print(json.dumps({'details':details,'listing':rows},indent=2))
+   await app.state.engine.dispose()
+  finally:await engine.dispose()
+ print(json.dumps({'source_digests':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in ['src/orchestrator/graph_runtime/lifecycle_view.py','src/orchestrator/api/routers/runs.py']}}))
+asyncio.run(main())

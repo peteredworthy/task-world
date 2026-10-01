@@ -166,6 +166,8 @@ task-world/
 │   │
 │   ├── config/                # All configuration: enums, models, routine loading
 │   │   ├── enums.py           # RunStatus, TaskStatus, AgentRunnerType, ModelProfile, etc.
+│   │   ├── budgets.py        # Shared API/stored runner-start bounds
+│   │   ├── pause.py          # Public pause kinds derived from retained reasons
 │   │   ├── failures.py        # Provider-neutral bounded failure diagnostics
 │   │   ├── global_config.py   # config.json loader
 │   │   ├── loader.py          # Config loading helpers
@@ -199,6 +201,7 @@ task-world/
 │   │   │   ├── registry.py    # ProjectionRegistry: fan-out + rebuild_all
 │   │   │   └── run_state.py   # RunStateProjector → runs projection table
 │   │   ├── bootstrap.py       # JSONL bootstrap: seeds events_v2 on empty-DB startup
+│   │   ├── retirement_policy.py # Exact owner-approved historical legacy retirement for operational queries
 │   │   ├── recovery/          # Backup utilities
 │   │   │   └── backup.py      # DB backup / restore helpers
 │   │
@@ -294,7 +297,7 @@ task-world/
 │   │   ├── interface.py       # AgentRunner protocol definition
 │   │   ├── types.py           # ExecutionContext, ExecutionResult, etc.
 │   │   ├── agent_factory.py   # Registry-based agent factory; each package self-registers
-│   │   ├── agent_detector.py  # Registry-based runner detection (preferred over detector.py)
+│   │   ├── agent_detector.py  # ToolDetector availability checks and runner configuration contracts
 │   │   ├── errors.py          # Runner-specific error types
 │   │   ├── output_batcher.py  # Shared graph and legacy agent-output batching
 │   │   ├── usage.py           # Shared execution metrics and token-usage extraction
@@ -305,8 +308,8 @@ task-world/
 │   │   │   ├── codex/         # CodexServerAgent (stdio/JSON-RPC)
 │   │   │   ├── openhands/     # OpenHandsAgent (local) + DockerOpenHandsAgent
 │   │   │   └── mock/          # Mock agent for testing
-│   │   ├── detection/         # Agent detection + config helpers (absorbed from flat runners/)
-│   │   │   ├── detector.py    # Legacy detector; wired to GET /api/agent-runners (TD-02)
+│   │   ├── detection/         # Compatibility exports and runner configuration helpers
+│   │   │   ├── __init__.py    # Re-exports ToolDetector; no separate detector registry
 │   │   │   ├── config_utils.py
 │   │   │   └── profile_resolution.py # Model profile → model string resolution
 │   │   ├── execution/         # Legacy attempt execution infrastructure
@@ -614,8 +617,15 @@ pause and clear on resume or replacement by a later pause; legacy row
 The shared worktree preparer can create or recover a missing graph checkout
 before start or resume. Its failure records a worktree effect and leaves the
 graph obligation blocked for retry; it does not write a legacy PAUSED status.
-Startup recovery of active graph history uses graph state and outstanding
-obligations.
+Startup recovery repairs disposable runtime and compact views before classifying
+graph history, then uses graph state and outstanding obligations. Each run has
+an independent recovery transaction; a rejected historical replay cannot stop
+other runs from recovering. Archival maintenance rotates through dirty runs
+with a caller-owned cursor so a failed rebuild cannot starve later generations.
+Runtime and archival maintenance replay share bounded projection owner extraction
+and enforce canonical event schemas and relationships.
+Missing accepted records or physical quiescence evidence remain failures;
+recovery does not invent records, edges, or worktree state.
 Clarification answers remain bound to their pending task action. Graph work can
 complete only with accepted outcomes, no open execution attempt or recovery,
 and no outstanding required graph outbox effect. Outbox rows are required
@@ -713,7 +723,7 @@ stale, reused, uninspectable, or mismatched identities.
 
 ### Immutable Graph Projection
 
-`GraphProjection` is a schema-23, grouped, deeply immutable read model. Its
+`GraphProjection` is a schema-25, grouped, deeply immutable read model. Its
 root groups and every reachable projection model are frozen; dynamic indexes use
 `FrozenMap`, ordered collections use tuples, and reducers make persistent
 updates with `model_copy`/`map_set` rather than mutation. `RecordStore.by_id`
@@ -734,7 +744,38 @@ metadata, direct Pydantic state validation, and checksum agree. Relationship
 correctness remains at event acceptance and reducer/index writes. The
 separate `graph_projection_snapshots` owner contains only response-bounded
 public fields and is validated by position plus graph read-contract revision;
-public packing therefore cannot disable checkpoint-plus-tail execution.
+public packing therefore cannot disable checkpoint-plus-tail execution. Maintained node
+progress at read-contract revision10 retains the canonical event position of
+actual work admission (lease grant, or a progressed historical carrier). This
+orders current versus superseded failure ownership independently of phase-local
+attempt numbers. Exact current candidate producers and candidate-bound verifier
+incarnations own current retry metadata before local counters are compared.
+Within that family, equal local worker/verifier counters retain worker budget
+precedence. Ready transitions retain their own event position, including retries
+on an existing node; accepted reports retain their producing work incarnation.
+Schema25 stores only scalar incarnation provenance in node runtime, leases and
+candidate summaries. Semantic verification summaries retain the exact consumed
+candidate record ID and event position, so a reused logical candidate ID cannot
+transfer old reports or budgets to a new producing incarnation. Missing current
+semantic record/position facts are explicitly ambiguous; a genuinely absent
+semantic row can still support unique historical report-only readback. Prospective command events have no canonical position, so work/grant provenance stays absent until persistence. Public node and lease adapters exclude these internal scalars. Historical semantic verification naming a literal retained candidate record binds that exact record independently of pre-created node order. Accepted candidate
+callbacks bind the trusted request lease,
+execution and generation in the existing canonical provenance carrier. Candidate
+selection orders producing work before receipt position, so late old outputs
+cannot replace a current report. Serving candidate provenance is copied from a
+public canonical scalar query. Missing exact or ambiguous reused execution facts
+make progress unavailable. Schema24 checkpoints are rejected and replayed;
+serving revisions7/8/9 remain unavailable until maintenance rebuilds both owners.
+Canonical `CandidateRecord` and generic `OutputRecord` candidate carriers retain
+the same exact producer ownership. Current work is ordered against the candidate's
+producing incarnation, so a late accepted record cannot re-date an old execution.
+Missing exact producing-incarnation facts keep progress unavailable. Fan-out
+planner producers are fetched only by the bounded current candidate IDs.
+An exact current verifier report can grade a worker with a different local counter,
+while newer unverified work exposes unavailable grades and preserves revision
+reasons. Pending sibling creation and late usage/output callbacks do not advance
+that ownership. Older serving caches remain unavailable until the
+explicit maintenance owner rebuilds them; API readers never repair them.
 Missing, malformed, stale, or version-mismatched runtime checkpoints are
 rebuilt by fixed-batch startup/maintenance replay from the durable event stream,
 while request-time recovery remains bounded. The permanent
@@ -745,6 +786,12 @@ model-derived flexible-JSON checkpoint coverage, and direct performance tests.
 The direct performance gate replays each 10,000-event scenario after one warmup,
 uses three samples, asserts exact behavior cardinality, and requires a median
 under one second.
+The same bounded snapshot retains exact current candidate/report identity, with
+ambiguous owners unavailable. Report reasons explain the current candidate;
+current grades and outcomes additionally require the matching work incarnation.
+Independent verifier local attempt numbers and node names are not authority.
+Historical reports remain in full-node details; unavailable serving owners are
+rebuilt by maintenance, never repaired by API reads.
 
 Reliable-plan dogfood uses the public `usage_metrics_view` carrier query and
 the `ReliablePlanEvaluationConfig`, qualification, result, comparison artifact,
@@ -1303,3 +1350,23 @@ The following event types (`src/orchestrator/workflow/events/types.py`) are emit
 | `ConflictResolved` | Conflict file resolved | file_path, remaining_conflicts |
 | `BackMergeReverted` | Back-merge undone | reverted_commit, new_head |
 | `AgentFixStarted` | Agent dispatched for conflict/test fix | job_id, agent_runner_type |
+
+### Administrative run discard
+
+`uv run orchestrator serve --maintenance` starts an execution-disabled server for operator cleanup. Stop the normal server and its owned processes first. Maintenance starts no signal consumer, conflict-resolution jobs, startup recovery, archival worker, model runner, worktree cleanup, or journal bootstrap. Reads remain available; mutations other than run deletion return 503.
+
+`DELETE /api/runs/{run_id}?discard=true` is available only in this mode. It emits the canonical `RunDeleted` tombstone without replaying graph history, applying graph cancellation, or collecting artifacts. Source events and artifacts remain retained for audit. Normal deletion continues to reject active and paused runs. Pending signals and lifecycle obligations exclude tombstoned runs; archival maintenance selects only runs that still exist. Restart without `--maintenance` after cleanup.
+
+### Historical operational retirement
+
+`db.retirement_policy` owns the immutable versioned manifest approved on
+2026-09-30: exactly 58 historical legacy run IDs from corpus manifest
+`cae6fd3c22c612d3129d3b675e0e84ed2777d5c368d24e686c67ea6b9011a7d0`.
+Operational repository get/list, repository statistics, liveness enumeration
+and cost queries exclude those IDs only when their mode is legacy (including
+historical absent mode). Graph-mode collisions and unrelated legacy IDs remain
+visible. Start/resume use the same repository get and therefore return not-found
+for retired identities before admitting signals. The policy applies equally
+to fresh JSONL restoration, canonical replay and populated databases; it does
+not synthesize deletion events or delete SQL audit rows, journals, branches or
+worktrees. Canonical deletion tombstones retain their independent semantics.

@@ -1,0 +1,36 @@
+import asyncio,json,tempfile
+from pathlib import Path
+from httpx import ASGITransport,AsyncClient
+from orchestrator.api import create_app,get_crash_barrier_status_reader
+from orchestrator.api.app import set_route_cache_enabled
+from orchestrator.db import create_engine,init_db
+from orchestrator.graph_runtime import DisabledCrashBarrier,FileCrashBarrier,CrashBarrierConfig
+from tests.integration.test_graph_api import _save_manual_graph_run
+async def main():
+ root=Path(tempfile.mkdtemp(prefix='validator-v12-route-',dir='/private/tmp'));run='two-app-owning-barrier';set_route_cache_enabled(True)
+ engines=[];apps=[]
+ for index in range(2):
+  db=root/f'app{index}.db';e=create_engine(str(db));engines.append(e);await init_db(e)
+  app=create_app(db_path=str(db),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[]);await _save_manual_graph_run(app,run);apps.append(app)
+ config=CrashBarrierConfig(authorization='operator-authorized-live-crash-drill',run_id=run,execution_id='owned-exec',point='after_staging_pre_witness');writer=FileCrashBarrier(config,state_dir=root/'barrier')
+ task=asyncio.create_task(writer.wait_if_armed(run_id=run,execution_id='owned-exec',point='after_staging_pre_witness'));results=[]
+ try:
+  for _ in range(200):
+   if writer.read_status() is not None:break
+   await asyncio.sleep(.01)
+  assert writer.read_status() is not None
+  for enabled_index in [1,0]:
+   for index,app in enumerate(apps):
+    own=writer if index==enabled_index else DisabledCrashBarrier()
+    app.dependency_overrides[get_crash_barrier_status_reader]=lambda collaborator=own:collaborator
+   for request_order in [[0,1],[1,0]]:
+    for index in request_order:
+     async with AsyncClient(transport=ASGITransport(app=apps[index]),base_url='http://test') as c:
+      response=await c.get(f'/api/runs/{run}/graph/crash-barrier');assert response.status_code==200
+      body=response.json();results.append({'enabled_app':enabled_index,'requested_app':index,'request_order':request_order,'body':body})
+      assert body['enabled']==(index==enabled_index),results[-1]
+  print(json.dumps({'scope':'Two real create_app instances with route cache enabled, separate real SQLite DBs and injected real disabled/file crash-barrier collaborators; request bothorders and exchange overrides.','root':str(root),'results':results},indent=2))
+ finally:
+  task.cancel();await asyncio.gather(task,return_exceptions=True)
+  for e in engines:await e.dispose()
+asyncio.run(main())

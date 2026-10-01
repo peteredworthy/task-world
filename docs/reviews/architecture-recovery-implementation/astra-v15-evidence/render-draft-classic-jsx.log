@@ -1,0 +1,17 @@
+/private/tmp/astra-v15-review/render.cjs:18713
+        if (didFatal && fatalError2 !== abortReason) throw fatalError2;
+                                                     ^
+
+ReferenceError: React is not defined
+    at RunBoard (/private/tmp/astra-v15-review/render.cjs:42636:3)
+    at Object.react_stack_bottom_frame (/private/tmp/astra-v15-review/render.cjs:19727:18)
+    at renderWithHooks (/private/tmp/astra-v15-review/render.cjs:16383:24)
+    at renderElement (/private/tmp/astra-v15-review/render.cjs:16643:25)
+    at retryNode (/private/tmp/astra-v15-review/render.cjs:17357:43)
+    at performWork (/private/tmp/astra-v15-review/render.cjs:18062:19)
+    at startWork (/private/tmp/astra-v15-review/render.cjs:18624:9)
+    at renderToStringImpl (/private/tmp/astra-v15-review/render.cjs:18701:9)
+    at process.env.NODE_ENV.exports2.renderToStaticMarkup (/private/tmp/astra-v15-review/render.cjs:19752:16)
+    at /private/tmp/astra-v15-review/render.cjs:42654:60
+
+Node.js v26.7.0

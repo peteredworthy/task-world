@@ -1,0 +1,35 @@
+[
+  {
+    "root": "/Users/peter/code/task-world",
+    "eager_edges": 1114,
+    "eager_cycles": [
+      [
+        "orchestrator.graph_runtime",
+        "orchestrator.graph_runtime.dispatch",
+        "orchestrator.graph_runtime.joined_reliable_plan_driver",
+        "orchestrator.graph_runtime.reliable_plan_qualification_fixtures",
+        "orchestrator.graph_runtime.reliable_plan_scenarios"
+      ],
+      [
+        "orchestrator.workflow.events",
+        "orchestrator.workflow.events.logger"
+      ]
+    ],
+    "largest_potential_cycle": 64
+  },
+  {
+    "root": "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world",
+    "eager_edges": 1121,
+    "eager_cycles": [
+      [
+        "orchestrator.graph_runtime",
+        "orchestrator.graph_runtime.dispatch"
+      ],
+      [
+        "orchestrator.workflow.events",
+        "orchestrator.workflow.events.logger"
+      ]
+    ],
+    "largest_potential_cycle": 64
+  }
+]

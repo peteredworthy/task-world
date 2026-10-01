@@ -1,0 +1,235 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-9.0.2, pluggy-1.6.0
+rootdir: /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world
+configfile: pyproject.toml
+plugins: anyio-4.9.0, libtmux-0.53.0, xdist-3.8.0, timeout-2.4.0, hypothesis-6.156.1, asyncio-1.3.0, testmon-2.2.0
+timeout: 30.0s
+timeout method: signal
+timeout func_only: False
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=module, asyncio_default_test_loop_scope=function
+collected 152 items
+
+[boundary-check] 0.817s | files_checked=944 ast_parsed=12
+
+tests/integration/test_codex_owned_process.py .....                      [  3%]
+tests/unit/test_codex_server_transport.py .............................. [ 23%]
+...........................                                              [ 40%]
+tests/unit/test_general_submission_coordinator.py .................      [ 51%]
+tests/unit/test_advisory_submission.py .......                           [ 56%]
+tests/unit/test_graph_submission_gate.py ............................... [ 76%]
+..                                                                       [ 78%]
+tests/integration/test_graph_submission_quality_gate.py .........        [ 84%]
+tests/integration/test_graph_submission_gate_nested_regressions.py F     [ 84%]
+tests/integration/test_graph_decision_runtime.py ....................... [100%]
+
+=================================== FAILURES ===================================
+___ test_configured_project_gate_runs_journal_and_cleanup_regressions_nested ___
+
+tmp_path = PosixPath('/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/pytest-of-peter/pytest-6876/test_configured_project_gate_r0')
+
+    @pytest.mark.asyncio
+    @pytest.mark.timeout(180)
+    async def test_configured_project_gate_runs_journal_and_cleanup_regressions_nested(
+        tmp_path: Path,
+    ) -> None:
+        """Exercise the named regressions as the checked-in project-command seam."""
+        source = Path(__file__).resolve().parents[2]
+        repo = tmp_path / "repo"
+        shutil.copytree(
+            source,
+            repo,
+            ignore=shutil.ignore_patterns(
+                ".git",
+                ".claude",
+                ".venv",
+                ".orchestrator",
+                ".pytest_cache",
+                ".ruff_cache",
+                "__pycache__",
+                "node_modules",
+                "orchestrator.db",
+                "orchestrator.db-*",
+                "outputs",
+                "repos",
+                "tmp",
+                "worktrees",
+                "*.log",
+            ),
+        )
+        # The outer test runner can itself be OS-sandboxed. Use its exact Python
+        # dependency environment while keeping the test collection and application
+        # imports bound to the disposable candidate checkout.
+        command = f"{shlex.quote(sys.executable)} -m pytest -n 0 -q " + " ".join(
+            _JOURNAL_AND_CLEANUP_TESTS
+        )
+        config = repo / ".task-world" / "config.yaml"
+        config.parent.mkdir(exist_ok=True)
+        config.write_text(f'test_command: "{command}"\n', encoding="utf-8")
+        # Prevent the gate from nesting macOS sandbox-exec around a test process
+        # that may already run inside the agent sandbox. Production dependencies
+        # still come from the exact interpreter named by the configured command.
+        with (repo / "uv.lock").open("a", encoding="utf-8") as lock_file:
+            lock_file.write("\n# nested-gate-fixture\n")
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+        subprocess.run(
+            [
+                "git",
+                "-c",
+                "user.name=Gate Test",
+                "-c",
+                "user.email=gate@example.test",
+                "commit",
+                "-qm",
+                "nested gate fixture",
+            ],
+            cwd=repo,
+            check=True,
+        )
+        commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        tree = subprocess.run(
+            ["git", "rev-parse", "HEAD^{tree}"],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+    
+>       report = await enforce_submission_quality_gate(
+            run_id="nested-journal-regressions",
+            node_id="worker-nested-journal-regressions",
+            execution_id="execution-nested-journal-regressions",
+            lease_id="lease-nested-journal-regressions",
+            lease_generation=1,
+            base_snapshot_id="baseline-nested-journal-regressions",
+            base_tree_sha=tree,
+            node_payload={},
+            dynamic_feature=None,
+            worktree_path=repo,
+            candidate_tree_sha=tree,
+            snapshot_commit_sha=commit,
+        )
+
+tests/integration/test_graph_submission_gate_nested_regressions.py:107: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    async def enforce_submission_quality_gate(
+        *,
+        run_id: str,
+        node_id: str,
+        execution_id: str,
+        lease_id: str,
+        lease_generation: int,
+        base_snapshot_id: str,
+        base_tree_sha: str = "",
+        node_payload: Mapping[str, Any],
+        dynamic_feature: Mapping[str, Any] | None,
+        worktree_path: str | Path,
+        baseline: SubmissionGateBaseline | None = None,
+        candidate_tree_sha: str | None = None,
+        snapshot_commit_sha: str | None = None,
+        resolved_commands: tuple[SubmissionGateCommand, ...] | None = None,
+        host_environment: Mapping[str, str] | None = None,
+    ) -> SubmissionGateReport:
+        """Run declared gates before staging and raise actionable failure feedback."""
+        commands = resolved_commands
+        if commands is None:
+            commands = resolve_submission_gate_commands(
+                node_payload=node_payload,
+                dynamic_feature=dynamic_feature,
+                worktree_path=worktree_path,
+            )
+        results: list[SubmissionGateCommandResult] = []
+        exempted = False
+        declared_exemptions = _declared_baseline_failure_exemptions(node_payload)
+        baseline_fingerprints: set[str] = (
+            set(baseline.failure_fingerprints).intersection(declared_exemptions)
+            if baseline is not None
+            and baseline.run_id == run_id
+            and baseline.node_id == node_id
+            and baseline.execution_id == execution_id
+            and baseline.lease_id == lease_id
+            and baseline.lease_generation == lease_generation
+            and baseline.base_snapshot_id == base_snapshot_id
+            and baseline.base_tree_sha == base_tree_sha
+            else set[str]()
+        )
+        baseline_failure_identities = (
+            {identity for identity in baseline.failure_fingerprints if identity}
+            if baseline is not None
+            and baseline.run_id == run_id
+            and baseline.node_id == node_id
+            and baseline.execution_id == execution_id
+            and baseline.lease_id == lease_id
+            and baseline.lease_generation == lease_generation
+            and baseline.base_snapshot_id == base_snapshot_id
+            and baseline.base_tree_sha == base_tree_sha
+            else set[str]()
+        )
+        if commands:
+            expected_tree_sha = candidate_tree_sha
+            if snapshot_commit_sha is None or expected_tree_sha is None:
+                raise SubmissionQualityGateError(
+                    "submission quality gate requires an exact candidate snapshot commit and tree"
+                )
+            workspace = await _prepare_workspace_cancellation_safe(
+                source_worktree=Path(worktree_path),
+                commit_sha=snapshot_commit_sha,
+                expected_tree_sha=expected_tree_sha,
+                host_environment=host_environment,
+            )
+            try:
+                for command in commands:
+                    result = await _run_command(
+                        run_id=run_id,
+                        node_id=node_id,
+                        execution_id=execution_id,
+                        gate=command,
+                        worktree_path=workspace.checkout,
+                        environment=workspace.environment,
+                    )
+                    if result.status != "passed":
+                        fingerprint = submission_gate_failure_fingerprint(result)
+                        if (
+                            result.source == "project_test_command"
+                            and fingerprint is not None
+                            and fingerprint in baseline_failure_identities
+                            and not any(
+                                evidence.startswith("MISSING:")
+                                for evidence in result.failed_test_evidence
+                            )
+                        ):
+                            result = result.model_copy(
+                                update={"failure_category": "validation_environment_blockage"}
+                            )
+                        results.append(result)
+                        # A killed command is an incomplete observation. Partial
+                        # output identity is scheduling-dependent and can never
+                        # authorize a baseline exemption.
+                        if (
+                            result.status == "failed"
+                            and fingerprint is not None
+                            and fingerprint in baseline_fingerprints
+                        ):
+                            exempted = True
+                            continue
+>                       raise SubmissionQualityGateError(_failure_message(result), report=result)
+E                       orchestrator.graph_runtime.errors.SubmissionQualityGateError: submission quality gate failed with exit code 4; source=project_test_command; command='/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/bin/python -m pytest -n 0 -q tests/unit/test_signal_consumer.py::test_processed_marker_is_exported_to_jsonl tests/integration/test_jsonl_rotation_recovery.py::test_graph_events_reach_the_committed_jsonl_journal tests/integration/test_jsonl_rotation_recovery.py::test_graph_controller_rotates_at_its_injected_journal_limit tests/integration/test_output_batching.py::test_output_batching_session_factory_writes_jsonl_outbox tests/unit/test_graph_submission_gate.py::test_gate_unlocks_its_exact_checkout_before_cleanup tests/integration/test_server_supervisor_process.py::test_relaunch_reclaims_child_orphaned_by_supervisor_sigkill'. Correct the failure and submit again in this session.
+E                       Bounded output tail:
+E                       [boundary-check] 0.289s | files_checked=236 ast_parsed=3
+E                       
+E                       no tests ran in 0.76s
+E                       
+E                       ERROR: not found: /private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/orchestrator-submission-gate-dflnftk_/snapshot/tests/unit/test_signal_consumer.py::test_processed_marker_is_exported_to_jsonl
+E                       (no match in any of [<Module test_signal_consumer.py>])
+
+src/orchestrator/graph_runtime/submission_gate.py:534: SubmissionQualityGateError
+=========================== short test summary info ============================
+FAILED tests/integration/test_graph_submission_gate_nested_regressions.py::test_configured_project_gate_runs_journal_and_cleanup_regressions_nested
+================== 1 failed, 151 passed in 114.86s (0:01:54) ===================

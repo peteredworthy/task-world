@@ -1,0 +1,286 @@
+{
+  "scope": "Bounded current-code audit of graph lifecycle, callback admission, compatibility readback, legacy cleanup, and JSONL restore. No database was queried and no live state was changed.",
+  "index_used": "docs/reviews/architecture-recovery-2026-09-29/analysis/structural-index.json (used to confirm current module symbols and source locations; exact claims spot-checked in source)",
+  "prior_findings_status": {
+    "F1": {
+      "status": "resolved_by_retirement_of_legacy_execution_mode; historical legacy lifecycle code is no longer a supported run path",
+      "evidence": "D1 and the Wave 7/8 entries in docs/reviews/architecture-recovery-2026-09-27/removal-ledger.md; current API lifecycle routes call GraphRunLifecycleService and current CLI start uses the same graph service. Historical state of the cleaned database is documented in the ledger, not re-read here."
+    },
+    "F2": {
+      "status": "legacy_pause_reason_control_surface_removed; typed graph pause-kind contract remains unresolved/incomplete under D7",
+      "evidence": "Graph reads the pause trigger from canonical run_lifecycle_changed events and still exposes it as pause_reason. GraphRunLifecycleService accepts a free-form reason string."
+    },
+    "F3": {
+      "status": "legacy_API_CLI_mode_divergence_resolved_for_current_lifecycle_entry_paths; compatibility execution_mode and journal restore remain seams",
+      "evidence": "Current API route, CLI start, and GraphRunLifecycleService references below; graph creation continues to stamp execution_mode='graph' as a compatibility carrier."
+    },
+    "F4": {
+      "status": "partially_resolved_by_explicit_policy_D2_D3; completed callback admission is intentionally allowed. record_decision has a source-level D11 guard omission, but the normal complete command's final invariants make an open eligible target unreachable in the bounded production-command probe.",
+      "evidence": "Current callback validator admits completed for late evidence. Current record_decision checks cancelled/failed only; complete rejects open decision-eligible nodes through final invariant blockers."
+    },
+    "F5": {
+      "status": "resolved_by_graph_owned_clarification_events_and_D8",
+      "evidence": "Current clarification module appends graph events and identified lifecycle signals; the removal ledger Wave 2a records the before/after API proof and removal of legacy task/config writes."
+    },
+    "F6": {
+      "status": "retained_intentionally_as_boundary_enforcement; not treated as a defect in this audit",
+      "evidence": "Repository instructions say the transition-ownership checker remains the permanent producer/writer boundary gate; current checker files remain scripts/check_transition_ownership_boundaries.py and scripts/check_graph_lifecycle_boundaries.py."
+    },
+    "F9": {
+      "status": "partially_resolved; five WorkflowService child/oversight methods reported historically are absent; the legacy prompt example remains with no in-repo consumer found; historical reopen marker reader is intentionally retained as compatibility readback",
+      "evidence": "A bounded exact-identifier search across Python source, tests, and scripts found only the helper definition; the cached AST import/call index has no external reference. No child/oversight method definitions remain in workflow/service.py."
+    }
+  },
+  "recorded_decisions": {
+    "D1": "Remove legacy execution mode, legacy runs, and graph-carried legacy rows. Current code and cleanup ledger show implementation completed; retained worktrees/branches follow D10.",
+    "D2": "Completed is final; late agent callbacks may be accepted as evidence.",
+    "D3": "Stopping remains in progress to an operator.",
+    "D4": "UI findings are held for the graph-model UI redesign.",
+    "D5": "Drop identified dead code and replace message-text error classification with typed errors; this audit found one old prompt example still present.",
+    "D6": "Review the broad exception handlers; outside this bounded lifecycle audit.",
+    "D7": "Pause handling Option C: resume may clear any pause with warnings, with confirmation when an unanswered clarification is skipped; typed pause_kind was proposed. The current graph API carries free-form trigger text and does not expose a warning/confirmation flow, so implementation is incomplete.",
+    "D8": "Clarifications are graph-node events associated with task_id; later nodes of that task receive the answer. Current graph-owned path is in place.",
+    "D9": "Delete the five named legacy routines. The removal ledger records the legacy-routine wave as complete.",
+    "D10": "Remove run records while retaining their git branches and worktrees. The removal ledger records this policy and the one-time DB cleanup; this audit did not inspect the DB.",
+    "D11": "Reject record_decision on completed runs while continuing to accept late non-mutating callbacks. The current command implementation does not yet satisfy the rejection half."
+  },
+  "findings": [
+    {
+      "id": "LIFE-01",
+      "historical_finding": "F4 / D2 / D11",
+      "category": "latent terminality guard gap; production reachability not demonstrated",
+      "scope": "Graph callback and decision command admission",
+      "confidence": "medium",
+      "evidence_status": "source guard gap observed; production command probe found no reachable counterexample",
+      "concept": "Run terminality and mutation admission are separate policies. D2 deliberately allows late callbacks after completed as evidence, but D11 makes completed-run authority decisions invalid.",
+      "symptom": "No normal production counterexample was reproduced. The decision handler itself omits the D11 completed-state guard, so safety currently depends on completion invariants preventing any eligible decision node from remaining open.",
+      "causal_explanation": "The generic run transition table treats completed as terminal, while _apply_record_decision uses a narrower cancelled/failed check. However, the production complete command runs final_invariant_blockers_for_events: every open decision-eligible gate/authority/oversight node in planned, blocked, or ready state produces a pending_node blocker, so completion is rejected. If that node is completed, failed, cancelled, or retired, record_decision rejects the terminal target. A disposable probe using the public apply_command export and real EventEnvelope/GraphCommandContext models confirmed those outcomes for gate, human_gate, authority_request, and oversight nodes. Thus the remaining issue is a latent guard/type-level mismatch and an invariant dependency, not a demonstrated reachable lifecycle bug. The callback validator's separate cancelled/failed set is intentional under D2 and should not be broadened; mutating callbacks have additional node-state checks.",
+      "affected_paths": [
+        "Graph command dispatch -> _apply_record_decision -> approval_decision_recorded / authority_decision_recorded / oversight_decision_recorded",
+        "Graph runner callback validation -> validate_callback"
+      ],
+      "live_entry_paths": [
+        "Graph command API/driver command path for record_decision",
+        "Runner callback ingestion path using validate_callback"
+      ],
+      "competing_or_ghost_path": "The callback validator's _TERMINAL_RUN_STATES name is misleading because completed is intentionally admitted; this is documented D2 behavior, not evidence that completed is nonterminal. Node-terminal admission remains independently enforced for mutating callbacks.",
+      "resolution_gap_exact_question": "No product question remains: D11 already answers this. Should _apply_record_decision add an explicit completed-state rejection as a local defense even though the complete command's current final invariants make an eligible open decision node unreachable through the normal command path?",
+      "automatable": "yes; a focused production-command regression can assert both that complete refuses an open eligible decision node and that decision recording is rejected for a terminal/completed target",
+      "reachability_probe": {
+        "method": "uv run python disposable in-process probe using public orchestrator.graph.apply_command, real EventEnvelope and GraphCommandContext models, and canonical event payloads; no database, live app, or external service",
+        "result": "No completed run with an eligible open decision node was produced. For gate, human_gate, authority_request, and oversight in planned/blocked/ready states, complete emitted command_rejected with a pending_node blocker. When each node was completed, complete succeeded but record_decision rejected the terminal target node.",
+        "interpretation": "The code-level omission is confirmed; normal-path exploitability is not. Keep as latent/invariant-dependent until an accepted event path demonstrates otherwise."
+      },
+      "evidence": [
+        {
+          "path": "src/orchestrator/graph/commands/callbacks.py",
+          "line": 2124,
+          "symbol": "_apply_record_decision",
+          "snippet": "if run_state in {\"cancelled\", \"failed\"}: return command_rejected(...)"
+        },
+        {
+          "path": "src/orchestrator/graph/callbacks.py",
+          "line": 63,
+          "symbol": "_TERMINAL_RUN_STATES / validate_callback",
+          "snippet": "_TERMINAL_RUN_STATES = {\"cancelled\", \"failed\"}; completed callbacks pass the run-state guard"
+        },
+        {
+          "path": "src/orchestrator/graph/projections.py",
+          "line": 3798,
+          "symbol": "_iter_final_invariant_blockers",
+          "snippet": "nonterminal nodes produce a pending_node blocker during completion, excluding only documented special cases that emit their own blockers"
+        },
+        {
+          "path": "src/orchestrator/graph/commands/lifecycle.py",
+          "line": 436,
+          "symbol": "_apply_lifecycle_command",
+          "snippet": "complete computes final_invariant_blockers_for_events and rejects when blockers remain"
+        },
+        {
+          "path": "docs/reviews/architecture-recovery-2026-09-27/DECISIONS.md",
+          "line": 278,
+          "symbol": "D11",
+          "snippet": "Reject record_decision when the run state is completed; keep accepting late non-mutating runner callbacks."
+        }
+      ]
+    },
+    {
+      "id": "LIFE-02",
+      "historical_finding": "F2 / D7",
+      "category": "untyped pause contract and incomplete operator behavior",
+      "scope": "Graph pause request, public lifecycle view, and resume API",
+      "confidence": "high",
+      "evidence_status": "observed_current_source; intent recorded",
+      "concept": "The graph lifecycle is event-owned, but pause trigger text still acts as the public pause reason and there is no typed pause kind or explicit skip-confirmation response in the route contract.",
+      "symptom": "New pause triggers can be sent as arbitrary strings, and resume does not return the D7 warning/confirmation behavior for an unanswered clarification or unchanged blocked run.",
+      "causal_explanation": "The service writes the caller-supplied reason into a PAUSE signal. The view later recovers that trigger from run_lifecycle_changed and presents it as pause_reason. Resume admission is based on available_actions and sends an identified operator signal, but the current request and response path contains no pause_kind, warning, or unanswered-clarification confirmation field.",
+      "affected_paths": [
+        "POST /api/runs/{id}/pause -> GraphRunLifecycleService.pause_run -> PAUSE signal -> graph lifecycle event",
+        "POST /api/runs/{id}/resume -> GraphRunLifecycleService.resume_run -> RESUME signal",
+        "read_graph_lifecycle_view -> RunResponse.pause_reason"
+      ],
+      "live_entry_paths": [
+        "API pause and resume routes in api/routers/runs.py",
+        "CLI start/resume lifecycle uses GraphRunLifecycleService; operator resume carries operator_request_id"
+      ],
+      "competing_or_ghost_path": "Legacy RunModel.pause_reason writers were removed under D1. lifecycle_view retains a narrowly gated historical graph_operator_reopen read, which is a separate compatibility path (LIFE-04).",
+      "resolution_gap_exact_question": "D7 already chose Option C. Does the API need a typed pause_kind plus explicit warning/confirmation response fields before the implementation is considered complete, especially when resume would skip an unanswered clarification?",
+      "automatable": "partial; type/schema and route checks are automatable, while warning and confirmation semantics are already answered by D7",
+      "evidence": [
+        {
+          "path": "src/orchestrator/graph_runtime/lifecycle_service.py",
+          "line": 95,
+          "symbol": "GraphRunLifecycleService.pause_run",
+          "snippet": "reason: str = \"manual_pause\"; payload stores caller-provided reason"
+        },
+        {
+          "path": "src/orchestrator/graph_runtime/lifecycle_service.py",
+          "line": 122,
+          "symbol": "GraphRunLifecycleService.resume_run",
+          "snippet": "admission checks available_actions and enqueues RESUME; no pause-kind or confirmation argument"
+        },
+        {
+          "path": "src/orchestrator/graph_runtime/lifecycle_view.py",
+          "line": 326,
+          "symbol": "read_graph_lifecycle_view",
+          "snippet": "pause_reason is populated from pause_diagnostics[0] or the free-form fallback graph_paused"
+        },
+        {
+          "path": "docs/reviews/architecture-recovery-2026-09-27/DECISIONS.md",
+          "line": 252,
+          "symbol": "D7",
+          "snippet": "Option C specifies pause_kind and warn/confirm behavior for operator resume."
+        }
+      ]
+    },
+    {
+      "id": "LIFE-03",
+      "historical_finding": "F1 / F3 / D1 / D10",
+      "category": "journal restore can reintroduce retired lifecycle history",
+      "scope": "Empty-database startup bootstrap from active and archived JSONL journals",
+      "confidence": "high for unfiltered restore path; medium for exact resurrection outcome",
+      "evidence_status": "observed_current_source plus documented retained-journal inventory; replay outcome not executed",
+      "concept": "D1 removes legacy runs from the current database, while JSONL remains an independent recovery source that is replayed when events_v2 is empty.",
+      "symptom": "A database rebuild or empty events_v2 table can ingest records for deleted legacy runs from retained history segments, putting retired aggregates back into the event store and potentially rebuilding retired run projections.",
+      "causal_explanation": "The app calls bootstrap_from_jsonl whenever the server starts outside maintenance mode. The bootstrap returns only when events_v2 is already nonempty; otherwise it discovers archived segments and the active journal, parses all valid formats, and inserts every accepted record without a run-retirement or D1 filter. The cleanup script deletes DB records/events but does not edit journals. The removal ledger documents 663 active-journal entries for deleted legacy run IDs and says archived segments were not audited.",
+      "affected_paths": [
+        "normal API lifespan -> resolve_default_journal_path -> bootstrap_from_jsonl",
+        "bootstrap_from_jsonl -> discover_journal_segments -> parse/insert into events_v2 -> RunStateProjector rebuild",
+        "one-time cleanup_legacy_run_data.py removes database events and rows only"
+      ],
+      "live_entry_paths": [
+        "Any normal server startup with an empty events_v2 table and the default journal path available",
+        "Empty-database restore from the active journal or an archived journal segment"
+      ],
+      "competing_or_ghost_path": "Normal startup against the populated cleaned database is a no-op for bootstrap, as documented in the removal ledger. That protects ordinary restarts but does not protect an empty/recreated database. Maintenance mode also bypasses bootstrap by design.",
+      "resolution_gap_exact_question": "D10 answers branch/worktree retention, not journal restore. Should bootstrap exclude D1-retired legacy aggregates, or should the canonical recovery journal be compacted/replaced with the post-cleanup event set before an empty-database restore is supported?",
+      "automatable": "yes for aggregate filtering and a disposable empty-database restore counterexample; archive inventory/recovery policy needs an explicit source-of-truth choice",
+      "evidence": [
+        {
+          "path": "src/orchestrator/api/app.py",
+          "line": 333,
+          "symbol": "_lifespan_core",
+          "snippet": "normal startup calls bootstrap_from_jsonl when events_v2 is empty"
+        },
+        {
+          "path": "src/orchestrator/db/bootstrap.py",
+          "line": 136,
+          "symbol": "bootstrap_from_jsonl",
+          "snippet": "only early guard is events_v2 non-empty; discovered journal records are parsed without retired-run filtering"
+        },
+        {
+          "path": "scripts/cleanup_legacy_run_data.py",
+          "line": 130,
+          "symbol": "cleanup",
+          "snippet": "cleanup removes retired DB rows/events while explicitly preserving git worktrees and branches; it does not edit JSONL journals"
+        },
+        {
+          "path": "docs/reviews/architecture-recovery-2026-09-27/removal-ledger.md",
+          "line": 1752,
+          "symbol": "Wave 8g retained journal note",
+          "snippet": "active journal has 663 references to deleted legacy run IDs; archived segments were not audited; empty-DB bootstrap could replay them"
+        }
+      ]
+    },
+    {
+      "id": "LIFE-04",
+      "historical_finding": "F2 / F9 compatibility residue",
+      "category": "historical row marker remains a read-side protocol",
+      "scope": "Graph lifecycle readback for failed runs",
+      "confidence": "high",
+      "evidence_status": "observed_current_source; writer removal documented historically",
+      "concept": "The graph lifecycle view still consults RunModel.pause_reason for one historical reopen marker when graph state is failed.",
+      "symptom": "A test fixture or old persisted row can still change the visible last_error text for a failed graph run even though current lifecycle state is event-sourced and new operator resumes use identified signals.",
+      "causal_explanation": "For failed state, lifecycle_view loads RunModel.status/pause_reason and checks for graph_operator_reopen. When present it replaces the event-derived failure reason with a compatibility message. The 2026-09-27 review says production writers were removed and only tests still set this marker, so this is retained historical readback rather than a current writer path.",
+      "affected_paths": [
+        "GET /api/runs/{id} and list readback through read_graph_lifecycle_view",
+        "Failed graph run visible last_error construction"
+      ],
+      "live_entry_paths": [
+        "API graph readback calls read_graph_lifecycle_view",
+        "Historical/stale RunModel row field is the only data input to the compatibility branch"
+      ],
+      "competing_or_ghost_path": "Current operator resume uses RESUME signals with operator_request_id; the marker has no production writer according to the prior scan and source history. Three integration fixtures and one unit fixture preserve it as a compatibility behavior.",
+      "resolution_gap_exact_question": "Should the historical graph_operator_reopen row read be removed after the retained data/backfill window closes, or is compatibility for old failed-run rows still required?",
+      "automatable": "yes once the retained-row compatibility horizon is decided",
+      "evidence": [
+        {
+          "path": "src/orchestrator/graph_runtime/lifecycle_view.py",
+          "line": 153,
+          "symbol": "read_graph_lifecycle_view",
+          "snippet": "loads RunModel.status and RunModel.pause_reason when graph state is failed or graph history is absent"
+        },
+        {
+          "path": "src/orchestrator/graph_runtime/lifecycle_view.py",
+          "line": 164,
+          "symbol": "historical_reopen_marker",
+          "snippet": "failed graph state plus pause_reason == graph_operator_reopen activates the compatibility branch"
+        },
+        {
+          "path": "docs/reviews/architecture-recovery-2026-09-27/README.md",
+          "line": 17,
+          "symbol": "What changed since the 25 Sep review",
+          "snippet": "writer removed; reader kept; only test fixtures write graph_operator_reopen"
+        }
+      ]
+    },
+    {
+      "id": "LIFE-05",
+      "historical_finding": "F9 / D5",
+      "category": "dead compatibility example remains in a frequently edited module",
+      "scope": "Prompt module dead definition, not a production lifecycle path",
+      "confidence": "medium-high for no in-repo direct caller; external consumers are out of scope",
+      "evidence_status": "observed definition; bounded exact-identifier search and cached AST import/call scan found no consumer",
+      "concept": "The old F9 inventory is partly retired, but one explicitly named zero-caller helper still remains in a graph prompt module.",
+      "symptom": "A maintainer editing prompt construction can mistake a legacy finalization example for the current graph contract and revive behavior already retired under D5.",
+      "causal_explanation": "The helper definition remains at graph_runtime/prompts.py:2179. A bounded exact-identifier search across Python source, tests, and scripts found only the definition; the cached AST index has no import or call reference from another definition/module. Occurrences in recovery docs are inventory/removal instructions. No dynamic lookup using the exact helper name was found in scanned code. External consumers are outside repository evidence.",
+      "affected_paths": [
+        "No confirmed runtime entry path; maintenance/refactoring surface only"
+      ],
+      "live_entry_paths": [],
+      "competing_or_ghost_path": "Graph-native prompt construction and decision-v1/reliable-plan contracts are current; the helper name itself advertises legacy finalization. Historical child/oversight methods from F9 are absent in current WorkflowService.",
+      "resolution_gap_exact_question": "D5 already directs dead-code removal. Is this helper part of any supported external Python API consumed outside this repository? No in-repo static or exact-name dynamic consumer was found.",
+      "automatable": "yes for in-repository reference removal and regression scanning; external API status is a product/release boundary question",
+      "evidence": [
+        {
+          "path": "src/orchestrator/graph_runtime/prompts.py",
+          "line": 2179,
+          "symbol": "legacy_reliable_plan_finalization_example",
+          "snippet": "Legacy finalization example helper remains defined; bounded exact-identifier scan found no caller outside its own definition"
+        },
+        {
+          "path": "docs/reviews/architecture-recovery-2026-09-27/README.md",
+          "line": 182,
+          "symbol": "F9 detection evidence",
+          "snippet": "helper identified as a zero-reference 183-line legacy example in a frequently edited file"
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "No direct database access was used, per task instruction. The post-cleanup counts and retained-journal facts are inherited from the dated removal ledger and were not independently remeasured.",
+    "The archived JSONL segments were explicitly unaudited by the prior ledger; this audit verified that bootstrap discovers segments but did not enumerate or replay them.",
+    "No tests were run; this is evidence classification only.",
+    "F6 enforcement quality was not re-audited. LIFE-05's named helper received a bounded exact-identifier search across Python source/tests/scripts plus cached AST import/call inspection; other F9 candidates were not re-audited, and external consumers remain unknown."
+  ]
+}

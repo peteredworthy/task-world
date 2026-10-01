@@ -1,0 +1,5 @@
+import json,hashlib
+from pathlib import Path
+f='src/orchestrator/graph/commands/callbacks.py'
+a=json.loads(Path('/private/tmp/verifier-v15/frozen-source-before.json').read_text());b=json.loads(Path('/private/tmp/verifier-v15/frozen2-source-before.json').read_text())
+print(json.dumps({'firstfreeze':a[f],'secondfreeze':b[f],'identical':a[f]==b[f]}))

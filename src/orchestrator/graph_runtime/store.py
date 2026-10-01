@@ -22,7 +22,7 @@ from typing import (
     get_origin,
 )
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import (
     LargeBinary,
     and_,
@@ -64,6 +64,8 @@ from orchestrator.graph import (
     node_states_view,
     ready_nodes_view,
     task_states_view,
+    task_verification_authority_view,
+    TaskVerificationAuthority,
     task_region_snapshot_authority_view,
     run_state as query_run_state,
     Actor,
@@ -108,7 +110,7 @@ MAX_FILE_STATE_GATEKEEPER_FACTS_PER_BOUNDARY = 100
 MAX_GRAPH_PATCH_FACTS_PER_ATTEMPT = 100
 MAX_EVIDENCE_DIGEST_EVENTS_PER_NODE = 20
 MAX_EVIDENCE_DIGEST_LEASE_IDENTITIES_PER_NODE = 20
-GRAPH_READ_CONTRACT_REVISION = 1
+GRAPH_READ_CONTRACT_REVISION = 10
 GRAPH_STRING_BYTES = 4_096
 GRAPH_JSON_OBJECT_ENTRIES = 32
 GRAPH_JSON_ARRAY_ITEMS = 50
@@ -333,6 +335,9 @@ class _ReviewReadModel(_TypedReadModel):
 
 
 class _DecisionReadModel(_TypedReadModel):
+    task_verifications: Annotated[
+        dict[str, TaskVerificationAuthority], _map_contract(GRAPH_FIXED_VIEW_ITEMS)
+    ] = Field(default_factory=dict)
     pending_gates: Annotated[
         list[_PendingGateReadModel],
         _list_contract(GRAPH_FIXED_VIEW_ITEMS, "node_id"),
@@ -1390,7 +1395,12 @@ def _normalize_typed_collection(
                     if metadata.get("truncated") is True
                 }
             )
-        original: Any = ordered
+        original: Any = {
+            key: item.model_dump(mode="python", exclude_unset=True)
+            if isinstance(item, BaseModel)
+            else item
+            for key, item in ordered.items()
+        }
         count_truncated = len(ordered) > contract.max_items
     else:
         source_items = list(cast(list[Any], value or []))
@@ -2490,6 +2500,7 @@ class GraphEventStore:
         runner_execution_count = event_counts.get("runner_baseline_recorded", 0)
         run_allowance_configured = False
         remaining_run_allowance: int | None = None
+        runner_start_limit: int | None = None
         if run_model is not None and "graph_execution_budget" in run_model.config:
             run_allowance_configured = True
             try:
@@ -2501,6 +2512,7 @@ class GraphEventStore:
                 # allowance. The driver rejects this configuration pre-start.
                 remaining_run_allowance = None
             else:
+                runner_start_limit = budget.max_runner_starts
                 remaining_run_allowance = max(0, budget.max_runner_starts - runner_execution_count)
         repeated_failures = tuple(
             RepeatedRunFailure(
@@ -2543,6 +2555,7 @@ class GraphEventStore:
             repeated_failures=repeated_failures,
             run_allowance_configured=run_allowance_configured,
             remaining_run_allowance=remaining_run_allowance,
+            runner_start_limit=runner_start_limit,
         )
 
     async def append_events(
@@ -2738,7 +2751,7 @@ class GraphEventStore:
                     .where(EventV2Model.version > cursor)
                     .where(
                         EventV2Model.event_type.in_(
-                            ("clarification_requested", "clarification_answered")
+                            ("node_created", "clarification_requested", "clarification_answered")
                         )
                     )
                     .order_by(EventV2Model.version)
@@ -3138,6 +3151,9 @@ class GraphEventStore:
             func.json_extract(EventV2Model.payload, "$.payload.value.grades").label(
                 "__value_grades"
             ),
+            func.json_extract(EventV2Model.payload, "$.payload.value.reason").label(
+                "__value_reason"
+            ),
             *[
                 func.json_extract(EventV2Model.payload, f"$.payload.value.{field}").label(
                     f"__decision_value_{field}"
@@ -3209,12 +3225,25 @@ class GraphEventStore:
                 value_outcome = row.get("__value_outcome")
                 if value_outcome is not None:
                     value_payload["outcome"] = _json_extract_value(value_outcome)
+                value_reason = row.get("__value_reason")
+                if value_reason is not None:
+                    value_payload["reason"] = _json_extract_value(value_reason)
                 value_grades = row.get("__value_grades")
                 if value_grades is not None:
                     value_payload["grades"] = _json_extract_value(value_grades)
                 if value_payload:
                     payload["value"] = value_payload
             record_type = payload.get("record_type")
+            if (
+                retention_mode == "projection"
+                and event_type == "output_record_accepted"
+                and record_type == "file_state"
+                and row.get("__payload_git") is not None
+            ):
+                # Match _projection_event: generic audit and canonical file-state
+                # events carry the same immutable Git identity. Dropping it only
+                # during SQL reconstruction turns their duplicate into a conflict.
+                payload["git"] = _json_extract_payload_value("git", row["__payload_git"])
             port = payload.get("port")
             if record_type in {
                 "decision_record",
@@ -4233,6 +4262,10 @@ def assign_projection_snapshot(
         decisions = dict(project_decision_view_from_projection(projection))
     else:
         decisions = dict(project_decision_view(events))
+    decisions["task_verifications"] = {
+        region: authority.model_dump(mode="json")
+        for region, authority in task_verification_authority_view(projection).items()
+    }
     bounded, metadata = _bounded_pydantic_owner_for_storage(
         {
             "node_states": dict(node_states_view(projection)),

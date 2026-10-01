@@ -15,6 +15,7 @@ interface ActivityFeedProps {
   run?: RunResponse;
   graphTaskStates?: Record<string, string>;
   graphTaskNodeIds?: Record<string, string>;
+  graphNodeTaskOwners?: Record<string, string>;
   onOpenGraphNode?: (nodeId: string) => void;
   expandCompletedSteps?: boolean;
 }
@@ -359,6 +360,7 @@ export function ActivityFeed({
   run,
   graphTaskStates,
   graphTaskNodeIds,
+  graphNodeTaskOwners,
   onOpenGraphNode,
   expandCompletedSteps = false,
 }: ActivityFeedProps) {
@@ -388,10 +390,32 @@ export function ActivityFeed({
 
   // --- Step-sectioned rendering (when run is provided) ---
   if (useExpandableCards) {
-    // Build a map from task_id → event group for quick lookup
-    const groupByTaskId = new Map<string, TaskEventGroup>();
-    for (const g of groups) {
-      if (g.kind === 'task') groupByTaskId.set(g.task_id, g);
+    const assignedEvents = new Set<number>();
+    function taskEvents(step: StepSummary, task: TaskSummary): ActivityEvent[] {
+      const ownerStepId = task.step_id ?? task.task_region_id?.split('/')[0] ?? step.id;
+      const owner = task.task_region_id ?? `${ownerStepId}/${task.id}`;
+      return events.filter(event => {
+        const nodeId = event.payload.node_id;
+        if (typeof nodeId === 'string') {
+          const canonicalOwner = graphNodeTaskOwners?.[nodeId];
+          const belongs = canonicalOwner === owner || (!canonicalOwner && graphTaskNodeIds?.[owner] === nodeId);
+          if (belongs) assignedEvents.add(event.id);
+          return belongs;
+        }
+        const eventRegion = event.payload.task_region_id;
+        if (typeof eventRegion === 'string') {
+          const belongs = eventRegion === owner;
+          if (belongs) assignedEvents.add(event.id);
+          return belongs;
+        }
+        const eventTask = event.payload.task_id;
+        const candidates = allSteps.flatMap(candidateStep => candidateStep.tasks.filter(candidate => candidate.id === eventTask || candidate.config_id === eventTask));
+        const eventStep = event.payload.step_id;
+        const belongs = (eventTask === task.id || eventTask === task.config_id) &&
+          (typeof eventStep === 'string' ? (eventStep === ownerStepId || (!task.step_id && !task.task_region_id && eventStep === step.config_id)) : candidates.length === 1);
+        if (belongs) assignedEvents.add(event.id);
+        return belongs;
+      });
     }
     // Also index statusOnlyTasks by task_id
     const statusOnlyByTaskId = new Map(statusOnlyTasks.map(t => [t.task_id, t]));
@@ -406,23 +430,27 @@ export function ActivityFeed({
             if (taskSummary.parent_task_id) continue;
 
             const taskId = taskSummary.id;
+            const ownerStepId = taskSummary.step_id ?? taskSummary.task_region_id?.split('/')[0] ?? step.id;
+            const taskOwner = taskSummary.task_region_id ?? `${ownerStepId}/${taskId}`;
             const taskTitle = taskSummary.title || taskSummary.config_id;
             const stepTitle = step.title || step.config_id;
-            const eventGroup = groupByTaskId.get(taskId) ?? groupByTaskId.get(taskSummary.config_id);
-            const statusOnly = statusOnlyByTaskId.get(taskId);
+            const scopedEvents = taskEvents(step, taskSummary);
+            const uniqueTaskId = allSteps.flatMap(item => item.tasks).filter(item => item.id === taskId).length === 1;
+            const statusOnly = uniqueTaskId ? statusOnlyByTaskId.get(taskId) : undefined;
 
-            if (eventGroup) {
+            if (scopedEvents.length) {
               stepTaskCards.push(
                 <TaskDetailCard
-                  key={taskId}
+                  key={taskOwner}
                   taskId={taskId}
+                  stepId={ownerStepId}
                   taskTitle={taskTitle}
                   stepTitle={stepTitle}
-                  graphTaskState={graphTaskStates?.[taskId]}
-                  graphNodeId={graphTaskNodeIds?.[taskId]}
+                  graphTaskState={graphTaskStates?.[taskOwner]}
+                  graphNodeId={graphTaskNodeIds?.[taskOwner]}
                   onOpenGraphNode={onOpenGraphNode}
                   status={taskSummary.status}
-                  events={eventGroup.events}
+                  events={scopedEvents}
                   gradeSummary={taskSummary.grade_summary}
                   attemptsSummary={taskSummary.attempts_summary}
                   runId={run!.id}
@@ -433,12 +461,13 @@ export function ActivityFeed({
               // Show the card even if no events, if status is non-pending or it appeared in activeTasks
               stepTaskCards.push(
                 <TaskDetailCard
-                  key={taskId}
+                  key={taskOwner}
                   taskId={taskId}
+                  stepId={ownerStepId}
                   taskTitle={taskTitle}
                   stepTitle={stepTitle}
-                  graphTaskState={graphTaskStates?.[taskId]}
-                  graphNodeId={graphTaskNodeIds?.[taskId]}
+                  graphTaskState={graphTaskStates?.[taskOwner]}
+                  graphNodeId={graphTaskNodeIds?.[taskOwner]}
                   onOpenGraphNode={onOpenGraphNode}
                   status={taskSummary.status}
                   events={[]}
@@ -465,6 +494,7 @@ export function ActivityFeed({
             </StepSection>
           );
         })}
+        {events.filter(event => !assignedEvents.has(event.id)).map(event => <div key={event.id} className="text-xs whitespace-pre-wrap"><p className="text-text-muted">Run activity · {eventLabel(event.event_type, event.payload)}</p>{typeof event.payload.task_id === 'string' && <p role="status" className="text-text-muted">Task ownership unavailable for this historical activity.</p>}{Array.isArray(event.payload.lines) && <pre>{event.payload.lines.filter((line): line is string => typeof line === 'string').join('\n')}</pre>}</div>)}
       </div>
     );
   }

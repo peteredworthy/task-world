@@ -1,0 +1,25 @@
+"""Independent node-closure semantic probes through public production owners."""
+import json
+from orchestrator.graph import validate_callback,CallbackOutcome,leases_view,node_states_view,project_final_invariant_blockers
+from orchestrator.graph_runtime import render_graph_node_prompt
+from tests.unit.test_callbacks import _projection,_request
+from tests.unit.test_graph_commands import _event,_apply,_project
+from tests.unit.test_graph_planner_packet import _graph_events,_event as pevent,_gap_planner_context
+rows=[];closed={'completed','failed','cancelled','retired'}
+for state in ['completed','failed','cancelled','retired','running','planned']:
+ p=_projection(node_states={'worker-1':state});mut=validate_callback(_request(),p,[]);non=validate_callback(_request(is_mutating=False),p,[])
+ if state in closed:
+  assert mut.outcome==CallbackOutcome.REJECTED_STALE
+  assert non.outcome==CallbackOutcome.ACCEPTED
+ events=[_event('run_lifecycle_changed',{'to_state':'paused'},0),_event('node_created',{'node_id':'worker-1','kind':'worker','state':state},1),_event('lease_granted',{'node_id':'worker-1','lease_id':'lease-1'},2),_event('lease_suspended',{'node_id':'worker-1','lease_id':'lease-1'},3)]
+ out=_apply(events,'cancel');pp=_project([*events,*out]);after=node_states_view(pp)['worker-1']
+ assert after==(state if state in closed else 'cancelled')
+ assert leases_view(pp)['lease-1'].state=='revoked'
+ es=[*_graph_events(),pevent('node_created',{'node_id':'worker-corrective','kind':'worker','role':'fixer','state':state,'task_region_id':'corrective_work_region'},17),pevent('edge_created',{'edge_id':'edge-gap-to-corrective','from_node_id':'planner-1','from_port':'classified_gap','to_node_id':'worker-corrective','to_port':'classified_gap','required':True},18)]
+ prompt=render_graph_node_prompt(_gap_planner_context(es));has='"kind": "classified_gap_successor_waiting"' in prompt
+ assert has==(state not in closed)
+ failed_source=[e.model_copy(update={'payload':{**e.payload,'state':'failed'}}) if e.event_type=='node_created' and e.payload.get('node_id')=='planner-1' else e for e in es]
+ blockers=[b for b in project_final_invariant_blockers(failed_source) if b.get('node_id')=='worker-corrective']
+ assert bool(blockers)==(state not in closed)
+ rows.append({'state':state,'mutating':str(mut.outcome),'nonmutating':str(non.outcome),'cancel_result_state':after,'gap_successor_obligation':has,'dead_source_blockers':blockers})
+print(json.dumps(rows,indent=2))

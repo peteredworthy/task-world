@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import Any
 
 import pytest
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.workflow.graph_driver import (
     GraphRunDriver,
@@ -37,8 +39,23 @@ from orchestrator.graph import (
     initial_projection,
 )
 from orchestrator.graph_runtime import StaleProjectionError
+from orchestrator.db import create_engine, create_session_factory, init_db
+from orchestrator.workflow import WorkflowService
 from orchestrator.workflow import GraphRunOutcome as WorkflowGraphRunOutcome
 from tests.unit.graph_test_utils import canonical_event_payload
+
+
+@pytest.fixture
+async def persisted_loop_driver() -> AsyncGenerator[GraphRunDriver, None]:
+    engine = create_engine(":memory:")
+    await init_db(engine)
+    sessions = create_session_factory(engine)
+
+    async def create_service(session: AsyncSession) -> WorkflowService:
+        return WorkflowService(session)
+
+    yield GraphRunDriver(sessions, create_service)
+    await engine.dispose()
 
 
 def _event(event_type: str, payload: dict[str, Any], position: int = -1) -> EventEnvelope:
@@ -467,7 +484,7 @@ async def test_graph_seed_run_config_rejects_unsafe_spec_path(tmp_path: Path) ->
 
 
 @pytest.mark.asyncio
-async def test_loop_terminates_on_quiescence() -> None:
+async def test_loop_terminates_on_quiescence(persisted_loop_driver: GraphRunDriver) -> None:
     controller = RecordingController()
     dispatcher = RecordingDispatcher()
     executor = RecordingExecutor()
@@ -497,7 +514,7 @@ async def test_loop_terminates_on_quiescence() -> None:
         ]
     )
 
-    driver = GraphRunDriver.__new__(GraphRunDriver)
+    driver = persisted_loop_driver
     outcome = await driver.drive_to_quiescence(
         "run-1",
         controller=controller,
@@ -1092,7 +1109,9 @@ async def test_driver_continues_when_reconcile_creates_schedulable_work() -> Non
 
 
 @pytest.mark.asyncio
-async def test_driver_recovers_orphaned_lease_and_reschedules_node() -> None:
+async def test_driver_recovers_orphaned_lease_and_reschedules_node(
+    persisted_loop_driver: GraphRunDriver,
+) -> None:
     """Regression test for run 8feabee5: an execution finished without an
     accepted callback (e.g. its submit was rejected), leaving an active lease
     on a "running" node with nothing schedulable. The driver must emit
@@ -1148,7 +1167,7 @@ async def test_driver_recovers_orphaned_lease_and_reschedules_node() -> None:
         ]
     )
 
-    driver = GraphRunDriver.__new__(GraphRunDriver)
+    driver = persisted_loop_driver
     outcome = await driver.drive_to_quiescence(
         "run-1",
         controller=controller,
@@ -1301,7 +1320,9 @@ async def test_driver_waits_for_future_outbox_backoff_before_declaring_blocked()
 
 
 @pytest.mark.asyncio
-async def test_driver_blocks_without_recovery_when_no_active_leases() -> None:
+async def test_driver_blocks_without_recovery_when_no_active_leases(
+    persisted_loop_driver: GraphRunDriver,
+) -> None:
     """A genuine block (ready node the scheduler can't dispatch, e.g. a
     resource/gate wait, and no active leases) must still return blocked with
     no behavior change — there is nothing for lease recovery to do."""
@@ -1318,7 +1339,7 @@ async def test_driver_blocks_without_recovery_when_no_active_leases() -> None:
     )
     reader = ScriptedProjectionReader([stuck_snapshot])
 
-    driver = GraphRunDriver.__new__(GraphRunDriver)
+    driver = persisted_loop_driver
     outcome = await driver.drive_to_quiescence(
         "run-1",
         controller=controller,
@@ -1333,7 +1354,9 @@ async def test_driver_blocks_without_recovery_when_no_active_leases() -> None:
 
 
 @pytest.mark.asyncio
-async def test_driver_uses_event_position_to_detect_stuck_ready_node() -> None:
+async def test_driver_uses_event_position_to_detect_stuck_ready_node(
+    persisted_loop_driver: GraphRunDriver,
+) -> None:
     controller = StablePositionAfterFirstTickController()
     dispatcher = RecordingDispatcher()
     executor = RecordingExecutor()
@@ -1347,7 +1370,7 @@ async def test_driver_uses_event_position_to_detect_stuck_ready_node() -> None:
     )
     reader = ScriptedProjectionReader([stuck_snapshot])
 
-    driver = GraphRunDriver.__new__(GraphRunDriver)
+    driver = persisted_loop_driver
     outcome = await driver.drive_to_quiescence(
         "run-1",
         controller=controller,
@@ -1898,7 +1921,9 @@ def test_outcome_classification() -> None:
 
 
 @pytest.mark.asyncio
-async def test_drive_stops_when_should_continue_false() -> None:
+async def test_drive_stops_when_should_continue_false(
+    persisted_loop_driver: GraphRunDriver,
+) -> None:
     """An external cancel/pause (should_continue → False) halts the drive loop
     immediately, without issuing a schedule_tick — so a cancelled graph run
     stops retrying dead agents."""
@@ -1917,7 +1942,7 @@ async def test_drive_stops_when_should_continue_false() -> None:
         ]
     )
 
-    driver = GraphRunDriver.__new__(GraphRunDriver)
+    driver = persisted_loop_driver
 
     async def never_continue() -> bool:
         return False

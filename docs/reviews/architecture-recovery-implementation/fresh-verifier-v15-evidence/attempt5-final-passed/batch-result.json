@@ -1,0 +1,218 @@
+[
+  {
+    "name": "higher-old-budget",
+    "exit": 0
+  },
+  {
+    "name": "lower-old-budget",
+    "exit": 0
+  },
+  {
+    "name": "higher-old-exhausted",
+    "exit": 0
+  },
+  {
+    "name": "higher-old-active",
+    "exit": 0
+  },
+  {
+    "name": "higher-old-ready",
+    "exit": 0
+  },
+  {
+    "name": "higher-old-passed",
+    "exit": 0
+  },
+  {
+    "name": "different-current-counter",
+    "exit": 0
+  },
+  {
+    "name": "renamed-higher-old",
+    "exit": 0
+  },
+  {
+    "name": "higher-old-budget9",
+    "exit": 0
+  },
+  {
+    "name": "grade-budget",
+    "exit": 0
+  },
+  {
+    "name": "revision-ready",
+    "exit": 0
+  },
+  {
+    "name": "same-candidate-producer",
+    "exit": 0
+  },
+  {
+    "name": "reused-verifier-producer",
+    "exit": 0
+  },
+  {
+    "name": "missing-report",
+    "exit": 0
+  },
+  {
+    "name": "malformed-authority",
+    "exit": 0
+  },
+  {
+    "name": "historical-ambiguity",
+    "exit": 0
+  },
+  {
+    "name": "bounded-101",
+    "exit": 0
+  },
+  {
+    "name": "replacement-routine-input",
+    "exit": 0
+  },
+  {
+    "name": "late-bound-old-verifier",
+    "exit": 0
+  },
+  {
+    "name": "current-task-accepted",
+    "exit": 0
+  },
+  {
+    "name": "producer",
+    "exit": 0
+  },
+  {
+    "name": "current",
+    "exit": 0
+  },
+  {
+    "name": "pending",
+    "exit": 0
+  },
+  {
+    "name": "late-output",
+    "exit": 0
+  },
+  {
+    "name": "reused",
+    "exit": 0
+  },
+  {
+    "name": "matrix",
+    "exit": 0
+  },
+  {
+    "name": "recovery",
+    "exit": 0
+  },
+  {
+    "name": "modern-blocked_invalid_test",
+    "exit": 0
+  },
+  {
+    "name": "route-isolation",
+    "exit": 0
+  },
+  {
+    "name": "ambiguous-authority",
+    "exit": 0
+  },
+  {
+    "name": "oldcache7",
+    "exit": 0
+  },
+  {
+    "name": "accepted-real-cycle",
+    "exit": 0
+  },
+  {
+    "name": "reused-worker-ready",
+    "exit": 0
+  },
+  {
+    "name": "modern-environment",
+    "exit": 0
+  },
+  {
+    "name": "distinct-candidate-record",
+    "exit": 0
+  },
+  {
+    "name": "missing-ready-facts",
+    "exit": 0
+  },
+  {
+    "name": "malformed-ready-facts",
+    "exit": 0
+  },
+  {
+    "name": "missing-candidate-work",
+    "exit": 0
+  },
+  {
+    "name": "malformed-candidate-work",
+    "exit": 0
+  },
+  {
+    "name": "real-fanout",
+    "exit": 0
+  },
+  {
+    "name": "oldcache8",
+    "exit": 0
+  },
+  {
+    "name": "oldcache9",
+    "exit": 0
+  },
+  {
+    "name": "late-current-report",
+    "exit": 0
+  },
+  {
+    "name": "late-current-report-analysis",
+    "exit": 0
+  },
+  {
+    "name": "late-current-report-typed",
+    "exit": 0
+  },
+  {
+    "name": "late-current-passed",
+    "exit": 0
+  },
+  {
+    "name": "semantic-facts",
+    "exit": 0
+  },
+  {
+    "name": "semantic-results",
+    "exit": 0
+  },
+  {
+    "name": "unique-unbound-history",
+    "exit": 0
+  },
+  {
+    "name": "reused-unbound-history",
+    "exit": 0
+  },
+  {
+    "name": "reused-modern-candidate",
+    "exit": 0
+  },
+  {
+    "name": "same-logical-new-record",
+    "exit": 0
+  },
+  {
+    "name": "same-logical-new-report",
+    "exit": 0
+  },
+  {
+    "name": "real-same-logical-cycle",
+    "exit": 0
+  }
+]

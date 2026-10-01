@@ -1,0 +1,13 @@
+
+> ui@0.0.0 test
+> vitest run src/components/detail/__tests__/ActivityFeed.dynamicIdentity.test.tsx src/components/dashboard/__tests__/RunCard.dynamicIdentity.test.tsx
+
+
+ RUN  v4.1.5 /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui
+
+
+ Test Files  2 passed (2)
+      Tests  5 passed (5)
+   Start at  20:14:32
+   Duration  902ms (transform 264ms, setup 101ms, import 449ms, tests 352ms, environment 622ms)
+

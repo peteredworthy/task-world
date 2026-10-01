@@ -1,0 +1,13 @@
+from pathlib import Path
+p=Path('/private/tmp/verifier-v15');s=(p/'higher-old-budget.py').read_text();needle="  async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as client:"
+insert="""  async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as control_client:
+   before=await control_client.get('/api/runs/'+run)
+   control=before.json()['steps'][0]['tasks'][0]
+   assert (control['current_attempt'],control['max_attempts'],control['grade_summary'][0]['grade'])==(2,5,'C')
+  async with app.state.session_factory() as session:
+   store=GraphEventStore(session)
+   await store.append_events(run,await store.current_position(run),[_event('output_record_accepted',{'record_id':'late-old-candidate','record_kind':'output','record_type':'fan_out_inputs','producer_node_id':'old-exhausted','port':'diagnostic','schema':'Diagnostic','task_region_id':region,'attempt_number':1,'value':{'message':'old late carrier'}})])
+   await store.rebuild_read_models(run);await store.rebuild_archival_views(run);await session.commit()
+"""
+s=s.replace(needle,insert+needle).replace("'case':case,'status':", "'control':control,'case':case,'status':")
+(p/'late-current-report.py').write_text(s)

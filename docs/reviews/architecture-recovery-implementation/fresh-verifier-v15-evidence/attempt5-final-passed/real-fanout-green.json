@@ -1,0 +1,4119 @@
+{
+  "scope": "Independent inspected producer-boundary copy, fresh disposable state: real leased planner callback then real current-worker agent_died and retained late generic candidate; publicAPI/full-node/both owners. No full scheduling/planner execution or paid model claim.",
+  "cases": [
+    {
+      "root": "/private/tmp/v15-independent-fanout-2kck1cov",
+      "port": "reader_output",
+      "schema": "FanOutInputs",
+      "callback_events": [
+        {
+          "event_id": "realgenericcandidate-event-1",
+          "run_id": "real-generic-candidate",
+          "position": 4,
+          "event_type": "callback_accepted",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_callback",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "fanout-producer",
+            "lease_id": "fanout-lease",
+            "lease_generation": 1,
+            "execution_id": "fanout-exec",
+            "idempotency_key": "generic-candidate-callback",
+            "payload_hash": "sha256:bf84be127a09b7c85ca0008da7c0355f024fcff7464652156a457bfbfb9df977",
+            "payload_size_bytes": 271,
+            "record_ids": [
+              "generic-candidate"
+            ],
+            "reason": "accepted"
+          }
+        },
+        {
+          "event_id": "realgenericcandidate-event-2",
+          "run_id": "real-generic-candidate",
+          "position": 5,
+          "event_type": "output_record_accepted",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_callback",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "record_type": "fan_out_inputs",
+            "provenance": {
+              "producer_lease_id": "fanout-lease",
+              "producer_execution_id": "fanout-exec",
+              "producer_lease_generation": 1
+            },
+            "record_id": "generic-candidate",
+            "record_kind": "output",
+            "producer_node_id": "fanout-producer",
+            "port": "reader_output",
+            "schema": "FanOutInputs",
+            "value": {
+              "inputs": [
+                "one"
+              ]
+            },
+            "task_region_id": "step-1/task-1",
+            "attempt_number": 1,
+            "producer_port": "reader_output",
+            "schema_version": 1,
+            "run_id": "real-generic-candidate",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "graph_position": 5,
+            "payload": {
+              "inputs": [
+                "one"
+              ]
+            }
+          }
+        },
+        {
+          "event_id": "realgenericcandidate-event-3",
+          "run_id": "real-generic-candidate",
+          "position": 6,
+          "event_type": "node_state_changed",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_callback",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "fanout-producer",
+            "new_state": "completed",
+            "trigger": "callback_accepted"
+          }
+        },
+        {
+          "event_id": "realgenericcandidate-event-4",
+          "run_id": "real-generic-candidate",
+          "position": 7,
+          "event_type": "lease_released",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_callback",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "fanout-producer",
+            "lease_id": "fanout-lease",
+            "generation": 1
+          }
+        }
+      ],
+      "death_events": [
+        {
+          "event_id": "realgenericcandidate-event-5",
+          "run_id": "real-generic-candidate",
+          "position": 10,
+          "event_type": "agent_died",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "agent_died",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "lease_id": "current-lease",
+            "node_id": "current-worker",
+            "generation": 1,
+            "execution_id": "current-exec",
+            "reason": "current infrastructure failure"
+          }
+        },
+        {
+          "event_id": "realgenericcandidate-event-6",
+          "run_id": "real-generic-candidate",
+          "position": 11,
+          "event_type": "lease_revoked",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "agent_died",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "lease_id": "current-lease",
+            "node_id": "current-worker",
+            "generation": 1,
+            "execution_id": null,
+            "trigger": null,
+            "reason": "current infrastructure failure"
+          }
+        },
+        {
+          "event_id": "realgenericcandidate-event-7",
+          "run_id": "real-generic-candidate",
+          "position": 12,
+          "event_type": "output_record_accepted",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "agent_died",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "record_type": "failure_record",
+            "record_id": "failure-current-worker-current-lease",
+            "record_kind": "graph_record",
+            "producer_node_id": "current-worker",
+            "port": "failure_record",
+            "schema": "FailureRecord",
+            "value": {
+              "failed_node_id": "current-worker",
+              "phase": "runtime",
+              "error_class": "max_attempts_exhausted",
+              "failure_class": "infrastructure_failure",
+              "retryable": false,
+              "lease_id": "current-lease",
+              "lease_generation": 1,
+              "execution_id": "current-exec",
+              "reason": "current infrastructure failure",
+              "attempt_number": 3,
+              "max_attempts": 3
+            },
+            "producer_port": "failure_record",
+            "schema_version": 1,
+            "run_id": "real-generic-candidate",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "graph_position": 12,
+            "payload": {
+              "failed_node_id": "current-worker",
+              "phase": "runtime",
+              "error_class": "max_attempts_exhausted",
+              "failure_class": "infrastructure_failure",
+              "retryable": false,
+              "lease_id": "current-lease",
+              "lease_generation": 1,
+              "execution_id": "current-exec",
+              "reason": "current infrastructure failure",
+              "attempt_number": 3,
+              "max_attempts": 3
+            }
+          }
+        },
+        {
+          "event_id": "realgenericcandidate-event-8",
+          "run_id": "real-generic-candidate",
+          "position": 13,
+          "event_type": "node_state_changed",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "agent_died",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "current-worker",
+            "new_state": "failed",
+            "trigger": "max_attempts_exhausted",
+            "reason": "current infrastructure failure",
+            "attempt_number": 3,
+            "max_attempts": 3
+          }
+        }
+      ],
+      "reads": [
+        {
+          "rebuilt": false,
+          "body": {
+            "id": "real-generic-candidate",
+            "repo_name": "graph-api-manual-repo-real-generic-candidate",
+            "status": "active",
+            "available_actions": [
+              "pause",
+              "cancel"
+            ],
+            "action_availability": {
+              "pause": {
+                "available": true,
+                "required_inputs": []
+              },
+              "cancel": {
+                "available": true,
+                "required_inputs": []
+              }
+            },
+            "pending_action_count": 0,
+            "pending_action_step_id": null,
+            "pending_action_task_id": null,
+            "pending_action_type": null,
+            "pause_reason": null,
+            "pause_kind": null,
+            "resume_warnings": [],
+            "resume_confirmation_required": false,
+            "last_error": null,
+            "is_graph_backed": true,
+            "execution_mode": "graph",
+            "routine_id": "graph-api-test",
+            "routine_sha": null,
+            "routine_source": null,
+            "routine_embedded": {
+              "id": "graph-api-test",
+              "name": "Graph API Test Routine",
+              "description": null,
+              "inputs": [],
+              "steps": [
+                {
+                  "id": "step-1",
+                  "kind": null,
+                  "file": null,
+                  "title": "Step 1",
+                  "step_context": null,
+                  "builder_agent": null,
+                  "verifier_agent": null,
+                  "gate": null,
+                  "tasks": [
+                    {
+                      "id": "task-1",
+                      "title": "Do one thing",
+                      "task_context": "Exercise graph projections.",
+                      "work_mode": "implementation",
+                      "complexity": "standard",
+                      "profile": null,
+                      "builder_agent": null,
+                      "verifier_agent": null,
+                      "available_tools": null,
+                      "mcp_servers": null,
+                      "model_overrides": null,
+                      "requirements": [
+                        {
+                          "id": "req-1",
+                          "desc": "The implementation is correct.",
+                          "must": true,
+                          "priority": "critical"
+                        }
+                      ],
+                      "auto_verify": {
+                        "items": [],
+                        "tail_lines": 20
+                      },
+                      "accepted_baseline_failure_fingerprints": [],
+                      "acceptance_command_timeout_seconds": 180.0,
+                      "verifier": {
+                        "rubric": [
+                          {
+                            "id": "req-1",
+                            "text": "The implementation is correct."
+                          }
+                        ],
+                        "submission_template": {
+                          "grade_scale": [
+                            "A",
+                            "B",
+                            "C",
+                            "D",
+                            "F"
+                          ],
+                          "require_reason_if_below": "A",
+                          "require_remediation_if_below": "B"
+                        }
+                      },
+                      "retry": {
+                        "max_attempts": 3
+                      },
+                      "artifacts": [],
+                      "implementation_paths": [],
+                      "context_from": [],
+                      "fan_out": null,
+                      "script": null
+                    }
+                  ],
+                  "transitions": null,
+                  "type": "standard",
+                  "dry_run": null,
+                  "child_routines": [],
+                  "available_tools": null,
+                  "mcp_servers": null,
+                  "step_auto_verify": [],
+                  "condition": null
+                }
+              ],
+              "builder_agent": null,
+              "verifier_agent": null,
+              "execution_mode": null,
+              "agent_interaction_contract": null,
+              "env_files": [],
+              "clarifications": null,
+              "strict_validation": false,
+              "planner_generation_budget": 8,
+              "file_state_policy": null,
+              "semantic_artifact_schemas": []
+            },
+            "routine_path": null,
+            "routine_commit": null,
+            "parent_run_id": null,
+            "parent_slice_id": null,
+            "oversight_state": {},
+            "agent_runner_type": null,
+            "agent_runner_type_display": "No Agent Runner",
+            "agent_icon": "none",
+            "agent_runner_config": {},
+            "verifier_model": null,
+            "worktree_enabled": true,
+            "worktree_path": null,
+            "worktree_relative_path": null,
+            "source_branch": "main",
+            "source_branch_sha": null,
+            "intended_seed_sha": null,
+            "merge_strategy": "squash",
+            "config": {},
+            "env_file_specs": [],
+            "env_source_dir": null,
+            "steps": [
+              {
+                "pending_action_count": 0,
+                "id": "step-1",
+                "config_id": "step-1",
+                "title": "Step 1",
+                "completed": false,
+                "tasks": [
+                  {
+                    "step_id": "step-1",
+                    "task_region_id": "step-1/task-1",
+                    "graph_state": "pending",
+                    "graph_progress_available": true,
+                    "graph_disposition": "retry_exhausted",
+                    "graph_blockers": [
+                      "current infrastructure failure"
+                    ],
+                    "graph_node_states": {
+                      "current-worker": "failed",
+                      "fanout-producer": "completed"
+                    },
+                    "available_actions": [
+                      "pause",
+                      "cancel"
+                    ],
+                    "id": "task-1",
+                    "config_id": "task-1",
+                    "title": "Do one thing",
+                    "status": "failed",
+                    "current_attempt": 3,
+                    "max_attempts": 3,
+                    "grade_summary": [
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      }
+                    ],
+                    "attempts_summary": [
+                      {
+                        "attempt_num": 1,
+                        "outcome": null
+                      },
+                      {
+                        "attempt_num": 3,
+                        "outcome": null
+                      }
+                    ],
+                    "pending_action_type": null,
+                    "pending_clarification_count": 0,
+                    "parent_task_id": null
+                  }
+                ],
+                "has_approval_gate": false,
+                "approval_status": null,
+                "skipped": false,
+                "skip_reason": null,
+                "condition": null
+              }
+            ],
+            "graph_step_summary_available": true,
+            "current_step_index": 0,
+            "created_at": "2026-10-01T04:48:06.547137Z",
+            "updated_at": "2026-10-01T04:48:06.547142Z",
+            "started_at": null,
+            "completed_at": null,
+            "agent_runner_started_at": null,
+            "total_tokens_read": 0,
+            "total_tokens_write": 0,
+            "total_tokens_cache": 0,
+            "total_duration_ms": 0,
+            "total_num_actions": 0,
+            "token_usage_by_model": [],
+            "estimated_cost_usd": null,
+            "cost_disclaimer": null
+          },
+          "full_node": {
+            "graph_position": 14,
+            "run_id": "real-generic-candidate",
+            "node_id": "fanout-producer",
+            "kind": "planner",
+            "role": "fan_out_reader",
+            "state": "completed",
+            "task_region_id": "step-1/task-1",
+            "base_snapshot_selection": null,
+            "resolved_base_snapshot_id": "S0",
+            "snapshot_authority": {
+              "accepted_snapshot": null,
+              "current_candidate_snapshot": null,
+              "rejected_snapshots": []
+            },
+            "contract": {
+              "node_type": "planner",
+              "contract_version": 1,
+              "handler_type": "agent",
+              "roles": [
+                "fan_out_join",
+                "fan_out_reader",
+                "planner"
+              ],
+              "input_ports": {
+                "accepted_file_state": {
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "schemas": [
+                    "FileStateRecord"
+                  ],
+                  "required": true,
+                  "cardinality": "latest"
+                },
+                "analysis_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "approval": {
+                  "record_types": [
+                    "decision_record"
+                  ],
+                  "schemas": [
+                    "DecisionRecord"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "authority": {
+                  "record_types": [
+                    "authority_decision"
+                  ],
+                  "schemas": [
+                    "AuthorityDecision"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "base_snapshot": {
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "check_result": {
+                  "record_types": [
+                    "check_result"
+                  ],
+                  "schemas": [
+                    "CheckResult"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "file_state": {
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "schemas": [
+                    "FileStateRecord"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "graph_status_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "GraphStatusSummary"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "outstanding_failures": {
+                  "record_types": [
+                    "failure_record"
+                  ],
+                  "schemas": [
+                    "FailureRecord"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "prior_step_completion": {
+                  "record_types": [
+                    "completion"
+                  ],
+                  "schemas": [
+                    "NodeCompletion"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "reader_outputs": {
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "schemas": [
+                    "FanOutInputs"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "region_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "requirement_record": {
+                  "record_types": [
+                    "requirement_record"
+                  ],
+                  "schemas": [
+                    "Requirement",
+                    "RequirementRecord"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "root_snapshot": {
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "routine_snapshot": {
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "semantic_artifact": {
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "schemas": [
+                    "SemanticArtifact"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "session_carryover": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "verification_evidence": {
+                  "record_types": [
+                    "check_result",
+                    "verification_report"
+                  ],
+                  "schemas": [
+                    "CheckResult",
+                    "VerificationReport"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "verification_report": {
+                  "record_types": [
+                    "verification_report"
+                  ],
+                  "schemas": [
+                    "VerificationReport"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                }
+              },
+              "output_ports": {
+                "analysis_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "completion": {
+                  "record_types": [
+                    "completion"
+                  ],
+                  "schemas": [
+                    "NodeCompletion"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "decision": {
+                  "record_types": [
+                    "decision_answer"
+                  ],
+                  "schemas": [
+                    "DecisionAnswer"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "fan_out_inputs": {
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "schemas": [
+                    "FanOutJoinedInputs"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "file_state": {
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "schemas": [
+                    "FileStateRecord"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "graph_patch": {
+                  "record_types": [
+                    "graph_patch_proposal"
+                  ],
+                  "schemas": [
+                    "GraphPatch"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "graph_patch_proposal": {
+                  "record_types": [
+                    "graph_patch_proposal"
+                  ],
+                  "schemas": [
+                    "GraphPatch"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "planning_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "reader_output": {
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "schemas": [
+                    "FanOutInputs"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "region_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "semantic_artifact": {
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "schemas": [
+                    "SemanticArtifact"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "semantic_schema_declaration": {
+                  "record_types": [
+                    "semantic_schema_declaration"
+                  ],
+                  "schemas": [
+                    "SemanticSchemaDeclaration"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                }
+              },
+              "allowed_tools": [
+                "attach_check",
+                "attach_verifier",
+                "construct_reliable_plan_region",
+                "create_discovery_region",
+                "create_effectful_batch",
+                "create_gap_planner",
+                "create_join",
+                "create_plan_verification",
+                "create_successor_planner",
+                "create_work_region",
+                "request_gate",
+                "retire_or_supersede",
+                "submit_graph_patch"
+              ],
+              "fulfillment": {
+                "contribution": "none",
+                "required_outputs": []
+              }
+            },
+            "resource_claims": [],
+            "allowed_actions": [],
+            "preconditions": [],
+            "command_definition": null,
+            "input_ports": {},
+            "output_records": [
+              {
+                "record_id": "generic-candidate",
+                "value": {
+                  "inputs": [
+                    "one"
+                  ]
+                },
+                "attempt_number": 1,
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "graph_position": 5,
+                "payload": {
+                  "inputs": [
+                    "one"
+                  ]
+                },
+                "port": "reader_output",
+                "producer_node_id": "fanout-producer",
+                "producer_port": "reader_output",
+                "provenance": {
+                  "producer_lease_id": "fanout-lease",
+                  "producer_execution_id": "fanout-exec",
+                  "producer_lease_generation": 1
+                },
+                "record_kind": "output",
+                "record_type": "fan_out_inputs",
+                "run_id": "real-generic-candidate",
+                "schema": "FanOutInputs",
+                "schema_version": 1,
+                "task_region_id": "step-1/task-1"
+              },
+              {
+                "record_id": "late-generic-candidate",
+                "value": {
+                  "inputs": [
+                    "one"
+                  ]
+                },
+                "attempt_number": 1,
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "graph_position": 14,
+                "payload": {
+                  "inputs": [
+                    "one"
+                  ]
+                },
+                "port": "reader_output",
+                "producer_node_id": "fanout-producer",
+                "producer_port": "reader_output",
+                "record_kind": "output",
+                "record_type": "fan_out_inputs",
+                "run_id": "real-generic-candidate",
+                "schema": "FanOutInputs",
+                "schema_version": 1,
+                "task_region_id": "step-1/task-1"
+              }
+            ],
+            "file_state_records": [],
+            "active_lease": {
+              "base_snapshot_id": "S0",
+              "execution_id": "fanout-exec",
+              "generation": 1,
+              "kind": "planner",
+              "lease_id": "fanout-lease",
+              "node_id": "fanout-producer",
+              "state": "released",
+              "task_region_id": "step-1/task-1"
+            },
+            "callback_history": [
+              {
+                "event_id": "realgenericcandidate-event-1",
+                "event_type": "callback_accepted",
+                "run_id": "real-generic-candidate",
+                "position": 4,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "lease_id": "fanout-lease",
+                  "lease_generation": 1,
+                  "execution_id": "fanout-exec",
+                  "idempotency_key": "generic-candidate-callback",
+                  "payload_hash": "sha256:bf84be127a09b7c85ca0008da7c0355f024fcff7464652156a457bfbfb9df977",
+                  "reason": "accepted"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              }
+            ],
+            "events": [
+              {
+                "event_id": "node_created-40b48c9dc11a4fc88eb558624dad2580",
+                "event_type": "node_created",
+                "run_id": "real-generic-candidate",
+                "position": 2,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "kind": "planner",
+                  "role": "fan_out_reader",
+                  "state": "running",
+                  "task_region_id": "step-1/task-1",
+                  "attempt_number": 1,
+                  "max_attempts": 3
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "lease_granted-2ef803c0c79248529db8b6b556f77065",
+                "event_type": "lease_granted",
+                "run_id": "real-generic-candidate",
+                "position": 3,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "lease_id": "fanout-lease",
+                  "generation": 1,
+                  "execution_id": "fanout-exec",
+                  "base_snapshot_id": "S0"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "realgenericcandidate-event-1",
+                "event_type": "callback_accepted",
+                "run_id": "real-generic-candidate",
+                "position": 4,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "lease_id": "fanout-lease",
+                  "lease_generation": 1,
+                  "execution_id": "fanout-exec",
+                  "idempotency_key": "generic-candidate-callback",
+                  "payload_hash": "sha256:bf84be127a09b7c85ca0008da7c0355f024fcff7464652156a457bfbfb9df977",
+                  "reason": "accepted"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "realgenericcandidate-event-2",
+                "event_type": "output_record_accepted",
+                "run_id": "real-generic-candidate",
+                "position": 5,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "record_type": "fan_out_inputs",
+                  "record_id": "generic-candidate",
+                  "record_kind": "output",
+                  "producer_node_id": "fanout-producer",
+                  "port": "reader_output",
+                  "schema": "FanOutInputs",
+                  "task_region_id": "step-1/task-1",
+                  "attempt_number": 1,
+                  "producer_port": "reader_output",
+                  "schema_version": 1,
+                  "created_at": "2026-01-01T00:00:00+00:00",
+                  "graph_position": 5,
+                  "payload": {}
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "realgenericcandidate-event-3",
+                "event_type": "node_state_changed",
+                "run_id": "real-generic-candidate",
+                "position": 6,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "new_state": "completed",
+                  "trigger": "callback_accepted"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "realgenericcandidate-event-4",
+                "event_type": "lease_released",
+                "run_id": "real-generic-candidate",
+                "position": 7,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "lease_id": "fanout-lease",
+                  "generation": 1
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "output_record_accepted-dd2fe217222d4db8b2cbc3b7e2069da7",
+                "event_type": "output_record_accepted",
+                "run_id": "real-generic-candidate",
+                "position": 14,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "record_id": "late-generic-candidate",
+                  "record_kind": "output",
+                  "record_type": "fan_out_inputs",
+                  "producer_node_id": "fanout-producer",
+                  "port": "reader_output",
+                  "schema": "FanOutInputs",
+                  "task_region_id": "step-1/task-1",
+                  "attempt_number": 1,
+                  "producer_port": "reader_output",
+                  "schema_version": 1,
+                  "created_at": "2026-01-01T00:00:00+00:00",
+                  "graph_position": 14,
+                  "payload": {}
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              }
+            ],
+            "prompt_summary": {
+              "task_progress": {
+                "attempt_number": 1,
+                "failure_trigger": "callback_accepted",
+                "max_attempts": 3,
+                "ready_position": null,
+                "reason": null,
+                "work_started_position": 3
+              }
+            },
+            "semantic_stage": null,
+            "objective": null,
+            "work_mode": null,
+            "scope": null,
+            "bound_requirement_ids": [],
+            "correction_reason": null,
+            "planning_horizon": null,
+            "declared_artifacts": [],
+            "declared_batch_ids": [],
+            "deterministic_checks": [],
+            "verifier_obligations": [],
+            "readiness_reason": "completed",
+            "usage_summary": {},
+            "hydration_summary": {
+              "task_progress": {
+                "attempt_number": 1,
+                "failure_trigger": "callback_accepted",
+                "max_attempts": 3,
+                "ready_position": null,
+                "reason": null,
+                "work_started_position": 3
+              }
+            },
+            "truncated": false,
+            "total_known": 7,
+            "next_cursor": null,
+            "collection_meta": {
+              "input_ports": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 0,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "output_records": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 2,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "file_state_records": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 0,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "leases": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "callback_history": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "events": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 7,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "prompt_summary": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              }
+            }
+          }
+        },
+        {
+          "rebuilt": true,
+          "body": {
+            "id": "real-generic-candidate",
+            "repo_name": "graph-api-manual-repo-real-generic-candidate",
+            "status": "active",
+            "available_actions": [
+              "pause",
+              "cancel"
+            ],
+            "action_availability": {
+              "pause": {
+                "available": true,
+                "required_inputs": []
+              },
+              "cancel": {
+                "available": true,
+                "required_inputs": []
+              }
+            },
+            "pending_action_count": 0,
+            "pending_action_step_id": null,
+            "pending_action_task_id": null,
+            "pending_action_type": null,
+            "pause_reason": null,
+            "pause_kind": null,
+            "resume_warnings": [],
+            "resume_confirmation_required": false,
+            "last_error": null,
+            "is_graph_backed": true,
+            "execution_mode": "graph",
+            "routine_id": "graph-api-test",
+            "routine_sha": null,
+            "routine_source": null,
+            "routine_embedded": {
+              "id": "graph-api-test",
+              "name": "Graph API Test Routine",
+              "description": null,
+              "inputs": [],
+              "steps": [
+                {
+                  "id": "step-1",
+                  "kind": null,
+                  "file": null,
+                  "title": "Step 1",
+                  "step_context": null,
+                  "builder_agent": null,
+                  "verifier_agent": null,
+                  "gate": null,
+                  "tasks": [
+                    {
+                      "id": "task-1",
+                      "title": "Do one thing",
+                      "task_context": "Exercise graph projections.",
+                      "work_mode": "implementation",
+                      "complexity": "standard",
+                      "profile": null,
+                      "builder_agent": null,
+                      "verifier_agent": null,
+                      "available_tools": null,
+                      "mcp_servers": null,
+                      "model_overrides": null,
+                      "requirements": [
+                        {
+                          "id": "req-1",
+                          "desc": "The implementation is correct.",
+                          "must": true,
+                          "priority": "critical"
+                        }
+                      ],
+                      "auto_verify": {
+                        "items": [],
+                        "tail_lines": 20
+                      },
+                      "accepted_baseline_failure_fingerprints": [],
+                      "acceptance_command_timeout_seconds": 180.0,
+                      "verifier": {
+                        "rubric": [
+                          {
+                            "id": "req-1",
+                            "text": "The implementation is correct."
+                          }
+                        ],
+                        "submission_template": {
+                          "grade_scale": [
+                            "A",
+                            "B",
+                            "C",
+                            "D",
+                            "F"
+                          ],
+                          "require_reason_if_below": "A",
+                          "require_remediation_if_below": "B"
+                        }
+                      },
+                      "retry": {
+                        "max_attempts": 3
+                      },
+                      "artifacts": [],
+                      "implementation_paths": [],
+                      "context_from": [],
+                      "fan_out": null,
+                      "script": null
+                    }
+                  ],
+                  "transitions": null,
+                  "type": "standard",
+                  "dry_run": null,
+                  "child_routines": [],
+                  "available_tools": null,
+                  "mcp_servers": null,
+                  "step_auto_verify": [],
+                  "condition": null
+                }
+              ],
+              "builder_agent": null,
+              "verifier_agent": null,
+              "execution_mode": null,
+              "agent_interaction_contract": null,
+              "env_files": [],
+              "clarifications": null,
+              "strict_validation": false,
+              "planner_generation_budget": 8,
+              "file_state_policy": null,
+              "semantic_artifact_schemas": []
+            },
+            "routine_path": null,
+            "routine_commit": null,
+            "parent_run_id": null,
+            "parent_slice_id": null,
+            "oversight_state": {},
+            "agent_runner_type": null,
+            "agent_runner_type_display": "No Agent Runner",
+            "agent_icon": "none",
+            "agent_runner_config": {},
+            "verifier_model": null,
+            "worktree_enabled": true,
+            "worktree_path": null,
+            "worktree_relative_path": null,
+            "source_branch": "main",
+            "source_branch_sha": null,
+            "intended_seed_sha": null,
+            "merge_strategy": "squash",
+            "config": {},
+            "env_file_specs": [],
+            "env_source_dir": null,
+            "steps": [
+              {
+                "pending_action_count": 0,
+                "id": "step-1",
+                "config_id": "step-1",
+                "title": "Step 1",
+                "completed": false,
+                "tasks": [
+                  {
+                    "step_id": "step-1",
+                    "task_region_id": "step-1/task-1",
+                    "graph_state": "pending",
+                    "graph_progress_available": true,
+                    "graph_disposition": "retry_exhausted",
+                    "graph_blockers": [
+                      "current infrastructure failure"
+                    ],
+                    "graph_node_states": {
+                      "current-worker": "failed",
+                      "fanout-producer": "completed"
+                    },
+                    "available_actions": [
+                      "pause",
+                      "cancel"
+                    ],
+                    "id": "task-1",
+                    "config_id": "task-1",
+                    "title": "Do one thing",
+                    "status": "failed",
+                    "current_attempt": 3,
+                    "max_attempts": 3,
+                    "grade_summary": [
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      }
+                    ],
+                    "attempts_summary": [
+                      {
+                        "attempt_num": 1,
+                        "outcome": null
+                      },
+                      {
+                        "attempt_num": 3,
+                        "outcome": null
+                      }
+                    ],
+                    "pending_action_type": null,
+                    "pending_clarification_count": 0,
+                    "parent_task_id": null
+                  }
+                ],
+                "has_approval_gate": false,
+                "approval_status": null,
+                "skipped": false,
+                "skip_reason": null,
+                "condition": null
+              }
+            ],
+            "graph_step_summary_available": true,
+            "current_step_index": 0,
+            "created_at": "2026-10-01T04:48:06.547137Z",
+            "updated_at": "2026-10-01T04:48:06.547142Z",
+            "started_at": null,
+            "completed_at": null,
+            "agent_runner_started_at": null,
+            "total_tokens_read": 0,
+            "total_tokens_write": 0,
+            "total_tokens_cache": 0,
+            "total_duration_ms": 0,
+            "total_num_actions": 0,
+            "token_usage_by_model": [],
+            "estimated_cost_usd": null,
+            "cost_disclaimer": null
+          },
+          "full_node": {
+            "graph_position": 14,
+            "run_id": "real-generic-candidate",
+            "node_id": "fanout-producer",
+            "kind": "planner",
+            "role": "fan_out_reader",
+            "state": "completed",
+            "task_region_id": "step-1/task-1",
+            "base_snapshot_selection": null,
+            "resolved_base_snapshot_id": "S0",
+            "snapshot_authority": {
+              "accepted_snapshot": null,
+              "current_candidate_snapshot": null,
+              "rejected_snapshots": []
+            },
+            "contract": {
+              "node_type": "planner",
+              "contract_version": 1,
+              "handler_type": "agent",
+              "roles": [
+                "fan_out_join",
+                "fan_out_reader",
+                "planner"
+              ],
+              "input_ports": {
+                "accepted_file_state": {
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "schemas": [
+                    "FileStateRecord"
+                  ],
+                  "required": true,
+                  "cardinality": "latest"
+                },
+                "analysis_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "approval": {
+                  "record_types": [
+                    "decision_record"
+                  ],
+                  "schemas": [
+                    "DecisionRecord"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "authority": {
+                  "record_types": [
+                    "authority_decision"
+                  ],
+                  "schemas": [
+                    "AuthorityDecision"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "base_snapshot": {
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "check_result": {
+                  "record_types": [
+                    "check_result"
+                  ],
+                  "schemas": [
+                    "CheckResult"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "file_state": {
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "schemas": [
+                    "FileStateRecord"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "graph_status_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "GraphStatusSummary"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "outstanding_failures": {
+                  "record_types": [
+                    "failure_record"
+                  ],
+                  "schemas": [
+                    "FailureRecord"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "prior_step_completion": {
+                  "record_types": [
+                    "completion"
+                  ],
+                  "schemas": [
+                    "NodeCompletion"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "reader_outputs": {
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "schemas": [
+                    "FanOutInputs"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "region_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "requirement_record": {
+                  "record_types": [
+                    "requirement_record"
+                  ],
+                  "schemas": [
+                    "Requirement",
+                    "RequirementRecord"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "root_snapshot": {
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "routine_snapshot": {
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "semantic_artifact": {
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "schemas": [
+                    "SemanticArtifact"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "session_carryover": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "verification_evidence": {
+                  "record_types": [
+                    "check_result",
+                    "verification_report"
+                  ],
+                  "schemas": [
+                    "CheckResult",
+                    "VerificationReport"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "verification_report": {
+                  "record_types": [
+                    "verification_report"
+                  ],
+                  "schemas": [
+                    "VerificationReport"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                }
+              },
+              "output_ports": {
+                "analysis_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "completion": {
+                  "record_types": [
+                    "completion"
+                  ],
+                  "schemas": [
+                    "NodeCompletion"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "decision": {
+                  "record_types": [
+                    "decision_answer"
+                  ],
+                  "schemas": [
+                    "DecisionAnswer"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "fan_out_inputs": {
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "schemas": [
+                    "FanOutJoinedInputs"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "file_state": {
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "schemas": [
+                    "FileStateRecord"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "graph_patch": {
+                  "record_types": [
+                    "graph_patch_proposal"
+                  ],
+                  "schemas": [
+                    "GraphPatch"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "graph_patch_proposal": {
+                  "record_types": [
+                    "graph_patch_proposal"
+                  ],
+                  "schemas": [
+                    "GraphPatch"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "planning_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "reader_output": {
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "schemas": [
+                    "FanOutInputs"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "region_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "semantic_artifact": {
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "schemas": [
+                    "SemanticArtifact"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "semantic_schema_declaration": {
+                  "record_types": [
+                    "semantic_schema_declaration"
+                  ],
+                  "schemas": [
+                    "SemanticSchemaDeclaration"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                }
+              },
+              "allowed_tools": [
+                "attach_check",
+                "attach_verifier",
+                "construct_reliable_plan_region",
+                "create_discovery_region",
+                "create_effectful_batch",
+                "create_gap_planner",
+                "create_join",
+                "create_plan_verification",
+                "create_successor_planner",
+                "create_work_region",
+                "request_gate",
+                "retire_or_supersede",
+                "submit_graph_patch"
+              ],
+              "fulfillment": {
+                "contribution": "none",
+                "required_outputs": []
+              }
+            },
+            "resource_claims": [],
+            "allowed_actions": [],
+            "preconditions": [],
+            "command_definition": null,
+            "input_ports": {},
+            "output_records": [
+              {
+                "record_id": "generic-candidate",
+                "value": {
+                  "inputs": [
+                    "one"
+                  ]
+                },
+                "attempt_number": 1,
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "graph_position": 5,
+                "payload": {
+                  "inputs": [
+                    "one"
+                  ]
+                },
+                "port": "reader_output",
+                "producer_node_id": "fanout-producer",
+                "producer_port": "reader_output",
+                "provenance": {
+                  "producer_lease_id": "fanout-lease",
+                  "producer_execution_id": "fanout-exec",
+                  "producer_lease_generation": 1
+                },
+                "record_kind": "output",
+                "record_type": "fan_out_inputs",
+                "run_id": "real-generic-candidate",
+                "schema": "FanOutInputs",
+                "schema_version": 1,
+                "task_region_id": "step-1/task-1"
+              },
+              {
+                "record_id": "late-generic-candidate",
+                "value": {
+                  "inputs": [
+                    "one"
+                  ]
+                },
+                "attempt_number": 1,
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "graph_position": 14,
+                "payload": {
+                  "inputs": [
+                    "one"
+                  ]
+                },
+                "port": "reader_output",
+                "producer_node_id": "fanout-producer",
+                "producer_port": "reader_output",
+                "record_kind": "output",
+                "record_type": "fan_out_inputs",
+                "run_id": "real-generic-candidate",
+                "schema": "FanOutInputs",
+                "schema_version": 1,
+                "task_region_id": "step-1/task-1"
+              }
+            ],
+            "file_state_records": [],
+            "active_lease": {
+              "base_snapshot_id": "S0",
+              "execution_id": "fanout-exec",
+              "generation": 1,
+              "kind": "planner",
+              "lease_id": "fanout-lease",
+              "node_id": "fanout-producer",
+              "state": "released",
+              "task_region_id": "step-1/task-1"
+            },
+            "callback_history": [
+              {
+                "event_id": "realgenericcandidate-event-1",
+                "event_type": "callback_accepted",
+                "run_id": "real-generic-candidate",
+                "position": 4,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "lease_id": "fanout-lease",
+                  "lease_generation": 1,
+                  "execution_id": "fanout-exec",
+                  "idempotency_key": "generic-candidate-callback",
+                  "payload_hash": "sha256:bf84be127a09b7c85ca0008da7c0355f024fcff7464652156a457bfbfb9df977",
+                  "reason": "accepted"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              }
+            ],
+            "events": [
+              {
+                "event_id": "node_created-40b48c9dc11a4fc88eb558624dad2580",
+                "event_type": "node_created",
+                "run_id": "real-generic-candidate",
+                "position": 2,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "kind": "planner",
+                  "role": "fan_out_reader",
+                  "state": "running",
+                  "task_region_id": "step-1/task-1",
+                  "attempt_number": 1,
+                  "max_attempts": 3
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "lease_granted-2ef803c0c79248529db8b6b556f77065",
+                "event_type": "lease_granted",
+                "run_id": "real-generic-candidate",
+                "position": 3,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "lease_id": "fanout-lease",
+                  "generation": 1,
+                  "execution_id": "fanout-exec",
+                  "base_snapshot_id": "S0"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "realgenericcandidate-event-1",
+                "event_type": "callback_accepted",
+                "run_id": "real-generic-candidate",
+                "position": 4,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "lease_id": "fanout-lease",
+                  "lease_generation": 1,
+                  "execution_id": "fanout-exec",
+                  "idempotency_key": "generic-candidate-callback",
+                  "payload_hash": "sha256:bf84be127a09b7c85ca0008da7c0355f024fcff7464652156a457bfbfb9df977",
+                  "reason": "accepted"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "realgenericcandidate-event-2",
+                "event_type": "output_record_accepted",
+                "run_id": "real-generic-candidate",
+                "position": 5,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "record_type": "fan_out_inputs",
+                  "record_id": "generic-candidate",
+                  "record_kind": "output",
+                  "producer_node_id": "fanout-producer",
+                  "port": "reader_output",
+                  "schema": "FanOutInputs",
+                  "task_region_id": "step-1/task-1",
+                  "attempt_number": 1,
+                  "producer_port": "reader_output",
+                  "schema_version": 1,
+                  "created_at": "2026-01-01T00:00:00+00:00",
+                  "graph_position": 5,
+                  "payload": {}
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "realgenericcandidate-event-3",
+                "event_type": "node_state_changed",
+                "run_id": "real-generic-candidate",
+                "position": 6,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "new_state": "completed",
+                  "trigger": "callback_accepted"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "realgenericcandidate-event-4",
+                "event_type": "lease_released",
+                "run_id": "real-generic-candidate",
+                "position": 7,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "lease_id": "fanout-lease",
+                  "generation": 1
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "output_record_accepted-dd2fe217222d4db8b2cbc3b7e2069da7",
+                "event_type": "output_record_accepted",
+                "run_id": "real-generic-candidate",
+                "position": 14,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "record_id": "late-generic-candidate",
+                  "record_kind": "output",
+                  "record_type": "fan_out_inputs",
+                  "producer_node_id": "fanout-producer",
+                  "port": "reader_output",
+                  "schema": "FanOutInputs",
+                  "task_region_id": "step-1/task-1",
+                  "attempt_number": 1,
+                  "producer_port": "reader_output",
+                  "schema_version": 1,
+                  "created_at": "2026-01-01T00:00:00+00:00",
+                  "graph_position": 14,
+                  "payload": {}
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              }
+            ],
+            "prompt_summary": {
+              "task_progress": {
+                "attempt_number": 1,
+                "failure_trigger": "callback_accepted",
+                "max_attempts": 3,
+                "ready_position": null,
+                "reason": null,
+                "work_started_position": 3
+              }
+            },
+            "semantic_stage": null,
+            "objective": null,
+            "work_mode": null,
+            "scope": null,
+            "bound_requirement_ids": [],
+            "correction_reason": null,
+            "planning_horizon": null,
+            "declared_artifacts": [],
+            "declared_batch_ids": [],
+            "deterministic_checks": [],
+            "verifier_obligations": [],
+            "readiness_reason": "completed",
+            "usage_summary": {},
+            "hydration_summary": {
+              "task_progress": {
+                "attempt_number": 1,
+                "failure_trigger": "callback_accepted",
+                "max_attempts": 3,
+                "ready_position": null,
+                "reason": null,
+                "work_started_position": 3
+              }
+            },
+            "truncated": false,
+            "total_known": 7,
+            "next_cursor": null,
+            "collection_meta": {
+              "input_ports": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 0,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "output_records": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 2,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "file_state_records": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 0,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "leases": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "callback_history": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "events": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 7,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "prompt_summary": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "root": "/private/tmp/v15-independent-fanout-7qfc03br",
+      "port": "fan_out_inputs",
+      "schema": "FanOutJoinedInputs",
+      "callback_events": [
+        {
+          "event_id": "realgenericcandidate-event-1",
+          "run_id": "real-generic-candidate",
+          "position": 4,
+          "event_type": "callback_accepted",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_callback",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "fanout-producer",
+            "lease_id": "fanout-lease",
+            "lease_generation": 1,
+            "execution_id": "fanout-exec",
+            "idempotency_key": "generic-candidate-callback",
+            "payload_hash": "sha256:f1d5040585f1b9e2514683c1888be326a8469f1c71e6b2f6d96f217fcba3a9f4",
+            "payload_size_bytes": 278,
+            "record_ids": [
+              "generic-candidate"
+            ],
+            "reason": "accepted"
+          }
+        },
+        {
+          "event_id": "realgenericcandidate-event-2",
+          "run_id": "real-generic-candidate",
+          "position": 5,
+          "event_type": "output_record_accepted",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_callback",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "record_type": "fan_out_inputs",
+            "provenance": {
+              "producer_lease_id": "fanout-lease",
+              "producer_execution_id": "fanout-exec",
+              "producer_lease_generation": 1
+            },
+            "record_id": "generic-candidate",
+            "record_kind": "output",
+            "producer_node_id": "fanout-producer",
+            "port": "fan_out_inputs",
+            "schema": "FanOutJoinedInputs",
+            "value": {
+              "inputs": [
+                "one"
+              ]
+            },
+            "task_region_id": "step-1/task-1",
+            "attempt_number": 1,
+            "producer_port": "fan_out_inputs",
+            "schema_version": 1,
+            "run_id": "real-generic-candidate",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "graph_position": 5,
+            "payload": {
+              "inputs": [
+                "one"
+              ]
+            }
+          }
+        },
+        {
+          "event_id": "realgenericcandidate-event-3",
+          "run_id": "real-generic-candidate",
+          "position": 6,
+          "event_type": "node_state_changed",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_callback",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "fanout-producer",
+            "new_state": "completed",
+            "trigger": "callback_accepted"
+          }
+        },
+        {
+          "event_id": "realgenericcandidate-event-4",
+          "run_id": "real-generic-candidate",
+          "position": 7,
+          "event_type": "lease_released",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_callback",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "fanout-producer",
+            "lease_id": "fanout-lease",
+            "generation": 1
+          }
+        }
+      ],
+      "death_events": [
+        {
+          "event_id": "realgenericcandidate-event-5",
+          "run_id": "real-generic-candidate",
+          "position": 10,
+          "event_type": "agent_died",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "agent_died",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "lease_id": "current-lease",
+            "node_id": "current-worker",
+            "generation": 1,
+            "execution_id": "current-exec",
+            "reason": "current infrastructure failure"
+          }
+        },
+        {
+          "event_id": "realgenericcandidate-event-6",
+          "run_id": "real-generic-candidate",
+          "position": 11,
+          "event_type": "lease_revoked",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "agent_died",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "lease_id": "current-lease",
+            "node_id": "current-worker",
+            "generation": 1,
+            "execution_id": null,
+            "trigger": null,
+            "reason": "current infrastructure failure"
+          }
+        },
+        {
+          "event_id": "realgenericcandidate-event-7",
+          "run_id": "real-generic-candidate",
+          "position": 12,
+          "event_type": "output_record_accepted",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "agent_died",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "record_type": "failure_record",
+            "record_id": "failure-current-worker-current-lease",
+            "record_kind": "graph_record",
+            "producer_node_id": "current-worker",
+            "port": "failure_record",
+            "schema": "FailureRecord",
+            "value": {
+              "failed_node_id": "current-worker",
+              "phase": "runtime",
+              "error_class": "max_attempts_exhausted",
+              "failure_class": "infrastructure_failure",
+              "retryable": false,
+              "lease_id": "current-lease",
+              "lease_generation": 1,
+              "execution_id": "current-exec",
+              "reason": "current infrastructure failure",
+              "attempt_number": 3,
+              "max_attempts": 3
+            },
+            "producer_port": "failure_record",
+            "schema_version": 1,
+            "run_id": "real-generic-candidate",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "graph_position": 12,
+            "payload": {
+              "failed_node_id": "current-worker",
+              "phase": "runtime",
+              "error_class": "max_attempts_exhausted",
+              "failure_class": "infrastructure_failure",
+              "retryable": false,
+              "lease_id": "current-lease",
+              "lease_generation": 1,
+              "execution_id": "current-exec",
+              "reason": "current infrastructure failure",
+              "attempt_number": 3,
+              "max_attempts": 3
+            }
+          }
+        },
+        {
+          "event_id": "realgenericcandidate-event-8",
+          "run_id": "real-generic-candidate",
+          "position": 13,
+          "event_type": "node_state_changed",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "agent_died",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "current-worker",
+            "new_state": "failed",
+            "trigger": "max_attempts_exhausted",
+            "reason": "current infrastructure failure",
+            "attempt_number": 3,
+            "max_attempts": 3
+          }
+        }
+      ],
+      "reads": [
+        {
+          "rebuilt": false,
+          "body": {
+            "id": "real-generic-candidate",
+            "repo_name": "graph-api-manual-repo-real-generic-candidate",
+            "status": "active",
+            "available_actions": [
+              "pause",
+              "cancel"
+            ],
+            "action_availability": {
+              "pause": {
+                "available": true,
+                "required_inputs": []
+              },
+              "cancel": {
+                "available": true,
+                "required_inputs": []
+              }
+            },
+            "pending_action_count": 0,
+            "pending_action_step_id": null,
+            "pending_action_task_id": null,
+            "pending_action_type": null,
+            "pause_reason": null,
+            "pause_kind": null,
+            "resume_warnings": [],
+            "resume_confirmation_required": false,
+            "last_error": null,
+            "is_graph_backed": true,
+            "execution_mode": "graph",
+            "routine_id": "graph-api-test",
+            "routine_sha": null,
+            "routine_source": null,
+            "routine_embedded": {
+              "id": "graph-api-test",
+              "name": "Graph API Test Routine",
+              "description": null,
+              "inputs": [],
+              "steps": [
+                {
+                  "id": "step-1",
+                  "kind": null,
+                  "file": null,
+                  "title": "Step 1",
+                  "step_context": null,
+                  "builder_agent": null,
+                  "verifier_agent": null,
+                  "gate": null,
+                  "tasks": [
+                    {
+                      "id": "task-1",
+                      "title": "Do one thing",
+                      "task_context": "Exercise graph projections.",
+                      "work_mode": "implementation",
+                      "complexity": "standard",
+                      "profile": null,
+                      "builder_agent": null,
+                      "verifier_agent": null,
+                      "available_tools": null,
+                      "mcp_servers": null,
+                      "model_overrides": null,
+                      "requirements": [
+                        {
+                          "id": "req-1",
+                          "desc": "The implementation is correct.",
+                          "must": true,
+                          "priority": "critical"
+                        }
+                      ],
+                      "auto_verify": {
+                        "items": [],
+                        "tail_lines": 20
+                      },
+                      "accepted_baseline_failure_fingerprints": [],
+                      "acceptance_command_timeout_seconds": 180.0,
+                      "verifier": {
+                        "rubric": [
+                          {
+                            "id": "req-1",
+                            "text": "The implementation is correct."
+                          }
+                        ],
+                        "submission_template": {
+                          "grade_scale": [
+                            "A",
+                            "B",
+                            "C",
+                            "D",
+                            "F"
+                          ],
+                          "require_reason_if_below": "A",
+                          "require_remediation_if_below": "B"
+                        }
+                      },
+                      "retry": {
+                        "max_attempts": 3
+                      },
+                      "artifacts": [],
+                      "implementation_paths": [],
+                      "context_from": [],
+                      "fan_out": null,
+                      "script": null
+                    }
+                  ],
+                  "transitions": null,
+                  "type": "standard",
+                  "dry_run": null,
+                  "child_routines": [],
+                  "available_tools": null,
+                  "mcp_servers": null,
+                  "step_auto_verify": [],
+                  "condition": null
+                }
+              ],
+              "builder_agent": null,
+              "verifier_agent": null,
+              "execution_mode": null,
+              "agent_interaction_contract": null,
+              "env_files": [],
+              "clarifications": null,
+              "strict_validation": false,
+              "planner_generation_budget": 8,
+              "file_state_policy": null,
+              "semantic_artifact_schemas": []
+            },
+            "routine_path": null,
+            "routine_commit": null,
+            "parent_run_id": null,
+            "parent_slice_id": null,
+            "oversight_state": {},
+            "agent_runner_type": null,
+            "agent_runner_type_display": "No Agent Runner",
+            "agent_icon": "none",
+            "agent_runner_config": {},
+            "verifier_model": null,
+            "worktree_enabled": true,
+            "worktree_path": null,
+            "worktree_relative_path": null,
+            "source_branch": "main",
+            "source_branch_sha": null,
+            "intended_seed_sha": null,
+            "merge_strategy": "squash",
+            "config": {},
+            "env_file_specs": [],
+            "env_source_dir": null,
+            "steps": [
+              {
+                "pending_action_count": 0,
+                "id": "step-1",
+                "config_id": "step-1",
+                "title": "Step 1",
+                "completed": false,
+                "tasks": [
+                  {
+                    "step_id": "step-1",
+                    "task_region_id": "step-1/task-1",
+                    "graph_state": "pending",
+                    "graph_progress_available": true,
+                    "graph_disposition": "retry_exhausted",
+                    "graph_blockers": [
+                      "current infrastructure failure"
+                    ],
+                    "graph_node_states": {
+                      "current-worker": "failed",
+                      "fanout-producer": "completed"
+                    },
+                    "available_actions": [
+                      "pause",
+                      "cancel"
+                    ],
+                    "id": "task-1",
+                    "config_id": "task-1",
+                    "title": "Do one thing",
+                    "status": "failed",
+                    "current_attempt": 3,
+                    "max_attempts": 3,
+                    "grade_summary": [
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      }
+                    ],
+                    "attempts_summary": [
+                      {
+                        "attempt_num": 1,
+                        "outcome": null
+                      },
+                      {
+                        "attempt_num": 3,
+                        "outcome": null
+                      }
+                    ],
+                    "pending_action_type": null,
+                    "pending_clarification_count": 0,
+                    "parent_task_id": null
+                  }
+                ],
+                "has_approval_gate": false,
+                "approval_status": null,
+                "skipped": false,
+                "skip_reason": null,
+                "condition": null
+              }
+            ],
+            "graph_step_summary_available": true,
+            "current_step_index": 0,
+            "created_at": "2026-10-01T04:48:07.124135Z",
+            "updated_at": "2026-10-01T04:48:07.124139Z",
+            "started_at": null,
+            "completed_at": null,
+            "agent_runner_started_at": null,
+            "total_tokens_read": 0,
+            "total_tokens_write": 0,
+            "total_tokens_cache": 0,
+            "total_duration_ms": 0,
+            "total_num_actions": 0,
+            "token_usage_by_model": [],
+            "estimated_cost_usd": null,
+            "cost_disclaimer": null
+          },
+          "full_node": {
+            "graph_position": 14,
+            "run_id": "real-generic-candidate",
+            "node_id": "fanout-producer",
+            "kind": "planner",
+            "role": "fan_out_join",
+            "state": "completed",
+            "task_region_id": "step-1/task-1",
+            "base_snapshot_selection": null,
+            "resolved_base_snapshot_id": "S0",
+            "snapshot_authority": {
+              "accepted_snapshot": null,
+              "current_candidate_snapshot": null,
+              "rejected_snapshots": []
+            },
+            "contract": {
+              "node_type": "planner",
+              "contract_version": 1,
+              "handler_type": "agent",
+              "roles": [
+                "fan_out_join",
+                "fan_out_reader",
+                "planner"
+              ],
+              "input_ports": {
+                "accepted_file_state": {
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "schemas": [
+                    "FileStateRecord"
+                  ],
+                  "required": true,
+                  "cardinality": "latest"
+                },
+                "analysis_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "approval": {
+                  "record_types": [
+                    "decision_record"
+                  ],
+                  "schemas": [
+                    "DecisionRecord"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "authority": {
+                  "record_types": [
+                    "authority_decision"
+                  ],
+                  "schemas": [
+                    "AuthorityDecision"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "base_snapshot": {
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "check_result": {
+                  "record_types": [
+                    "check_result"
+                  ],
+                  "schemas": [
+                    "CheckResult"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "file_state": {
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "schemas": [
+                    "FileStateRecord"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "graph_status_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "GraphStatusSummary"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "outstanding_failures": {
+                  "record_types": [
+                    "failure_record"
+                  ],
+                  "schemas": [
+                    "FailureRecord"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "prior_step_completion": {
+                  "record_types": [
+                    "completion"
+                  ],
+                  "schemas": [
+                    "NodeCompletion"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "reader_outputs": {
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "schemas": [
+                    "FanOutInputs"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "region_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "requirement_record": {
+                  "record_types": [
+                    "requirement_record"
+                  ],
+                  "schemas": [
+                    "Requirement",
+                    "RequirementRecord"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "root_snapshot": {
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "routine_snapshot": {
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "semantic_artifact": {
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "schemas": [
+                    "SemanticArtifact"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "session_carryover": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "verification_evidence": {
+                  "record_types": [
+                    "check_result",
+                    "verification_report"
+                  ],
+                  "schemas": [
+                    "CheckResult",
+                    "VerificationReport"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "verification_report": {
+                  "record_types": [
+                    "verification_report"
+                  ],
+                  "schemas": [
+                    "VerificationReport"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                }
+              },
+              "output_ports": {
+                "analysis_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "completion": {
+                  "record_types": [
+                    "completion"
+                  ],
+                  "schemas": [
+                    "NodeCompletion"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "decision": {
+                  "record_types": [
+                    "decision_answer"
+                  ],
+                  "schemas": [
+                    "DecisionAnswer"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "fan_out_inputs": {
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "schemas": [
+                    "FanOutJoinedInputs"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "file_state": {
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "schemas": [
+                    "FileStateRecord"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "graph_patch": {
+                  "record_types": [
+                    "graph_patch_proposal"
+                  ],
+                  "schemas": [
+                    "GraphPatch"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "graph_patch_proposal": {
+                  "record_types": [
+                    "graph_patch_proposal"
+                  ],
+                  "schemas": [
+                    "GraphPatch"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "planning_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "reader_output": {
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "schemas": [
+                    "FanOutInputs"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "region_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "semantic_artifact": {
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "schemas": [
+                    "SemanticArtifact"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "semantic_schema_declaration": {
+                  "record_types": [
+                    "semantic_schema_declaration"
+                  ],
+                  "schemas": [
+                    "SemanticSchemaDeclaration"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                }
+              },
+              "allowed_tools": [
+                "attach_check",
+                "attach_verifier",
+                "construct_reliable_plan_region",
+                "create_discovery_region",
+                "create_effectful_batch",
+                "create_gap_planner",
+                "create_join",
+                "create_plan_verification",
+                "create_successor_planner",
+                "create_work_region",
+                "request_gate",
+                "retire_or_supersede",
+                "submit_graph_patch"
+              ],
+              "fulfillment": {
+                "contribution": "none",
+                "required_outputs": []
+              }
+            },
+            "resource_claims": [],
+            "allowed_actions": [],
+            "preconditions": [],
+            "command_definition": null,
+            "input_ports": {},
+            "output_records": [
+              {
+                "record_id": "generic-candidate",
+                "value": {
+                  "inputs": [
+                    "one"
+                  ]
+                },
+                "attempt_number": 1,
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "graph_position": 5,
+                "payload": {
+                  "inputs": [
+                    "one"
+                  ]
+                },
+                "port": "fan_out_inputs",
+                "producer_node_id": "fanout-producer",
+                "producer_port": "fan_out_inputs",
+                "provenance": {
+                  "producer_lease_id": "fanout-lease",
+                  "producer_execution_id": "fanout-exec",
+                  "producer_lease_generation": 1
+                },
+                "record_kind": "output",
+                "record_type": "fan_out_inputs",
+                "run_id": "real-generic-candidate",
+                "schema": "FanOutJoinedInputs",
+                "schema_version": 1,
+                "task_region_id": "step-1/task-1"
+              },
+              {
+                "record_id": "late-generic-candidate",
+                "value": {
+                  "inputs": [
+                    "one"
+                  ]
+                },
+                "attempt_number": 1,
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "graph_position": 14,
+                "payload": {
+                  "inputs": [
+                    "one"
+                  ]
+                },
+                "port": "fan_out_inputs",
+                "producer_node_id": "fanout-producer",
+                "producer_port": "fan_out_inputs",
+                "record_kind": "output",
+                "record_type": "fan_out_inputs",
+                "run_id": "real-generic-candidate",
+                "schema": "FanOutJoinedInputs",
+                "schema_version": 1,
+                "task_region_id": "step-1/task-1"
+              }
+            ],
+            "file_state_records": [],
+            "active_lease": {
+              "base_snapshot_id": "S0",
+              "execution_id": "fanout-exec",
+              "generation": 1,
+              "kind": "planner",
+              "lease_id": "fanout-lease",
+              "node_id": "fanout-producer",
+              "state": "released",
+              "task_region_id": "step-1/task-1"
+            },
+            "callback_history": [
+              {
+                "event_id": "realgenericcandidate-event-1",
+                "event_type": "callback_accepted",
+                "run_id": "real-generic-candidate",
+                "position": 4,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "lease_id": "fanout-lease",
+                  "lease_generation": 1,
+                  "execution_id": "fanout-exec",
+                  "idempotency_key": "generic-candidate-callback",
+                  "payload_hash": "sha256:f1d5040585f1b9e2514683c1888be326a8469f1c71e6b2f6d96f217fcba3a9f4",
+                  "reason": "accepted"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              }
+            ],
+            "events": [
+              {
+                "event_id": "node_created-b8ed182ff1914c5faada7ac51eb6a263",
+                "event_type": "node_created",
+                "run_id": "real-generic-candidate",
+                "position": 2,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "kind": "planner",
+                  "role": "fan_out_join",
+                  "state": "running",
+                  "task_region_id": "step-1/task-1",
+                  "attempt_number": 1,
+                  "max_attempts": 3
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "lease_granted-a2e77148b1654934ae99a02b84cf6329",
+                "event_type": "lease_granted",
+                "run_id": "real-generic-candidate",
+                "position": 3,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "lease_id": "fanout-lease",
+                  "generation": 1,
+                  "execution_id": "fanout-exec",
+                  "base_snapshot_id": "S0"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "realgenericcandidate-event-1",
+                "event_type": "callback_accepted",
+                "run_id": "real-generic-candidate",
+                "position": 4,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "lease_id": "fanout-lease",
+                  "lease_generation": 1,
+                  "execution_id": "fanout-exec",
+                  "idempotency_key": "generic-candidate-callback",
+                  "payload_hash": "sha256:f1d5040585f1b9e2514683c1888be326a8469f1c71e6b2f6d96f217fcba3a9f4",
+                  "reason": "accepted"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "realgenericcandidate-event-2",
+                "event_type": "output_record_accepted",
+                "run_id": "real-generic-candidate",
+                "position": 5,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "record_type": "fan_out_inputs",
+                  "record_id": "generic-candidate",
+                  "record_kind": "output",
+                  "producer_node_id": "fanout-producer",
+                  "port": "fan_out_inputs",
+                  "schema": "FanOutJoinedInputs",
+                  "task_region_id": "step-1/task-1",
+                  "attempt_number": 1,
+                  "producer_port": "fan_out_inputs",
+                  "schema_version": 1,
+                  "created_at": "2026-01-01T00:00:00+00:00",
+                  "graph_position": 5,
+                  "payload": {}
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "realgenericcandidate-event-3",
+                "event_type": "node_state_changed",
+                "run_id": "real-generic-candidate",
+                "position": 6,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "new_state": "completed",
+                  "trigger": "callback_accepted"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "realgenericcandidate-event-4",
+                "event_type": "lease_released",
+                "run_id": "real-generic-candidate",
+                "position": 7,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "lease_id": "fanout-lease",
+                  "generation": 1
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "output_record_accepted-dac7b7eb06d144d8b5d199d84887f58e",
+                "event_type": "output_record_accepted",
+                "run_id": "real-generic-candidate",
+                "position": 14,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "record_id": "late-generic-candidate",
+                  "record_kind": "output",
+                  "record_type": "fan_out_inputs",
+                  "producer_node_id": "fanout-producer",
+                  "port": "fan_out_inputs",
+                  "schema": "FanOutJoinedInputs",
+                  "task_region_id": "step-1/task-1",
+                  "attempt_number": 1,
+                  "producer_port": "fan_out_inputs",
+                  "schema_version": 1,
+                  "created_at": "2026-01-01T00:00:00+00:00",
+                  "graph_position": 14,
+                  "payload": {}
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              }
+            ],
+            "prompt_summary": {
+              "task_progress": {
+                "attempt_number": 1,
+                "failure_trigger": "callback_accepted",
+                "max_attempts": 3,
+                "ready_position": null,
+                "reason": null,
+                "work_started_position": 3
+              }
+            },
+            "semantic_stage": null,
+            "objective": null,
+            "work_mode": null,
+            "scope": null,
+            "bound_requirement_ids": [],
+            "correction_reason": null,
+            "planning_horizon": null,
+            "declared_artifacts": [],
+            "declared_batch_ids": [],
+            "deterministic_checks": [],
+            "verifier_obligations": [],
+            "readiness_reason": "completed",
+            "usage_summary": {},
+            "hydration_summary": {
+              "task_progress": {
+                "attempt_number": 1,
+                "failure_trigger": "callback_accepted",
+                "max_attempts": 3,
+                "ready_position": null,
+                "reason": null,
+                "work_started_position": 3
+              }
+            },
+            "truncated": false,
+            "total_known": 7,
+            "next_cursor": null,
+            "collection_meta": {
+              "input_ports": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 0,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "output_records": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 2,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "file_state_records": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 0,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "leases": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "callback_history": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "events": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 7,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "prompt_summary": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              }
+            }
+          }
+        },
+        {
+          "rebuilt": true,
+          "body": {
+            "id": "real-generic-candidate",
+            "repo_name": "graph-api-manual-repo-real-generic-candidate",
+            "status": "active",
+            "available_actions": [
+              "pause",
+              "cancel"
+            ],
+            "action_availability": {
+              "pause": {
+                "available": true,
+                "required_inputs": []
+              },
+              "cancel": {
+                "available": true,
+                "required_inputs": []
+              }
+            },
+            "pending_action_count": 0,
+            "pending_action_step_id": null,
+            "pending_action_task_id": null,
+            "pending_action_type": null,
+            "pause_reason": null,
+            "pause_kind": null,
+            "resume_warnings": [],
+            "resume_confirmation_required": false,
+            "last_error": null,
+            "is_graph_backed": true,
+            "execution_mode": "graph",
+            "routine_id": "graph-api-test",
+            "routine_sha": null,
+            "routine_source": null,
+            "routine_embedded": {
+              "id": "graph-api-test",
+              "name": "Graph API Test Routine",
+              "description": null,
+              "inputs": [],
+              "steps": [
+                {
+                  "id": "step-1",
+                  "kind": null,
+                  "file": null,
+                  "title": "Step 1",
+                  "step_context": null,
+                  "builder_agent": null,
+                  "verifier_agent": null,
+                  "gate": null,
+                  "tasks": [
+                    {
+                      "id": "task-1",
+                      "title": "Do one thing",
+                      "task_context": "Exercise graph projections.",
+                      "work_mode": "implementation",
+                      "complexity": "standard",
+                      "profile": null,
+                      "builder_agent": null,
+                      "verifier_agent": null,
+                      "available_tools": null,
+                      "mcp_servers": null,
+                      "model_overrides": null,
+                      "requirements": [
+                        {
+                          "id": "req-1",
+                          "desc": "The implementation is correct.",
+                          "must": true,
+                          "priority": "critical"
+                        }
+                      ],
+                      "auto_verify": {
+                        "items": [],
+                        "tail_lines": 20
+                      },
+                      "accepted_baseline_failure_fingerprints": [],
+                      "acceptance_command_timeout_seconds": 180.0,
+                      "verifier": {
+                        "rubric": [
+                          {
+                            "id": "req-1",
+                            "text": "The implementation is correct."
+                          }
+                        ],
+                        "submission_template": {
+                          "grade_scale": [
+                            "A",
+                            "B",
+                            "C",
+                            "D",
+                            "F"
+                          ],
+                          "require_reason_if_below": "A",
+                          "require_remediation_if_below": "B"
+                        }
+                      },
+                      "retry": {
+                        "max_attempts": 3
+                      },
+                      "artifacts": [],
+                      "implementation_paths": [],
+                      "context_from": [],
+                      "fan_out": null,
+                      "script": null
+                    }
+                  ],
+                  "transitions": null,
+                  "type": "standard",
+                  "dry_run": null,
+                  "child_routines": [],
+                  "available_tools": null,
+                  "mcp_servers": null,
+                  "step_auto_verify": [],
+                  "condition": null
+                }
+              ],
+              "builder_agent": null,
+              "verifier_agent": null,
+              "execution_mode": null,
+              "agent_interaction_contract": null,
+              "env_files": [],
+              "clarifications": null,
+              "strict_validation": false,
+              "planner_generation_budget": 8,
+              "file_state_policy": null,
+              "semantic_artifact_schemas": []
+            },
+            "routine_path": null,
+            "routine_commit": null,
+            "parent_run_id": null,
+            "parent_slice_id": null,
+            "oversight_state": {},
+            "agent_runner_type": null,
+            "agent_runner_type_display": "No Agent Runner",
+            "agent_icon": "none",
+            "agent_runner_config": {},
+            "verifier_model": null,
+            "worktree_enabled": true,
+            "worktree_path": null,
+            "worktree_relative_path": null,
+            "source_branch": "main",
+            "source_branch_sha": null,
+            "intended_seed_sha": null,
+            "merge_strategy": "squash",
+            "config": {},
+            "env_file_specs": [],
+            "env_source_dir": null,
+            "steps": [
+              {
+                "pending_action_count": 0,
+                "id": "step-1",
+                "config_id": "step-1",
+                "title": "Step 1",
+                "completed": false,
+                "tasks": [
+                  {
+                    "step_id": "step-1",
+                    "task_region_id": "step-1/task-1",
+                    "graph_state": "pending",
+                    "graph_progress_available": true,
+                    "graph_disposition": "retry_exhausted",
+                    "graph_blockers": [
+                      "current infrastructure failure"
+                    ],
+                    "graph_node_states": {
+                      "current-worker": "failed",
+                      "fanout-producer": "completed"
+                    },
+                    "available_actions": [
+                      "pause",
+                      "cancel"
+                    ],
+                    "id": "task-1",
+                    "config_id": "task-1",
+                    "title": "Do one thing",
+                    "status": "failed",
+                    "current_attempt": 3,
+                    "max_attempts": 3,
+                    "grade_summary": [
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      }
+                    ],
+                    "attempts_summary": [
+                      {
+                        "attempt_num": 1,
+                        "outcome": null
+                      },
+                      {
+                        "attempt_num": 3,
+                        "outcome": null
+                      }
+                    ],
+                    "pending_action_type": null,
+                    "pending_clarification_count": 0,
+                    "parent_task_id": null
+                  }
+                ],
+                "has_approval_gate": false,
+                "approval_status": null,
+                "skipped": false,
+                "skip_reason": null,
+                "condition": null
+              }
+            ],
+            "graph_step_summary_available": true,
+            "current_step_index": 0,
+            "created_at": "2026-10-01T04:48:07.124135Z",
+            "updated_at": "2026-10-01T04:48:07.124139Z",
+            "started_at": null,
+            "completed_at": null,
+            "agent_runner_started_at": null,
+            "total_tokens_read": 0,
+            "total_tokens_write": 0,
+            "total_tokens_cache": 0,
+            "total_duration_ms": 0,
+            "total_num_actions": 0,
+            "token_usage_by_model": [],
+            "estimated_cost_usd": null,
+            "cost_disclaimer": null
+          },
+          "full_node": {
+            "graph_position": 14,
+            "run_id": "real-generic-candidate",
+            "node_id": "fanout-producer",
+            "kind": "planner",
+            "role": "fan_out_join",
+            "state": "completed",
+            "task_region_id": "step-1/task-1",
+            "base_snapshot_selection": null,
+            "resolved_base_snapshot_id": "S0",
+            "snapshot_authority": {
+              "accepted_snapshot": null,
+              "current_candidate_snapshot": null,
+              "rejected_snapshots": []
+            },
+            "contract": {
+              "node_type": "planner",
+              "contract_version": 1,
+              "handler_type": "agent",
+              "roles": [
+                "fan_out_join",
+                "fan_out_reader",
+                "planner"
+              ],
+              "input_ports": {
+                "accepted_file_state": {
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "schemas": [
+                    "FileStateRecord"
+                  ],
+                  "required": true,
+                  "cardinality": "latest"
+                },
+                "analysis_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "approval": {
+                  "record_types": [
+                    "decision_record"
+                  ],
+                  "schemas": [
+                    "DecisionRecord"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "authority": {
+                  "record_types": [
+                    "authority_decision"
+                  ],
+                  "schemas": [
+                    "AuthorityDecision"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "base_snapshot": {
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "check_result": {
+                  "record_types": [
+                    "check_result"
+                  ],
+                  "schemas": [
+                    "CheckResult"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "file_state": {
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "schemas": [
+                    "FileStateRecord"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "graph_status_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "GraphStatusSummary"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "outstanding_failures": {
+                  "record_types": [
+                    "failure_record"
+                  ],
+                  "schemas": [
+                    "FailureRecord"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "prior_step_completion": {
+                  "record_types": [
+                    "completion"
+                  ],
+                  "schemas": [
+                    "NodeCompletion"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "reader_outputs": {
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "schemas": [
+                    "FanOutInputs"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "region_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "requirement_record": {
+                  "record_types": [
+                    "requirement_record"
+                  ],
+                  "schemas": [
+                    "Requirement",
+                    "RequirementRecord"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "root_snapshot": {
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "routine_snapshot": {
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "semantic_artifact": {
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "schemas": [
+                    "SemanticArtifact"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "session_carryover": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "verification_evidence": {
+                  "record_types": [
+                    "check_result",
+                    "verification_report"
+                  ],
+                  "schemas": [
+                    "CheckResult",
+                    "VerificationReport"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "verification_report": {
+                  "record_types": [
+                    "verification_report"
+                  ],
+                  "schemas": [
+                    "VerificationReport"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                }
+              },
+              "output_ports": {
+                "analysis_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "completion": {
+                  "record_types": [
+                    "completion"
+                  ],
+                  "schemas": [
+                    "NodeCompletion"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "decision": {
+                  "record_types": [
+                    "decision_answer"
+                  ],
+                  "schemas": [
+                    "DecisionAnswer"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "fan_out_inputs": {
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "schemas": [
+                    "FanOutJoinedInputs"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "file_state": {
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "schemas": [
+                    "FileStateRecord"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "graph_patch": {
+                  "record_types": [
+                    "graph_patch_proposal"
+                  ],
+                  "schemas": [
+                    "GraphPatch"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "graph_patch_proposal": {
+                  "record_types": [
+                    "graph_patch_proposal"
+                  ],
+                  "schemas": [
+                    "GraphPatch"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "planning_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "reader_output": {
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "schemas": [
+                    "FanOutInputs"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "region_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "AnalysisSummary"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "semantic_artifact": {
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "schemas": [
+                    "SemanticArtifact"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "semantic_schema_declaration": {
+                  "record_types": [
+                    "semantic_schema_declaration"
+                  ],
+                  "schemas": [
+                    "SemanticSchemaDeclaration"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                }
+              },
+              "allowed_tools": [
+                "attach_check",
+                "attach_verifier",
+                "construct_reliable_plan_region",
+                "create_discovery_region",
+                "create_effectful_batch",
+                "create_gap_planner",
+                "create_join",
+                "create_plan_verification",
+                "create_successor_planner",
+                "create_work_region",
+                "request_gate",
+                "retire_or_supersede",
+                "submit_graph_patch"
+              ],
+              "fulfillment": {
+                "contribution": "none",
+                "required_outputs": []
+              }
+            },
+            "resource_claims": [],
+            "allowed_actions": [],
+            "preconditions": [],
+            "command_definition": null,
+            "input_ports": {},
+            "output_records": [
+              {
+                "record_id": "generic-candidate",
+                "value": {
+                  "inputs": [
+                    "one"
+                  ]
+                },
+                "attempt_number": 1,
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "graph_position": 5,
+                "payload": {
+                  "inputs": [
+                    "one"
+                  ]
+                },
+                "port": "fan_out_inputs",
+                "producer_node_id": "fanout-producer",
+                "producer_port": "fan_out_inputs",
+                "provenance": {
+                  "producer_lease_id": "fanout-lease",
+                  "producer_execution_id": "fanout-exec",
+                  "producer_lease_generation": 1
+                },
+                "record_kind": "output",
+                "record_type": "fan_out_inputs",
+                "run_id": "real-generic-candidate",
+                "schema": "FanOutJoinedInputs",
+                "schema_version": 1,
+                "task_region_id": "step-1/task-1"
+              },
+              {
+                "record_id": "late-generic-candidate",
+                "value": {
+                  "inputs": [
+                    "one"
+                  ]
+                },
+                "attempt_number": 1,
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "graph_position": 14,
+                "payload": {
+                  "inputs": [
+                    "one"
+                  ]
+                },
+                "port": "fan_out_inputs",
+                "producer_node_id": "fanout-producer",
+                "producer_port": "fan_out_inputs",
+                "record_kind": "output",
+                "record_type": "fan_out_inputs",
+                "run_id": "real-generic-candidate",
+                "schema": "FanOutJoinedInputs",
+                "schema_version": 1,
+                "task_region_id": "step-1/task-1"
+              }
+            ],
+            "file_state_records": [],
+            "active_lease": {
+              "base_snapshot_id": "S0",
+              "execution_id": "fanout-exec",
+              "generation": 1,
+              "kind": "planner",
+              "lease_id": "fanout-lease",
+              "node_id": "fanout-producer",
+              "state": "released",
+              "task_region_id": "step-1/task-1"
+            },
+            "callback_history": [
+              {
+                "event_id": "realgenericcandidate-event-1",
+                "event_type": "callback_accepted",
+                "run_id": "real-generic-candidate",
+                "position": 4,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "lease_id": "fanout-lease",
+                  "lease_generation": 1,
+                  "execution_id": "fanout-exec",
+                  "idempotency_key": "generic-candidate-callback",
+                  "payload_hash": "sha256:f1d5040585f1b9e2514683c1888be326a8469f1c71e6b2f6d96f217fcba3a9f4",
+                  "reason": "accepted"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              }
+            ],
+            "events": [
+              {
+                "event_id": "node_created-b8ed182ff1914c5faada7ac51eb6a263",
+                "event_type": "node_created",
+                "run_id": "real-generic-candidate",
+                "position": 2,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "kind": "planner",
+                  "role": "fan_out_join",
+                  "state": "running",
+                  "task_region_id": "step-1/task-1",
+                  "attempt_number": 1,
+                  "max_attempts": 3
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "lease_granted-a2e77148b1654934ae99a02b84cf6329",
+                "event_type": "lease_granted",
+                "run_id": "real-generic-candidate",
+                "position": 3,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "lease_id": "fanout-lease",
+                  "generation": 1,
+                  "execution_id": "fanout-exec",
+                  "base_snapshot_id": "S0"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "realgenericcandidate-event-1",
+                "event_type": "callback_accepted",
+                "run_id": "real-generic-candidate",
+                "position": 4,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "lease_id": "fanout-lease",
+                  "lease_generation": 1,
+                  "execution_id": "fanout-exec",
+                  "idempotency_key": "generic-candidate-callback",
+                  "payload_hash": "sha256:f1d5040585f1b9e2514683c1888be326a8469f1c71e6b2f6d96f217fcba3a9f4",
+                  "reason": "accepted"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "realgenericcandidate-event-2",
+                "event_type": "output_record_accepted",
+                "run_id": "real-generic-candidate",
+                "position": 5,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "record_type": "fan_out_inputs",
+                  "record_id": "generic-candidate",
+                  "record_kind": "output",
+                  "producer_node_id": "fanout-producer",
+                  "port": "fan_out_inputs",
+                  "schema": "FanOutJoinedInputs",
+                  "task_region_id": "step-1/task-1",
+                  "attempt_number": 1,
+                  "producer_port": "fan_out_inputs",
+                  "schema_version": 1,
+                  "created_at": "2026-01-01T00:00:00+00:00",
+                  "graph_position": 5,
+                  "payload": {}
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "realgenericcandidate-event-3",
+                "event_type": "node_state_changed",
+                "run_id": "real-generic-candidate",
+                "position": 6,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "new_state": "completed",
+                  "trigger": "callback_accepted"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "realgenericcandidate-event-4",
+                "event_type": "lease_released",
+                "run_id": "real-generic-candidate",
+                "position": 7,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "fanout-producer",
+                  "lease_id": "fanout-lease",
+                  "generation": 1
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "output_record_accepted-dac7b7eb06d144d8b5d199d84887f58e",
+                "event_type": "output_record_accepted",
+                "run_id": "real-generic-candidate",
+                "position": 14,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "record_id": "late-generic-candidate",
+                  "record_kind": "output",
+                  "record_type": "fan_out_inputs",
+                  "producer_node_id": "fanout-producer",
+                  "port": "fan_out_inputs",
+                  "schema": "FanOutJoinedInputs",
+                  "task_region_id": "step-1/task-1",
+                  "attempt_number": 1,
+                  "producer_port": "fan_out_inputs",
+                  "schema_version": 1,
+                  "created_at": "2026-01-01T00:00:00+00:00",
+                  "graph_position": 14,
+                  "payload": {}
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              }
+            ],
+            "prompt_summary": {
+              "task_progress": {
+                "attempt_number": 1,
+                "failure_trigger": "callback_accepted",
+                "max_attempts": 3,
+                "ready_position": null,
+                "reason": null,
+                "work_started_position": 3
+              }
+            },
+            "semantic_stage": null,
+            "objective": null,
+            "work_mode": null,
+            "scope": null,
+            "bound_requirement_ids": [],
+            "correction_reason": null,
+            "planning_horizon": null,
+            "declared_artifacts": [],
+            "declared_batch_ids": [],
+            "deterministic_checks": [],
+            "verifier_obligations": [],
+            "readiness_reason": "completed",
+            "usage_summary": {},
+            "hydration_summary": {
+              "task_progress": {
+                "attempt_number": 1,
+                "failure_trigger": "callback_accepted",
+                "max_attempts": 3,
+                "ready_position": null,
+                "reason": null,
+                "work_started_position": 3
+              }
+            },
+            "truncated": false,
+            "total_known": 7,
+            "next_cursor": null,
+            "collection_meta": {
+              "input_ports": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 0,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "output_records": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 2,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "file_state_records": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 0,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "leases": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "callback_history": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "events": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 7,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "prompt_summary": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "source_digests": {
+    "src/orchestrator/graph/projection_queries.py": "010ccecae4c58d5d206cd1e69328d2052aa0f93f47abf38289143fa709ce8145",
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "9b6eddf8e98d159a4659f10da64764049e25b0c22d662c7bd0433f634151e196",
+    "src/orchestrator/graph_runtime/maintained_writers.py": "265adc4ea616da0ffd71ece765782701efa207bee02675df316d83b53cef6b43",
+    "tests/integration/test_graph_progress_retry_ownership.py": "67b5ef9d4c7e40099f71c73e6bb8b4a9097dff765b8dec433e8c0c4683bb56c6"
+  }
+}

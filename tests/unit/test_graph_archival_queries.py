@@ -181,3 +181,22 @@ def test_final_blocker_generator_preserves_parity_and_archival_support_prefix() 
         "original_bytes": None,
         "sha256": None,
     }
+
+
+def test_archival_topology_retains_compound_task_owner_for_supported_inspector() -> None:
+    projection = build_projection(
+        [
+            _event(
+                1,
+                "node_created",
+                {
+                    "node_id": "worker-s1-t1",
+                    "kind": "worker",
+                    "task_region_id": "S-01/T-01",
+                    "state": "ready",
+                },
+            )
+        ]
+    )
+    rows = list(iter_archival_graph_topology_entries(projection))
+    assert rows[0][2]["task_region_id"] == "S-01/T-01"

@@ -455,23 +455,57 @@ class RealStdioTransport:
                     del self._buffer[: drop_at + 1]
 
     async def close(self) -> None:
-        """Terminate the subprocess and close its stdin."""
-        try:
-            if self._proc.stdin and not self._proc.stdin.is_closing():
-                self._proc.stdin.close()
-        except Exception:
-            pass
-        try:
-            self._proc.terminate()
-        except ProcessLookupError:
-            pass
-        if self._stderr_task is not None:
+        """Stop and join the owned root before releasing transport ownership.
+
+        Cancellation drains this exact close operation before propagating;
+        descendants outside the reported root remain outside this contract.
+        """
+
+        async def close_and_join() -> None:
             try:
-                await asyncio.wait_for(self._stderr_task, timeout=1)
-            except TimeoutError:
-                self._stderr_task.cancel()
-            except (asyncio.CancelledError, Exception):
+                if self._proc.stdin and not self._proc.stdin.is_closing():
+                    self._proc.stdin.close()
+            except (BrokenPipeError, ConnectionResetError, RuntimeError):
                 pass
+            if self._proc.returncode is None:
+                try:
+                    self._proc.terminate()
+                except ProcessLookupError:
+                    pass
+                try:
+                    await asyncio.wait_for(self._proc.wait(), timeout=1)
+                except TimeoutError:
+                    try:
+                        self._proc.kill()
+                    except ProcessLookupError:
+                        pass
+                    try:
+                        await asyncio.wait_for(self._proc.wait(), timeout=5)
+                    except TimeoutError as exc:
+                        raise AgentExecutionError(
+                            AgentRunnerType.CODEX_SERVER.value,
+                            "app-server owned root did not exit after forced termination",
+                        ) from exc
+            else:
+                await self._proc.wait()
+            if self._stderr_task is not None:
+                try:
+                    await asyncio.wait_for(self._stderr_task, timeout=1)
+                except TimeoutError:
+                    self._stderr_task.cancel()
+                    await asyncio.gather(self._stderr_task, return_exceptions=True)
+
+        owned_close = asyncio.create_task(close_and_join())
+        try:
+            await asyncio.shield(owned_close)
+        except asyncio.CancelledError:
+            while not owned_close.done():
+                try:
+                    await asyncio.shield(owned_close)
+                except asyncio.CancelledError:
+                    continue
+            owned_close.result()
+            raise
 
 
 # ---------------------------------------------------------------------------
@@ -527,8 +561,12 @@ class CodexServerAgent:
         _environ: dict[str, str] | None = None,
         command_completion_observer: CommandCompletionObserver | None = None,
         dynamic_tool_receipt_observer: DynamicToolReceiptObserver | None = None,
+        subprocess_factory: Callable[..., Awaitable[asyncio.subprocess.Process]] | None = None,
+        transport_factory: Callable[[asyncio.subprocess.Process], RealStdioTransport] | None = None,
     ) -> None:
         self._model = model
+        self._subprocess_factory = subprocess_factory or asyncio.create_subprocess_exec
+        self._transport_factory = transport_factory or RealStdioTransport
         # Reasoning effort for Codex model turns. Falls back to "medium" for any
         # value outside the supported set.
         self._reasoning_effort = (
@@ -552,6 +590,7 @@ class CodexServerAgent:
         self._api_key: str | None = api_key or env.get("OPENAI_API_KEY")
         self._cancelled = False
         self._transport = _transport
+        self._active_transport: JsonRpcTransport | None = None
         self._command_completion_observer = command_completion_observer
         self._dynamic_tool_receipt_observer = dynamic_tool_receipt_observer
         self._active_thread_id: str | None = None
@@ -781,6 +820,8 @@ class CodexServerAgent:
                 transport, spawned, tmp_codex_home = await self._spawn_transport(
                     context, on_agent_metadata
                 )
+
+            self._active_transport = transport
 
             output_lines: list[str] = []
             notification_buffer: list[dict[str, Any]] = []
@@ -1353,21 +1394,23 @@ class CodexServerAgent:
                 f"Session failed after {duration_ms}ms: {type(exc).__name__}: {exc}",
             ) from exc
         finally:
-            # Only close the transport if we spawned it (not injected by tests).
-            if spawned and transport is not None:
-                logger.info(
-                    "CodexServerAgent: closing app-server transport — run=%s task=%s thread_id=%s",
-                    context.run_id,
-                    context.task_id,
-                    self._active_thread_id or "<none>",
-                )
-                try:
+            try:
+                # Only close the transport if we spawned it (not injected by tests).
+                if spawned and transport is not None:
+                    logger.info(
+                        "CodexServerAgent: closing app-server transport — run=%s task=%s thread_id=%s",
+                        context.run_id,
+                        context.task_id,
+                        self._active_thread_id or "<none>",
+                    )
                     await transport.close()
-                except Exception:
-                    pass
-            # Clean up the isolated CODEX_HOME temp directory.
-            if tmp_codex_home is not None:
-                shutil.rmtree(tmp_codex_home, ignore_errors=True)
+            finally:
+                self._active_transport = None
+                self._active_thread_id = None
+                self._active_turn_id = None
+                # Clean up the isolated CODEX_HOME temp directory.
+                if tmp_codex_home is not None:
+                    shutil.rmtree(tmp_codex_home, ignore_errors=True)
 
         duration_ms = int(time.monotonic() * 1000) - start_ms
         result = build_execution_result(
@@ -1412,7 +1455,7 @@ class CodexServerAgent:
             task.cancel()
         thread_id = self._active_thread_id
         turn_id = self._active_turn_id
-        transport = self._transport
+        transport = self._active_transport
         if thread_id is not None and turn_id is not None and transport is not None:
             try:
                 await transport.send(
@@ -1431,7 +1474,7 @@ class CodexServerAgent:
         self._terminal_answer_requested = True
         thread_id = self._active_thread_id
         turn_id = self._active_turn_id
-        transport = self._transport
+        transport = self._active_transport
         if thread_id is not None and turn_id is not None and transport is not None:
             await transport.send(
                 build_jsonrpc_request(
@@ -1459,7 +1502,7 @@ class CodexServerAgent:
             thread_id, turn_id, transport = (
                 self._active_thread_id,
                 self._active_turn_id,
-                self._transport,
+                self._active_transport,
             )
             if thread_id is None or turn_id is None or transport is None:
                 raise ValueError("Codex does not own an active turn for staged closure")
@@ -1610,7 +1653,7 @@ class CodexServerAgent:
         clean_env.update(provider_env)
 
         try:
-            proc = await asyncio.create_subprocess_exec(
+            proc = await self._subprocess_factory(
                 *argv,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
@@ -1650,7 +1693,7 @@ class CodexServerAgent:
             context.run_id,
             context.task_id,
         )
-        return RealStdioTransport(proc), True, tmp_codex_home
+        return self._transport_factory(proc), True, tmp_codex_home
 
     async def _handle_notification(
         self,

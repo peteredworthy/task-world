@@ -1,0 +1,50 @@
+{
+  "rows": [
+    {
+      "state": "baseline_captured",
+      "legacy_inline_payload": false,
+      "round_trip_equal": true
+    },
+    {
+      "state": "submission_staged",
+      "legacy_inline_payload": true,
+      "round_trip_equal": true
+    },
+    {
+      "state": "completion_witnessed",
+      "legacy_inline_payload": true,
+      "round_trip_equal": true
+    },
+    {
+      "state": "recovery_requested",
+      "legacy_inline_payload": true,
+      "round_trip_equal": true
+    },
+    {
+      "state": "recovered",
+      "legacy_inline_payload": true,
+      "round_trip_equal": true
+    },
+    {
+      "state": "finalized",
+      "legacy_inline_payload": true,
+      "round_trip_equal": true
+    },
+    {
+      "invalid_generation": -1,
+      "rejected": true,
+      "error_type": "ValidationError"
+    },
+    {
+      "invalid_generation": 1,
+      "rejected": true,
+      "error_type": "ValidationError"
+    }
+  ],
+  "source_digests": {
+    "src/orchestrator/graph/projection_models.py": "db81734070c43e501d36986b4330f7840d84c4f6ce5d0fbbe8c032a138e1a492",
+    "src/orchestrator/graph/projection_codec.py": "64b0a5ae8da3c8bb81253029909751702c1f9d04fa821f8b247b832618e06234",
+    "src/orchestrator/graph/commands/boundary.py": "af08c6c28ab10a5a89451c83dcad05f80806327b6e6f80a9448c96a869cb12e4",
+    "src/orchestrator/graph/projections.py": "ab2b1fcd193f20a886d0350f5523eee4cc00e7a55be7ce2fa4a4e1c14d53cd77"
+  }
+}

@@ -16,6 +16,7 @@ from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.config import AgentRunnerType, RoutineConfig, RunStatus
 from orchestrator.db import (
     EventV2Model,
+    GraphProjectionCheckpointModel,
     RunModel,
     GraphRuntimeSupervisionRepository,
     commit_with_event_outbox,
@@ -2067,3 +2068,61 @@ class _LateInProcessWriter(StagedThenSuccessfulAgent):
             self.final_write_done.set()
             raise
         return ExecutionResult(success=True)
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_unavailable_liveness_view_remains_failed_and_other_runs_are_observed(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    engine = create_engine(tmp_path / "unavailable-liveness.db")
+    await init_db(engine)
+    session_factory = create_session_factory(engine)
+    invoked: list[str] = []
+    release = asyncio.Event()
+
+    async def create_service(session: AsyncSession) -> WorkflowService:
+        return WorkflowService(session)
+
+    async def held_graph_runner(run_id: str) -> None:
+        invoked.append(run_id)
+        await release.wait()
+
+    try:
+        await _save_active_run(session_factory, "a-unavailable")
+        await _save_active_run(session_factory, "b-healthy")
+        async with session_factory() as session:
+            checkpoint = await session.get(GraphProjectionCheckpointModel, "a-unavailable")
+            assert checkpoint is not None
+            await session.delete(checkpoint)
+            await session.commit()
+        consumer = SignalConsumer(
+            session_factory,
+            create_service,
+            graph_runner=held_graph_runner,
+        )
+        for _ in range(2):
+            result = await consumer.reconcile_graph_liveness_once()
+            assert result.failed_run_ids == ("a-unavailable",)
+            assert result.graph_runs == 2
+        await asyncio.sleep(0)
+        assert invoked == ["b-healthy"]
+        assert not consumer.graph_driver_ownership("a-unavailable").owned
+        async with session_factory() as session:
+            view = await read_graph_lifecycle_view(session, "a-unavailable")
+            assert view.run_state == "active"
+            assert await GraphRuntimeSupervisionRepository(session).get("a-unavailable") is None
+        warnings = [
+            record for record in caplog.records if "observation unavailable" in record.message
+        ]
+        assert len(warnings) == 2
+        assert all(record.exc_info is None for record in warnings)
+        assert all("a-unavailable" in record.message for record in warnings)
+        assert all("read_model=graph_projection_snapshot" in record.message for record in warnings)
+        assert all("reason=missing_or_stale" in record.message for record in warnings)
+        assert all("current_position=" in record.message for record in warnings)
+    finally:
+        release.set()
+        await asyncio.sleep(0)
+        await engine.dispose()

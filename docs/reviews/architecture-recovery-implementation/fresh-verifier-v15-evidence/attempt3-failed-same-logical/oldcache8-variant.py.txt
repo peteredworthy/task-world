@@ -1,0 +1,2 @@
+from pathlib import Path
+p=Path('/private/tmp/verifier-v15');s=(p/'oldcache7.py').read_text().replace("'revision':7","'revision':8").replace("['revision']==7","['revision']==8");(p/'oldcache8.py').write_text(s)

@@ -1,0 +1,345 @@
+{
+  "scope": "Current UI/API status and identity boundaries relevant to run refactoring choices",
+  "evidence_convention": "observed = directly present in current source; derived = behavior implied by linked source; unknown = not established from inspected files. live = normal product path; special = mode or exceptional path; test-only = test evidence.",
+  "findings": [
+    {
+      "id": "UI-IDENTITY-01",
+      "title": "Run terminal polling differs between collection and detail/activity queries",
+      "classification": "observed",
+      "path_class": "live",
+      "severity": "bounded behavior inconsistency",
+      "evidence": [
+        {
+          "kind": "observed",
+          "file": "ui/src/hooks/useApi.ts",
+          "lines": [24, 41, 42, 52, 56, 460, 463],
+          "symbol": "TERMINAL_STATUSES; useRuns; useRun; useActivity",
+          "snippet": "TERMINAL_STATUSES = {'completed','failed','cancelled','stopping'}; useRuns/useActivity consume it, while useRun stops only for completed/failed/cancelled.",
+          "live_path": "Dashboard run list -> useRuns; run detail -> useRun; run activity -> useActivity. A stopping run is considered terminal for list/activity refresh but remains polled by detail query."
+        },
+        {
+          "kind": "observed",
+          "file": "src/orchestrator/config/enums.py",
+          "lines": [20, 25],
+          "symbol": "TERMINAL_RUN_STATUSES",
+          "snippet": "Backend terminal set is completed, failed, cancelled; stopping is omitted.",
+          "live_path": "Canonical backend status semantics used as comparison for UI polling behavior."
+        }
+      ],
+      "derived": "The detail query's continued polling while stopping is consistent with backend lifecycle semantics; stopping is a transitional state. The list and activity queries treating it as terminal can leave those views stale until another refresh, even though the detail query continues polling.",
+      "unknown": "Whether list/activity stopping refresh was deliberately optimized because no new activity is expected during stop quiescence, or is an accidental drift from backend terminal semantics.",
+      "resolution_gap": "Should the shared UI terminal predicate match TERMINAL_RUN_STATUSES exactly, with stopping remaining refreshable across list, detail, and activity?",
+      "automatable": "yes; compare shared UI status sets against the backend terminal set and require each query's polling policy to declare transitional-status handling",
+      "old_finding_mapping": {
+        "F7": "unknown: prior identity_map.md/ui_decisions.md files are not present in the inspected repository snapshot; this finding should be reconciled against F7 before being treated as new or resolved",
+        "F10": "unknown: prior identity_map.md/ui_decisions.md files are not present in the inspected repository snapshot; this finding should be reconciled against F10 before being treated as new or resolved",
+        "D2_D3_D4_removal_ledger": "unknown: source files were not available in this snapshot"
+      },
+      "tests": [
+        {
+          "file": "ui/src/components/dashboard/__tests__/RunCard.graphLifecycle.test.tsx",
+          "case": "offers no lifecycle action while a stop is pending",
+          "supports_or_missing": "supports stopping as transitional UI state with no action controls; does not cover polling/refetch behavior"
+        },
+        {
+          "file": "ui/src/components/dashboard/__tests__/RunDetail.isRunStuck.test.ts",
+          "case": "RunDetail task-derived stuck banner behavior",
+          "supports_or_missing": "does not cover terminal polling; no useRun/useActivity polling case was found in the inspected test file list"
+        }
+      ]
+    },
+    {
+      "id": "UI-IDENTITY-02",
+      "title": "Task active-attempt detection omits recovering and pending-user-action statuses",
+      "classification": "observed",
+      "path_class": "live",
+      "severity": "bounded presentation contract",
+      "evidence": [
+        {
+          "kind": "observed",
+          "file": "ui/src/components/detail/sharedUtils.ts",
+          "lines": [40, 42, 55],
+          "symbol": "IN_PROGRESS_TASK_STATUSES; getLatestAttemptContext",
+          "snippet": "The in-progress set is building, verifying, fan_out_running; isActiveAttempt additionally requires latest.completed_at === null.",
+          "live_path": "Task detail/activity presentation uses getLatestAttemptContext to select active-attempt feedback and error-card behavior."
+        },
+        {
+          "kind": "observed",
+          "file": "ui/src/types/generated-enums.ts",
+          "lines": [7, 7],
+          "symbol": "TaskStatus",
+          "snippet": "TaskStatus also includes pending_user_action and recovering, alongside pending/completed/failed.",
+          "live_path": "Generated UI boundary type includes statuses beyond the active-attempt set."
+        },
+        {
+          "kind": "observed",
+          "file": "ui/src/components/detail/TaskDetailCard.tsx",
+          "lines": [78, 88],
+          "symbol": "task status indicator",
+          "snippet": "The card renders building/verifying/recovering/fan_out_running as active-like progress, while sharedUtils excludes recovering from isActiveAttempt.",
+          "live_path": "Task detail card status display and active-attempt context can therefore classify the same recovering task differently."
+        }
+      ],
+      "derived": "Recovering is visually active-like in TaskDetailCard but cannot satisfy isActiveAttempt in sharedUtils even when its latest attempt has no completed_at. pending_user_action is also excluded, plausibly because it denotes a wait for operator input.",
+      "unknown": "Whether recovery runs have an open attempt whose feedback should be treated as active; whether pending_user_action is intentionally excluded from the active-attempt product concept.",
+      "resolution_gap": "Does recovering mean an active attempt for feedback selection, and should it be included in the same predicate used by task-detail cards?",
+      "automatable": "yes; define an explicit status matrix for visual-progress, active-attempt, terminal, and operator-wait predicates and assert every TaskStatus has an intentional classification",
+      "old_finding_mapping": {
+        "F7": "unknown: prior identity_map.md/ui_decisions.md files are not present in the inspected repository snapshot",
+        "F10": "unknown: prior identity_map.md/ui_decisions.md files are not present in the inspected repository snapshot",
+        "D2_D3_D4_removal_ledger": "unknown: source files were not available in this snapshot"
+      },
+      "tests": [
+        {
+          "file": "ui/src/components/detail/__tests__",
+          "case": "getLatestAttemptContext with recovering and incomplete latest attempt",
+          "supports_or_missing": "rg found no focused sharedUtils tests under ui/src/components/detail; no test was run"
+        },
+        {
+          "file": "ui/src/components/detail/TaskDetailCard.tsx",
+          "case": "recovering status indicator branch",
+          "supports_or_missing": "source-only evidence that recovering is styled as progress; it does not establish the active-attempt semantics"
+        }
+      ]
+    },
+    {
+      "id": "UI-IDENTITY-03",
+      "title": "Routine task IDs, task-region IDs, graph node IDs, and execution IDs are separate identities; UI aliases them in limited navigation paths",
+      "classification": "observed",
+      "path_class": "live",
+      "severity": "bounded identity-alias risk",
+      "evidence": [
+        {
+          "kind": "observed",
+          "file": "src/orchestrator/api/presenters/graph_steps.py",
+          "lines": [43, 53, 109, 115],
+          "symbol": "graph_step_summaries",
+          "snippet": "Canonical routine rows use region_id = step.id + '/' + task.id for lookup, but serialize TaskSummary.id as task.id. Dynamic region rows also serialize only the final path segment as id.",
+          "live_path": "GET run response graph projection -> RunResponse.steps[].tasks[].id; graph state lookup key remains the compound task region."
+        },
+        {
+          "kind": "observed",
+          "file": "src/orchestrator/graph/compiler.py",
+          "lines": [726, 734, 737],
+          "symbol": "worker node compilation",
+          "snippet": "A worker event carries node_id, task_region_id, execution_id, and task_id as distinct fields.",
+          "live_path": "Routine compilation -> node_created payload -> graph projection/event API."
+        },
+        {
+          "kind": "observed",
+          "file": "src/orchestrator/graph/projection_queries.py",
+          "lines": [71, 83, 87, 96],
+          "symbol": "clarifications_for_task; pending_clarification_for_task",
+          "snippet": "Clarification lookup filters only by value.task_id == task_id; task_region_id is not part of this query key.",
+          "live_path": "Clarification staging/responding and dispatch decision injection use this query against graph projection."
+        },
+        {
+          "kind": "observed",
+          "file": "src/orchestrator/graph_runtime/clarifications.py",
+          "lines": [117, 119, 121, 190, 193],
+          "symbol": "request clarification; respond to clarification",
+          "snippet": "A pending clarification for the same task_id from a different node_id or execution_id raises a conflict; response lookup also selects pending state by bare task_id and request_id.",
+          "live_path": "Graph runner clarification request -> projection lookup -> conflict or existing request; operator answer -> lookup of pending clarification."
+        },
+        {
+          "kind": "observed",
+          "file": "src/orchestrator/graph_runtime/dispatch.py",
+          "lines": [1067, 1075, 1077],
+          "symbol": "dispatch task clarification decisions",
+          "snippet": "Dispatch extracts node_payload.task_id as runtime_task_id and injects clarification decisions selected by that bare task_id.",
+          "live_path": "Leased graph node -> dispatch context -> clarification decisions available to runner."
+        },
+        {
+          "kind": "observed",
+          "file": "src/orchestrator/graph_runtime/lifecycle_service.py",
+          "lines": [219, 223, 237],
+          "symbol": "get_pending_actions",
+          "snippet": "Pending clarification actions serialize item.task_id as the task identity in the UI-compatible run response.",
+          "live_path": "Graph pending clarification read -> run response pending action -> UI task badges/navigation."
+        },
+        {
+          "kind": "observed",
+          "file": "ui/src/components/dashboard/RunDetail.tsx",
+          "lines": [155, 165],
+          "symbol": "graphTaskNodeIds",
+          "snippet": "The event map inserts both task_id and task_region_id as keys to the same node_id; first matching value wins for each key.",
+          "live_path": "Graph event pages -> ActivityFeed task-to-node navigation."
+        },
+        {
+          "kind": "observed",
+          "file": "ui/src/components/GraphPanel.tsx",
+          "lines": [286, 309],
+          "symbol": "nodeActivity",
+          "snippet": "Node event keys include node_id, task_id, task_region_id; activity events are matched only on task_id against those aliases.",
+          "live_path": "GraphPanel event/activity join for displaying latest agent output by node."
+        }
+      ],
+      "derived": "The distinct fields are intentional graph concepts, while UI presentation aliases task_id and task_region_id for convenience. Dynamic task summary IDs strip the region prefix, and inspected TaskConfig/StepConfig/RoutineConfig models contain no cross-step task-ID uniqueness validator. A same-ID duplicate can therefore be ambiguous: projection clarification queries select by bare task_id, and a pending request from one node causes a request from another node/execution with the same ID to conflict; the run presenter also marks every row with that ID as pending. This is a code-path consequence, not an observed live collision. The first-event-wins UI node alias also means retry worker nodes map a task key to its earliest created worker node, not necessarily its currently active execution.",
+      "unknown": "Whether a separate routine loader or graph compiler boundary enforces uniqueness outside inspected Pydantic models; whether same-ID tasks across steps are accepted in production routines; whether first-worker navigation is intentional history behavior or should choose active/latest worker.",
+      "resolution_gap": "Are task IDs required to be run-global unique? If yes, where is the enforced validation boundary; if no, should clarification ownership and task summaries key by task_region_id?",
+      "automatable": "partly; inspect and test same task_id in two steps plus multiple worker nodes sharing task_id, then enforce an explicit key and selection rule",
+      "old_finding_mapping": {
+        "F7": "unknown: prior identity_map.md/ui_decisions.md files are not present in the inspected repository snapshot",
+        "F10": "unknown: prior identity_map.md/ui_decisions.md files are not present in the inspected repository snapshot",
+        "D2_D3_D4_removal_ledger": "unknown: source files were not available in this snapshot"
+      },
+      "tests": [
+        {
+          "file": "ui/src/components/__tests__/GraphPanel.activity.test.tsx",
+          "case": "graph activity events use task-region identity",
+          "supports_or_missing": "contains task_region_id examples; inspect current assertions around the matching activity case before claiming collision or retry behavior is covered; not run"
+        },
+        {
+          "file": "tests/unit/test_auto_verify_helpers.py",
+          "case": "test_resolves_correct_config_with_duplicate_task_ids",
+          "supports_or_missing": "supports that duplicate task IDs are an exercised condition in a config-resolution path; does not verify run-summary or task-to-node identity collision handling"
+        },
+        {
+          "file": "tests/unit/test_clarifications.py",
+          "case": "clarification formatting, request/response schemas, and related behavior",
+          "supports_or_missing": "file exists, but no test asserting same bare task_id across different step regions was found; no duplicate-ID conflict case was run"
+        }
+      ]
+    },
+    {
+      "id": "UI-IDENTITY-04",
+      "title": "Unavailable graph step summaries are explicit in API but appear as an empty timeline without a UI explanation",
+      "classification": "observed",
+      "path_class": "special",
+      "severity": "read-model degradation visibility gap",
+      "evidence": [
+        {
+          "kind": "observed",
+          "file": "src/orchestrator/api/routers/runs.py",
+          "lines": [547, 553, 554, 561],
+          "symbol": "_graph_run_to_response",
+          "snippet": "GraphReadModelUnavailable sets empty state maps and graph_step_summary_available=False.",
+          "live_path": "Graph run read model unavailable -> assembled run response."
+        },
+        {
+          "kind": "observed",
+          "file": "src/orchestrator/api/routers/runs.py",
+          "lines": [426, 435, 489],
+          "symbol": "_run_to_response",
+          "snippet": "When summary availability is false, steps=[] and the boolean is serialized on RunResponse.",
+          "live_path": "GET run API -> RunResponse.graph_step_summary_available and steps."
+        },
+        {
+          "kind": "observed",
+          "file": "src/orchestrator/api/schemas/runs.py",
+          "lines": [192, 194],
+          "symbol": "RunResponse",
+          "snippet": "Schema includes graph_step_summary_available, default true.",
+          "live_path": "API response contract."
+        },
+        {
+          "kind": "observed",
+          "file": "ui/src/types/runs.ts",
+          "lines": [119, 125],
+          "symbol": "RunResponse",
+          "snippet": "The visible TypeScript RunResponse declaration contains status and actions but no graph_step_summary_available property.",
+          "live_path": "Typed frontend API consumption."
+        },
+        {
+          "kind": "observed",
+          "file": "ui/src/components/dashboard/StepTimeline.tsx",
+          "lines": [17, 18],
+          "symbol": "StepTimeline",
+          "snippet": "An empty steps array returns null.",
+          "live_path": "RunCard/RunDetail render path receives empty steps and shows no timeline or unavailable explanation."
+        }
+      ],
+      "derived": "The backend distinguishes unavailable step summaries from a valid empty set with a boolean, but the UI type omits that boolean and StepTimeline silently renders nothing. A user can therefore see missing progress without learning that the graph read model was unavailable. This is distinct from graph health/evidence APIs that already expose complete/partial/unavailable status.",
+      "unknown": "Whether another RunDetail region displays a summary-unavailable message outside StepTimeline; no direct consumer of graph_step_summary_available exists under ui/src.",
+      "resolution_gap": "Should the run view display an explicit unavailable state when graph_step_summary_available is false, and should the UI type require this API field?",
+      "automatable": "yes; API-to-UI contract test should send unavailable=false with empty steps and assert the UI communicates unavailability rather than treating it as ordinary absence",
+      "old_finding_mapping": {
+        "F7": "unknown: prior identity_map.md/ui_decisions.md files are not present in the inspected repository snapshot",
+        "F10": "unknown: prior identity_map.md/ui_decisions.md files are not present in the inspected repository snapshot",
+        "D2_D3_D4_removal_ledger": "unknown: source files were not available in this snapshot"
+      },
+      "tests": [
+        {
+          "file": "ui/src/components/dashboard/__tests__/StepTimeline.test.tsx",
+          "case": "empty steps returns no timeline",
+          "supports_or_missing": "supports the component behavior; does not test the run-level unavailable boolean or explanatory UI"
+        },
+        {
+          "file": "tests/integration/test_graph_lifecycle_product_readback.py",
+          "case": "stale summary makes graph_step_summary_available false and steps empty in list/detail API",
+          "supports_or_missing": "directly asserts the API behavior at lines 261-275; does not assert UI communicates the unavailable state; not run"
+        }
+      ]
+    },
+    {
+      "id": "UI-IDENTITY-05",
+      "title": "Graph compatibility task summaries discard attempt counts and collapse graph states into legacy statuses",
+      "classification": "observed",
+      "path_class": "live",
+      "severity": "user-visible fidelity gap",
+      "evidence": [
+        {
+          "kind": "observed",
+          "file": "src/orchestrator/api/presenters/graph_steps.py",
+          "lines": [10, 17, 49, 59, 114, 119],
+          "symbol": "_task_status; graph_step_summaries",
+          "snippet": "Graph task states map accepted to completed, in_progress to building, needs_revision/blocked_* to failed, and all other states to pending. Graph TaskSummary rows set current_attempt=0 and omit attempt summaries and grades.",
+          "live_path": "Graph state projection -> GET run response compatibility steps/tasks -> Dashboard RunBoard, RunDetail, ActivityFeed."
+        },
+        {
+          "kind": "observed",
+          "file": "ui/src/lib/runStuck.ts",
+          "lines": [3, 8],
+          "symbol": "isRunStuck",
+          "snippet": "The stuck-task predicate requires status=failed and current_attempt >= max_attempts.",
+          "live_path": "RunDetail calls isRunStuck for the stuck banner; graph compatibility summaries provide current_attempt=0, so graph rows cannot satisfy its attempt threshold."
+        },
+        {
+          "kind": "observed",
+          "file": "ui/src/components/dashboard/RunBoard.tsx",
+          "lines": [52, 80],
+          "symbol": "TaskCard",
+          "snippet": "The task card displays retry count and attempt outcomes from current_attempt and attempts_summary when present.",
+          "live_path": "Dashboard expanded run card; graph summary fields leave retry history undisplayed."
+        },
+        {
+          "kind": "observed",
+          "file": "src/orchestrator/config/models.py",
+          "lines": [270, 294, 476, 497, 690, 710],
+          "symbol": "TaskConfig; StepConfig; RoutineConfig",
+          "snippet": "Inspected task/step/routine declarations have no uniqueness validator for task IDs across steps; each step carries its own task list.",
+          "live_path": "Routine schema boundary used by both the graph compiler and graph_steps presenter."
+        }
+      ],
+      "derived": "The compatibility summary shape feeds current UI predicates that expect legacy attempt counts and outcomes, but the graph presenter supplies constants/empty summaries. The graph lifecycle can independently classify failed graph nodes while this compatibility task-row heuristic remains false. Status collapsing also hides needs_revision versus blocked failure reasons in the run task summary. Duplicate task IDs across steps are not rejected by the inspected Pydantic models; because canonical task row IDs serialize only task.id, consumers that key by id can collide, though the inspected RunBoard keys include step/task context and behavior must be checked per consumer.",
+      "unknown": "Whether an authoritative graph attempt count/outcome source is available at bounded cost for the legacy summary, and whether the stuck banner is intended to apply to graph runs at all. Exact duplicate-ID effects in all TaskSummary consumers are not established.",
+      "resolution_gap": "Should graph run summaries expose graph-authoritative attempt/revision detail for legacy UI consumers, or should those consumers use graph node/lifecycle evidence and suppress legacy attempt heuristics?",
+      "automatable": "yes; API/UI contract tests can feed a failed graph task at max attempts and assert the intended stuck/retry display, plus a needs_revision counterexample",
+      "old_finding_mapping": {
+        "F7": "unknown: prior identity_map.md/ui_decisions.md files are not present in the inspected repository snapshot",
+        "F10": "unknown: prior identity_map.md/ui_decisions.md files are not present in the inspected repository snapshot",
+        "D2_D3_D4_removal_ledger": "unknown: source files were not available in this snapshot"
+      },
+      "tests": [
+        {
+          "file": "tests/unit/test_graph_driver_logic.py",
+          "case": "test around lines 1817-1830: quiescent graph with pending and in_progress task states is blocked",
+          "supports_or_missing": "supports graph lifecycle independently classifying non-accepted task states; does not exercise the API compatibility attempt fields or RunDetail banner; not run"
+        },
+        {
+          "file": "ui/src/components/dashboard/__tests__/RunDetail.isRunStuck.test.ts",
+          "case": "isRunStuck requires failed task with current_attempt >= max_attempts",
+          "supports_or_missing": "covers legacy predicate inputs; does not test graph compatibility rows where current_attempt is always zero; not run"
+        }
+      ]
+    }
+  ],
+  "prior_material_availability": {
+    "identity_map.md": "not found in docs/reviews/architecture-recovery-2026-09-29",
+    "ui_decisions.md": "not found in docs/reviews/architecture-recovery-2026-09-29",
+    "README F7/F10 and decisions D2/D3/D4": "not found in docs/reviews/architecture-recovery-2026-09-29",
+    "removal ledger": "not found in docs/reviews/architecture-recovery-2026-09-29",
+    "note": "Prior labels are retained as unresolved cross-reference leads only; no resolved/still/intentional status is asserted without the source records."
+  },
+  "verification": "Read-only source inspection only. No tests were run; test references are proposed supporting or missing evidence, not pass claims."
+}

@@ -1,0 +1,20 @@
+{
+  "source_binding": "final-gate9-source-after.json",
+  "commands": [
+    "uv run --no-sync python scripts/check_graph_projection_boundaries.py",
+    "uv run --no-sync python scripts/check_graph_lifecycle_boundaries.py",
+    "uv run --no-sync python scripts/check_transition_ownership_boundaries.py",
+    "uv run --no-sync python scripts/check_module_imports.py",
+    "uv run --no-sync python scripts/check_signal_routing.py",
+    "uv run --no-sync python scripts/export_enums.py --check"
+  ],
+  "exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "observed": "All permanent gates passed; enum up to date; transition ownership boundary passed."
+}

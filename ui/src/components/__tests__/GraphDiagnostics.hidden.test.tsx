@@ -380,7 +380,7 @@ function renderGraphPanel() {
     pageParams: [0],
   });
   queryClient.setQueryData(['graphHealth', run.id], makeHealth(run.id));
-  queryClient.setQueryData(['graphNodeDetail', run.id, 'verifier-expired'], makeNodeDetail(run.id));
+  queryClient.setQueryData(['graphNodeDetail', run.id, 'verifier-expired', 'full'], makeNodeDetail(run.id));
 
   render(
     <QueryClientProvider client={queryClient}>

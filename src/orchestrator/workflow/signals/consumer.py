@@ -391,7 +391,7 @@ class SignalConsumer:
         HTTP/executor boundary single-writer invariant intact.
         """
         from orchestrator.db import GraphLivenessRecord, RunRepository
-        from orchestrator.graph_runtime import read_graph_lifecycle_view
+        from orchestrator.graph_runtime import GraphReadModelUnavailable, read_graph_lifecycle_view
 
         async with self._session_factory() as session:
             records = await RunRepository(session).list_graph_liveness_records(
@@ -427,6 +427,17 @@ class SignalConsumer:
                 )
             except asyncio.CancelledError:
                 raise
+            except GraphReadModelUnavailable as error:
+                failed.append(record.id)
+                logger.warning(
+                    "SignalConsumer: graph liveness observation unavailable for %s "
+                    "(read_model=%s, reason=%s, current_position=%s)",
+                    record.id,
+                    error.owner_read_model_name,
+                    error.reason,
+                    error.current_position,
+                )
+                continue
             except Exception:
                 failed.append(record.id)
                 logger.exception(
@@ -947,8 +958,16 @@ class SignalConsumer:
     async def _find_pending_run_ids(self) -> list[str]:
         """Return distinct run_ids that have unhandled SignalEnqueued events in events_v2."""
         from orchestrator.db import EventV2Model
+        from sqlalchemy import exists
         from orchestrator.graph_runtime import pending_graph_lifecycle_run_ids
 
+        deleted = EventV2Model.__table__.alias("deleted_signal_run")
+        tombstone = exists(
+            select(deleted.c.position).where(
+                deleted.c.aggregate_id == EventV2Model.aggregate_id,
+                deleted.c.event_type == "run_deleted",
+            )
+        )
         watermark = self._pending_signal_watermark
         async with self._session_factory() as session:
             result = await session.execute(
@@ -956,6 +975,7 @@ class SignalConsumer:
                 .where(
                     EventV2Model.event_type == "signal_enqueued",
                     EventV2Model.position >= watermark,
+                    ~tombstone,
                 )
                 .order_by(EventV2Model.position)
             )
@@ -1264,6 +1284,17 @@ class SignalConsumer:
             agent_runner_config = payload.get("agent_runner_config")
             resume_strategy = payload.get("resume_strategy")
 
+        if (payload or {}).get("source") == "system_shutdown":
+            from orchestrator.graph_runtime import (
+                GraphShutdownResumeIdentity,
+                read_graph_shutdown_resume_identity,
+            )
+
+            requested_shutdown = GraphShutdownResumeIdentity.model_validate(
+                (payload or {}).get("shutdown_identity")
+            )
+            if await read_graph_shutdown_resume_identity(session, run_id) != requested_shutdown:
+                return
         current_run = await service.get_run(run_id)
         ensure_executable_agent_runner(current_run.agent_runner_type, agent_runner_type)
         if resume_strategy not in {None, "continue"}:
@@ -1501,6 +1532,21 @@ class SignalConsumer:
                 await self._graph_resume_preposition_barrier(run_id, position)
             if self._graph_resume_acceptance_barrier is not None:
                 await self._graph_resume_acceptance_barrier(run_id, position)
+            if (payload or {}).get("source") == "system_shutdown":
+                from orchestrator.graph_runtime import (
+                    GraphShutdownResumeIdentity,
+                    read_graph_shutdown_resume_identity,
+                )
+
+                requested_shutdown = GraphShutdownResumeIdentity.model_validate(
+                    (payload or {}).get("shutdown_identity")
+                )
+                async with self._session_factory() as shutdown_session:
+                    if (
+                        await read_graph_shutdown_resume_identity(shutdown_session, run_id)
+                        != requested_shutdown
+                    ):
+                        return "noop"
             try:
                 result = await controller.handle_command(
                     run_id,

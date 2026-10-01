@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py", line 12, in <module>
+    from tests.integration.conftest import _init_repo
+ModuleNotFoundError: No module named 'tests'

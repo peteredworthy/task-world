@@ -1,0 +1,15 @@
+{
+  "criteria_sha256": "298b60d2550d0ae5d758a1becfa8ad8a189ea278e5556a0d4797a53e6af8d17f",
+  "contract_revision": 6,
+  "source_digests": {
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "8e3dabdc95c647068bbc94b5b316e91601581b9f0179c97cce49ff298737402b",
+    "src/orchestrator/graph_runtime/maintained_writers.py": "7846c623448b7a956ca05011a78457027cbd8703e45489cea465c2900fa43c57",
+    "src/orchestrator/graph_runtime/store.py": "4ec4cc3b1d6893740ee150f4b977d4304718ecf156f6a859cf6acc223bea72a8",
+    "tests/integration/test_graph_progress_failure_ownership.py": "870b13007d9d8fcc82123f5a84ee32996123f6a620f6bee532d208f962136bcc",
+    "tests/integration/test_graph_api.py": "23a20d83feae19e8ac006dc787c3fd47f7662272fbecb24f86c13a06cdd1f54a",
+    "docs/ARCHITECTURE.md": "fc24565a1ce4d43bfff82eafdcbf2350f98bffc1eb8192d38d53eb8fc8fdee8b"
+  },
+  "regression": "uv run pytest --run-slow -n 0 tests/integration/test_graph_progress_failure_ownership.py tests/integration/test_graph_api.py -k \"execution_owns or typed_agent_death or exhausted_history or old_current_node or ready_revision\"",
+  "observed": "14 passed; pyright0 errors; affected ruff passed; actual RunBoard labels true, exhaustion/historical blocker false",
+  "independent_verifier": "current_failure_fresh_verifier_v13; root retains final report"
+}

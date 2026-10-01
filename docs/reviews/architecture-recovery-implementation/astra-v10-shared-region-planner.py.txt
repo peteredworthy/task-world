@@ -1,0 +1,37 @@
+import asyncio,json,tempfile
+from pathlib import Path
+from httpx import AsyncClient,ASGITransport
+from orchestrator.api import create_app
+from orchestrator.config import RoutineConfig
+from orchestrator.db import create_engine,create_session_factory,init_db
+from orchestrator.graph_runtime import GraphEventStore
+from tests.integration.test_graph_run_driver import _driver,_create_graph_run,_init_repo,SubmitAgent,GradingAgent,HoldingSubmitAgent
+from tests.integration.test_graph_planner_flow import _region_ops
+class Planner(SubmitAgent):
+ async def execute(self,context,on_checklist_update,on_submit,on_output=None,on_grade=None,on_agent_metadata=None,on_escalation=None):
+  ops=[]
+  for owner in ['generated-a','generated-b']:
+   parts=_region_ops(owner,None)
+   for op in parts:
+    if op['op']=='create_node':
+     op['node'].update(task_region_id='shared/T-01',step_id='shared',task_id='T-01',max_attempts=5)
+   ops.extend(parts)
+  feedback=await context.graph_patch_callback({'patch_id':'validator-generated-patch','base_graph_position':0,'ops':ops})
+  print('PATCH '+feedback,flush=True)
+  return await self._submit_and_result(on_submit)
+async def main():
+ root=Path(tempfile.mkdtemp(prefix='validator-v10-planner-',dir='/private/tmp'));engine=create_engine(root/'probe.db');await init_db(engine);factory=create_session_factory(engine);repo=root/'repo';_init_repo(repo)
+ routine=RoutineConfig.model_validate({'id':'v10-planner','name':'V10 planner','planner_generation_budget':1,'steps':[{'id':'plan','kind':'planner','title':'Plan'}]})
+ await _create_graph_run(factory,routine,run_id='v10-production-planner',repo=repo)
+ order=[];holder=HoldingSubmitAgent();driver=_driver(factory,repo=repo,agents={'planner':Planner(),'worker':holder,'verifier':GradingAgent('A')},dispatch_order=order)
+ drive_task=asyncio.create_task(driver.run('v10-production-planner'));await asyncio.wait_for(holder.started.wait(),10);outcome='captured at real leased worker dispatch'
+ app=create_app(db_path=str(root/'probe.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[])
+ async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as c:
+  before=(await c.get('/api/runs/v10-production-planner')).json()
+  async with factory() as s:
+   store=GraphEventStore(s);events=await store.read_run('v10-production-planner');await store.rebuild_read_models('v10-production-planner');await store.rebuild_archival_views('v10-production-planner');await s.commit()
+  after=(await c.get('/api/runs/v10-production-planner')).json()
+ holder.release.set();completion=await asyncio.wait_for(drive_task,30)
+ print(json.dumps({'root':str(root),'scope':'Real leased scripted planner GraphRunDriver -> graph_patch_callback -> acceptance -> generated workers -> actual ASGI GET and archival rebuild. No paid model.','order':order,'outcome':str(outcome),'fixture_completion_limit':str(completion),'before':before,'after':after,'events':[e.model_dump(mode='json') for e in events]},indent=2))
+ await engine.dispose()
+asyncio.run(main())

@@ -1,0 +1,7 @@
+import {createElement} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/node_modules/react/index.js';
+import {renderToStaticMarkup} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/node_modules/react-dom/server.node.js';
+import {RunBoard} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/src/components/dashboard/RunBoard';
+import {readFileSync} from 'node:fs';
+const rows=JSON.parse(readFileSync('/private/tmp/astra-v13/historical-verification.json','utf8')).results;
+const output=rows.map(({case:key,body:run}:any)=>{const html=renderToStaticMarkup(createElement(RunBoard,{runId:run.id,steps:run.steps,currentStepIndex:0}));return {case:key,html,showsExhausted:html.includes('retry exhausted'),showsActualState:html.includes(key.replaceAll('_',' ')),showsHistoricalBlocker:html.includes('OBSOLETE:'),showsUnavailable:html.includes('Detailed blocker evidence unavailable.')};});
+console.log(JSON.stringify({scope:'Actual RunBoard SSR from independently generated actual API responses; not browser interaction.',output},null,2));

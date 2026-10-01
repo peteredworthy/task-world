@@ -1,0 +1,14 @@
+# Fresh final review handoff
+
+The whole target is not accepted. Docker container proof is unavailable; the mandatory fresh Astra review has not occurred. A prior fresh `gpt-6-astra`, medium, `fork_turns="none"` launch was rejected by the tool with `agent thread limit reached`. No reviewer received that request and no substitute was used.
+
+After ordinary builder/verifier rounds can report the whole target complete, launch a fresh Astra Medium Gap Finder. Supply the complete implementation-prompt.md, recommended-changes.md, original analysis/report.json and evidence under ../architecture-recovery-2026-09-29/, ../architecture-recovery-2026-09-27/DECISIONS.md, repository AGENTS.md, docs/ARCHITECTURE.md, and docs/dynamic-graph/testing-methodology-ledger-2026-09-24.md.
+
+Supply criteria-v8.md (SHA256 32008d2cd415663f0aedf7932afcc23fd50fc1f2b4e667183a3642b58a9cddb4), ledger.json, scope-map.json, finding-summaries.json, input-overlay.json, final-gate6-source-before.json/after.json, verifier-pass1-ordinary-report.md, verifier-core-pass1.md, verifier-transport-pass2.md, builder-pass1.md, and the linked proof receipts. Review all 21 original findings, all 17 requirement rows and all 21 discovered gaps against the full specification, including interacting failures. Independently challenge closure claims through real public boundaries. Tests alone do not establish product behavior.
+
+Preserve main/user overlay and production state. Worktree: /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world, branch codex/architecture-recovery, base f86279751f862dece78d26a4b99095e4dca4d061. No commit or merge has been made. No paid model probes are authorized.
+
+Historical policy is now explicitly approved and implemented. Include retirement-policy-approved.json, root-retirement-manifest-check.json, builder-r03-retirement-source-proof.json and verifier-r03-retirement-summary.json/full-result.json/controls-result.json. Exact58 legacy identities are excluded operationally while canonical audit remains; 38graph histories, unrelatedlegacy and graphmodecollisions remain. FullcopiedcurrentAPI proof covers117956events/96rows; fresh currentbootstrap uses96 originalRunCreated carriers. No secondfull62GBfreshrestore was performed; priorfullrestoration owner sourcebindings are unchanged. Challenge this evidence chain, exactmode/identity filtering and every operational consumer. Repeat the augmented builder/verifier cycle for discovered gaps; require another fresh Astra review with no unresolved in-scope gaps before whole-task completion.
+
+
+Current update: fresh final review agent /root/astra_final_gap_review_v8 launched successfully after R03 approval/verification and finalgate6 passed. Earlier tool failures remain historical. This handoff is now the recorded input for the running review, not a request to substitute another model.

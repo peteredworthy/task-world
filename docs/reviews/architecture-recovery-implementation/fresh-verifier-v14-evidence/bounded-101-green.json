@@ -1,0 +1,4105 @@
+{
+  "scope": "101 declared historical candidate regions through actual API, retained typed authority cap100, late missing authority unavailable; no modern planner claim",
+  "root": "/private/tmp/verifier-v14-101-dlqfbopm",
+  "status": 200,
+  "tasks": [
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-000",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-000": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-000",
+      "config_id": "T-000",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-001",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-001": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-001",
+      "config_id": "T-001",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-002",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-002": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-002",
+      "config_id": "T-002",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-003",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-003": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-003",
+      "config_id": "T-003",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-004",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-004": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-004",
+      "config_id": "T-004",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-005",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-005": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-005",
+      "config_id": "T-005",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-006",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-006": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-006",
+      "config_id": "T-006",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-007",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-007": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-007",
+      "config_id": "T-007",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-008",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-008": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-008",
+      "config_id": "T-008",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-009",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-009": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-009",
+      "config_id": "T-009",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-010",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-010": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-010",
+      "config_id": "T-010",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-011",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-011": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-011",
+      "config_id": "T-011",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-012",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-012": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-012",
+      "config_id": "T-012",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-013",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-013": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-013",
+      "config_id": "T-013",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-014",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-014": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-014",
+      "config_id": "T-014",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-015",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-015": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-015",
+      "config_id": "T-015",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-016",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-016": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-016",
+      "config_id": "T-016",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-017",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-017": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-017",
+      "config_id": "T-017",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-018",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-018": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-018",
+      "config_id": "T-018",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-019",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-019": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-019",
+      "config_id": "T-019",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-020",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-020": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-020",
+      "config_id": "T-020",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-021",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-021": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-021",
+      "config_id": "T-021",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-022",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-022": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-022",
+      "config_id": "T-022",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-023",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-023": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-023",
+      "config_id": "T-023",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-024",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-024": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-024",
+      "config_id": "T-024",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-025",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-025": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-025",
+      "config_id": "T-025",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-026",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-026": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-026",
+      "config_id": "T-026",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-027",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-027": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-027",
+      "config_id": "T-027",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-028",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-028": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-028",
+      "config_id": "T-028",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-029",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-029": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-029",
+      "config_id": "T-029",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-030",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-030": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-030",
+      "config_id": "T-030",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-031",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-031": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-031",
+      "config_id": "T-031",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-032",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-032": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-032",
+      "config_id": "T-032",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-033",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-033": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-033",
+      "config_id": "T-033",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-034",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-034": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-034",
+      "config_id": "T-034",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-035",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-035": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-035",
+      "config_id": "T-035",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-036",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-036": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-036",
+      "config_id": "T-036",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-037",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-037": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-037",
+      "config_id": "T-037",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-038",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-038": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-038",
+      "config_id": "T-038",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-039",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-039": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-039",
+      "config_id": "T-039",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-040",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-040": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-040",
+      "config_id": "T-040",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-041",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-041": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-041",
+      "config_id": "T-041",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-042",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-042": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-042",
+      "config_id": "T-042",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-043",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-043": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-043",
+      "config_id": "T-043",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-044",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-044": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-044",
+      "config_id": "T-044",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-045",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-045": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-045",
+      "config_id": "T-045",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-046",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-046": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-046",
+      "config_id": "T-046",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-047",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-047": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-047",
+      "config_id": "T-047",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-048",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-048": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-048",
+      "config_id": "T-048",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-049",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-049": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-049",
+      "config_id": "T-049",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-050",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-050": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-050",
+      "config_id": "T-050",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-051",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-051": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-051",
+      "config_id": "T-051",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-052",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-052": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-052",
+      "config_id": "T-052",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-053",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-053": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-053",
+      "config_id": "T-053",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-054",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-054": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-054",
+      "config_id": "T-054",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-055",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-055": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-055",
+      "config_id": "T-055",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-056",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-056": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-056",
+      "config_id": "T-056",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-057",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-057": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-057",
+      "config_id": "T-057",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-058",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-058": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-058",
+      "config_id": "T-058",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-059",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-059": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-059",
+      "config_id": "T-059",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-060",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-060": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-060",
+      "config_id": "T-060",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-061",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-061": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-061",
+      "config_id": "T-061",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-062",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-062": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-062",
+      "config_id": "T-062",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-063",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-063": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-063",
+      "config_id": "T-063",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-064",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-064": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-064",
+      "config_id": "T-064",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-065",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-065": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-065",
+      "config_id": "T-065",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-066",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-066": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-066",
+      "config_id": "T-066",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-067",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-067": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-067",
+      "config_id": "T-067",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-068",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-068": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-068",
+      "config_id": "T-068",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-069",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-069": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-069",
+      "config_id": "T-069",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-070",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-070": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-070",
+      "config_id": "T-070",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-071",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-071": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-071",
+      "config_id": "T-071",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-072",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-072": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-072",
+      "config_id": "T-072",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-073",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-073": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-073",
+      "config_id": "T-073",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-074",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-074": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-074",
+      "config_id": "T-074",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-075",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-075": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-075",
+      "config_id": "T-075",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-076",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-076": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-076",
+      "config_id": "T-076",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-077",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-077": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-077",
+      "config_id": "T-077",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-078",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-078": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-078",
+      "config_id": "T-078",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-079",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-079": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-079",
+      "config_id": "T-079",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-080",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-080": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-080",
+      "config_id": "T-080",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-081",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-081": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-081",
+      "config_id": "T-081",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-082",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-082": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-082",
+      "config_id": "T-082",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-083",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-083": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-083",
+      "config_id": "T-083",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-084",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-084": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-084",
+      "config_id": "T-084",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-085",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-085": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-085",
+      "config_id": "T-085",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-086",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-086": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-086",
+      "config_id": "T-086",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-087",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-087": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-087",
+      "config_id": "T-087",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-088",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-088": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-088",
+      "config_id": "T-088",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-089",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-089": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-089",
+      "config_id": "T-089",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-090",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-090": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-090",
+      "config_id": "T-090",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-091",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-091": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-091",
+      "config_id": "T-091",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-092",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-092": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-092",
+      "config_id": "T-092",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-093",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-093": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-093",
+      "config_id": "T-093",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-094",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-094": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-094",
+      "config_id": "T-094",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-095",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-095": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-095",
+      "config_id": "T-095",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-096",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-096": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-096",
+      "config_id": "T-096",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-097",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-097": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-097",
+      "config_id": "T-097",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-098",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-098": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-098",
+      "config_id": "T-098",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-099",
+      "graph_state": "pending",
+      "graph_progress_available": true,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {
+        "worker-T-099": "completed"
+      },
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-099",
+      "config_id": "T-099",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 2,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [
+        {
+          "attempt_num": 2,
+          "outcome": null
+        }
+      ],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    },
+    {
+      "step_id": "step-1",
+      "task_region_id": "step-1/T-100",
+      "graph_state": null,
+      "graph_progress_available": false,
+      "graph_disposition": null,
+      "graph_blockers": [],
+      "graph_node_states": {},
+      "available_actions": [
+        "pause",
+        "cancel"
+      ],
+      "id": "T-100",
+      "config_id": "T-100",
+      "title": "Do one thing",
+      "status": "pending",
+      "current_attempt": 0,
+      "max_attempts": 3,
+      "grade_summary": [
+        {
+          "grade": null,
+          "priority": "critical"
+        }
+      ],
+      "attempts_summary": [],
+      "pending_action_type": null,
+      "pending_clarification_count": 0,
+      "parent_task_id": null
+    }
+  ],
+  "full_node_T080": {
+    "graph_position": 203,
+    "run_id": "bounded101",
+    "node_id": "worker-T-080",
+    "kind": "worker",
+    "role": "builder",
+    "state": "completed",
+    "task_region_id": "step-1/T-080",
+    "base_snapshot_selection": null,
+    "resolved_base_snapshot_id": null,
+    "snapshot_authority": {
+      "accepted_snapshot": null,
+      "current_candidate_snapshot": null,
+      "rejected_snapshots": []
+    },
+    "contract": {
+      "node_type": "worker",
+      "contract_version": 1,
+      "handler_type": "agent",
+      "roles": [
+        "builder",
+        "discovery",
+        "fixer",
+        "implementer",
+        "reviewer",
+        "summarizer"
+      ],
+      "input_ports": {
+        "analysis_summary": {
+          "record_types": [
+            "analysis_summary"
+          ],
+          "schemas": [
+            "AnalysisSummary"
+          ],
+          "required": false,
+          "cardinality": "one"
+        },
+        "approval": {
+          "record_types": [
+            "decision_record"
+          ],
+          "schemas": [
+            "DecisionRecord"
+          ],
+          "required": false,
+          "cardinality": "one"
+        },
+        "artifact_reference": {
+          "record_types": [
+            "artifact_reference"
+          ],
+          "schemas": [],
+          "required": false,
+          "cardinality": "one"
+        },
+        "authority": {
+          "record_types": [
+            "authority_decision"
+          ],
+          "schemas": [
+            "AuthorityDecision"
+          ],
+          "required": false,
+          "cardinality": "one"
+        },
+        "base_snapshot": {
+          "record_types": [
+            "routine_snapshot"
+          ],
+          "schemas": [
+            "RoutineSnapshot"
+          ],
+          "required": false,
+          "cardinality": "one"
+        },
+        "candidate": {
+          "record_types": [
+            "candidate"
+          ],
+          "schemas": [
+            "ImplementationCandidate"
+          ],
+          "required": false,
+          "cardinality": "one"
+        },
+        "check_result": {
+          "record_types": [
+            "check_result"
+          ],
+          "schemas": [
+            "CheckResult"
+          ],
+          "required": false,
+          "cardinality": "one"
+        },
+        "classified_gap": {
+          "record_types": [
+            "classified_gap"
+          ],
+          "schemas": [
+            "GapClassification"
+          ],
+          "required": true,
+          "cardinality": "one"
+        },
+        "fan_out_inputs": {
+          "record_types": [
+            "fan_out_inputs"
+          ],
+          "schemas": [
+            "FanOutJoinedInputs"
+          ],
+          "required": true,
+          "cardinality": "one"
+        },
+        "file_state": {
+          "record_types": [
+            "file_state"
+          ],
+          "schemas": [
+            "FileStateRecord"
+          ],
+          "required": false,
+          "cardinality": "one"
+        },
+        "prior_step_completion": {
+          "record_types": [
+            "completion"
+          ],
+          "schemas": [
+            "NodeCompletion"
+          ],
+          "required": false,
+          "cardinality": "one"
+        },
+        "root_snapshot": {
+          "record_types": [
+            "routine_snapshot"
+          ],
+          "schemas": [
+            "RoutineSnapshot"
+          ],
+          "required": false,
+          "cardinality": "one"
+        },
+        "routine_snapshot": {
+          "record_types": [
+            "routine_snapshot"
+          ],
+          "schemas": [
+            "RoutineSnapshot"
+          ],
+          "required": true,
+          "cardinality": "one"
+        },
+        "semantic_artifact": {
+          "record_types": [
+            "semantic_artifact"
+          ],
+          "schemas": [
+            "SemanticArtifact"
+          ],
+          "required": false,
+          "cardinality": "one"
+        },
+        "verification_report": {
+          "record_types": [
+            "verification_report"
+          ],
+          "schemas": [
+            "VerificationReport"
+          ],
+          "required": false,
+          "cardinality": "one"
+        }
+      },
+      "output_ports": {
+        "analysis_summary": {
+          "record_types": [
+            "analysis_summary"
+          ],
+          "schemas": [
+            "AnalysisSummary"
+          ],
+          "required": false,
+          "cardinality": "one"
+        },
+        "artifact_reference": {
+          "record_types": [
+            "artifact_reference"
+          ],
+          "schemas": [],
+          "required": false,
+          "cardinality": "one"
+        },
+        "candidate": {
+          "record_types": [
+            "candidate"
+          ],
+          "schemas": [
+            "ImplementationCandidate"
+          ],
+          "required": true,
+          "cardinality": "one"
+        },
+        "classified_gap": {
+          "record_types": [
+            "classified_gap"
+          ],
+          "schemas": [
+            "GapClassification"
+          ],
+          "required": false,
+          "cardinality": "one"
+        },
+        "completion": {
+          "record_types": [
+            "completion"
+          ],
+          "schemas": [
+            "NodeCompletion"
+          ],
+          "required": false,
+          "cardinality": "one"
+        },
+        "decision": {
+          "record_types": [
+            "decision_answer"
+          ],
+          "schemas": [
+            "DecisionAnswer"
+          ],
+          "required": false,
+          "cardinality": "one"
+        },
+        "file_state": {
+          "record_types": [
+            "file_state"
+          ],
+          "schemas": [
+            "FileStateRecord"
+          ],
+          "required": true,
+          "cardinality": "one"
+        },
+        "gap_classification": {
+          "record_types": [
+            "classified_gap"
+          ],
+          "schemas": [
+            "GapClassification"
+          ],
+          "required": false,
+          "cardinality": "one"
+        },
+        "region_summary": {
+          "record_types": [
+            "analysis_summary"
+          ],
+          "schemas": [
+            "AnalysisSummary"
+          ],
+          "required": false,
+          "cardinality": "one"
+        },
+        "semantic_artifact": {
+          "record_types": [
+            "semantic_artifact"
+          ],
+          "schemas": [
+            "SemanticArtifact"
+          ],
+          "required": false,
+          "cardinality": "one"
+        }
+      },
+      "allowed_tools": [],
+      "fulfillment": {
+        "contribution": "task_acceptance",
+        "required_outputs": [
+          "candidate",
+          "file_state"
+        ]
+      }
+    },
+    "resource_claims": [],
+    "allowed_actions": [],
+    "preconditions": [],
+    "command_definition": null,
+    "input_ports": {},
+    "output_records": [
+      {
+        "record_id": "candidate-T-080",
+        "value": {
+          "summary": "bounded historical candidate"
+        },
+        "attempt_number": 2,
+        "candidate_id": "candidate-T-080",
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "graph_position": 163,
+        "payload": {
+          "summary": "bounded historical candidate"
+        },
+        "port": "candidate",
+        "producer_node_id": "worker-T-080",
+        "producer_port": "candidate",
+        "record_kind": "output",
+        "record_type": "candidate",
+        "run_id": "bounded101",
+        "schema": "ImplementationCandidate",
+        "schema_version": 1,
+        "task_region_id": "step-1/T-080"
+      }
+    ],
+    "file_state_records": [],
+    "active_lease": null,
+    "callback_history": [],
+    "events": [
+      {
+        "event_id": "node_created-a2b1316d355041308ddbc91db318e3e6",
+        "event_type": "node_created",
+        "run_id": "bounded101",
+        "position": 162,
+        "timestamp": "2026-01-01T00:00:00+00:00",
+        "payload": {
+          "node_id": "worker-T-080",
+          "kind": "worker",
+          "role": "builder",
+          "state": "completed",
+          "task_region_id": "step-1/T-080",
+          "step_id": "step-1",
+          "task_id": "T-080",
+          "attempt_number": 2,
+          "max_attempts": 3
+        },
+        "payload_truncated": false,
+        "payload_original_bytes": null,
+        "payload_sha256": null
+      },
+      {
+        "event_id": "output_record_accepted-1ee8cd7a86754d87b64fc062f69f393f",
+        "event_type": "output_record_accepted",
+        "run_id": "bounded101",
+        "position": 163,
+        "timestamp": "2026-01-01T00:00:00+00:00",
+        "payload": {
+          "record_id": "candidate-T-080",
+          "record_kind": "output",
+          "record_type": "candidate",
+          "producer_node_id": "worker-T-080",
+          "port": "candidate",
+          "schema": "ImplementationCandidate",
+          "candidate_id": "candidate-T-080",
+          "task_region_id": "step-1/T-080",
+          "attempt_number": 2,
+          "producer_port": "candidate",
+          "schema_version": 1,
+          "created_at": "2026-01-01T00:00:00+00:00",
+          "graph_position": 163,
+          "payload": {}
+        },
+        "payload_truncated": false,
+        "payload_original_bytes": null,
+        "payload_sha256": null
+      }
+    ],
+    "prompt_summary": {
+      "task_progress": {
+        "attempt_number": 2,
+        "failure_trigger": null,
+        "max_attempts": 3,
+        "reason": null,
+        "work_started_position": 162
+      }
+    },
+    "semantic_stage": null,
+    "objective": null,
+    "work_mode": null,
+    "scope": null,
+    "bound_requirement_ids": [],
+    "correction_reason": null,
+    "planning_horizon": null,
+    "declared_artifacts": [],
+    "declared_batch_ids": [],
+    "deterministic_checks": [],
+    "verifier_obligations": [],
+    "readiness_reason": "completed",
+    "usage_summary": {},
+    "hydration_summary": {
+      "task_progress": {
+        "attempt_number": 2,
+        "failure_trigger": null,
+        "max_attempts": 3,
+        "reason": null,
+        "work_started_position": 162
+      }
+    },
+    "truncated": false,
+    "total_known": 2,
+    "next_cursor": null,
+    "collection_meta": {
+      "input_ports": {
+        "owner": "node_detail",
+        "truncated": false,
+        "total_known": 0,
+        "next_cursor": null,
+        "original_bytes": null,
+        "sha256": null,
+        "fields": {}
+      },
+      "output_records": {
+        "owner": "node_detail",
+        "truncated": false,
+        "total_known": 1,
+        "next_cursor": null,
+        "original_bytes": null,
+        "sha256": null,
+        "fields": {}
+      },
+      "file_state_records": {
+        "owner": "node_detail",
+        "truncated": false,
+        "total_known": 0,
+        "next_cursor": null,
+        "original_bytes": null,
+        "sha256": null,
+        "fields": {}
+      },
+      "leases": {
+        "owner": "node_detail",
+        "truncated": false,
+        "total_known": 0,
+        "next_cursor": null,
+        "original_bytes": null,
+        "sha256": null,
+        "fields": {}
+      },
+      "callback_history": {
+        "owner": "node_detail",
+        "truncated": false,
+        "total_known": 0,
+        "next_cursor": null,
+        "original_bytes": null,
+        "sha256": null,
+        "fields": {}
+      },
+      "events": {
+        "owner": "node_detail",
+        "truncated": false,
+        "total_known": 2,
+        "next_cursor": null,
+        "original_bytes": null,
+        "sha256": null,
+        "fields": {}
+      },
+      "prompt_summary": {
+        "owner": "node_detail",
+        "truncated": false,
+        "total_known": 1,
+        "next_cursor": null,
+        "original_bytes": null,
+        "sha256": null,
+        "fields": {}
+      }
+    }
+  },
+  "rebuild_equal": true,
+  "events_unchanged_by_API": true
+}

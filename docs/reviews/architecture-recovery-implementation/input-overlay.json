@@ -1,0 +1,314 @@
+[
+  {
+    "path": "scripts/serve.py",
+    "sha256": "8d2fab0674c2b5f20269629cc098027921f8348209ffee06462587b8fab23c8d"
+  },
+  {
+    "path": "tests/integration/test_maintenance_discard.py",
+    "sha256": "a574ca9d354d8f51d4300512092fc5387d20f4bc87fbc97f53cee229dacef099"
+  },
+  {
+    "path": "tests/integration/test_graph_startup_recovery.py",
+    "sha256": "71853862cd85643e703203f98055dbbd12655c825caa7b5b20f0eb41d2266e66"
+  },
+  {
+    "path": "tests/integration/test_graph_event_store.py",
+    "sha256": "dd6d4a8df3e9c2ff947af6d93d4b04d1bb2e8ed35a9d4b078f85f674c82fcacf"
+  },
+  {
+    "path": "tests/integration/test_graph_liveness_reconciliation.py",
+    "sha256": "78d71f5fda27be4d6e5550cf430dcf5508812633294475c140432ec3b342dcf5"
+  },
+  {
+    "path": "docs/reviews/execution-attempt-value-audit-2026-09-26.md",
+    "sha256": "615a288d2d3f8ae7888ee84ac7730c83e443b4e10d103cf2287107d703ceab9d"
+  },
+  {
+    "path": "docs/reviews/architecture-change-risk-review-2026-09-25.md",
+    "sha256": "cd19b6371edadb8f4a9af5f4e5eb819ddc7e9a989e872837a5e5b44525b917e3"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/architecture-recovery.html",
+    "sha256": "d680cc3b681ebc1efabf9fd8794d937d4d3a792b020ea4bfe51ef20a44bfca2a"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/recommended-changes.md",
+    "sha256": "b577ba5def887b628f0e6f6cd7b65d468557beeac534617c9cfaef8f535f4afc"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/presentation.template.html",
+    "sha256": "d680cc3b681ebc1efabf9fd8794d937d4d3a792b020ea4bfe51ef20a44bfca2a"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/preview-identity.png",
+    "sha256": "1bb21a666c1200de1d96862f6855d1e3b960b43e063a4f1355480d0bf71ea15a"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/presentation.html.in",
+    "sha256": "2e9409ef194b3bf09ae2efd934b52fbcf0f1cc90da8bacd3a6c66598be716605"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/contracts-tests-evidence.json",
+    "sha256": "430d504d4dd6dd1675347117da57067e136595ad09499cab000973c6c2e2faf3"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/source-manifest.json",
+    "sha256": "09da5596c27153aea8c837859ceb0d2948028c42ecf805318d5c6c761e692938"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/implementation-prompt.md",
+    "sha256": "186a9575134a0d7755511defc25b11f8b73d07964fec0f20b8cead3e44cc982d"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/preview-overview.png",
+    "sha256": "e5d01eb1bbcf3630138d19d92db236f06a7d3ddb269ba76db5fe1e425cbc04a8"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/read_runtime.py",
+    "sha256": "9f1a6972ab5281375f1d9d23816df33c458e3150c61c8975bbd50e97760c9844"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/presentation-validation.json",
+    "sha256": "1368fef947bebc3c46cdb9c9b1c0b9924a0e119a18da6aef777d98d010179f80"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/report-validation.json",
+    "sha256": "aedb7347093cf0c9575f0c5f9a5ec6163b791f8faa38196b56b4df0aa5d66f53"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/render_presentation.py",
+    "sha256": "975d11decfa154b2fd2b2d633183d870e13ae8cc2e23538188dda4264b18b84b"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/preview-dependencies.png",
+    "sha256": "16e003fa3ab038b19a2fde4be3642ab8d6f1f82ba3b903a3b1882604aabd762b"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/check_presentation.cjs",
+    "sha256": "f4df8df3289743f841fb706b90bac52851087326e2b0d0518099e007fc90bd4c"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/probe_routes.py",
+    "sha256": "27f05da763634196152f7ea7a70a5b611875c874585d1e9ef9128791763f4b3a"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/in-app-validation.json",
+    "sha256": "232009f943d0e74e07b46a699001d66f1017f5f1f3a7751ae2270f057c537c14"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/preview-in-app-evidence.png",
+    "sha256": "ca65fc04ec91e524ec6e07dc866ebd514dfce119a6277332cdf13da3250d7415"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/lifecycle-evidence.json",
+    "sha256": "b5997155c96d5ef4258c303efad8dd6172b0d4da33eec589d190b516a653bc18"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/preview.cjs",
+    "sha256": "27a7863c949d595656334fda2e5a68f38b9935562e9d0da7becf8579a69310e2"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/history-index.json",
+    "sha256": "bcbb278b577b7a32f3e2c6652a09d23defe4f8d414f99925f7b83892c8604a4e"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/preview-system.png",
+    "sha256": "1f34ff160aeb35fb6d52545c89d8b49b068a56474b55ab23bf90243badf4adbd"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/build_report.py",
+    "sha256": "5b5c240391b94063d2db4c92d20aaf8d8af47710006caa4a544371f89d32a5a2"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/extra-ast-facts.json",
+    "sha256": "2de8f4f5bf2fdd8cb4e7b24a02f6c22fbfc7a80c5f6e86472c08e54b9ee40751"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/preview-mobile-debug.png",
+    "sha256": "6dd60056a30d731de228e0afb8ba75628ad37d5a17f2b96398237510a9350d49"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/structural-index.json",
+    "sha256": "d74a627137bca98517de215abf4ede64a24c6b328799ff923924bbf5b4e4a80b"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/preview-evidence.png",
+    "sha256": "52c11d458db00b569195171fbd2835af1d1dcb22261ab57baaf47b6b7e13b1f2"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/analyze_structure.py",
+    "sha256": "2ca896430424510d7fcc73551d69339ebf1ce61f79cf9b309b2d2fb3a34b5dc3"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/runtime-snapshot.json",
+    "sha256": "6208e27d096999136272b99f3d1d4f5b347e47189e4d74c604a7f14d4f201213"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/preview-mobile.png",
+    "sha256": "897835971b23a9bdd5a4196b97e34bc66e19c4e7177c711b4b8fb1da690ef3ca"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/root-evidence.json",
+    "sha256": "483b2f262a8cc8485d9af995c256624f5495720e8846a2642719e81dce2c373c"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/route-probe.json",
+    "sha256": "17ef9132368cfeefd508c60148a59c3fa43d7c59fb2757afc233c3a1e8455fa1"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/ui-identity-evidence.json",
+    "sha256": "52dc52646d472c0cd650e09a3e84b49579ed9adb75cac1e440602aefc047d37c"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/ui-structural-index.json",
+    "sha256": "8113bdb6cc070d9678b8909d8ecf59a503c7946c3324e95c72f46f7f7d9b5cbb"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/preview-in-app.png",
+    "sha256": "4ac5bcce7a62d9ab521dc04b64a430e8e0e02733136d2b233b918d4f42a07f9b"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/identity-probe.json",
+    "sha256": "6adb3436f940dfc2020724bd0c091c9b400c9b2da26604fc8c513997f9a6fdd8"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/index-ui.cjs",
+    "sha256": "9117d76d8a8ef313220bf70b41aad0c9f5b5ca49beca50098ac90ddc3f67aa04"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/report.json",
+    "sha256": "3a99cec35d08a02a72ba1b3336bb31d4b53c352edc475318a5fbe5e5b364afa5"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/probe_identity.py",
+    "sha256": "145d1680eaac16c47f8d114b74084904c20e738a893307f8cd06976d87a6eebd"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/structure-summary.json",
+    "sha256": "305231bcad757da0bd10ce7be9821b967c9ddbce3d1bf75b9d27cc1d0f88f8e0"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/preview-system-in-app.png",
+    "sha256": "8a9003d9d17ea672cba3f3d1056fcc6ce4463a11366f3c689b2df835593ca24a"
+  },
+  {
+    "path": "tests/unit/test_codex_server_transport.py",
+    "sha256": "eb5549896f8d7b9e50dbb497b08818892fe6a43d4f23579a7d966d9f18cf2282"
+  },
+  {
+    "path": "docs/reviews/run-cleanup-manifest-2026-09-29.md",
+    "sha256": "1d5f3f9c1771934b428b064ad82caddfb871ac52f7d3b534195fc96f6cb2be42"
+  },
+  {
+    "path": "docs/reviews/execution-attempt-value.html",
+    "sha256": "53f815ce7d46f45c7cbb8327f55ee2fe32936e8179d480c748bb9ef4a7ba61e2"
+  },
+  {
+    "path": "src/orchestrator/workflow/signals/consumer.py",
+    "sha256": "c49fbfae62fa8f2e5c6e63f8af91eef35501f95004e6ef57071f3f2a3b42aa57"
+  },
+  {
+    "path": "src/orchestrator/workflow/signals/signals.py",
+    "sha256": "6259fa496dd493017e980f31a2c8ffdfbf2cc40e1ffda8e87140a6021d56d3ad"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-27/README.md",
+    "sha256": "1c05e6be6f163e28dc359e4c30bfaa2435cfcf8ad09b6789d735e7b39a2ae914"
+  },
+  {
+    "path": "src/orchestrator/workflow/service.py",
+    "sha256": "2d9c73530d5a804e9e657f5575742aca5a8c0497fd5f13625c35e90748fd067f"
+  },
+  {
+    "path": "tests/unit/test_graph_mcp_tools.py",
+    "sha256": "6310aaee13b6798fb08a29a9a50ec59e44d3d29c3e934ccf40dc844159566ac4"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-27/evidence/execution_mode.md",
+    "sha256": "7f66b3d44fa318603db88156bfb65c8734be7bc956bebbc2f9e303f312a1b670"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-27/evidence/ghost_paths.md",
+    "sha256": "b81ca2fa1a70e0d2b9d1c8f0e3a3c9cbe318b78b9f75f128a3faf5b77e971ca8"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-27/evidence/graph_workflow_coupling.md",
+    "sha256": "5d00687d1ab79972642f7e354fc352534985de3665e4030860e619a9681cbe45"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-27/evidence/ui_decisions.md",
+    "sha256": "a152420b35b7890c6a4237ba91082713fdf0f07553d4d738dffd4bab6c96e847"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-27/evidence/pause_reason.md",
+    "sha256": "edafbde1bd4b06806323a0e0f919de91381f21c18cabdda2a750fdc4567f99cd"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-27/evidence/identity_map.md",
+    "sha256": "ea043c4dcf26ea213c3a066b18f5d06b46d90c4af676efd50d1c729dfae0e6c9"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-27/evidence/graph_state_predicates.md",
+    "sha256": "57a9ecfa782f7ce9f8455226e906515e7d682560461525187547227f4e2f953a"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-27/tools/reach.py",
+    "sha256": "cda246f0d72c3599e53e92f27635bf1f267d4aa6bde37cf969bc1fc7eb8ffacc"
+  },
+  {
+    "path": "docs/ARCHITECTURE.md",
+    "sha256": "136108af4f532604ac61725d2606e537f52146ea3eaa4dd0dd6aa851e8ae33e8"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-27/tools/drag.py",
+    "sha256": "48678389cb4a555b60595d779d399bbd7339c061a93b949a8ddef83296a2c377"
+  },
+  {
+    "path": "docs/reviews/architecture-recovery-2026-09-27/tools/build_index.py",
+    "sha256": "45678f8953b9833783da638c7823430dbb316cd7917c689d98f6616b65be44fd"
+  },
+  {
+    "path": "src/orchestrator/runners/agents/codex/agent.py",
+    "sha256": "ce8b38933dcebeb07b2de4a064c2b7e4b64ae0ebb21f52903fabcab84ef3b8d6"
+  },
+  {
+    "path": "src/orchestrator/cli/main.py",
+    "sha256": "5e61800d460586616f5b2f927798e95327b9df6fd4a1b395126f5e14f363898c"
+  },
+  {
+    "path": "src/orchestrator/graph_runtime/store.py",
+    "sha256": "909f6d875e0e8a92953d6e9e95f7923ebb61d574d889b084ac5a13a7aba6c425"
+  },
+  {
+    "path": "src/orchestrator/graph_runtime/maintained_writers.py",
+    "sha256": "75f0803fa617d07e0ca31f27486b2a2fcbacb7086e070d043fd7167484d109e4"
+  },
+  {
+    "path": "src/orchestrator/api/deps.py",
+    "sha256": "837d55031ea8c98799ec4aa055e5a8f7b6a08475568316843dcbf568977faeea"
+  },
+  {
+    "path": "src/orchestrator/api/app.py",
+    "sha256": "eca4384c6220949d89af2ad7b3b3311d1d0fa2ecd30b1ffca6068813ea62a483"
+  },
+  {
+    "path": "src/orchestrator/graph_runtime/graph_mcp_tools.py",
+    "sha256": "9d89ed3d001d3771a02f8a345230f6d5ff4c197da789d8e18efa9fb7e5b71eb8"
+  },
+  {
+    "path": "src/orchestrator/graph_runtime/lifecycle_acceptance.py",
+    "sha256": "76e58e605985a57ab36428196be0963d1d9ed2a94f2d0579277659290f0c7efc"
+  },
+  {
+    "path": "src/orchestrator/api/__init__.py",
+    "sha256": "426c2151bdb16dd483220242dd4dbfac5cebb21b7451172fc03998289601ba9a"
+  },
+  {
+    "path": "src/orchestrator/api/routers/runs.py",
+    "sha256": "42938129e4652219ec1df8a483af8bc3fac862dbaba9c7a30c568577ce1e345b"
+  },
+  {
+    "path": "AGENTS.md",
+    "sha256": "6cbedcfdea7fd70fe53700bdc4557babe108988627d75eee9c1598932a89920d"
+  }
+]

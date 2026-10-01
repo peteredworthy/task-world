@@ -1,0 +1,22 @@
+import json
+from pathlib import Path
+p=Path('/private/tmp/astra-v14')
+old=json.loads((p/'higher-old-budget.json').read_text())['results'][0]
+control=json.loads((p/'lower-old-budget.json').read_text())['results'][0]
+for r in [old,control]:
+ assert r['status']==200 and r['replay_equal']
+ assert all(x['status']==200 for x in r['full_nodes'].values())
+ assert 'callback_accepted' in [e['event_type'] for e in r['callback_events']]
+ assert 'verification_failed' in [e['event_type'] for e in r['callback_events']]
+a=old['body']['steps'][0]['tasks'][0];b=control['body']['steps'][0]['tasks'][0]
+assert b['current_attempt']==2 and b['max_attempts']==5 and b['grade_summary'][0]['grade']=='C'
+failures=[]
+for k in ['current_attempt','max_attempts','grade_summary']:
+ if a[k]!=b[k]:failures.append(f"{k}: expected {b[k]!r}, observed {a[k]!r}")
+render=json.loads((p/'render.json').read_text())['results']
+assert render[1]['showsCurrentC'] and render[1]['showsCorrectBudget']
+if not render[0]['showsCurrentC']:failures.append('Actual RunBoard suppresses current C grade')
+if not render[0]['showsCorrectBudget']:failures.append('Actual RunBoard shows historical Attempt 3 of 3 instead of current Attempt 2 of 5')
+print('Both real callbacks accepted; exact reports retained; both owner rebuilds stable; paired control passes.',flush=True)
+for failure in failures:print(failure,flush=True)
+assert not failures,'Current progress must not depend on an unrelated prior candidate verifier local counter'

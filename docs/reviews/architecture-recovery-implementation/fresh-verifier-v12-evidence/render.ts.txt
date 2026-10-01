@@ -1,0 +1,12 @@
+import {createElement} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/node_modules/react/index.js';
+import {renderToStaticMarkup} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/node_modules/react-dom/server.node.js';
+import {RunBoard} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/src/components/dashboard/RunBoard';
+import {readFileSync} from 'node:fs';
+const matrix=JSON.parse(readFileSync('/private/tmp/fresh-verifier-v12/matrix.json','utf8')).results;
+const accepted=JSON.parse(readFileSync('/private/tmp/fresh-verifier-v12/accepted-history.json','utf8')).current;
+const recovery=JSON.parse(readFileSync('/private/tmp/fresh-verifier-v12/recovery.json','utf8')).current;
+const revision=JSON.parse(readFileSync('/private/tmp/fresh-verifier-v12/revision-ready.json','utf8')).first_run;
+const rows=[...matrix.map((x:any)=>({case:x.case,run:x.current})),{case:'revision',run:revision},{case:'accepted',run:accepted},{case:'recovery',run:recovery}];
+const output=rows.map(({case:key,run}:any)=>{const html=renderToStaticMarkup(createElement(RunBoard,{runId:run.id,steps:run.steps,currentStepIndex:0}));return {case:key,html,showsExhausted:html.includes('retry exhausted'),showsActive:html.includes('in progress'),showsPending:html.includes('>pending<'),showsAccepted:html.includes('>accepted<'),showsAttempt4of5:html.includes('Attempt 4 of 5')};});
+for(const row of output){ const exhaustion=['process_exit','different_words','recovery'].includes(row.case); if(row.showsExhausted!==exhaustion)throw Error('wrong exhausted rendering '+row.case);if(row.case==='active_replacement'&&(!row.showsActive||!row.showsAttempt4of5))throw Error('active replacement wrong');if(row.case==='revision'&&(!row.html.includes('needs revision')||!row.html.includes('current failed requirement')||!row.html.includes('Attempt 3 of 5')))throw Error('revision blockers wrong');if(row.case==='accepted'&&!row.showsAccepted)throw Error('accepted wrong');}
+console.log(JSON.stringify({scope:'Actual RunBoard React SSR consuming exact actual ASGI API responses; no browser interaction claimed.',output},null,2));

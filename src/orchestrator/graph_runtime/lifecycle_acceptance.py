@@ -194,6 +194,13 @@ async def pending_graph_lifecycle_run_ids(
     """Find accepted work; optionally include blocked obligations for recovery."""
     accepted = EventV2Model.__table__.alias("accepted_lifecycle")
     resolved = EventV2Model.__table__.alias("resolved_lifecycle")
+    deleted = EventV2Model.__table__.alias("deleted_lifecycle")
+    tombstone = exists(
+        select(deleted.c.position).where(
+            deleted.c.aggregate_id == accepted.c.aggregate_id,
+            deleted.c.event_type == "run_deleted",
+        )
+    )
     accepted_id = func.json_extract(accepted.c.payload, "$.obligation_id")
     resolved_id = func.json_extract(resolved.c.payload, "$.obligation_id")
     receipt_predicates = [
@@ -209,6 +216,7 @@ async def pending_graph_lifecycle_run_ids(
         .where(
             accepted.c.event_type == "graph_lifecycle_obligation_accepted",
             ~receipt,
+            ~tombstone,
         )
         .distinct()
     )

@@ -1,0 +1,9 @@
+{
+  "ui/src/components/detail/TaskDetailCard.tsx": "58fc76c468a28a05c9cf85b2d1e6c914476595c369099b255d1e91390e488be4",
+  "ui/src/components/detail/GraphTaskDetails.tsx": "b13bd980d75bc2ec2bdfd7f257c8243128413b00ac4d6825729d795f5498dbdb",
+  "ui/src/components/detail/ActivityFeed.tsx": "c0680c0cc33b7866ec875d7c5eb4157c0248f8db79c14d4a47e6c9ca35423ca9",
+  "ui/src/components/dashboard/RunDetail.tsx": "fef6eeb973dd0854b1406263bb49fd66930491e1429a2548d9e12bc174b0a788",
+  "ui/src/components/NodeDetailPanel.tsx": "0d516d27e6a777c917f09196a2424614660c7017f50de7c511045a1c8bdd26b1",
+  "ui/src/components/__tests__/GraphPanel.activity.test.tsx": "9922620906370308934efce376dad7ba70cd2f5980d42959484db3f19ed11afe",
+  "ui/src/components/__tests__/GraphDiagnostics.hidden.test.tsx": "d82e8484b72a81b1ed0c8391c08596c0e4bb8e4744df2760404d46c8a38d988a"
+}

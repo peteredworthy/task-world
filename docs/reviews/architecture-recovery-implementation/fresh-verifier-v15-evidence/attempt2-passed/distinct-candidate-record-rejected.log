@@ -1,0 +1,16 @@
+Traceback (most recent call last):
+  File "/private/tmp/verifier-v15/distinct-candidate-record.py", line 66, in <module>
+    asyncio.run(main())
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/private/tmp/verifier-v15/distinct-candidate-record.py", line 47, in main
+    assert any(e.event_type=='callback_accepted' for e in callback.events),[e.model_dump(mode='json') for e in callback.events]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: [{'event_id': 'matrixneeds_revision-event-5', 'run_id': 'matrix-needs_revision', 'position': 20, 'event_type': 'callback_rejected_conflict', 'schema_version': 1, 'actor': {'kind': 'controller'}, 'causation_id': 'submit_callback', 'timestamp': '2026-01-01T00:00:00Z', 'payload': {'node_id': 'verifier', 'lease_id': 'verifier-lease', 'lease_generation': 1, 'execution_id': 'verifier-exec', 'idempotency_key': 'independent-current-report', 'payload_hash': 'sha256:1106541a23aac2c2c3a7a6aec84ecae711dfa27a84f93c7aac9fcace1642151f', 'payload_size_bytes': 436, 'record_ids': ['report'], 'reason': 'verification record candidate_id at index 0 is not bound to verifier input: candidate-needs_revision'}}]

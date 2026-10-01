@@ -1,0 +1,30 @@
+import asyncio,json,tempfile,hashlib
+from datetime import datetime,UTC
+from pathlib import Path
+from httpx import AsyncClient,ASGITransport
+from orchestrator.api import create_app
+from orchestrator.config import RoutineConfig
+from orchestrator.db import create_engine,init_db,RunModel,create_wired_event_store_v2
+from orchestrator.graph_runtime import GraphEventStore,request_graph_clarification
+from orchestrator.workflow import SignalQueue,EventSignalTransport,ClarificationQuestion
+from tests.integration.test_graph_api import _save_manual_graph_run,_event
+async def main():
+ root=Path(tempfile.mkdtemp(prefix='astra-v8-pending-',dir='/private/tmp'));engine=create_engine(str(root/'probe.db'));await init_db(engine)
+ app=create_app(db_path=str(root/'probe.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[])
+ run='dynamic-pending';await _save_manual_graph_run(app,run)
+ routine=RoutineConfig.model_validate({'id':'planner-run','name':'Planner run','execution_mode':'graph','steps':[{'id':'plan','kind':'planner','title':'Plan'}]})
+ async with app.state.session_factory() as s:
+  row=await s.get(RunModel,run);row.routine_embedded=routine.model_dump(mode='json',by_alias=True);await s.commit()
+ events=[_event('run_lifecycle_changed',{'to_state':'active'})]
+ for step in ['generated-a','generated-b']:
+  events += [_event('node_created',{'node_id':'worker-'+step,'kind':'worker','role':'builder','state':'running','task_region_id':step+'/T-01','attempt_number':1,'max_attempts':3,'step_id':step,'task_id':'T-01'}),_event('lease_granted',{'node_id':'worker-'+step,'lease_id':'lease-'+step,'generation':1,'execution_id':'exec-'+step})]
+ async with app.state.session_factory() as s:
+  store=GraphEventStore(s);await store.append_events(run,0,events);await store.rebuild_read_models(run);await store.rebuild_archival_views(run);await s.commit()
+ for step in ['generated-a','generated-b']:
+  async with app.state.session_factory() as s:
+   await request_graph_clarification(s,SignalQueue(EventSignalTransport(create_wired_event_store_v2(s))),run_id=run,node_id='worker-'+step,task_id='T-01',step_id=step,execution_id='exec-'+step,attempt_num=1,request_id='request-'+step,questions=[ClarificationQuestion(id='question-'+step,question='Which '+step+'?',question_type='free_text')],requested_at=datetime.now(UTC));await s.commit()
+ async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as c:
+  response=await c.get('/api/runs/'+run);pending=await c.get('/api/runs/'+run+'/pending-actions')
+  print(json.dumps({'scope':'Real production clarification writer with current leased historical carriers, then real ASGI GET; no planner dispatch claimed.','root':str(root),'status':response.status_code,'body':response.json(),'pending_status':pending.status_code,'pending':pending.json(),'digests':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in ['src/orchestrator/api/presenters/graph_steps.py','src/orchestrator/graph_runtime/clarifications.py','ui/src/components/dashboard/StepTimeline.tsx','ui/src/components/dashboard/RunCard.tsx']}},indent=2))
+ await engine.dispose()
+asyncio.run(main())

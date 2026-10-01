@@ -1,0 +1,3724 @@
+{
+  "assertions": {
+    "activity200": true,
+    "actualBothWorkerMarkers": true,
+    "actualBothVerifierMarkers": true,
+    "s01Own": true,
+    "s02Own": true,
+    "s01ExcludesOther": true,
+    "s02ExcludesOther": true,
+    "sameSource": true,
+    "both_full_nodes200": true,
+    "both_progress_available": true,
+    "both_current_attempt1": true,
+    "both_outcomes_passed": true,
+    "both_gradeA": true,
+    "loading_resolved": true,
+    "actual_input_output_file_sections": true,
+    "verifier_reports200": true
+  },
+  "initial_source_digests": {
+    "ui/src/components/detail/ActivityFeed.tsx": "18636f8b08c09fdc0040b2ec5852d7b4c940ad72bf0e747d268f0813ad2d7474",
+    "ui/src/components/detail/TaskDetailCard.tsx": "58fc76c468a28a05c9cf85b2d1e6c914476595c369099b255d1e91390e488be4",
+    "ui/src/components/dashboard/RunDetail.tsx": "fef6eeb973dd0854b1406263bb49fd66930491e1429a2548d9e12bc174b0a788",
+    "src/orchestrator/runners/output_batcher.py": "68f45c93475fb74e5395c30153c9f92fa100604060e3a298589dc69400d61902",
+    "src/orchestrator/graph_runtime/maintained_writers.py": "79e3fb0683ee8c2a5befdf4f04a4490069b31653b6111eb5f290f1aec8401642",
+    "src/orchestrator/graph_runtime/store.py": "c6f6443a2bf34b76c2f31db4cc6bb71a9d338aafefa358c6564151ca74648176",
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "5373aaf9343bc52dfdac480c9f5811f1be2aec3d1e7d1059b0d5aace141cd2c2",
+    "src/orchestrator/api/presenters/graph_steps.py": "f998ad013123f9dff33f9f8c711dcf8994a7e3127fc61d5a8c6cbaa2f776691f",
+    "src/orchestrator/api/app.py": "2fffbc9df29df34ac5570570409d10558ede79d1d41db4b97416cd424d10b837",
+    "src/orchestrator/api/routers/graph.py": "8152179607eaf2b16bab892788f6a1dbddc2acaafb6fdea7d68d50cf3fe45611"
+  },
+  "final_source_digests": {
+    "ui/src/components/detail/ActivityFeed.tsx": "18636f8b08c09fdc0040b2ec5852d7b4c940ad72bf0e747d268f0813ad2d7474",
+    "ui/src/components/detail/TaskDetailCard.tsx": "58fc76c468a28a05c9cf85b2d1e6c914476595c369099b255d1e91390e488be4",
+    "ui/src/components/dashboard/RunDetail.tsx": "fef6eeb973dd0854b1406263bb49fd66930491e1429a2548d9e12bc174b0a788",
+    "src/orchestrator/runners/output_batcher.py": "68f45c93475fb74e5395c30153c9f92fa100604060e3a298589dc69400d61902",
+    "src/orchestrator/graph_runtime/maintained_writers.py": "79e3fb0683ee8c2a5befdf4f04a4490069b31653b6111eb5f290f1aec8401642",
+    "src/orchestrator/graph_runtime/store.py": "c6f6443a2bf34b76c2f31db4cc6bb71a9d338aafefa358c6564151ca74648176",
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "5373aaf9343bc52dfdac480c9f5811f1be2aec3d1e7d1059b0d5aace141cd2c2",
+    "src/orchestrator/api/presenters/graph_steps.py": "f998ad013123f9dff33f9f8c711dcf8994a7e3127fc61d5a8c6cbaa2f776691f",
+    "src/orchestrator/api/app.py": "2fffbc9df29df34ac5570570409d10558ede79d1d41db4b97416cd424d10b837",
+    "src/orchestrator/api/routers/graph.py": "8152179607eaf2b16bab892788f6a1dbddc2acaafb6fdea7d68d50cf3fe45611"
+  },
+  "run_tasks": [
+    {
+      "pending_action_count": 0,
+      "id": "S-01",
+      "config_id": "S-01",
+      "title": "S-01",
+      "completed": true,
+      "tasks": [
+        {
+          "step_id": "S-01",
+          "task_region_id": "S-01/T-01",
+          "graph_state": "accepted",
+          "graph_progress_available": true,
+          "graph_disposition": null,
+          "graph_blockers": [],
+          "graph_node_states": {
+            "verifier-s-01-t-01": "completed",
+            "worker-s-01-t-01": "completed"
+          },
+          "available_actions": [],
+          "id": "T-01",
+          "config_id": "T-01",
+          "title": "S-01 actual duplicate",
+          "status": "completed",
+          "current_attempt": 1,
+          "max_attempts": 3,
+          "grade_summary": [
+            {
+              "grade": "A",
+              "priority": "critical"
+            }
+          ],
+          "attempts_summary": [
+            {
+              "attempt_num": 1,
+              "outcome": "passed"
+            }
+          ],
+          "pending_action_type": null,
+          "pending_clarification_count": 0,
+          "parent_task_id": null
+        }
+      ],
+      "has_approval_gate": false,
+      "approval_status": null,
+      "skipped": false,
+      "skip_reason": null,
+      "condition": null
+    },
+    {
+      "pending_action_count": 0,
+      "id": "S-02",
+      "config_id": "S-02",
+      "title": "S-02",
+      "completed": true,
+      "tasks": [
+        {
+          "step_id": "S-02",
+          "task_region_id": "S-02/T-01",
+          "graph_state": "accepted",
+          "graph_progress_available": true,
+          "graph_disposition": null,
+          "graph_blockers": [],
+          "graph_node_states": {
+            "verifier-s-02-t-01": "completed",
+            "worker-s-02-t-01": "completed"
+          },
+          "available_actions": [],
+          "id": "T-01",
+          "config_id": "T-01",
+          "title": "S-02 actual duplicate",
+          "status": "completed",
+          "current_attempt": 1,
+          "max_attempts": 3,
+          "grade_summary": [
+            {
+              "grade": "A",
+              "priority": "critical"
+            }
+          ],
+          "attempts_summary": [
+            {
+              "attempt_num": 1,
+              "outcome": "passed"
+            }
+          ],
+          "pending_action_type": null,
+          "pending_clarification_count": 0,
+          "parent_task_id": null
+        }
+      ],
+      "has_approval_gate": false,
+      "approval_status": null,
+      "skipped": false,
+      "skip_reason": null,
+      "condition": null
+    }
+  ],
+  "verifier_reports": [
+    {
+      "status": 200,
+      "body": {
+        "graph_position": 134,
+        "run_id": "actual-compound-output",
+        "node_id": "verifier-s-01-t-01",
+        "kind": "verifier",
+        "role": "verifier",
+        "state": "completed",
+        "task_region_id": "S-01/T-01",
+        "base_snapshot_selection": {
+          "selection": "candidate_under_test",
+          "region_id": null,
+          "candidate_id": null
+        },
+        "resolved_base_snapshot_id": "a260e497b53ed58b4dd48a504adf5b351bd0e656e7d712287efdcde6b1cb955e",
+        "snapshot_authority": {
+          "accepted_snapshot": {
+            "candidate_id": "candidate-s-01-t-01-1",
+            "snapshot_id": "a260e497b53ed58b4dd48a504adf5b351bd0e656e7d712287efdcde6b1cb955e",
+            "base_snapshot_id": "routine-snapshot",
+            "file_state_record_id": "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69",
+            "verification_record_id": "verification-execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+            "verification_outcome": "passed",
+            "position": 78
+          },
+          "current_candidate_snapshot": {
+            "candidate_id": "candidate-s-01-t-01-1",
+            "snapshot_id": "a260e497b53ed58b4dd48a504adf5b351bd0e656e7d712287efdcde6b1cb955e",
+            "base_snapshot_id": "routine-snapshot",
+            "file_state_record_id": "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69",
+            "verification_record_id": "verification-execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+            "verification_outcome": "passed",
+            "position": 78
+          },
+          "rejected_snapshots": []
+        },
+        "contract": {
+          "node_type": "verifier",
+          "contract_version": 1,
+          "handler_type": "agent",
+          "roles": [
+            "reviewer",
+            "verifier"
+          ],
+          "input_ports": {
+            "approval": {
+              "record_types": [
+                "decision_record"
+              ],
+              "schemas": [
+                "DecisionRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "artifact_reference": {
+              "record_types": [
+                "artifact_reference"
+              ],
+              "schemas": [],
+              "required": false,
+              "cardinality": "one"
+            },
+            "authority": {
+              "record_types": [
+                "authority_decision"
+              ],
+              "schemas": [
+                "AuthorityDecision"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "base_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "candidate": {
+              "record_types": [
+                "candidate"
+              ],
+              "schemas": [
+                "ImplementationCandidate"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "candidate_under_test": {
+              "record_types": [
+                "candidate"
+              ],
+              "schemas": [
+                "ImplementationCandidate"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "check_result": {
+              "record_types": [
+                "check_result"
+              ],
+              "schemas": [
+                "CheckResult"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "file_state": {
+              "record_types": [
+                "file_state"
+              ],
+              "schemas": [
+                "FileStateRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "prior_step_completion": {
+              "record_types": [
+                "completion"
+              ],
+              "schemas": [
+                "NodeCompletion"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "requirement_record": {
+              "record_types": [
+                "requirement_record"
+              ],
+              "schemas": [
+                "Requirement",
+                "RequirementRecord"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "root_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "routine_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "semantic_artifact": {
+              "record_types": [
+                "semantic_artifact"
+              ],
+              "schemas": [
+                "SemanticArtifact"
+              ],
+              "required": false,
+              "cardinality": "one"
+            }
+          },
+          "output_ports": {
+            "completion": {
+              "record_types": [
+                "completion"
+              ],
+              "schemas": [
+                "NodeCompletion"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "decision": {
+              "record_types": [
+                "decision_answer"
+              ],
+              "schemas": [
+                "DecisionAnswer"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "file_state": {
+              "record_types": [
+                "file_state"
+              ],
+              "schemas": [
+                "FileStateRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "region_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "RegionSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "semantic_artifact": {
+              "record_types": [
+                "semantic_artifact"
+              ],
+              "schemas": [
+                "SemanticArtifact"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "verification_report": {
+              "record_types": [
+                "verification_report"
+              ],
+              "schemas": [
+                "VerificationReport"
+              ],
+              "required": true,
+              "cardinality": "one"
+            }
+          },
+          "allowed_tools": [],
+          "fulfillment": {
+            "contribution": "task_acceptance",
+            "required_outputs": [
+              "verification_report"
+            ]
+          }
+        },
+        "resource_claims": [
+          {
+            "mode": "read",
+            "paths": [
+              "."
+            ],
+            "scope": "repo"
+          }
+        ],
+        "allowed_actions": [
+          "submit_records",
+          "raise_appeal"
+        ],
+        "preconditions": [],
+        "command_definition": null,
+        "input_ports": {
+          "candidate_under_test": [
+            "candidate-s-01-t-01-1"
+          ],
+          "file_state": [
+            "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69"
+          ],
+          "requirement_requirement-s-01-t-01-req-1": [
+            "requirement-s-01-t-01-req-1"
+          ],
+          "routine_snapshot": [
+            "routine-snapshot-record"
+          ]
+        },
+        "output_records": [
+          {
+            "record_id": "verification-execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+            "value": {
+              "grades": [
+                {
+                  "grade": "A",
+                  "requirement_id": "req-1"
+                }
+              ],
+              "outcome": "passed"
+            },
+            "candidate_id": "candidate-s-01-t-01-1",
+            "candidate_record_id": "candidate-s-01-t-01-1",
+            "candidate_record_ids": [
+              "candidate-s-01-t-01-1"
+            ],
+            "created_at": "2026-09-30T21:30:47.869196+00:00",
+            "evaluated_record_ids": [
+              "requirement-s-01-t-01-req-1",
+              "candidate-s-01-t-01-1",
+              "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69"
+            ],
+            "evidence": {
+              "candidate_record_ids": [
+                "candidate-s-01-t-01-1"
+              ],
+              "evaluated_record_ids": [
+                "requirement-s-01-t-01-req-1",
+                "candidate-s-01-t-01-1",
+                "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69"
+              ],
+              "file_state_record_ids": [
+                "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69"
+              ],
+              "verification_report_record_ids": [
+                "requirement-s-01-t-01-req-1"
+              ]
+            },
+            "file_state_record_ids": [
+              "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69"
+            ],
+            "graph_position": 77,
+            "outcome": "passed",
+            "payload": {
+              "outcome": "passed",
+              "grades": [
+                {
+                  "requirement_id": "req-1",
+                  "grade": "A"
+                }
+              ]
+            },
+            "port": "verification_report",
+            "producer_node_id": "verifier-s-01-t-01",
+            "producer_port": "verification_report",
+            "provenance": {
+              "candidate_record_ids": [
+                "candidate-s-01-t-01-1"
+              ],
+              "evaluated_record_ids": [
+                "requirement-s-01-t-01-req-1",
+                "candidate-s-01-t-01-1",
+                "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69"
+              ],
+              "file_state_record_ids": [
+                "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69"
+              ],
+              "verification_report_record_ids": [
+                "requirement-s-01-t-01-req-1"
+              ]
+            },
+            "record_kind": "verification",
+            "record_type": "verification_report",
+            "run_id": "actual-compound-output",
+            "schema": "VerificationReport",
+            "schema_version": 1,
+            "task_region_id": "S-01/T-01"
+          }
+        ],
+        "file_state_records": [
+          {
+            "record_id": "file-state-execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+            "base_snapshot_id": "a260e497b53ed58b4dd48a504adf5b351bd0e656e7d712287efdcde6b1cb955e",
+            "classification_summary": {
+              "verdict": "captured",
+              "total_paths": 0,
+              "needs_gatekeeper": 0,
+              "classifications": {},
+              "paths": 0
+            },
+            "classifications": [],
+            "created_at": "2026-09-30T21:30:47.869261+00:00",
+            "external": [],
+            "git": {
+              "commit_sha": "acb07eb84bbc4179121bb03bf32c08b1a1afb8e7",
+              "tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+              "ref": "refs/orchestrator/snapshots/f1b46513f98f3e1f4a1b1048c0cb5fcf2e29a8e3785345d36a7fca32fd1d3c08"
+            },
+            "graph_position": 79,
+            "ignored": [],
+            "paths": [],
+            "payload": {
+              "snapshot_id": "f1b46513f98f3e1f4a1b1048c0cb5fcf2e29a8e3785345d36a7fca32fd1d3c08",
+              "base_snapshot_id": "a260e497b53ed58b4dd48a504adf5b351bd0e656e7d712287efdcde6b1cb955e",
+              "git": {
+                "commit_sha": "acb07eb84bbc4179121bb03bf32c08b1a1afb8e7",
+                "tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+                "ref": "refs/orchestrator/snapshots/f1b46513f98f3e1f4a1b1048c0cb5fcf2e29a8e3785345d36a7fca32fd1d3c08"
+              },
+              "paths": [],
+              "verdict": "captured"
+            },
+            "port": "file_state",
+            "producer_node_id": "verifier-s-01-t-01",
+            "producer_port": "file_state",
+            "record_kind": "file_state",
+            "record_type": "file_state",
+            "rejected_paths": [],
+            "residue": [],
+            "run_id": "actual-compound-output",
+            "schema": "FileStateRecord",
+            "schema_version": 1,
+            "snapshot_id": "f1b46513f98f3e1f4a1b1048c0cb5fcf2e29a8e3785345d36a7fca32fd1d3c08",
+            "tracked": [],
+            "untracked": [],
+            "verdict": "captured"
+          }
+        ],
+        "active_lease": {
+          "base_snapshot_id": "a260e497b53ed58b4dd48a504adf5b351bd0e656e7d712287efdcde6b1cb955e",
+          "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+          "execution_id": "execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+          "expires_at": "2026-09-30T22:30:46.502878+00:00",
+          "generation": 1,
+          "kind": "verifier",
+          "lease_id": "lease11c85149-802e-4bf7-9a93-0a62f9545400",
+          "node_id": "verifier-s-01-t-01",
+          "resource_claims": [
+            {
+              "external_resource_key": null,
+              "mode": "read",
+              "paths": [
+                "."
+              ],
+              "scope": "repo",
+              "snapshot_id": null
+            }
+          ],
+          "state": "released",
+          "task_region_id": "S-01/T-01"
+        },
+        "callback_history": [
+          {
+            "event_id": "event5cb883f2-88d9-44d1-bff0-6ea98df438da",
+            "event_type": "node_state_changed",
+            "run_id": "actual-compound-output",
+            "position": 69,
+            "timestamp": "2026-09-30T21:30:47.126234+00:00",
+            "payload": {
+              "node_id": "verifier-s-01-t-01",
+              "new_state": "running",
+              "trigger": "runtime_start_acknowledged",
+              "prompt_summary": {
+                "node_id": "verifier-s-01-t-01",
+                "node_kind": "verifier",
+                "node_role": "verifier",
+                "packet_type": "verifier",
+                "packet_keys": [
+                  "acceptance_obligations",
+                  "bound_records",
+                  "candidate_evidence",
+                  "candidate_id",
+                  "cited_evidence_records",
+                  "evaluated_record_citations",
+                  "node_id",
+                  "objective",
+                  "required_report_schema",
+                  "requirement_evidence",
+                  "requirements",
+                  "rubric",
+                  "semantic_schema_id",
+                  "semantic_schema_version",
+                  "semantic_stage",
+                  "task_region_id"
+                ],
+                "prompt_sections": [
+                  "rubric",
+                  "verifier_context_packet"
+                ],
+                "available_tools": [],
+                "lease": {
+                  "lease_id": "lease11c85149-802e-4bf7-9a93-0a62f9545400",
+                  "generation": 1,
+                  "execution_id": "execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+                  "base_snapshot_id": "a260e497b53ed58b4dd48a504adf5b351bd0e656e7d712287efdcde6b1cb955e"
+                },
+                "input_ports": {
+                  "candidate_under_test": [
+                    "candidate-s-01-t-01-1"
+                  ],
+                  "file_state": [
+                    "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69"
+                  ],
+                  "requirement_requirement-s-01-t-01-req-1": [
+                    "requirement-s-01-t-01-req-1"
+                  ],
+                  "routine_snapshot": [
+                    "routine-snapshot-record"
+                  ]
+                },
+                "bound_records": {
+                  "candidate_under_test": [
+                    {
+                      "record_id": "candidate-s-01-t-01-1",
+                      "record_kind": "output",
+                      "hydration_policy": "structured_json",
+                      "status": "accepted",
+                      "record_type": "candidate",
+                      "schema": "ImplementationCandidate",
+                      "producer_node_id": "worker-s-01-t-01",
+                      "port": "candidate",
+                      "prompt_disposition": "hydrated"
+                    }
+                  ],
+                  "file_state": [
+                    {
+                      "record_id": "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69",
+                      "record_kind": "file_state",
+                      "hydration_policy": "structured_json",
+                      "status": "accepted",
+                      "schema": "FileStateRecord",
+                      "producer_node_id": "worker-s-01-t-01",
+                      "port": "file_state",
+                      "prompt_disposition": "hydrated"
+                    }
+                  ],
+                  "requirement_requirement-s-01-t-01-req-1": [
+                    {
+                      "record_id": "requirement-s-01-t-01-req-1",
+                      "record_kind": "graph_record",
+                      "hydration_policy": "structured_json",
+                      "status": "accepted",
+                      "record_type": "requirement_record",
+                      "schema": "RequirementRecord",
+                      "producer_node_id": "requirement-s-01-t-01-req-1",
+                      "port": "requirement",
+                      "prompt_disposition": "hydrated"
+                    }
+                  ],
+                  "routine_snapshot": [
+                    {
+                      "record_id": "routine-snapshot-record",
+                      "record_kind": "graph_record",
+                      "hydration_policy": "structured_json",
+                      "status": "accepted",
+                      "record_type": "routine_snapshot",
+                      "schema": "RoutineSnapshot",
+                      "producer_node_id": "routine-snapshot",
+                      "port": "snapshot",
+                      "prompt_disposition": "hydrated"
+                    }
+                  ]
+                },
+                "task_region_id": "S-01/T-01",
+                "required_report_schema": {
+                  "record_kind": "verification",
+                  "port": "verification_report",
+                  "schema": "VerificationReport",
+                  "required_fields": [
+                    "candidate_id",
+                    "outcome",
+                    "value.outcome",
+                    "value.grades",
+                    "evidence.evaluated_record_ids"
+                  ],
+                  "outcome_values": [
+                    "passed",
+                    "failed"
+                  ]
+                }
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "evente28f0c7a-b9b4-4c5c-9ed7-e0cdf4893543",
+            "event_type": "callback_accepted",
+            "run_id": "actual-compound-output",
+            "position": 76,
+            "timestamp": "2026-09-30T21:30:47.869046+00:00",
+            "payload": {
+              "node_id": "verifier-s-01-t-01",
+              "lease_id": "lease11c85149-802e-4bf7-9a93-0a62f9545400",
+              "lease_generation": 1,
+              "execution_id": "execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+              "idempotency_key": "event1f9b12fa-cd30-4e9b-8cb3-2f7e5a86a645:execdcef5887-5f32-4cab-9bf5-eda313f0224c:submit",
+              "payload_hash": "sha256:a9dbc65a673554688377c16eb393e43b70d3c3e928827752101355fdf8b9c0eb",
+              "reason": "accepted"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          }
+        ],
+        "events": [
+          {
+            "event_id": "event89d248ab-d260-4a43-8743-fa7483d5d6f6",
+            "event_type": "node_created",
+            "run_id": "actual-compound-output",
+            "position": 12,
+            "timestamp": "2026-09-30T21:30:45.052196+00:00",
+            "payload": {
+              "run_id": "actual-compound-output",
+              "node_id": "verifier-s-01-t-01",
+              "kind": "verifier",
+              "role": "verifier",
+              "state": "planned",
+              "task_region_id": "S-01/T-01",
+              "attempt_number": 1,
+              "base_snapshot_selection": "candidate_under_test",
+              "authority": {
+                "allowed_actions": [
+                  "submit_records",
+                  "raise_appeal"
+                ],
+                "resource_claims": [
+                  {
+                    "mode": "read",
+                    "scope": "repo",
+                    "paths": [
+                      "."
+                    ]
+                  }
+                ]
+              },
+              "inputs": [
+                {
+                  "port": "routine_snapshot",
+                  "direction": "input",
+                  "schema": "RoutineSnapshot",
+                  "required": true
+                },
+                {
+                  "port": "candidate_under_test",
+                  "direction": "input",
+                  "schema": "ImplementationCandidate",
+                  "required": true
+                }
+              ],
+              "outputs": [
+                {
+                  "port": "verification_report",
+                  "direction": "output",
+                  "schema": "VerificationReport",
+                  "record_layers": [
+                    "output",
+                    "graph_record"
+                  ]
+                }
+              ],
+              "execution_id": "exec-verifier-s-01-t-01-1",
+              "max_attempts": 3,
+              "objective": "Produce one implementation candidate.",
+              "rubric": [
+                {
+                  "id": "req-1",
+                  "text": "Does the candidate satisfy req-1?"
+                }
+              ],
+              "submission_template": {
+                "grade_scale": [
+                  "A",
+                  "B",
+                  "C",
+                  "D",
+                  "F"
+                ],
+                "require_reason_if_below": "A",
+                "require_remediation_if_below": "B"
+              },
+              "verifier_agent": null,
+              "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event102e634e-ce94-4113-9123-f34b2e02ac1c",
+            "event_type": "edge_created",
+            "run_id": "actual-compound-output",
+            "position": 13,
+            "timestamp": "2026-09-30T21:30:45.052211+00:00",
+            "payload": {
+              "edge_id": "edge-worker-s-01-t-01-candidate-to-verifier-s-01-t-01-candidate_under_test",
+              "from_node_id": "worker-s-01-t-01",
+              "from_port": "candidate",
+              "to_node_id": "verifier-s-01-t-01",
+              "to_port": "candidate_under_test",
+              "required": true,
+              "purpose": "candidate_verification",
+              "dependency_type": "input_binding",
+              "accepted_record_selector": {
+                "record_type": "candidate",
+                "schema": "ImplementationCandidate"
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event47ef2732-bb25-46dc-a8d4-98ec05db58a5",
+            "event_type": "edge_created",
+            "run_id": "actual-compound-output",
+            "position": 14,
+            "timestamp": "2026-09-30T21:30:45.052219+00:00",
+            "payload": {
+              "edge_id": "edge-worker-s-01-t-01-file_state-to-verifier-s-01-t-01-file_state",
+              "from_node_id": "worker-s-01-t-01",
+              "from_port": "file_state",
+              "to_node_id": "verifier-s-01-t-01",
+              "to_port": "file_state",
+              "required": false,
+              "purpose": "file_state_consumption",
+              "dependency_type": "input_binding",
+              "accepted_record_selector": {
+                "record_type": "file_state",
+                "schema": "FileStateRecord"
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "evente3906abf-f93f-4cf5-ace4-ded51bad573d",
+            "event_type": "edge_created",
+            "run_id": "actual-compound-output",
+            "position": 15,
+            "timestamp": "2026-09-30T21:30:45.052229+00:00",
+            "payload": {
+              "edge_id": "edge-requirement-s-01-t-01-req-1-requirement-to-verifier-s-01-t-01-requirement_requirement-s-01-t-01-req-1",
+              "from_node_id": "requirement-s-01-t-01-req-1",
+              "from_port": "requirement",
+              "to_node_id": "verifier-s-01-t-01",
+              "to_port": "requirement_requirement-s-01-t-01-req-1",
+              "required": true,
+              "purpose": "requirement",
+              "dependency_type": "input_binding",
+              "accepted_record_selector": {
+                "record_type": "requirement_record",
+                "schema": "RequirementRecord"
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "eventc934b0ed-93b4-4a49-a11f-0693eddc06a1",
+            "event_type": "input_bound",
+            "run_id": "actual-compound-output",
+            "position": 16,
+            "timestamp": "2026-09-30T21:30:45.052235+00:00",
+            "payload": {
+              "edge_id": "edge-requirement-s-01-t-01-req-1-requirement-to-verifier-s-01-t-01-requirement_requirement-s-01-t-01-req-1",
+              "to_node_id": "verifier-s-01-t-01",
+              "to_port": "requirement_requirement-s-01-t-01-req-1",
+              "record_ids": [
+                "requirement-s-01-t-01-req-1"
+              ],
+              "bound_at_position": 16
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event14736671-79c6-4a58-9404-ab274ec5a3e7",
+            "event_type": "edge_created",
+            "run_id": "actual-compound-output",
+            "position": 17,
+            "timestamp": "2026-09-30T21:30:45.052250+00:00",
+            "payload": {
+              "edge_id": "edge-routine-snapshot-snapshot-to-verifier-s-01-t-01-routine_snapshot",
+              "from_node_id": "routine-snapshot",
+              "from_port": "snapshot",
+              "to_node_id": "verifier-s-01-t-01",
+              "to_port": "routine_snapshot",
+              "required": true,
+              "purpose": "routine_snapshot",
+              "dependency_type": "input_binding",
+              "accepted_record_selector": {
+                "record_type": "routine_snapshot",
+                "schema": "RoutineSnapshot"
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event023f6921-e0f0-42ee-8be4-98e4097bb406",
+            "event_type": "input_bound",
+            "run_id": "actual-compound-output",
+            "position": 18,
+            "timestamp": "2026-09-30T21:30:45.052256+00:00",
+            "payload": {
+              "edge_id": "edge-routine-snapshot-snapshot-to-verifier-s-01-t-01-routine_snapshot",
+              "to_node_id": "verifier-s-01-t-01",
+              "to_port": "routine_snapshot",
+              "record_ids": [
+                "routine-snapshot-record"
+              ],
+              "bound_at_position": 18
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event5909be64-0843-4a6f-831b-819e3e25f251",
+            "event_type": "edge_created",
+            "run_id": "actual-compound-output",
+            "position": 33,
+            "timestamp": "2026-09-30T21:30:45.052640+00:00",
+            "payload": {
+              "edge_id": "edge-verifier-s-01-t-01-completion-to-worker-s-02-t-01-prior_step_completion",
+              "from_node_id": "verifier-s-01-t-01",
+              "from_port": "completion",
+              "to_node_id": "worker-s-02-t-01",
+              "to_port": "prior_step_completion",
+              "required": true,
+              "purpose": "step_order",
+              "dependency_type": "state_dependency"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "eventce063cb9-4ee3-4170-96e6-bb4012063ba7",
+            "event_type": "node_deferred",
+            "run_id": "actual-compound-output",
+            "position": 36,
+            "timestamp": "2026-09-30T21:30:45.347228+00:00",
+            "payload": {
+              "node_id": "verifier-s-01-t-01",
+              "reason": "missing_required_input:candidate_under_test"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event08f68c6f-33b9-4bae-9023-ce8d6570ef45",
+            "event_type": "input_bound",
+            "run_id": "actual-compound-output",
+            "position": 54,
+            "timestamp": "2026-09-30T21:30:46.412380+00:00",
+            "payload": {
+              "edge_id": "edge-worker-s-01-t-01-file_state-to-verifier-s-01-t-01-file_state",
+              "to_node_id": "verifier-s-01-t-01",
+              "to_port": "file_state",
+              "record_ids": [
+                "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69"
+              ],
+              "bound_at_position": 54
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event221c2873-2926-4260-b4d3-5ed294aed49a",
+            "event_type": "input_bound",
+            "run_id": "actual-compound-output",
+            "position": 56,
+            "timestamp": "2026-09-30T21:30:46.412561+00:00",
+            "payload": {
+              "edge_id": "edge-worker-s-01-t-01-candidate-to-verifier-s-01-t-01-candidate_under_test",
+              "to_node_id": "verifier-s-01-t-01",
+              "to_port": "candidate_under_test",
+              "record_ids": [
+                "candidate-s-01-t-01-1"
+              ],
+              "bound_at_position": 56
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event7407acdd-8b01-44e0-98ef-3ebd60690f09",
+            "event_type": "node_ready",
+            "run_id": "actual-compound-output",
+            "position": 61,
+            "timestamp": "2026-09-30T21:30:46.500670+00:00",
+            "payload": {
+              "node_id": "verifier-s-01-t-01"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "eventea6e6cbc-3d34-40e7-a373-fa231acdb3dc",
+            "event_type": "node_state_changed",
+            "run_id": "actual-compound-output",
+            "position": 62,
+            "timestamp": "2026-09-30T21:30:46.500702+00:00",
+            "payload": {
+              "node_id": "verifier-s-01-t-01",
+              "new_state": "ready",
+              "trigger": "readiness_evaluator"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event9d7d2c95-ca10-4a0a-953d-fbe8e11b0241",
+            "event_type": "lease_granted",
+            "run_id": "actual-compound-output",
+            "position": 63,
+            "timestamp": "2026-09-30T21:30:46.502927+00:00",
+            "payload": {
+              "lease_id": "lease11c85149-802e-4bf7-9a93-0a62f9545400",
+              "node_id": "verifier-s-01-t-01",
+              "task_region_id": null,
+              "kind": null,
+              "generation": 1,
+              "execution_id": "execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+              "base_snapshot_id": "a260e497b53ed58b4dd48a504adf5b351bd0e656e7d712287efdcde6b1cb955e",
+              "expires_at": "2026-09-30T22:30:46.502878+00:00",
+              "resource_claims": [
+                {
+                  "mode": "read",
+                  "scope": "repo",
+                  "paths": [
+                    "."
+                  ],
+                  "snapshot_id": null,
+                  "external_resource_key": null
+                }
+              ],
+              "session_id": null,
+              "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event1f9b12fa-cd30-4e9b-8cb3-2f7e5a86a645",
+            "event_type": "agent_dispatch_requested",
+            "run_id": "actual-compound-output",
+            "position": 64,
+            "timestamp": "2026-09-30T21:30:46.502984+00:00",
+            "payload": {
+              "lease_granted_event_id": "event9d7d2c95-ca10-4a0a-953d-fbe8e11b0241",
+              "lease_id": "lease11c85149-802e-4bf7-9a93-0a62f9545400",
+              "node_id": "verifier-s-01-t-01",
+              "generation": 1,
+              "execution_id": "execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+              "base_snapshot_id": "a260e497b53ed58b4dd48a504adf5b351bd0e656e7d712287efdcde6b1cb955e",
+              "resource_claims": [
+                {
+                  "mode": "read",
+                  "scope": "repo",
+                  "paths": [
+                    "."
+                  ]
+                }
+              ],
+              "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event759a4533-4db1-4301-a99e-272ccf306d00",
+            "event_type": "node_state_changed",
+            "run_id": "actual-compound-output",
+            "position": 65,
+            "timestamp": "2026-09-30T21:30:46.502954+00:00",
+            "payload": {
+              "node_id": "verifier-s-01-t-01",
+              "new_state": "leased",
+              "trigger": "scheduler_grants_lease"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event04b990c9-0869-4948-a472-67f928986a8a",
+            "event_type": "runner_baseline_recorded",
+            "run_id": "actual-compound-output",
+            "position": 68,
+            "timestamp": "2026-09-30T21:30:47.063319+00:00",
+            "payload": {
+              "execution_id": "execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+              "node_id": "verifier-s-01-t-01",
+              "lease_id": "lease11c85149-802e-4bf7-9a93-0a62f9545400",
+              "lease_generation": 1,
+              "lease_base_snapshot_id": "a260e497b53ed58b4dd48a504adf5b351bd0e656e7d712287efdcde6b1cb955e",
+              "baseline_snapshot_id": "17e2ee80ea426a237f614cdf6d673aba84b65e1a8dfcfd8020c1a5f86d10a11a",
+              "baseline_snapshot_ref": "refs/orchestrator/snapshots/17e2ee80ea426a237f614cdf6d673aba84b65e1a8dfcfd8020c1a5f86d10a11a",
+              "baseline_commit_sha": "ba0ecfd26274e305de81b6a1d4df5568033e594e",
+              "baseline_tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+              "execution_budget_seconds": 7200,
+              "entries": [],
+              "boundary_hash": "sha256:46d75663f563d8d74afa111fbeb0bf17ae3e746d9dc29f3e95729f772f3e957d",
+              "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+              "cache_status_evidence": []
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event5cb883f2-88d9-44d1-bff0-6ea98df438da",
+            "event_type": "node_state_changed",
+            "run_id": "actual-compound-output",
+            "position": 69,
+            "timestamp": "2026-09-30T21:30:47.126234+00:00",
+            "payload": {
+              "node_id": "verifier-s-01-t-01",
+              "new_state": "running",
+              "trigger": "runtime_start_acknowledged",
+              "prompt_summary": {
+                "node_id": "verifier-s-01-t-01",
+                "node_kind": "verifier",
+                "node_role": "verifier",
+                "packet_type": "verifier",
+                "packet_keys": [
+                  "acceptance_obligations",
+                  "bound_records",
+                  "candidate_evidence",
+                  "candidate_id",
+                  "cited_evidence_records",
+                  "evaluated_record_citations",
+                  "node_id",
+                  "objective",
+                  "required_report_schema",
+                  "requirement_evidence",
+                  "requirements",
+                  "rubric",
+                  "semantic_schema_id",
+                  "semantic_schema_version",
+                  "semantic_stage",
+                  "task_region_id"
+                ],
+                "prompt_sections": [
+                  "rubric",
+                  "verifier_context_packet"
+                ],
+                "available_tools": [],
+                "lease": {
+                  "lease_id": "lease11c85149-802e-4bf7-9a93-0a62f9545400",
+                  "generation": 1,
+                  "execution_id": "execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+                  "base_snapshot_id": "a260e497b53ed58b4dd48a504adf5b351bd0e656e7d712287efdcde6b1cb955e"
+                },
+                "input_ports": {
+                  "candidate_under_test": [
+                    "candidate-s-01-t-01-1"
+                  ],
+                  "file_state": [
+                    "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69"
+                  ],
+                  "requirement_requirement-s-01-t-01-req-1": [
+                    "requirement-s-01-t-01-req-1"
+                  ],
+                  "routine_snapshot": [
+                    "routine-snapshot-record"
+                  ]
+                },
+                "bound_records": {
+                  "candidate_under_test": [
+                    {
+                      "record_id": "candidate-s-01-t-01-1",
+                      "record_kind": "output",
+                      "hydration_policy": "structured_json",
+                      "status": "accepted",
+                      "record_type": "candidate",
+                      "schema": "ImplementationCandidate",
+                      "producer_node_id": "worker-s-01-t-01",
+                      "port": "candidate",
+                      "prompt_disposition": "hydrated"
+                    }
+                  ],
+                  "file_state": [
+                    {
+                      "record_id": "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69",
+                      "record_kind": "file_state",
+                      "hydration_policy": "structured_json",
+                      "status": "accepted",
+                      "schema": "FileStateRecord",
+                      "producer_node_id": "worker-s-01-t-01",
+                      "port": "file_state",
+                      "prompt_disposition": "hydrated"
+                    }
+                  ],
+                  "requirement_requirement-s-01-t-01-req-1": [
+                    {
+                      "record_id": "requirement-s-01-t-01-req-1",
+                      "record_kind": "graph_record",
+                      "hydration_policy": "structured_json",
+                      "status": "accepted",
+                      "record_type": "requirement_record",
+                      "schema": "RequirementRecord",
+                      "producer_node_id": "requirement-s-01-t-01-req-1",
+                      "port": "requirement",
+                      "prompt_disposition": "hydrated"
+                    }
+                  ],
+                  "routine_snapshot": [
+                    {
+                      "record_id": "routine-snapshot-record",
+                      "record_kind": "graph_record",
+                      "hydration_policy": "structured_json",
+                      "status": "accepted",
+                      "record_type": "routine_snapshot",
+                      "schema": "RoutineSnapshot",
+                      "producer_node_id": "routine-snapshot",
+                      "port": "snapshot",
+                      "prompt_disposition": "hydrated"
+                    }
+                  ]
+                },
+                "task_region_id": "S-01/T-01",
+                "required_report_schema": {
+                  "record_kind": "verification",
+                  "port": "verification_report",
+                  "schema": "VerificationReport",
+                  "required_fields": [
+                    "candidate_id",
+                    "outcome",
+                    "value.outcome",
+                    "value.grades",
+                    "evidence.evaluated_record_ids"
+                  ],
+                  "outcome_values": [
+                    "passed",
+                    "failed"
+                  ]
+                }
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "eventf5c70c67-20ab-4d02-8ad3-a1ae87872255",
+            "event_type": "heartbeat_recorded",
+            "run_id": "actual-compound-output",
+            "position": 70,
+            "timestamp": "2026-09-30T21:30:47.166959+00:00",
+            "payload": {
+              "lease_id": "lease11c85149-802e-4bf7-9a93-0a62f9545400",
+              "node_id": "verifier-s-01-t-01",
+              "generation": 1,
+              "execution_id": "execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+              "observed_at": "2026-09-30T21:30:47.166918+00:00",
+              "expires_at": "2026-09-30T22:30:47.166906+00:00"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "eventda4e1eff-2f1d-4a6f-b537-cb5bdcea8ffe",
+            "event_type": "lease_renewed",
+            "run_id": "actual-compound-output",
+            "position": 71,
+            "timestamp": "2026-09-30T21:30:47.166986+00:00",
+            "payload": {
+              "lease_id": "lease11c85149-802e-4bf7-9a93-0a62f9545400",
+              "node_id": "verifier-s-01-t-01",
+              "observed_at": "2026-09-30T21:30:47.166918+00:00",
+              "expires_at": "2026-09-30T22:30:47.166906+00:00",
+              "generation": 1,
+              "execution_id": "execdcef5887-5f32-4cab-9bf5-eda313f0224c"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "eventca5bd42a-b485-4df2-842d-fdfcd14b2eef",
+            "event_type": "runner_submission_staged",
+            "run_id": "actual-compound-output",
+            "position": 72,
+            "timestamp": "2026-09-30T21:30:47.451609+00:00",
+            "payload": {
+              "execution_id": "execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+              "node_id": "verifier-s-01-t-01",
+              "lease_id": "lease11c85149-802e-4bf7-9a93-0a62f9545400",
+              "lease_generation": 1,
+              "idempotency_key": "event1f9b12fa-cd30-4e9b-8cb3-2f7e5a86a645:execdcef5887-5f32-4cab-9bf5-eda313f0224c:submit",
+              "payload_ref": {
+                "artifact_id": "sha256:81b840f6c1e72e03b4d4f0557eccad9bd226caa29b41c40ff9e105cbe7da9a09",
+                "content_hash": "sha256:81b840f6c1e72e03b4d4f0557eccad9bd226caa29b41c40ff9e105cbe7da9a09",
+                "size_bytes": 2012,
+                "media_type": "application/json",
+                "encoding": "utf-8",
+                "storage_uri": "artifact://sha256/81b840f6c1e72e03b4d4f0557eccad9bd226caa29b41c40ff9e105cbe7da9a09"
+              },
+              "payload_hash": "sha256:81b840f6c1e72e03b4d4f0557eccad9bd226caa29b41c40ff9e105cbe7da9a09",
+              "payload_size_bytes": 2012,
+              "close_request_id": "close:execdcef5887-5f32-4cab-9bf5-eda313f0224c:event1f9b12fa-cd30-4e9b-8cb3-2f7e5a86a645:execdcef5887-5f32-4cab-9bf5-eda313f0224c:submit",
+              "close_timeout_seconds": 180,
+              "staged_snapshot_id": "f1b46513f98f3e1f4a1b1048c0cb5fcf2e29a8e3785345d36a7fca32fd1d3c08",
+              "staged_snapshot_ref": "refs/orchestrator/snapshots/f1b46513f98f3e1f4a1b1048c0cb5fcf2e29a8e3785345d36a7fca32fd1d3c08",
+              "staged_commit_sha": "acb07eb84bbc4179121bb03bf32c08b1a1afb8e7",
+              "staged_tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+              "boundary_hash": "sha256:46d75663f563d8d74afa111fbeb0bf17ae3e746d9dc29f3e95729f772f3e957d",
+              "boundary_entries": [],
+              "base_snapshot_id": "a260e497b53ed58b4dd48a504adf5b351bd0e656e7d712287efdcde6b1cb955e",
+              "observed_graph_position": 71,
+              "is_mutating": true,
+              "complete_node": true,
+              "new_state": "completed",
+              "owns_file_state_snapshot": true,
+              "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+              "cache_status_evidence": [],
+              "disposition": "durably_staged"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event55a937b1-6d8b-417d-be9e-44eb3348b8d8",
+            "event_type": "runner_close_requested",
+            "run_id": "actual-compound-output",
+            "position": 73,
+            "timestamp": "2026-09-30T21:30:47.451626+00:00",
+            "payload": {
+              "execution_id": "execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+              "node_id": "verifier-s-01-t-01",
+              "lease_id": "lease11c85149-802e-4bf7-9a93-0a62f9545400",
+              "lease_generation": 1,
+              "close_request_id": "close:execdcef5887-5f32-4cab-9bf5-eda313f0224c:event1f9b12fa-cd30-4e9b-8cb3-2f7e5a86a645:execdcef5887-5f32-4cab-9bf5-eda313f0224c:submit",
+              "close_timeout_seconds": 180
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event524f4f85-5bf1-4548-b3ab-e290706a4fc3",
+            "event_type": "runner_completion_witnessed",
+            "run_id": "actual-compound-output",
+            "position": 74,
+            "timestamp": "2026-09-30T21:30:47.744108+00:00",
+            "payload": {
+              "execution_id": "execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+              "node_id": "verifier-s-01-t-01",
+              "lease_id": "lease11c85149-802e-4bf7-9a93-0a62f9545400",
+              "lease_generation": 1,
+              "staged_payload_hash": "sha256:81b840f6c1e72e03b4d4f0557eccad9bd226caa29b41c40ff9e105cbe7da9a09",
+              "staged_payload_size_bytes": 2012,
+              "staged_snapshot_id": "f1b46513f98f3e1f4a1b1048c0cb5fcf2e29a8e3785345d36a7fca32fd1d3c08",
+              "staged_snapshot_ref": "refs/orchestrator/snapshots/f1b46513f98f3e1f4a1b1048c0cb5fcf2e29a8e3785345d36a7fca32fd1d3c08",
+              "staged_commit_sha": "acb07eb84bbc4179121bb03bf32c08b1a1afb8e7",
+              "staged_tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+              "staged_boundary_hash": "sha256:46d75663f563d8d74afa111fbeb0bf17ae3e746d9dc29f3e95729f772f3e957d",
+              "runner_return_kind": "terminal_answer_completed",
+              "close_request_id": "close:execdcef5887-5f32-4cab-9bf5-eda313f0224c:event1f9b12fa-cd30-4e9b-8cb3-2f7e5a86a645:execdcef5887-5f32-4cab-9bf5-eda313f0224c:submit",
+              "disposition": "completion_witnessed",
+              "final_snapshot_id": "59f9bff88546d3a3172f52813cd72b0a7d2bd2dae2bb7d2aec0dc99f816d8ecb",
+              "final_snapshot_ref": "refs/orchestrator/snapshots/59f9bff88546d3a3172f52813cd72b0a7d2bd2dae2bb7d2aec0dc99f816d8ecb",
+              "final_commit_sha": "dd50a5540883de2b4a60ebc66d8bd641678b1963",
+              "final_tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+              "boundary_hash": "sha256:46d75663f563d8d74afa111fbeb0bf17ae3e746d9dc29f3e95729f772f3e957d",
+              "boundary_entries": [],
+              "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+              "cache_status_evidence": []
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event57c64980-ec35-4094-a633-f6d5574c1f2b",
+            "event_type": "runner_execution_finalized",
+            "run_id": "actual-compound-output",
+            "position": 75,
+            "timestamp": "2026-09-30T21:30:47.869024+00:00",
+            "payload": {
+              "execution_id": "execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+              "node_id": "verifier-s-01-t-01",
+              "lease_id": "lease11c85149-802e-4bf7-9a93-0a62f9545400",
+              "lease_generation": 1,
+              "final_snapshot_id": "59f9bff88546d3a3172f52813cd72b0a7d2bd2dae2bb7d2aec0dc99f816d8ecb",
+              "final_snapshot_ref": "refs/orchestrator/snapshots/59f9bff88546d3a3172f52813cd72b0a7d2bd2dae2bb7d2aec0dc99f816d8ecb",
+              "final_commit_sha": "dd50a5540883de2b4a60ebc66d8bd641678b1963",
+              "final_tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+              "boundary_hash": "sha256:46d75663f563d8d74afa111fbeb0bf17ae3e746d9dc29f3e95729f772f3e957d",
+              "boundary_entries": [],
+              "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+              "cache_status_evidence": [],
+              "disposition": "finalized_accepted"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "evente28f0c7a-b9b4-4c5c-9ed7-e0cdf4893543",
+            "event_type": "callback_accepted",
+            "run_id": "actual-compound-output",
+            "position": 76,
+            "timestamp": "2026-09-30T21:30:47.869046+00:00",
+            "payload": {
+              "node_id": "verifier-s-01-t-01",
+              "lease_id": "lease11c85149-802e-4bf7-9a93-0a62f9545400",
+              "lease_generation": 1,
+              "execution_id": "execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+              "idempotency_key": "event1f9b12fa-cd30-4e9b-8cb3-2f7e5a86a645:execdcef5887-5f32-4cab-9bf5-eda313f0224c:submit",
+              "payload_hash": "sha256:a9dbc65a673554688377c16eb393e43b70d3c3e928827752101355fdf8b9c0eb",
+              "reason": "accepted"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event49436909-49a6-4dc4-aedf-636eb7f8bfcb",
+            "event_type": "output_record_accepted",
+            "run_id": "actual-compound-output",
+            "position": 77,
+            "timestamp": "2026-09-30T21:30:47.869196+00:00",
+            "payload": {
+              "record_type": "verification_report",
+              "record_id": "verification-execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+              "record_kind": "verification",
+              "producer_node_id": "verifier-s-01-t-01",
+              "port": "verification_report",
+              "schema": "VerificationReport",
+              "candidate_id": "candidate-s-01-t-01-1",
+              "task_region_id": "S-01/T-01",
+              "outcome": "passed",
+              "producer_port": "verification_report",
+              "schema_version": 1,
+              "created_at": "2026-09-30T21:30:47.869196+00:00",
+              "graph_position": 77,
+              "payload": {
+                "outcome": "passed"
+              },
+              "value": {
+                "outcome": "passed",
+                "grades": [
+                  {
+                    "requirement_id": "req-1",
+                    "grade": "A"
+                  }
+                ]
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "eventf144e0e1-332b-424e-b935-193899f168ff",
+            "event_type": "verification_passed",
+            "run_id": "actual-compound-output",
+            "position": 78,
+            "timestamp": "2026-09-30T21:30:47.869213+00:00",
+            "payload": {
+              "node_id": "verifier-s-01-t-01",
+              "verifier_node_id": "verifier-s-01-t-01",
+              "candidate_id": "candidate-s-01-t-01-1",
+              "task_region_id": "S-01/T-01",
+              "record_id": "verification-execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+              "outcome": "passed",
+              "evidence": [
+                {
+                  "candidate_record_ids": [
+                    "candidate-s-01-t-01-1"
+                  ],
+                  "evaluated_record_ids": [
+                    "requirement-s-01-t-01-req-1",
+                    "candidate-s-01-t-01-1",
+                    "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69"
+                  ],
+                  "file_state_record_ids": [
+                    "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69"
+                  ],
+                  "verification_report_record_ids": [
+                    "requirement-s-01-t-01-req-1"
+                  ]
+                }
+              ],
+              "value": {
+                "outcome": "passed",
+                "grades": [
+                  {
+                    "requirement_id": "req-1",
+                    "grade": "A"
+                  }
+                ]
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "eventb1379f9c-c318-4cde-a151-94ee64940f9d",
+            "event_type": "file_state_accepted",
+            "run_id": "actual-compound-output",
+            "position": 79,
+            "timestamp": "2026-09-30T21:30:47.869261+00:00",
+            "payload": {
+              "record_type": "file_state",
+              "record_id": "file-state-execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+              "record_kind": "file_state",
+              "snapshot_id": "f1b46513f98f3e1f4a1b1048c0cb5fcf2e29a8e3785345d36a7fca32fd1d3c08",
+              "base_snapshot_id": "a260e497b53ed58b4dd48a504adf5b351bd0e656e7d712287efdcde6b1cb955e",
+              "producer_node_id": "verifier-s-01-t-01",
+              "port": "file_state",
+              "schema": "FileStateRecord",
+              "verdict": "captured",
+              "producer_port": "file_state",
+              "schema_version": 1,
+              "created_at": "2026-09-30T21:30:47.869261+00:00",
+              "graph_position": 79,
+              "payload": {
+                "snapshot_id": "f1b46513f98f3e1f4a1b1048c0cb5fcf2e29a8e3785345d36a7fca32fd1d3c08",
+                "base_snapshot_id": "a260e497b53ed58b4dd48a504adf5b351bd0e656e7d712287efdcde6b1cb955e",
+                "verdict": "captured"
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "evente8657ba0-ec25-428f-b5bc-eca35da88cfd",
+            "event_type": "node_state_changed",
+            "run_id": "actual-compound-output",
+            "position": 80,
+            "timestamp": "2026-09-30T21:30:47.869276+00:00",
+            "payload": {
+              "node_id": "verifier-s-01-t-01",
+              "new_state": "completed",
+              "trigger": "callback_accepted"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "eventb8402526-0cfe-4f6e-be71-672b6f81bc92",
+            "event_type": "lease_released",
+            "run_id": "actual-compound-output",
+            "position": 81,
+            "timestamp": "2026-09-30T21:30:47.869285+00:00",
+            "payload": {
+              "node_id": "verifier-s-01-t-01",
+              "lease_id": "lease11c85149-802e-4bf7-9a93-0a62f9545400",
+              "generation": 1
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          }
+        ],
+        "prompt_summary": {
+          "available_tools": [],
+          "bound_records": {
+            "candidate_under_test": [
+              {
+                "hydration_policy": "structured_json",
+                "port": "candidate",
+                "producer_node_id": "worker-s-01-t-01",
+                "prompt_disposition": "hydrated",
+                "record_id": "candidate-s-01-t-01-1",
+                "record_kind": "output",
+                "record_type": "candidate",
+                "schema": "ImplementationCandidate",
+                "status": "accepted"
+              }
+            ],
+            "file_state": [
+              {
+                "hydration_policy": "structured_json",
+                "port": "file_state",
+                "producer_node_id": "worker-s-01-t-01",
+                "prompt_disposition": "hydrated",
+                "record_id": "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69",
+                "record_kind": "file_state",
+                "schema": "FileStateRecord",
+                "status": "accepted"
+              }
+            ],
+            "requirement_requirement-s-01-t-01-req-1": [
+              {
+                "hydration_policy": "structured_json",
+                "port": "requirement",
+                "producer_node_id": "requirement-s-01-t-01-req-1",
+                "prompt_disposition": "hydrated",
+                "record_id": "requirement-s-01-t-01-req-1",
+                "record_kind": "graph_record",
+                "record_type": "requirement_record",
+                "schema": "RequirementRecord",
+                "status": "accepted"
+              }
+            ],
+            "routine_snapshot": [
+              {
+                "hydration_policy": "structured_json",
+                "port": "snapshot",
+                "producer_node_id": "routine-snapshot",
+                "prompt_disposition": "hydrated",
+                "record_id": "routine-snapshot-record",
+                "record_kind": "graph_record",
+                "record_type": "routine_snapshot",
+                "schema": "RoutineSnapshot",
+                "status": "accepted"
+              }
+            ]
+          },
+          "input_ports": {
+            "candidate_under_test": [
+              "candidate-s-01-t-01-1"
+            ],
+            "file_state": [
+              "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69"
+            ],
+            "requirement_requirement-s-01-t-01-req-1": [
+              "requirement-s-01-t-01-req-1"
+            ],
+            "routine_snapshot": [
+              "routine-snapshot-record"
+            ]
+          },
+          "lease": {
+            "base_snapshot_id": "a260e497b53ed58b4dd48a504adf5b351bd0e656e7d712287efdcde6b1cb955e",
+            "execution_id": "execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+            "generation": 1,
+            "lease_id": "lease11c85149-802e-4bf7-9a93-0a62f9545400"
+          },
+          "node_id": "verifier-s-01-t-01",
+          "node_kind": "verifier",
+          "node_role": "verifier",
+          "packet_keys": [
+            "acceptance_obligations",
+            "bound_records",
+            "candidate_evidence",
+            "candidate_id",
+            "cited_evidence_records",
+            "evaluated_record_citations",
+            "node_id",
+            "objective",
+            "required_report_schema",
+            "requirement_evidence",
+            "requirements",
+            "rubric",
+            "semantic_schema_id",
+            "semantic_schema_version",
+            "semantic_stage",
+            "task_region_id"
+          ],
+          "packet_type": "verifier",
+          "prompt_sections": [
+            "rubric",
+            "verifier_context_packet"
+          ],
+          "required_report_schema": {
+            "outcome_values": [
+              "passed",
+              "failed"
+            ],
+            "port": "verification_report",
+            "record_kind": "verification",
+            "required_fields": [
+              "candidate_id",
+              "outcome",
+              "value.outcome",
+              "value.grades",
+              "evidence.evaluated_record_ids"
+            ],
+            "schema": "VerificationReport"
+          },
+          "task_progress": {
+            "attempt_number": 1,
+            "max_attempts": 3,
+            "reason": null
+          },
+          "task_region_id": "S-01/T-01"
+        },
+        "semantic_stage": null,
+        "objective": "Produce one implementation candidate.",
+        "work_mode": null,
+        "scope": null,
+        "bound_requirement_ids": [],
+        "correction_reason": null,
+        "planning_horizon": null,
+        "declared_artifacts": [
+          {
+            "port": "verification_report",
+            "direction": "output",
+            "schema": "VerificationReport",
+            "record_layers": [
+              "output",
+              "graph_record"
+            ]
+          }
+        ],
+        "declared_batch_ids": [],
+        "deterministic_checks": [],
+        "verifier_obligations": [
+          {
+            "id": "req-1",
+            "text": "Does the candidate satisfy req-1?"
+          }
+        ],
+        "readiness_reason": "completed",
+        "usage_summary": {},
+        "hydration_summary": {
+          "available_tools": [],
+          "bound_records": {
+            "candidate_under_test": [
+              {
+                "hydration_policy": "structured_json",
+                "port": "candidate",
+                "producer_node_id": "worker-s-01-t-01",
+                "prompt_disposition": "hydrated",
+                "record_id": "candidate-s-01-t-01-1",
+                "record_kind": "output",
+                "record_type": "candidate",
+                "schema": "ImplementationCandidate",
+                "status": "accepted"
+              }
+            ],
+            "file_state": [
+              {
+                "hydration_policy": "structured_json",
+                "port": "file_state",
+                "producer_node_id": "worker-s-01-t-01",
+                "prompt_disposition": "hydrated",
+                "record_id": "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69",
+                "record_kind": "file_state",
+                "schema": "FileStateRecord",
+                "status": "accepted"
+              }
+            ],
+            "requirement_requirement-s-01-t-01-req-1": [
+              {
+                "hydration_policy": "structured_json",
+                "port": "requirement",
+                "producer_node_id": "requirement-s-01-t-01-req-1",
+                "prompt_disposition": "hydrated",
+                "record_id": "requirement-s-01-t-01-req-1",
+                "record_kind": "graph_record",
+                "record_type": "requirement_record",
+                "schema": "RequirementRecord",
+                "status": "accepted"
+              }
+            ],
+            "routine_snapshot": [
+              {
+                "hydration_policy": "structured_json",
+                "port": "snapshot",
+                "producer_node_id": "routine-snapshot",
+                "prompt_disposition": "hydrated",
+                "record_id": "routine-snapshot-record",
+                "record_kind": "graph_record",
+                "record_type": "routine_snapshot",
+                "schema": "RoutineSnapshot",
+                "status": "accepted"
+              }
+            ]
+          },
+          "input_ports": {
+            "candidate_under_test": [
+              "candidate-s-01-t-01-1"
+            ],
+            "file_state": [
+              "file-state-exec93850574-d926-4f35-b34a-d2cf98e89b69"
+            ],
+            "requirement_requirement-s-01-t-01-req-1": [
+              "requirement-s-01-t-01-req-1"
+            ],
+            "routine_snapshot": [
+              "routine-snapshot-record"
+            ]
+          },
+          "lease": {
+            "base_snapshot_id": "a260e497b53ed58b4dd48a504adf5b351bd0e656e7d712287efdcde6b1cb955e",
+            "execution_id": "execdcef5887-5f32-4cab-9bf5-eda313f0224c",
+            "generation": 1,
+            "lease_id": "lease11c85149-802e-4bf7-9a93-0a62f9545400"
+          },
+          "node_id": "verifier-s-01-t-01",
+          "node_kind": "verifier",
+          "node_role": "verifier",
+          "packet_keys": [
+            "acceptance_obligations",
+            "bound_records",
+            "candidate_evidence",
+            "candidate_id",
+            "cited_evidence_records",
+            "evaluated_record_citations",
+            "node_id",
+            "objective",
+            "required_report_schema",
+            "requirement_evidence",
+            "requirements",
+            "rubric",
+            "semantic_schema_id",
+            "semantic_schema_version",
+            "semantic_stage",
+            "task_region_id"
+          ],
+          "packet_type": "verifier",
+          "prompt_sections": [
+            "rubric",
+            "verifier_context_packet"
+          ],
+          "required_report_schema": {
+            "outcome_values": [
+              "passed",
+              "failed"
+            ],
+            "port": "verification_report",
+            "record_kind": "verification",
+            "required_fields": [
+              "candidate_id",
+              "outcome",
+              "value.outcome",
+              "value.grades",
+              "evidence.evaluated_record_ids"
+            ],
+            "schema": "VerificationReport"
+          },
+          "task_progress": {
+            "attempt_number": 1,
+            "max_attempts": 3,
+            "reason": null
+          },
+          "task_region_id": "S-01/T-01"
+        },
+        "truncated": false,
+        "total_known": 30,
+        "next_cursor": null,
+        "collection_meta": {
+          "input_ports": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 4,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "output_records": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "file_state_records": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "leases": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "callback_history": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 2,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "events": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 30,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "prompt_summary": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 13,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "graph_position": 134,
+        "run_id": "actual-compound-output",
+        "node_id": "verifier-s-02-t-01",
+        "kind": "verifier",
+        "role": "verifier",
+        "state": "completed",
+        "task_region_id": "S-02/T-01",
+        "base_snapshot_selection": {
+          "selection": "candidate_under_test",
+          "region_id": null,
+          "candidate_id": null
+        },
+        "resolved_base_snapshot_id": "d000e227fc0307104f4845103ec6b2d28c6d49258d5f51382eba98542e357077",
+        "snapshot_authority": {
+          "accepted_snapshot": {
+            "candidate_id": "candidate-s-02-t-01-1",
+            "snapshot_id": "d000e227fc0307104f4845103ec6b2d28c6d49258d5f51382eba98542e357077",
+            "base_snapshot_id": "routine-snapshot",
+            "file_state_record_id": "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a",
+            "verification_record_id": "verification-exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+            "verification_outcome": "passed",
+            "position": 125
+          },
+          "current_candidate_snapshot": {
+            "candidate_id": "candidate-s-02-t-01-1",
+            "snapshot_id": "d000e227fc0307104f4845103ec6b2d28c6d49258d5f51382eba98542e357077",
+            "base_snapshot_id": "routine-snapshot",
+            "file_state_record_id": "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a",
+            "verification_record_id": "verification-exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+            "verification_outcome": "passed",
+            "position": 125
+          },
+          "rejected_snapshots": []
+        },
+        "contract": {
+          "node_type": "verifier",
+          "contract_version": 1,
+          "handler_type": "agent",
+          "roles": [
+            "reviewer",
+            "verifier"
+          ],
+          "input_ports": {
+            "approval": {
+              "record_types": [
+                "decision_record"
+              ],
+              "schemas": [
+                "DecisionRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "artifact_reference": {
+              "record_types": [
+                "artifact_reference"
+              ],
+              "schemas": [],
+              "required": false,
+              "cardinality": "one"
+            },
+            "authority": {
+              "record_types": [
+                "authority_decision"
+              ],
+              "schemas": [
+                "AuthorityDecision"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "base_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "candidate": {
+              "record_types": [
+                "candidate"
+              ],
+              "schemas": [
+                "ImplementationCandidate"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "candidate_under_test": {
+              "record_types": [
+                "candidate"
+              ],
+              "schemas": [
+                "ImplementationCandidate"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "check_result": {
+              "record_types": [
+                "check_result"
+              ],
+              "schemas": [
+                "CheckResult"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "file_state": {
+              "record_types": [
+                "file_state"
+              ],
+              "schemas": [
+                "FileStateRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "prior_step_completion": {
+              "record_types": [
+                "completion"
+              ],
+              "schemas": [
+                "NodeCompletion"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "requirement_record": {
+              "record_types": [
+                "requirement_record"
+              ],
+              "schemas": [
+                "Requirement",
+                "RequirementRecord"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "root_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "routine_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "semantic_artifact": {
+              "record_types": [
+                "semantic_artifact"
+              ],
+              "schemas": [
+                "SemanticArtifact"
+              ],
+              "required": false,
+              "cardinality": "one"
+            }
+          },
+          "output_ports": {
+            "completion": {
+              "record_types": [
+                "completion"
+              ],
+              "schemas": [
+                "NodeCompletion"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "decision": {
+              "record_types": [
+                "decision_answer"
+              ],
+              "schemas": [
+                "DecisionAnswer"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "file_state": {
+              "record_types": [
+                "file_state"
+              ],
+              "schemas": [
+                "FileStateRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "region_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "RegionSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "semantic_artifact": {
+              "record_types": [
+                "semantic_artifact"
+              ],
+              "schemas": [
+                "SemanticArtifact"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "verification_report": {
+              "record_types": [
+                "verification_report"
+              ],
+              "schemas": [
+                "VerificationReport"
+              ],
+              "required": true,
+              "cardinality": "one"
+            }
+          },
+          "allowed_tools": [],
+          "fulfillment": {
+            "contribution": "task_acceptance",
+            "required_outputs": [
+              "verification_report"
+            ]
+          }
+        },
+        "resource_claims": [
+          {
+            "mode": "read",
+            "paths": [
+              "."
+            ],
+            "scope": "repo"
+          }
+        ],
+        "allowed_actions": [
+          "submit_records",
+          "raise_appeal"
+        ],
+        "preconditions": [],
+        "command_definition": null,
+        "input_ports": {
+          "candidate_under_test": [
+            "candidate-s-02-t-01-1"
+          ],
+          "file_state": [
+            "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a"
+          ],
+          "requirement_requirement-s-02-t-01-req-1": [
+            "requirement-s-02-t-01-req-1"
+          ],
+          "routine_snapshot": [
+            "routine-snapshot-record"
+          ]
+        },
+        "output_records": [
+          {
+            "record_id": "verification-exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+            "value": {
+              "grades": [
+                {
+                  "grade": "A",
+                  "requirement_id": "req-1"
+                }
+              ],
+              "outcome": "passed"
+            },
+            "candidate_id": "candidate-s-02-t-01-1",
+            "candidate_record_id": "candidate-s-02-t-01-1",
+            "candidate_record_ids": [
+              "candidate-s-02-t-01-1"
+            ],
+            "created_at": "2026-09-30T21:30:50.854512+00:00",
+            "evaluated_record_ids": [
+              "requirement-s-02-t-01-req-1",
+              "candidate-s-02-t-01-1",
+              "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a"
+            ],
+            "evidence": {
+              "candidate_record_ids": [
+                "candidate-s-02-t-01-1"
+              ],
+              "evaluated_record_ids": [
+                "requirement-s-02-t-01-req-1",
+                "candidate-s-02-t-01-1",
+                "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a"
+              ],
+              "file_state_record_ids": [
+                "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a"
+              ],
+              "verification_report_record_ids": [
+                "requirement-s-02-t-01-req-1"
+              ]
+            },
+            "file_state_record_ids": [
+              "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a"
+            ],
+            "graph_position": 124,
+            "outcome": "passed",
+            "payload": {
+              "outcome": "passed",
+              "grades": [
+                {
+                  "requirement_id": "req-1",
+                  "grade": "A"
+                }
+              ]
+            },
+            "port": "verification_report",
+            "producer_node_id": "verifier-s-02-t-01",
+            "producer_port": "verification_report",
+            "provenance": {
+              "candidate_record_ids": [
+                "candidate-s-02-t-01-1"
+              ],
+              "evaluated_record_ids": [
+                "requirement-s-02-t-01-req-1",
+                "candidate-s-02-t-01-1",
+                "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a"
+              ],
+              "file_state_record_ids": [
+                "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a"
+              ],
+              "verification_report_record_ids": [
+                "requirement-s-02-t-01-req-1"
+              ]
+            },
+            "record_kind": "verification",
+            "record_type": "verification_report",
+            "run_id": "actual-compound-output",
+            "schema": "VerificationReport",
+            "schema_version": 1,
+            "task_region_id": "S-02/T-01"
+          }
+        ],
+        "file_state_records": [
+          {
+            "record_id": "file-state-exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+            "base_snapshot_id": "d000e227fc0307104f4845103ec6b2d28c6d49258d5f51382eba98542e357077",
+            "classification_summary": {
+              "verdict": "captured",
+              "total_paths": 0,
+              "needs_gatekeeper": 0,
+              "classifications": {},
+              "paths": 0
+            },
+            "classifications": [],
+            "created_at": "2026-09-30T21:30:50.854585+00:00",
+            "external": [],
+            "git": {
+              "commit_sha": "81f1c6a08eb6d018231dcb877bbc0f88703808dc",
+              "tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+              "ref": "refs/orchestrator/snapshots/d7c38ef2ed977acf4b0f8a88b3830b2517332b9d82c81ff60d6ae78391a9d58e"
+            },
+            "graph_position": 126,
+            "ignored": [],
+            "paths": [],
+            "payload": {
+              "snapshot_id": "d7c38ef2ed977acf4b0f8a88b3830b2517332b9d82c81ff60d6ae78391a9d58e",
+              "base_snapshot_id": "d000e227fc0307104f4845103ec6b2d28c6d49258d5f51382eba98542e357077",
+              "git": {
+                "commit_sha": "81f1c6a08eb6d018231dcb877bbc0f88703808dc",
+                "tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+                "ref": "refs/orchestrator/snapshots/d7c38ef2ed977acf4b0f8a88b3830b2517332b9d82c81ff60d6ae78391a9d58e"
+              },
+              "paths": [],
+              "verdict": "captured"
+            },
+            "port": "file_state",
+            "producer_node_id": "verifier-s-02-t-01",
+            "producer_port": "file_state",
+            "record_kind": "file_state",
+            "record_type": "file_state",
+            "rejected_paths": [],
+            "residue": [],
+            "run_id": "actual-compound-output",
+            "schema": "FileStateRecord",
+            "schema_version": 1,
+            "snapshot_id": "d7c38ef2ed977acf4b0f8a88b3830b2517332b9d82c81ff60d6ae78391a9d58e",
+            "tracked": [],
+            "untracked": [],
+            "verdict": "captured"
+          }
+        ],
+        "active_lease": {
+          "base_snapshot_id": "d000e227fc0307104f4845103ec6b2d28c6d49258d5f51382eba98542e357077",
+          "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+          "execution_id": "exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+          "expires_at": "2026-09-30T22:30:49.436083+00:00",
+          "generation": 1,
+          "kind": "verifier",
+          "lease_id": "leasee8775f77-90c4-410d-981c-0e74925f1e8c",
+          "node_id": "verifier-s-02-t-01",
+          "resource_claims": [
+            {
+              "external_resource_key": null,
+              "mode": "read",
+              "paths": [
+                "."
+              ],
+              "scope": "repo",
+              "snapshot_id": null
+            }
+          ],
+          "state": "released",
+          "task_region_id": "S-02/T-01"
+        },
+        "callback_history": [
+          {
+            "event_id": "event6fb2e723-1e15-4a96-b71f-4dcb33eee6bb",
+            "event_type": "node_state_changed",
+            "run_id": "actual-compound-output",
+            "position": 116,
+            "timestamp": "2026-09-30T21:30:50.090695+00:00",
+            "payload": {
+              "node_id": "verifier-s-02-t-01",
+              "new_state": "running",
+              "trigger": "runtime_start_acknowledged",
+              "prompt_summary": {
+                "node_id": "verifier-s-02-t-01",
+                "node_kind": "verifier",
+                "node_role": "verifier",
+                "packet_type": "verifier",
+                "packet_keys": [
+                  "acceptance_obligations",
+                  "bound_records",
+                  "candidate_evidence",
+                  "candidate_id",
+                  "cited_evidence_records",
+                  "evaluated_record_citations",
+                  "node_id",
+                  "objective",
+                  "required_report_schema",
+                  "requirement_evidence",
+                  "requirements",
+                  "rubric",
+                  "semantic_schema_id",
+                  "semantic_schema_version",
+                  "semantic_stage",
+                  "task_region_id"
+                ],
+                "prompt_sections": [
+                  "rubric",
+                  "verifier_context_packet"
+                ],
+                "available_tools": [],
+                "lease": {
+                  "lease_id": "leasee8775f77-90c4-410d-981c-0e74925f1e8c",
+                  "generation": 1,
+                  "execution_id": "exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+                  "base_snapshot_id": "d000e227fc0307104f4845103ec6b2d28c6d49258d5f51382eba98542e357077"
+                },
+                "input_ports": {
+                  "candidate_under_test": [
+                    "candidate-s-02-t-01-1"
+                  ],
+                  "file_state": [
+                    "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a"
+                  ],
+                  "requirement_requirement-s-02-t-01-req-1": [
+                    "requirement-s-02-t-01-req-1"
+                  ],
+                  "routine_snapshot": [
+                    "routine-snapshot-record"
+                  ]
+                },
+                "bound_records": {
+                  "candidate_under_test": [
+                    {
+                      "record_id": "candidate-s-02-t-01-1",
+                      "record_kind": "output",
+                      "hydration_policy": "structured_json",
+                      "status": "accepted",
+                      "record_type": "candidate",
+                      "schema": "ImplementationCandidate",
+                      "producer_node_id": "worker-s-02-t-01",
+                      "port": "candidate",
+                      "prompt_disposition": "hydrated"
+                    }
+                  ],
+                  "file_state": [
+                    {
+                      "record_id": "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a",
+                      "record_kind": "file_state",
+                      "hydration_policy": "structured_json",
+                      "status": "accepted",
+                      "schema": "FileStateRecord",
+                      "producer_node_id": "worker-s-02-t-01",
+                      "port": "file_state",
+                      "prompt_disposition": "hydrated"
+                    }
+                  ],
+                  "requirement_requirement-s-02-t-01-req-1": [
+                    {
+                      "record_id": "requirement-s-02-t-01-req-1",
+                      "record_kind": "graph_record",
+                      "hydration_policy": "structured_json",
+                      "status": "accepted",
+                      "record_type": "requirement_record",
+                      "schema": "RequirementRecord",
+                      "producer_node_id": "requirement-s-02-t-01-req-1",
+                      "port": "requirement",
+                      "prompt_disposition": "hydrated"
+                    }
+                  ],
+                  "routine_snapshot": [
+                    {
+                      "record_id": "routine-snapshot-record",
+                      "record_kind": "graph_record",
+                      "hydration_policy": "structured_json",
+                      "status": "accepted",
+                      "record_type": "routine_snapshot",
+                      "schema": "RoutineSnapshot",
+                      "producer_node_id": "routine-snapshot",
+                      "port": "snapshot",
+                      "prompt_disposition": "hydrated"
+                    }
+                  ]
+                },
+                "task_region_id": "S-02/T-01",
+                "required_report_schema": {
+                  "record_kind": "verification",
+                  "port": "verification_report",
+                  "schema": "VerificationReport",
+                  "required_fields": [
+                    "candidate_id",
+                    "outcome",
+                    "value.outcome",
+                    "value.grades",
+                    "evidence.evaluated_record_ids"
+                  ],
+                  "outcome_values": [
+                    "passed",
+                    "failed"
+                  ]
+                }
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event6d00fc34-b8f5-440e-ba8d-f155199302aa",
+            "event_type": "callback_accepted",
+            "run_id": "actual-compound-output",
+            "position": 123,
+            "timestamp": "2026-09-30T21:30:50.854330+00:00",
+            "payload": {
+              "node_id": "verifier-s-02-t-01",
+              "lease_id": "leasee8775f77-90c4-410d-981c-0e74925f1e8c",
+              "lease_generation": 1,
+              "execution_id": "exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+              "idempotency_key": "event573ced9f-9edd-452a-9567-2f4baca2cb0b:exec691c89ed-0dcb-463d-bd12-b1e86053c981:submit",
+              "payload_hash": "sha256:cdc3f10d190bf04c982138a97b47b5310de3f2e63ec36040f93f4891486e3a15",
+              "reason": "accepted"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          }
+        ],
+        "events": [
+          {
+            "event_id": "event4e6792f4-44de-4a2e-914c-9eb1a24d140b",
+            "event_type": "node_created",
+            "run_id": "actual-compound-output",
+            "position": 26,
+            "timestamp": "2026-09-30T21:30:45.052496+00:00",
+            "payload": {
+              "run_id": "actual-compound-output",
+              "node_id": "verifier-s-02-t-01",
+              "kind": "verifier",
+              "role": "verifier",
+              "state": "planned",
+              "task_region_id": "S-02/T-01",
+              "attempt_number": 1,
+              "base_snapshot_selection": "candidate_under_test",
+              "authority": {
+                "allowed_actions": [
+                  "submit_records",
+                  "raise_appeal"
+                ],
+                "resource_claims": [
+                  {
+                    "mode": "read",
+                    "scope": "repo",
+                    "paths": [
+                      "."
+                    ]
+                  }
+                ]
+              },
+              "inputs": [
+                {
+                  "port": "routine_snapshot",
+                  "direction": "input",
+                  "schema": "RoutineSnapshot",
+                  "required": true
+                },
+                {
+                  "port": "candidate_under_test",
+                  "direction": "input",
+                  "schema": "ImplementationCandidate",
+                  "required": true
+                }
+              ],
+              "outputs": [
+                {
+                  "port": "verification_report",
+                  "direction": "output",
+                  "schema": "VerificationReport",
+                  "record_layers": [
+                    "output",
+                    "graph_record"
+                  ]
+                }
+              ],
+              "execution_id": "exec-verifier-s-02-t-01-1",
+              "max_attempts": 3,
+              "objective": "Produce one implementation candidate.",
+              "rubric": [
+                {
+                  "id": "req-1",
+                  "text": "Does the candidate satisfy req-1?"
+                }
+              ],
+              "submission_template": {
+                "grade_scale": [
+                  "A",
+                  "B",
+                  "C",
+                  "D",
+                  "F"
+                ],
+                "require_reason_if_below": "A",
+                "require_remediation_if_below": "B"
+              },
+              "verifier_agent": null,
+              "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "eventc3abc225-aac1-49be-81e7-fdafb91dd9a6",
+            "event_type": "edge_created",
+            "run_id": "actual-compound-output",
+            "position": 27,
+            "timestamp": "2026-09-30T21:30:45.052507+00:00",
+            "payload": {
+              "edge_id": "edge-worker-s-02-t-01-candidate-to-verifier-s-02-t-01-candidate_under_test",
+              "from_node_id": "worker-s-02-t-01",
+              "from_port": "candidate",
+              "to_node_id": "verifier-s-02-t-01",
+              "to_port": "candidate_under_test",
+              "required": true,
+              "purpose": "candidate_verification",
+              "dependency_type": "input_binding",
+              "accepted_record_selector": {
+                "record_type": "candidate",
+                "schema": "ImplementationCandidate"
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event78672e40-d9a0-4dbc-8bd9-924154107f59",
+            "event_type": "edge_created",
+            "run_id": "actual-compound-output",
+            "position": 28,
+            "timestamp": "2026-09-30T21:30:45.052515+00:00",
+            "payload": {
+              "edge_id": "edge-worker-s-02-t-01-file_state-to-verifier-s-02-t-01-file_state",
+              "from_node_id": "worker-s-02-t-01",
+              "from_port": "file_state",
+              "to_node_id": "verifier-s-02-t-01",
+              "to_port": "file_state",
+              "required": false,
+              "purpose": "file_state_consumption",
+              "dependency_type": "input_binding",
+              "accepted_record_selector": {
+                "record_type": "file_state",
+                "schema": "FileStateRecord"
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event81e9a08d-6d68-4941-b76a-c133203e604c",
+            "event_type": "edge_created",
+            "run_id": "actual-compound-output",
+            "position": 29,
+            "timestamp": "2026-09-30T21:30:45.052524+00:00",
+            "payload": {
+              "edge_id": "edge-requirement-s-02-t-01-req-1-requirement-to-verifier-s-02-t-01-requirement_requirement-s-02-t-01-req-1",
+              "from_node_id": "requirement-s-02-t-01-req-1",
+              "from_port": "requirement",
+              "to_node_id": "verifier-s-02-t-01",
+              "to_port": "requirement_requirement-s-02-t-01-req-1",
+              "required": true,
+              "purpose": "requirement",
+              "dependency_type": "input_binding",
+              "accepted_record_selector": {
+                "record_type": "requirement_record",
+                "schema": "RequirementRecord"
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event3264b92f-84c0-4089-a24f-2acff0162e3f",
+            "event_type": "input_bound",
+            "run_id": "actual-compound-output",
+            "position": 30,
+            "timestamp": "2026-09-30T21:30:45.052529+00:00",
+            "payload": {
+              "edge_id": "edge-requirement-s-02-t-01-req-1-requirement-to-verifier-s-02-t-01-requirement_requirement-s-02-t-01-req-1",
+              "to_node_id": "verifier-s-02-t-01",
+              "to_port": "requirement_requirement-s-02-t-01-req-1",
+              "record_ids": [
+                "requirement-s-02-t-01-req-1"
+              ],
+              "bound_at_position": 30
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "eventd9420d14-c73e-477d-8c1d-d92a9fa360f9",
+            "event_type": "edge_created",
+            "run_id": "actual-compound-output",
+            "position": 31,
+            "timestamp": "2026-09-30T21:30:45.052540+00:00",
+            "payload": {
+              "edge_id": "edge-routine-snapshot-snapshot-to-verifier-s-02-t-01-routine_snapshot",
+              "from_node_id": "routine-snapshot",
+              "from_port": "snapshot",
+              "to_node_id": "verifier-s-02-t-01",
+              "to_port": "routine_snapshot",
+              "required": true,
+              "purpose": "routine_snapshot",
+              "dependency_type": "input_binding",
+              "accepted_record_selector": {
+                "record_type": "routine_snapshot",
+                "schema": "RoutineSnapshot"
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event92124ffd-aeed-409b-a253-cd302cd89cea",
+            "event_type": "input_bound",
+            "run_id": "actual-compound-output",
+            "position": 32,
+            "timestamp": "2026-09-30T21:30:45.052629+00:00",
+            "payload": {
+              "edge_id": "edge-routine-snapshot-snapshot-to-verifier-s-02-t-01-routine_snapshot",
+              "to_node_id": "verifier-s-02-t-01",
+              "to_port": "routine_snapshot",
+              "record_ids": [
+                "routine-snapshot-record"
+              ],
+              "bound_at_position": 32
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event08dd9575-5fcc-41d8-aa7c-b1bfe812a978",
+            "event_type": "node_deferred",
+            "run_id": "actual-compound-output",
+            "position": 40,
+            "timestamp": "2026-09-30T21:30:45.348346+00:00",
+            "payload": {
+              "node_id": "verifier-s-02-t-01",
+              "reason": "missing_required_input:candidate_under_test"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event38cb92af-396e-4490-87db-b06577b1024d",
+            "event_type": "input_bound",
+            "run_id": "actual-compound-output",
+            "position": 101,
+            "timestamp": "2026-09-30T21:30:49.343846+00:00",
+            "payload": {
+              "edge_id": "edge-worker-s-02-t-01-file_state-to-verifier-s-02-t-01-file_state",
+              "to_node_id": "verifier-s-02-t-01",
+              "to_port": "file_state",
+              "record_ids": [
+                "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a"
+              ],
+              "bound_at_position": 101
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event6a5b8ce3-934b-4f94-b9cf-4f98fc90cf99",
+            "event_type": "input_bound",
+            "run_id": "actual-compound-output",
+            "position": 103,
+            "timestamp": "2026-09-30T21:30:49.343978+00:00",
+            "payload": {
+              "edge_id": "edge-worker-s-02-t-01-candidate-to-verifier-s-02-t-01-candidate_under_test",
+              "to_node_id": "verifier-s-02-t-01",
+              "to_port": "candidate_under_test",
+              "record_ids": [
+                "candidate-s-02-t-01-1"
+              ],
+              "bound_at_position": 103
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event60b0f69d-ac6a-43c7-98f4-2dc72f72d11e",
+            "event_type": "node_ready",
+            "run_id": "actual-compound-output",
+            "position": 108,
+            "timestamp": "2026-09-30T21:30:49.434631+00:00",
+            "payload": {
+              "node_id": "verifier-s-02-t-01"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event1549d95d-62a7-47cd-a4cc-9cef53c6f907",
+            "event_type": "node_state_changed",
+            "run_id": "actual-compound-output",
+            "position": 109,
+            "timestamp": "2026-09-30T21:30:49.434664+00:00",
+            "payload": {
+              "node_id": "verifier-s-02-t-01",
+              "new_state": "ready",
+              "trigger": "readiness_evaluator"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event8a77540f-45d2-45c1-8531-4b9b6ed37197",
+            "event_type": "lease_granted",
+            "run_id": "actual-compound-output",
+            "position": 110,
+            "timestamp": "2026-09-30T21:30:49.436131+00:00",
+            "payload": {
+              "lease_id": "leasee8775f77-90c4-410d-981c-0e74925f1e8c",
+              "node_id": "verifier-s-02-t-01",
+              "task_region_id": null,
+              "kind": null,
+              "generation": 1,
+              "execution_id": "exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+              "base_snapshot_id": "d000e227fc0307104f4845103ec6b2d28c6d49258d5f51382eba98542e357077",
+              "expires_at": "2026-09-30T22:30:49.436083+00:00",
+              "resource_claims": [
+                {
+                  "mode": "read",
+                  "scope": "repo",
+                  "paths": [
+                    "."
+                  ],
+                  "snapshot_id": null,
+                  "external_resource_key": null
+                }
+              ],
+              "session_id": null,
+              "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event573ced9f-9edd-452a-9567-2f4baca2cb0b",
+            "event_type": "agent_dispatch_requested",
+            "run_id": "actual-compound-output",
+            "position": 111,
+            "timestamp": "2026-09-30T21:30:49.436175+00:00",
+            "payload": {
+              "lease_granted_event_id": "event8a77540f-45d2-45c1-8531-4b9b6ed37197",
+              "lease_id": "leasee8775f77-90c4-410d-981c-0e74925f1e8c",
+              "node_id": "verifier-s-02-t-01",
+              "generation": 1,
+              "execution_id": "exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+              "base_snapshot_id": "d000e227fc0307104f4845103ec6b2d28c6d49258d5f51382eba98542e357077",
+              "resource_claims": [
+                {
+                  "mode": "read",
+                  "scope": "repo",
+                  "paths": [
+                    "."
+                  ]
+                }
+              ],
+              "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event1fea0b29-920f-406d-b8bc-e5e365a46886",
+            "event_type": "node_state_changed",
+            "run_id": "actual-compound-output",
+            "position": 112,
+            "timestamp": "2026-09-30T21:30:49.436151+00:00",
+            "payload": {
+              "node_id": "verifier-s-02-t-01",
+              "new_state": "leased",
+              "trigger": "scheduler_grants_lease"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "eventc8d3f2d6-019b-47cb-b976-1c4816853e25",
+            "event_type": "runner_baseline_recorded",
+            "run_id": "actual-compound-output",
+            "position": 115,
+            "timestamp": "2026-09-30T21:30:50.016806+00:00",
+            "payload": {
+              "execution_id": "exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+              "node_id": "verifier-s-02-t-01",
+              "lease_id": "leasee8775f77-90c4-410d-981c-0e74925f1e8c",
+              "lease_generation": 1,
+              "lease_base_snapshot_id": "d000e227fc0307104f4845103ec6b2d28c6d49258d5f51382eba98542e357077",
+              "baseline_snapshot_id": "cbbde10c10b82a2b30f042a12da0b6ba90d283ad2b584e30c65631427ccb2572",
+              "baseline_snapshot_ref": "refs/orchestrator/snapshots/cbbde10c10b82a2b30f042a12da0b6ba90d283ad2b584e30c65631427ccb2572",
+              "baseline_commit_sha": "aa6e4d296eca6c8dd8cd5bc37c902368d303cd28",
+              "baseline_tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+              "execution_budget_seconds": 7200,
+              "entries": [],
+              "boundary_hash": "sha256:46d75663f563d8d74afa111fbeb0bf17ae3e746d9dc29f3e95729f772f3e957d",
+              "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+              "cache_status_evidence": []
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event6fb2e723-1e15-4a96-b71f-4dcb33eee6bb",
+            "event_type": "node_state_changed",
+            "run_id": "actual-compound-output",
+            "position": 116,
+            "timestamp": "2026-09-30T21:30:50.090695+00:00",
+            "payload": {
+              "node_id": "verifier-s-02-t-01",
+              "new_state": "running",
+              "trigger": "runtime_start_acknowledged",
+              "prompt_summary": {
+                "node_id": "verifier-s-02-t-01",
+                "node_kind": "verifier",
+                "node_role": "verifier",
+                "packet_type": "verifier",
+                "packet_keys": [
+                  "acceptance_obligations",
+                  "bound_records",
+                  "candidate_evidence",
+                  "candidate_id",
+                  "cited_evidence_records",
+                  "evaluated_record_citations",
+                  "node_id",
+                  "objective",
+                  "required_report_schema",
+                  "requirement_evidence",
+                  "requirements",
+                  "rubric",
+                  "semantic_schema_id",
+                  "semantic_schema_version",
+                  "semantic_stage",
+                  "task_region_id"
+                ],
+                "prompt_sections": [
+                  "rubric",
+                  "verifier_context_packet"
+                ],
+                "available_tools": [],
+                "lease": {
+                  "lease_id": "leasee8775f77-90c4-410d-981c-0e74925f1e8c",
+                  "generation": 1,
+                  "execution_id": "exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+                  "base_snapshot_id": "d000e227fc0307104f4845103ec6b2d28c6d49258d5f51382eba98542e357077"
+                },
+                "input_ports": {
+                  "candidate_under_test": [
+                    "candidate-s-02-t-01-1"
+                  ],
+                  "file_state": [
+                    "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a"
+                  ],
+                  "requirement_requirement-s-02-t-01-req-1": [
+                    "requirement-s-02-t-01-req-1"
+                  ],
+                  "routine_snapshot": [
+                    "routine-snapshot-record"
+                  ]
+                },
+                "bound_records": {
+                  "candidate_under_test": [
+                    {
+                      "record_id": "candidate-s-02-t-01-1",
+                      "record_kind": "output",
+                      "hydration_policy": "structured_json",
+                      "status": "accepted",
+                      "record_type": "candidate",
+                      "schema": "ImplementationCandidate",
+                      "producer_node_id": "worker-s-02-t-01",
+                      "port": "candidate",
+                      "prompt_disposition": "hydrated"
+                    }
+                  ],
+                  "file_state": [
+                    {
+                      "record_id": "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a",
+                      "record_kind": "file_state",
+                      "hydration_policy": "structured_json",
+                      "status": "accepted",
+                      "schema": "FileStateRecord",
+                      "producer_node_id": "worker-s-02-t-01",
+                      "port": "file_state",
+                      "prompt_disposition": "hydrated"
+                    }
+                  ],
+                  "requirement_requirement-s-02-t-01-req-1": [
+                    {
+                      "record_id": "requirement-s-02-t-01-req-1",
+                      "record_kind": "graph_record",
+                      "hydration_policy": "structured_json",
+                      "status": "accepted",
+                      "record_type": "requirement_record",
+                      "schema": "RequirementRecord",
+                      "producer_node_id": "requirement-s-02-t-01-req-1",
+                      "port": "requirement",
+                      "prompt_disposition": "hydrated"
+                    }
+                  ],
+                  "routine_snapshot": [
+                    {
+                      "record_id": "routine-snapshot-record",
+                      "record_kind": "graph_record",
+                      "hydration_policy": "structured_json",
+                      "status": "accepted",
+                      "record_type": "routine_snapshot",
+                      "schema": "RoutineSnapshot",
+                      "producer_node_id": "routine-snapshot",
+                      "port": "snapshot",
+                      "prompt_disposition": "hydrated"
+                    }
+                  ]
+                },
+                "task_region_id": "S-02/T-01",
+                "required_report_schema": {
+                  "record_kind": "verification",
+                  "port": "verification_report",
+                  "schema": "VerificationReport",
+                  "required_fields": [
+                    "candidate_id",
+                    "outcome",
+                    "value.outcome",
+                    "value.grades",
+                    "evidence.evaluated_record_ids"
+                  ],
+                  "outcome_values": [
+                    "passed",
+                    "failed"
+                  ]
+                }
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event567019e1-24c5-4c12-a48d-f9eb54d9de79",
+            "event_type": "heartbeat_recorded",
+            "run_id": "actual-compound-output",
+            "position": 117,
+            "timestamp": "2026-09-30T21:30:50.133613+00:00",
+            "payload": {
+              "lease_id": "leasee8775f77-90c4-410d-981c-0e74925f1e8c",
+              "node_id": "verifier-s-02-t-01",
+              "generation": 1,
+              "execution_id": "exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+              "observed_at": "2026-09-30T21:30:50.133574+00:00",
+              "expires_at": "2026-09-30T22:30:50.133562+00:00"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event270a321a-3d00-42d5-9c2f-a7893c68571c",
+            "event_type": "lease_renewed",
+            "run_id": "actual-compound-output",
+            "position": 118,
+            "timestamp": "2026-09-30T21:30:50.133639+00:00",
+            "payload": {
+              "lease_id": "leasee8775f77-90c4-410d-981c-0e74925f1e8c",
+              "node_id": "verifier-s-02-t-01",
+              "observed_at": "2026-09-30T21:30:50.133574+00:00",
+              "expires_at": "2026-09-30T22:30:50.133562+00:00",
+              "generation": 1,
+              "execution_id": "exec691c89ed-0dcb-463d-bd12-b1e86053c981"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event37edb135-ae3f-4d54-9595-28275e4a40fd",
+            "event_type": "runner_submission_staged",
+            "run_id": "actual-compound-output",
+            "position": 119,
+            "timestamp": "2026-09-30T21:30:50.424392+00:00",
+            "payload": {
+              "execution_id": "exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+              "node_id": "verifier-s-02-t-01",
+              "lease_id": "leasee8775f77-90c4-410d-981c-0e74925f1e8c",
+              "lease_generation": 1,
+              "idempotency_key": "event573ced9f-9edd-452a-9567-2f4baca2cb0b:exec691c89ed-0dcb-463d-bd12-b1e86053c981:submit",
+              "payload_ref": {
+                "artifact_id": "sha256:a974e8bc2fba0996758536de60fbdf6acac7ae031dfbcdb8c14e1c78c9596a09",
+                "content_hash": "sha256:a974e8bc2fba0996758536de60fbdf6acac7ae031dfbcdb8c14e1c78c9596a09",
+                "size_bytes": 2012,
+                "media_type": "application/json",
+                "encoding": "utf-8",
+                "storage_uri": "artifact://sha256/a974e8bc2fba0996758536de60fbdf6acac7ae031dfbcdb8c14e1c78c9596a09"
+              },
+              "payload_hash": "sha256:a974e8bc2fba0996758536de60fbdf6acac7ae031dfbcdb8c14e1c78c9596a09",
+              "payload_size_bytes": 2012,
+              "close_request_id": "close:exec691c89ed-0dcb-463d-bd12-b1e86053c981:event573ced9f-9edd-452a-9567-2f4baca2cb0b:exec691c89ed-0dcb-463d-bd12-b1e86053c981:submit",
+              "close_timeout_seconds": 180,
+              "staged_snapshot_id": "d7c38ef2ed977acf4b0f8a88b3830b2517332b9d82c81ff60d6ae78391a9d58e",
+              "staged_snapshot_ref": "refs/orchestrator/snapshots/d7c38ef2ed977acf4b0f8a88b3830b2517332b9d82c81ff60d6ae78391a9d58e",
+              "staged_commit_sha": "81f1c6a08eb6d018231dcb877bbc0f88703808dc",
+              "staged_tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+              "boundary_hash": "sha256:46d75663f563d8d74afa111fbeb0bf17ae3e746d9dc29f3e95729f772f3e957d",
+              "boundary_entries": [],
+              "base_snapshot_id": "d000e227fc0307104f4845103ec6b2d28c6d49258d5f51382eba98542e357077",
+              "observed_graph_position": 118,
+              "is_mutating": true,
+              "complete_node": true,
+              "new_state": "completed",
+              "owns_file_state_snapshot": true,
+              "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+              "cache_status_evidence": [],
+              "disposition": "durably_staged"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "eventcb46935c-9d0e-4793-b41a-309cec5a03c3",
+            "event_type": "runner_close_requested",
+            "run_id": "actual-compound-output",
+            "position": 120,
+            "timestamp": "2026-09-30T21:30:50.424408+00:00",
+            "payload": {
+              "execution_id": "exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+              "node_id": "verifier-s-02-t-01",
+              "lease_id": "leasee8775f77-90c4-410d-981c-0e74925f1e8c",
+              "lease_generation": 1,
+              "close_request_id": "close:exec691c89ed-0dcb-463d-bd12-b1e86053c981:event573ced9f-9edd-452a-9567-2f4baca2cb0b:exec691c89ed-0dcb-463d-bd12-b1e86053c981:submit",
+              "close_timeout_seconds": 180
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "eventdfa72e12-e45a-4324-9b38-779e1652efa8",
+            "event_type": "runner_completion_witnessed",
+            "run_id": "actual-compound-output",
+            "position": 121,
+            "timestamp": "2026-09-30T21:30:50.726076+00:00",
+            "payload": {
+              "execution_id": "exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+              "node_id": "verifier-s-02-t-01",
+              "lease_id": "leasee8775f77-90c4-410d-981c-0e74925f1e8c",
+              "lease_generation": 1,
+              "staged_payload_hash": "sha256:a974e8bc2fba0996758536de60fbdf6acac7ae031dfbcdb8c14e1c78c9596a09",
+              "staged_payload_size_bytes": 2012,
+              "staged_snapshot_id": "d7c38ef2ed977acf4b0f8a88b3830b2517332b9d82c81ff60d6ae78391a9d58e",
+              "staged_snapshot_ref": "refs/orchestrator/snapshots/d7c38ef2ed977acf4b0f8a88b3830b2517332b9d82c81ff60d6ae78391a9d58e",
+              "staged_commit_sha": "81f1c6a08eb6d018231dcb877bbc0f88703808dc",
+              "staged_tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+              "staged_boundary_hash": "sha256:46d75663f563d8d74afa111fbeb0bf17ae3e746d9dc29f3e95729f772f3e957d",
+              "runner_return_kind": "terminal_answer_completed",
+              "close_request_id": "close:exec691c89ed-0dcb-463d-bd12-b1e86053c981:event573ced9f-9edd-452a-9567-2f4baca2cb0b:exec691c89ed-0dcb-463d-bd12-b1e86053c981:submit",
+              "disposition": "completion_witnessed",
+              "final_snapshot_id": "91327224f1acf1f19ba22d131653f2e1f91bd3c3a400a90c8a6a6262f1434a67",
+              "final_snapshot_ref": "refs/orchestrator/snapshots/91327224f1acf1f19ba22d131653f2e1f91bd3c3a400a90c8a6a6262f1434a67",
+              "final_commit_sha": "335e461bec68a66765565814941e51fa0bd1919d",
+              "final_tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+              "boundary_hash": "sha256:46d75663f563d8d74afa111fbeb0bf17ae3e746d9dc29f3e95729f772f3e957d",
+              "boundary_entries": [],
+              "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+              "cache_status_evidence": []
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "eventff9deb05-7326-4085-914e-b40c7308b139",
+            "event_type": "runner_execution_finalized",
+            "run_id": "actual-compound-output",
+            "position": 122,
+            "timestamp": "2026-09-30T21:30:50.854301+00:00",
+            "payload": {
+              "execution_id": "exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+              "node_id": "verifier-s-02-t-01",
+              "lease_id": "leasee8775f77-90c4-410d-981c-0e74925f1e8c",
+              "lease_generation": 1,
+              "final_snapshot_id": "91327224f1acf1f19ba22d131653f2e1f91bd3c3a400a90c8a6a6262f1434a67",
+              "final_snapshot_ref": "refs/orchestrator/snapshots/91327224f1acf1f19ba22d131653f2e1f91bd3c3a400a90c8a6a6262f1434a67",
+              "final_commit_sha": "335e461bec68a66765565814941e51fa0bd1919d",
+              "final_tree_sha": "473c42fad989de8954c4ed525acd639695c0a29e",
+              "boundary_hash": "sha256:46d75663f563d8d74afa111fbeb0bf17ae3e746d9dc29f3e95729f772f3e957d",
+              "boundary_entries": [],
+              "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+              "cache_status_evidence": [],
+              "disposition": "finalized_accepted"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event6d00fc34-b8f5-440e-ba8d-f155199302aa",
+            "event_type": "callback_accepted",
+            "run_id": "actual-compound-output",
+            "position": 123,
+            "timestamp": "2026-09-30T21:30:50.854330+00:00",
+            "payload": {
+              "node_id": "verifier-s-02-t-01",
+              "lease_id": "leasee8775f77-90c4-410d-981c-0e74925f1e8c",
+              "lease_generation": 1,
+              "execution_id": "exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+              "idempotency_key": "event573ced9f-9edd-452a-9567-2f4baca2cb0b:exec691c89ed-0dcb-463d-bd12-b1e86053c981:submit",
+              "payload_hash": "sha256:cdc3f10d190bf04c982138a97b47b5310de3f2e63ec36040f93f4891486e3a15",
+              "reason": "accepted"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "eventf455a4e3-75c4-4263-a82d-67d2cd28cf90",
+            "event_type": "output_record_accepted",
+            "run_id": "actual-compound-output",
+            "position": 124,
+            "timestamp": "2026-09-30T21:30:50.854512+00:00",
+            "payload": {
+              "record_type": "verification_report",
+              "record_id": "verification-exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+              "record_kind": "verification",
+              "producer_node_id": "verifier-s-02-t-01",
+              "port": "verification_report",
+              "schema": "VerificationReport",
+              "candidate_id": "candidate-s-02-t-01-1",
+              "task_region_id": "S-02/T-01",
+              "outcome": "passed",
+              "producer_port": "verification_report",
+              "schema_version": 1,
+              "created_at": "2026-09-30T21:30:50.854512+00:00",
+              "graph_position": 124,
+              "payload": {
+                "outcome": "passed"
+              },
+              "value": {
+                "outcome": "passed",
+                "grades": [
+                  {
+                    "requirement_id": "req-1",
+                    "grade": "A"
+                  }
+                ]
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event3a8c7930-1320-4112-8064-27940646f888",
+            "event_type": "verification_passed",
+            "run_id": "actual-compound-output",
+            "position": 125,
+            "timestamp": "2026-09-30T21:30:50.854531+00:00",
+            "payload": {
+              "node_id": "verifier-s-02-t-01",
+              "verifier_node_id": "verifier-s-02-t-01",
+              "candidate_id": "candidate-s-02-t-01-1",
+              "task_region_id": "S-02/T-01",
+              "record_id": "verification-exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+              "outcome": "passed",
+              "evidence": [
+                {
+                  "candidate_record_ids": [
+                    "candidate-s-02-t-01-1"
+                  ],
+                  "evaluated_record_ids": [
+                    "requirement-s-02-t-01-req-1",
+                    "candidate-s-02-t-01-1",
+                    "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a"
+                  ],
+                  "file_state_record_ids": [
+                    "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a"
+                  ],
+                  "verification_report_record_ids": [
+                    "requirement-s-02-t-01-req-1"
+                  ]
+                }
+              ],
+              "value": {
+                "outcome": "passed",
+                "grades": [
+                  {
+                    "requirement_id": "req-1",
+                    "grade": "A"
+                  }
+                ]
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event1433e369-6730-45fb-9010-97ad136cfdb0",
+            "event_type": "file_state_accepted",
+            "run_id": "actual-compound-output",
+            "position": 126,
+            "timestamp": "2026-09-30T21:30:50.854585+00:00",
+            "payload": {
+              "record_type": "file_state",
+              "record_id": "file-state-exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+              "record_kind": "file_state",
+              "snapshot_id": "d7c38ef2ed977acf4b0f8a88b3830b2517332b9d82c81ff60d6ae78391a9d58e",
+              "base_snapshot_id": "d000e227fc0307104f4845103ec6b2d28c6d49258d5f51382eba98542e357077",
+              "producer_node_id": "verifier-s-02-t-01",
+              "port": "file_state",
+              "schema": "FileStateRecord",
+              "verdict": "captured",
+              "producer_port": "file_state",
+              "schema_version": 1,
+              "created_at": "2026-09-30T21:30:50.854585+00:00",
+              "graph_position": 126,
+              "payload": {
+                "snapshot_id": "d7c38ef2ed977acf4b0f8a88b3830b2517332b9d82c81ff60d6ae78391a9d58e",
+                "base_snapshot_id": "d000e227fc0307104f4845103ec6b2d28c6d49258d5f51382eba98542e357077",
+                "verdict": "captured"
+              }
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event2ae57fdf-6cd6-429d-9ae7-8ac7fcd861a5",
+            "event_type": "node_state_changed",
+            "run_id": "actual-compound-output",
+            "position": 127,
+            "timestamp": "2026-09-30T21:30:50.854603+00:00",
+            "payload": {
+              "node_id": "verifier-s-02-t-01",
+              "new_state": "completed",
+              "trigger": "callback_accepted"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "event56e2be8c-c38f-417b-8396-e2f5e8e41588",
+            "event_type": "lease_released",
+            "run_id": "actual-compound-output",
+            "position": 128,
+            "timestamp": "2026-09-30T21:30:50.854613+00:00",
+            "payload": {
+              "node_id": "verifier-s-02-t-01",
+              "lease_id": "leasee8775f77-90c4-410d-981c-0e74925f1e8c",
+              "generation": 1
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          }
+        ],
+        "prompt_summary": {
+          "available_tools": [],
+          "bound_records": {
+            "candidate_under_test": [
+              {
+                "hydration_policy": "structured_json",
+                "port": "candidate",
+                "producer_node_id": "worker-s-02-t-01",
+                "prompt_disposition": "hydrated",
+                "record_id": "candidate-s-02-t-01-1",
+                "record_kind": "output",
+                "record_type": "candidate",
+                "schema": "ImplementationCandidate",
+                "status": "accepted"
+              }
+            ],
+            "file_state": [
+              {
+                "hydration_policy": "structured_json",
+                "port": "file_state",
+                "producer_node_id": "worker-s-02-t-01",
+                "prompt_disposition": "hydrated",
+                "record_id": "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a",
+                "record_kind": "file_state",
+                "schema": "FileStateRecord",
+                "status": "accepted"
+              }
+            ],
+            "requirement_requirement-s-02-t-01-req-1": [
+              {
+                "hydration_policy": "structured_json",
+                "port": "requirement",
+                "producer_node_id": "requirement-s-02-t-01-req-1",
+                "prompt_disposition": "hydrated",
+                "record_id": "requirement-s-02-t-01-req-1",
+                "record_kind": "graph_record",
+                "record_type": "requirement_record",
+                "schema": "RequirementRecord",
+                "status": "accepted"
+              }
+            ],
+            "routine_snapshot": [
+              {
+                "hydration_policy": "structured_json",
+                "port": "snapshot",
+                "producer_node_id": "routine-snapshot",
+                "prompt_disposition": "hydrated",
+                "record_id": "routine-snapshot-record",
+                "record_kind": "graph_record",
+                "record_type": "routine_snapshot",
+                "schema": "RoutineSnapshot",
+                "status": "accepted"
+              }
+            ]
+          },
+          "input_ports": {
+            "candidate_under_test": [
+              "candidate-s-02-t-01-1"
+            ],
+            "file_state": [
+              "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a"
+            ],
+            "requirement_requirement-s-02-t-01-req-1": [
+              "requirement-s-02-t-01-req-1"
+            ],
+            "routine_snapshot": [
+              "routine-snapshot-record"
+            ]
+          },
+          "lease": {
+            "base_snapshot_id": "d000e227fc0307104f4845103ec6b2d28c6d49258d5f51382eba98542e357077",
+            "execution_id": "exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+            "generation": 1,
+            "lease_id": "leasee8775f77-90c4-410d-981c-0e74925f1e8c"
+          },
+          "node_id": "verifier-s-02-t-01",
+          "node_kind": "verifier",
+          "node_role": "verifier",
+          "packet_keys": [
+            "acceptance_obligations",
+            "bound_records",
+            "candidate_evidence",
+            "candidate_id",
+            "cited_evidence_records",
+            "evaluated_record_citations",
+            "node_id",
+            "objective",
+            "required_report_schema",
+            "requirement_evidence",
+            "requirements",
+            "rubric",
+            "semantic_schema_id",
+            "semantic_schema_version",
+            "semantic_stage",
+            "task_region_id"
+          ],
+          "packet_type": "verifier",
+          "prompt_sections": [
+            "rubric",
+            "verifier_context_packet"
+          ],
+          "required_report_schema": {
+            "outcome_values": [
+              "passed",
+              "failed"
+            ],
+            "port": "verification_report",
+            "record_kind": "verification",
+            "required_fields": [
+              "candidate_id",
+              "outcome",
+              "value.outcome",
+              "value.grades",
+              "evidence.evaluated_record_ids"
+            ],
+            "schema": "VerificationReport"
+          },
+          "task_progress": {
+            "attempt_number": 1,
+            "max_attempts": 3,
+            "reason": null
+          },
+          "task_region_id": "S-02/T-01"
+        },
+        "semantic_stage": null,
+        "objective": "Produce one implementation candidate.",
+        "work_mode": null,
+        "scope": null,
+        "bound_requirement_ids": [],
+        "correction_reason": null,
+        "planning_horizon": null,
+        "declared_artifacts": [
+          {
+            "port": "verification_report",
+            "direction": "output",
+            "schema": "VerificationReport",
+            "record_layers": [
+              "output",
+              "graph_record"
+            ]
+          }
+        ],
+        "declared_batch_ids": [],
+        "deterministic_checks": [],
+        "verifier_obligations": [
+          {
+            "id": "req-1",
+            "text": "Does the candidate satisfy req-1?"
+          }
+        ],
+        "readiness_reason": "completed",
+        "usage_summary": {},
+        "hydration_summary": {
+          "available_tools": [],
+          "bound_records": {
+            "candidate_under_test": [
+              {
+                "hydration_policy": "structured_json",
+                "port": "candidate",
+                "producer_node_id": "worker-s-02-t-01",
+                "prompt_disposition": "hydrated",
+                "record_id": "candidate-s-02-t-01-1",
+                "record_kind": "output",
+                "record_type": "candidate",
+                "schema": "ImplementationCandidate",
+                "status": "accepted"
+              }
+            ],
+            "file_state": [
+              {
+                "hydration_policy": "structured_json",
+                "port": "file_state",
+                "producer_node_id": "worker-s-02-t-01",
+                "prompt_disposition": "hydrated",
+                "record_id": "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a",
+                "record_kind": "file_state",
+                "schema": "FileStateRecord",
+                "status": "accepted"
+              }
+            ],
+            "requirement_requirement-s-02-t-01-req-1": [
+              {
+                "hydration_policy": "structured_json",
+                "port": "requirement",
+                "producer_node_id": "requirement-s-02-t-01-req-1",
+                "prompt_disposition": "hydrated",
+                "record_id": "requirement-s-02-t-01-req-1",
+                "record_kind": "graph_record",
+                "record_type": "requirement_record",
+                "schema": "RequirementRecord",
+                "status": "accepted"
+              }
+            ],
+            "routine_snapshot": [
+              {
+                "hydration_policy": "structured_json",
+                "port": "snapshot",
+                "producer_node_id": "routine-snapshot",
+                "prompt_disposition": "hydrated",
+                "record_id": "routine-snapshot-record",
+                "record_kind": "graph_record",
+                "record_type": "routine_snapshot",
+                "schema": "RoutineSnapshot",
+                "status": "accepted"
+              }
+            ]
+          },
+          "input_ports": {
+            "candidate_under_test": [
+              "candidate-s-02-t-01-1"
+            ],
+            "file_state": [
+              "file-state-execdb359de0-0ef0-4e10-9f12-fef898ddcc3a"
+            ],
+            "requirement_requirement-s-02-t-01-req-1": [
+              "requirement-s-02-t-01-req-1"
+            ],
+            "routine_snapshot": [
+              "routine-snapshot-record"
+            ]
+          },
+          "lease": {
+            "base_snapshot_id": "d000e227fc0307104f4845103ec6b2d28c6d49258d5f51382eba98542e357077",
+            "execution_id": "exec691c89ed-0dcb-463d-bd12-b1e86053c981",
+            "generation": 1,
+            "lease_id": "leasee8775f77-90c4-410d-981c-0e74925f1e8c"
+          },
+          "node_id": "verifier-s-02-t-01",
+          "node_kind": "verifier",
+          "node_role": "verifier",
+          "packet_keys": [
+            "acceptance_obligations",
+            "bound_records",
+            "candidate_evidence",
+            "candidate_id",
+            "cited_evidence_records",
+            "evaluated_record_citations",
+            "node_id",
+            "objective",
+            "required_report_schema",
+            "requirement_evidence",
+            "requirements",
+            "rubric",
+            "semantic_schema_id",
+            "semantic_schema_version",
+            "semantic_stage",
+            "task_region_id"
+          ],
+          "packet_type": "verifier",
+          "prompt_sections": [
+            "rubric",
+            "verifier_context_packet"
+          ],
+          "required_report_schema": {
+            "outcome_values": [
+              "passed",
+              "failed"
+            ],
+            "port": "verification_report",
+            "record_kind": "verification",
+            "required_fields": [
+              "candidate_id",
+              "outcome",
+              "value.outcome",
+              "value.grades",
+              "evidence.evaluated_record_ids"
+            ],
+            "schema": "VerificationReport"
+          },
+          "task_progress": {
+            "attempt_number": 1,
+            "max_attempts": 3,
+            "reason": null
+          },
+          "task_region_id": "S-02/T-01"
+        },
+        "truncated": false,
+        "total_known": 29,
+        "next_cursor": null,
+        "collection_meta": {
+          "input_ports": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 4,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "output_records": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "file_state_records": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "leases": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "callback_history": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 2,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "events": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 29,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "prompt_summary": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 13,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          }
+        }
+      }
+    }
+  ]
+}

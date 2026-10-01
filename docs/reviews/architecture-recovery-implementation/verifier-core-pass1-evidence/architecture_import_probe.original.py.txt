@@ -1,0 +1,22 @@
+import sys,json,asyncio
+from pathlib import Path
+sys.path.insert(0,sys.argv[1]+'/src')
+from orchestrator.api import create_app
+from orchestrator.cli.main import cli
+from orchestrator.runners import ToolDetector,get_registered_agent_runner_types,create_agent_runner
+from orchestrator.config import AgentRunnerType
+mods=sorted(m for m in sys.modules if m.startswith('orchestrator'))
+helpers=[m for m in mods if any(x in m for x in ['reliable_plan_scenarios','joined_reliable_plan_driver','reliable_plan_qualification_fixtures'])]
+from orchestrator.api.schemas.runs import GraphExecutionBudgetRequest
+from pydantic import ValidationError
+matrix={}
+for v in [0,1,16,17,'1',1.0,True]:
+ try: matrix[repr(v)]=GraphExecutionBudgetRequest(max_runner_starts=v).max_runner_starts
+ except ValidationError: matrix[repr(v)]='reject'
+async def main():
+ options=await ToolDetector().detect_all()
+ created={}
+ for t,conf in [(AgentRunnerType.CLI_SUBPROCESS,{'command':'claude'}),(AgentRunnerType.CODEX_SERVER,{})]:
+  a=create_agent_runner(t,conf); created[t.value]=type(a).__name__
+ print(json.dumps({'source':sys.argv[1],'module_count':len(mods),'eager_helpers':helpers,'registered':sorted(t.value for t in get_registered_agent_runner_types()),'detection':[(str(o.agent_runner_type),o.available) for o in options],'created':created,'budget':matrix},indent=2))
+asyncio.run(main())

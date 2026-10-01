@@ -23,6 +23,7 @@ interface DialogState {
   /** Worktree resume strategy: "continue" keeps changes, "reset_worktree" discards */
   worktreeStrategy: 'continue' | 'reset_worktree';
   prevOpen: boolean;
+  confirmSkipClarifications: boolean;
 }
 
 /** Map agent_runner_type to a display icon and tint color */
@@ -51,6 +52,7 @@ const INITIAL_STATE: DialogState = {
   agentConfigError: '',
   worktreeStrategy: 'continue',
   prevOpen: false,
+  confirmSkipClarifications: false,
 };
 
 export function ResumeDialog({ open, run, onClose }: ResumeDialogProps) {
@@ -100,6 +102,7 @@ export function ResumeDialog({ open, run, onClose }: ResumeDialogProps) {
     try {
       await resumeRun.mutateAsync({
         runId: run.id,
+        confirmSkipClarifications: state.confirmSkipClarifications,
         resumeStrategy: hasWorktree ? state.worktreeStrategy : undefined,
       });
       onClose();
@@ -114,6 +117,7 @@ export function ResumeDialog({ open, run, onClose }: ResumeDialogProps) {
     try {
       await resumeRun.mutateAsync({
         runId: run.id,
+        confirmSkipClarifications: state.confirmSkipClarifications,
         agentType: selectedAgent.agent_runner_type,
         agentConfig: state.agentConfigValues,
         resumeStrategy: hasWorktree ? state.worktreeStrategy : undefined,
@@ -247,7 +251,7 @@ export function ResumeDialog({ open, run, onClose }: ResumeDialogProps) {
               <div className="space-y-3">
                 <button
                   onClick={handleResumeWithCurrentAgent}
-                  disabled={submitting}
+                  disabled={submitting || (run.resume_confirmation_required === true && !state.confirmSkipClarifications)}
                   className="w-full px-4 py-3 text-sm font-medium text-white bg-accent-purple rounded-lg hover:bg-accent-purple/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2"
                 >
                   {submitting ? (
@@ -422,6 +426,16 @@ export function ResumeDialog({ open, run, onClose }: ResumeDialogProps) {
           </div>
         )}
 
+        <div className="px-6 pb-4 space-y-2">
+          {run.resume_warnings?.map(warning => <p key={warning} role="status" className="text-sm text-status-paused">{warning}</p>)}
+          {run.resume_confirmation_required && (
+            <label className="flex items-start gap-2 text-sm text-text-secondary">
+              <input type="checkbox" checked={state.confirmSkipClarifications} onChange={event => setState(prev => ({ ...prev, confirmSkipClarifications: event.target.checked }))} />
+              <span>Continue without answering the pending questions. The agent will be told they were skipped.</span>
+            </label>
+          )}
+        </div>
+
         {/* Footer */}
         {selectingAgent && (
           <div className="px-6 py-4 border-t border-border flex justify-end gap-3">
@@ -436,7 +450,7 @@ export function ResumeDialog({ open, run, onClose }: ResumeDialogProps) {
             )}
             <button
               onClick={handleResumeWithNewAgent}
-              disabled={!selectedAgent || submitting}
+              disabled={!selectedAgent || submitting || (run.resume_confirmation_required === true && !state.confirmSkipClarifications)}
               className="px-5 py-2 text-sm font-medium text-white bg-accent-purple rounded-md hover:bg-accent-purple/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-2"
             >
               {submitting ? (

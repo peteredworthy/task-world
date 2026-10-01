@@ -30,7 +30,7 @@ from orchestrator.graph_runtime import (
     graph_aggregate_id,
     replay_decision_answer_receipt,
 )
-from orchestrator.runners import SubmissionRejectionEvidence
+from orchestrator.runners import SubmissionInvocation, SubmissionRejectionEvidence
 from tests.integration.test_decision_recovery_crash_matrix import _decision_seed
 
 
@@ -105,6 +105,7 @@ async def _capture(
     incomplete_source: bool = False,
     owner_diagnostic_message: str | None = None,
     owner_extra_evidence_ref: str | None = None,
+    invocation_execution_id: str | None = None,
 ) -> tuple[FilesystemArtifactStore, StoredArtifactRef, Path, Any, Any]:
     source = _source_repo(tmp_path)
     store = FilesystemArtifactStore(tmp_path / "protected")
@@ -128,7 +129,21 @@ async def _capture(
             json.dumps(request, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
         rejection_outcome = DecisionAnswerRejectionOutcome(
-            phase="answer_validation",
+            phase="execution_admission"
+            if invocation_execution_id is not None
+            else "answer_validation",
+            invocation=(
+                SubmissionInvocation(
+                    execution_id=invocation_execution_id,
+                    answer_attempt_id="attempt-1",
+                    transport_channel="codex_dynamic_tool",
+                    transport_session_id="session-1",
+                    transport_request_id="request-1",
+                    arguments=request,
+                )
+                if invocation_execution_id is not None
+                else None
+            ),
             submitted_answer_sha256=submitted_hash,
             failure_diagnostic=FailureDiagnostic(
                 category="answer_validation",
@@ -143,6 +158,21 @@ async def _capture(
                 final_diagnostic=response,
             ),
         )
+    delivery_id = (
+        hashlib.sha256(
+            "\x00".join(
+                (
+                    invocation_execution_id,
+                    "attempt-1",
+                    "codex_dynamic_tool",
+                    "session-1",
+                    "request-1",
+                )
+            ).encode()
+        ).hexdigest()
+        if invocation_execution_id is not None
+        else "a" * 64
+    )
     public = await capture_decision_answer_receipt(
         artifact_store=store,
         session_factory=sessions,
@@ -156,7 +186,7 @@ async def _capture(
         question_context=None if omit_question_context else context,
         request_model=request_model,
         answer_attempt_id="attempt-1",
-        delivery_id="a" * 64,
+        delivery_id=delivery_id,
         graph_position=graph_position + graph_position_offset,
         node_id="planner-plan",
         rejection_outcome=rejection_outcome,
@@ -178,7 +208,7 @@ async def _capture(
                     **(
                         {
                             "answer_attempt_id": "attempt-1",
-                            "delivery_id": "a" * 64,
+                            "delivery_id": delivery_id,
                             "answer_sha256": rejection_outcome.submitted_answer_sha256,
                             "failure_diagnostic": rejection_outcome.failure_diagnostic.model_copy(
                                 update={
@@ -452,3 +482,39 @@ async def test_empty_and_oversized_receipts_are_explicitly_incomplete(tmp_path: 
     assert missing_source.classification == "source_boundary_incomplete"
     assert missing_source.source_identity.complete is False
     assert missing_source.replayable is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_execution_admission_receipt_reproduces_identity_rejection_with_valid_answer(
+    tmp_path: Path,
+) -> None:
+    captured = await _capture(
+        tmp_path,
+        status="rejected",
+        request={
+            "outputs": {"decision": {"disposition": "proceed", "implementation_notes": "continue"}}
+        },
+        response="Wording does not identify the rejection cause.",
+        invocation_execution_id="wrong-execution",
+    )
+    result = await _replay(*captured)
+    assert result.original_status == "rejected"
+    assert result.rejection_phase == "execution_admission"
+
+
+@pytest.mark.asyncio
+@pytest.mark.graph_qualification
+async def test_execution_admission_receipt_does_not_trust_phase_when_identity_matches(
+    tmp_path: Path,
+) -> None:
+    captured = await _capture(
+        tmp_path,
+        status="rejected",
+        request={
+            "outputs": {"decision": {"disposition": "proceed", "implementation_notes": "continue"}}
+        },
+        invocation_execution_id="execution-1",
+    )
+    with pytest.raises(ValueError, match="admission receipt rejection was not reproduced"):
+        await _replay(*captured)

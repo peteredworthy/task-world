@@ -1,0 +1,46 @@
+E741 Ambiguous variable name: `l`
+  --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r01-probe.py:56:17
+   |
+54 |         matching = [
+55 |             l.model_dump(mode="json")
+56 |             for l in leases_view(p).values()
+   |                 ^
+57 |             if l.node_id == worker["node_id"]
+58 |         ]
+   |
+
+F841 Local variable `result` is assigned to but never used
+  --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r01-probe.py:61:13
+   |
+59 |         before = await controller.current_position("gap-r01")
+60 |         try:
+61 |             result = await request_graph_clarification(
+   |             ^^^^^^
+62 |                 s,
+63 |                 SignalQueue(InMemorySignalTransport()),
+   |
+help: Remove assignment to unused variable `result`
+
+E402 Module level import not at top of file
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_import_probe.py:26:1
+   |
+24 |     )
+25 | ]
+26 | from orchestrator.api.schemas.runs import GraphExecutionBudgetRequest
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+27 | from pydantic import ValidationError
+   |
+
+E402 Module level import not at top of file
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_import_probe.py:27:1
+   |
+25 | ]
+26 | from orchestrator.api.schemas.runs import GraphExecutionBudgetRequest
+27 | from pydantic import ValidationError
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+28 |
+29 | matrix = {}
+   |
+
+Found 23 errors (19 fixed, 4 remaining).
+No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option).

@@ -1,0 +1,1494 @@
+{
+  "criteria": "v8",
+  "criteria_sha256": "32008d2cd415663f0aedf7932afcc23fd50fc1f2b4e667183a3642b58a9cddb4",
+  "before": {
+    "canonical_event_digest": "cf0dd8e9c1f49657956cb8ffa59246bd127e7761cd9737fba397310afc9186ab",
+    "events": 5,
+    "rows": [
+      [
+        "04818168-f301-4f0b-b755-ed9c4badf901",
+        "graph",
+        "paused",
+        null
+      ],
+      [
+        "09ae96ca-0a20-44cf-9163-2b47fc13919c",
+        "legacy",
+        "paused",
+        "/private/tmp/verifier-r03-retirement/worktrees/retired"
+      ],
+      [
+        "new-legacy-independent",
+        "legacy",
+        "paused",
+        null
+      ],
+      [
+        "unrelated-legacy-independent",
+        "legacy",
+        "paused",
+        null
+      ]
+    ]
+  },
+  "after": {
+    "canonical_event_digest": "cf0dd8e9c1f49657956cb8ffa59246bd127e7761cd9737fba397310afc9186ab",
+    "events": 5,
+    "rows": [
+      [
+        "04818168-f301-4f0b-b755-ed9c4badf901",
+        "graph",
+        "paused",
+        null
+      ],
+      [
+        "09ae96ca-0a20-44cf-9163-2b47fc13919c",
+        "legacy",
+        "paused",
+        "/private/tmp/verifier-r03-retirement/worktrees/retired"
+      ],
+      [
+        "new-legacy-independent",
+        "legacy",
+        "paused",
+        null
+      ],
+      [
+        "unrelated-legacy-independent",
+        "legacy",
+        "paused",
+        null
+      ]
+    ]
+  },
+  "responses": [
+    {
+      "path": "/api/runs?limit=1",
+      "status": 200,
+      "body": {
+        "runs": [
+          {
+            "id": "unrelated-legacy-independent",
+            "repo_name": "audit",
+            "status": "blocked",
+            "available_actions": [],
+            "action_availability": {},
+            "pending_action_count": 0,
+            "pending_action_step_id": null,
+            "pending_action_task_id": null,
+            "pending_action_type": null,
+            "pause_reason": null,
+            "pause_kind": null,
+            "resume_warnings": [],
+            "resume_confirmation_required": false,
+            "last_error": "Canonical graph history is missing for a previously active run; operator repair is required",
+            "is_graph_backed": false,
+            "execution_mode": "graph",
+            "routine_id": "graph-kernel-slice",
+            "routine_sha": null,
+            "routine_source": "local",
+            "routine_embedded": null,
+            "routine_path": null,
+            "routine_commit": null,
+            "parent_run_id": null,
+            "parent_slice_id": null,
+            "oversight_state": {},
+            "agent_runner_type": "codex_server",
+            "agent_runner_type_display": "Codex Server",
+            "agent_icon": "codex",
+            "agent_runner_config": {
+              "model": "gpt-5.5"
+            },
+            "verifier_model": "gpt-5.5",
+            "worktree_enabled": true,
+            "worktree_path": null,
+            "worktree_relative_path": null,
+            "source_branch": "main",
+            "source_branch_sha": null,
+            "intended_seed_sha": null,
+            "merge_strategy": "squash",
+            "config": {
+              "slice_id": "2.7",
+              "spec_path": "docs/graph-approach/slice-2.7-spec.md"
+            },
+            "env_file_specs": [],
+            "env_source_dir": null,
+            "steps": [
+              {
+                "pending_action_count": 0,
+                "id": "S-01",
+                "config_id": "S-01",
+                "title": "Implement Slice {{slice_id}}",
+                "completed": false,
+                "tasks": [
+                  {
+                    "step_id": "S-01",
+                    "task_region_id": "S-01/T-01",
+                    "graph_state": null,
+                    "graph_progress_available": false,
+                    "graph_disposition": null,
+                    "graph_blockers": [],
+                    "graph_node_states": {},
+                    "available_actions": [],
+                    "id": "T-01",
+                    "config_id": "T-01",
+                    "title": "Build and test the slice",
+                    "status": "pending",
+                    "current_attempt": 0,
+                    "max_attempts": 3,
+                    "grade_summary": [
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      }
+                    ],
+                    "attempts_summary": [],
+                    "pending_action_type": null,
+                    "pending_clarification_count": 0,
+                    "parent_task_id": null
+                  }
+                ],
+                "has_approval_gate": false,
+                "approval_status": null,
+                "skipped": false,
+                "skip_reason": null,
+                "condition": null
+              }
+            ],
+            "graph_step_summary_available": true,
+            "current_step_index": 0,
+            "created_at": "2026-06-13T08:12:07.671793Z",
+            "updated_at": "2026-06-13T08:12:07.671797Z",
+            "started_at": null,
+            "completed_at": null,
+            "agent_runner_started_at": null,
+            "total_tokens_read": 0,
+            "total_tokens_write": 0,
+            "total_tokens_cache": 0,
+            "total_duration_ms": 0,
+            "total_num_actions": 0,
+            "token_usage_by_model": [],
+            "estimated_cost_usd": null,
+            "cost_disclaimer": null
+          }
+        ]
+      }
+    },
+    {
+      "path": "/api/runs?limit=20",
+      "status": 200,
+      "body": {
+        "runs": [
+          {
+            "id": "unrelated-legacy-independent",
+            "repo_name": "audit",
+            "status": "blocked",
+            "available_actions": [],
+            "action_availability": {},
+            "pending_action_count": 0,
+            "pending_action_step_id": null,
+            "pending_action_task_id": null,
+            "pending_action_type": null,
+            "pause_reason": null,
+            "pause_kind": null,
+            "resume_warnings": [],
+            "resume_confirmation_required": false,
+            "last_error": "Canonical graph history is missing for a previously active run; operator repair is required",
+            "is_graph_backed": false,
+            "execution_mode": "graph",
+            "routine_id": "graph-kernel-slice",
+            "routine_sha": null,
+            "routine_source": "local",
+            "routine_embedded": null,
+            "routine_path": null,
+            "routine_commit": null,
+            "parent_run_id": null,
+            "parent_slice_id": null,
+            "oversight_state": {},
+            "agent_runner_type": "codex_server",
+            "agent_runner_type_display": "Codex Server",
+            "agent_icon": "codex",
+            "agent_runner_config": {
+              "model": "gpt-5.5"
+            },
+            "verifier_model": "gpt-5.5",
+            "worktree_enabled": true,
+            "worktree_path": null,
+            "worktree_relative_path": null,
+            "source_branch": "main",
+            "source_branch_sha": null,
+            "intended_seed_sha": null,
+            "merge_strategy": "squash",
+            "config": {
+              "slice_id": "2.7",
+              "spec_path": "docs/graph-approach/slice-2.7-spec.md"
+            },
+            "env_file_specs": [],
+            "env_source_dir": null,
+            "steps": [
+              {
+                "pending_action_count": 0,
+                "id": "S-01",
+                "config_id": "S-01",
+                "title": "Implement Slice {{slice_id}}",
+                "completed": false,
+                "tasks": [
+                  {
+                    "step_id": "S-01",
+                    "task_region_id": "S-01/T-01",
+                    "graph_state": null,
+                    "graph_progress_available": false,
+                    "graph_disposition": null,
+                    "graph_blockers": [],
+                    "graph_node_states": {},
+                    "available_actions": [],
+                    "id": "T-01",
+                    "config_id": "T-01",
+                    "title": "Build and test the slice",
+                    "status": "pending",
+                    "current_attempt": 0,
+                    "max_attempts": 3,
+                    "grade_summary": [
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      }
+                    ],
+                    "attempts_summary": [],
+                    "pending_action_type": null,
+                    "pending_clarification_count": 0,
+                    "parent_task_id": null
+                  }
+                ],
+                "has_approval_gate": false,
+                "approval_status": null,
+                "skipped": false,
+                "skip_reason": null,
+                "condition": null
+              }
+            ],
+            "graph_step_summary_available": true,
+            "current_step_index": 0,
+            "created_at": "2026-06-13T08:12:07.671793Z",
+            "updated_at": "2026-06-13T08:12:07.671797Z",
+            "started_at": null,
+            "completed_at": null,
+            "agent_runner_started_at": null,
+            "total_tokens_read": 0,
+            "total_tokens_write": 0,
+            "total_tokens_cache": 0,
+            "total_duration_ms": 0,
+            "total_num_actions": 0,
+            "token_usage_by_model": [],
+            "estimated_cost_usd": null,
+            "cost_disclaimer": null
+          },
+          {
+            "id": "new-legacy-independent",
+            "repo_name": "audit",
+            "status": "blocked",
+            "available_actions": [],
+            "action_availability": {},
+            "pending_action_count": 0,
+            "pending_action_step_id": null,
+            "pending_action_task_id": null,
+            "pending_action_type": null,
+            "pause_reason": null,
+            "pause_kind": null,
+            "resume_warnings": [],
+            "resume_confirmation_required": false,
+            "last_error": "Canonical graph history is missing for a previously active run; operator repair is required",
+            "is_graph_backed": false,
+            "execution_mode": "graph",
+            "routine_id": "graph-kernel-slice",
+            "routine_sha": null,
+            "routine_source": "local",
+            "routine_embedded": null,
+            "routine_path": null,
+            "routine_commit": null,
+            "parent_run_id": null,
+            "parent_slice_id": null,
+            "oversight_state": {},
+            "agent_runner_type": "codex_server",
+            "agent_runner_type_display": "Codex Server",
+            "agent_icon": "codex",
+            "agent_runner_config": {
+              "model": "gpt-5.5"
+            },
+            "verifier_model": "gpt-5.5",
+            "worktree_enabled": true,
+            "worktree_path": null,
+            "worktree_relative_path": null,
+            "source_branch": "main",
+            "source_branch_sha": null,
+            "intended_seed_sha": null,
+            "merge_strategy": "squash",
+            "config": {
+              "slice_id": "2.7",
+              "spec_path": "docs/graph-approach/slice-2.7-spec.md"
+            },
+            "env_file_specs": [],
+            "env_source_dir": null,
+            "steps": [
+              {
+                "pending_action_count": 0,
+                "id": "S-01",
+                "config_id": "S-01",
+                "title": "Implement Slice {{slice_id}}",
+                "completed": false,
+                "tasks": [
+                  {
+                    "step_id": "S-01",
+                    "task_region_id": "S-01/T-01",
+                    "graph_state": null,
+                    "graph_progress_available": false,
+                    "graph_disposition": null,
+                    "graph_blockers": [],
+                    "graph_node_states": {},
+                    "available_actions": [],
+                    "id": "T-01",
+                    "config_id": "T-01",
+                    "title": "Build and test the slice",
+                    "status": "pending",
+                    "current_attempt": 0,
+                    "max_attempts": 3,
+                    "grade_summary": [
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      }
+                    ],
+                    "attempts_summary": [],
+                    "pending_action_type": null,
+                    "pending_clarification_count": 0,
+                    "parent_task_id": null
+                  }
+                ],
+                "has_approval_gate": false,
+                "approval_status": null,
+                "skipped": false,
+                "skip_reason": null,
+                "condition": null
+              }
+            ],
+            "graph_step_summary_available": true,
+            "current_step_index": 0,
+            "created_at": "2026-06-13T08:12:07.671793Z",
+            "updated_at": "2026-06-13T08:12:07.671797Z",
+            "started_at": null,
+            "completed_at": null,
+            "agent_runner_started_at": null,
+            "total_tokens_read": 0,
+            "total_tokens_write": 0,
+            "total_tokens_cache": 0,
+            "total_duration_ms": 0,
+            "total_num_actions": 0,
+            "token_usage_by_model": [],
+            "estimated_cost_usd": null,
+            "cost_disclaimer": null
+          },
+          {
+            "id": "04818168-f301-4f0b-b755-ed9c4badf901",
+            "repo_name": "audit",
+            "status": "blocked",
+            "available_actions": [],
+            "action_availability": {},
+            "pending_action_count": 0,
+            "pending_action_step_id": null,
+            "pending_action_task_id": null,
+            "pending_action_type": null,
+            "pause_reason": null,
+            "pause_kind": null,
+            "resume_warnings": [],
+            "resume_confirmation_required": false,
+            "last_error": "Canonical graph history is missing for a previously active run; operator repair is required",
+            "is_graph_backed": false,
+            "execution_mode": "graph",
+            "routine_id": "graph-kernel-slice",
+            "routine_sha": null,
+            "routine_source": "local",
+            "routine_embedded": null,
+            "routine_path": null,
+            "routine_commit": null,
+            "parent_run_id": null,
+            "parent_slice_id": null,
+            "oversight_state": {},
+            "agent_runner_type": "codex_server",
+            "agent_runner_type_display": "Codex Server",
+            "agent_icon": "codex",
+            "agent_runner_config": {
+              "model": "gpt-5.5"
+            },
+            "verifier_model": "gpt-5.5",
+            "worktree_enabled": true,
+            "worktree_path": null,
+            "worktree_relative_path": null,
+            "source_branch": "main",
+            "source_branch_sha": null,
+            "intended_seed_sha": null,
+            "merge_strategy": "squash",
+            "config": {
+              "slice_id": "2.7",
+              "spec_path": "docs/graph-approach/slice-2.7-spec.md"
+            },
+            "env_file_specs": [],
+            "env_source_dir": null,
+            "steps": [
+              {
+                "pending_action_count": 0,
+                "id": "S-01",
+                "config_id": "S-01",
+                "title": "Implement Slice {{slice_id}}",
+                "completed": false,
+                "tasks": [
+                  {
+                    "step_id": "S-01",
+                    "task_region_id": "S-01/T-01",
+                    "graph_state": null,
+                    "graph_progress_available": false,
+                    "graph_disposition": null,
+                    "graph_blockers": [],
+                    "graph_node_states": {},
+                    "available_actions": [],
+                    "id": "T-01",
+                    "config_id": "T-01",
+                    "title": "Build and test the slice",
+                    "status": "pending",
+                    "current_attempt": 0,
+                    "max_attempts": 3,
+                    "grade_summary": [
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      },
+                      {
+                        "grade": null,
+                        "priority": "critical"
+                      }
+                    ],
+                    "attempts_summary": [],
+                    "pending_action_type": null,
+                    "pending_clarification_count": 0,
+                    "parent_task_id": null
+                  }
+                ],
+                "has_approval_gate": false,
+                "approval_status": null,
+                "skipped": false,
+                "skip_reason": null,
+                "condition": null
+              }
+            ],
+            "graph_step_summary_available": true,
+            "current_step_index": 0,
+            "created_at": "2026-06-13T08:12:07.671793Z",
+            "updated_at": "2026-06-13T08:12:07.671797Z",
+            "started_at": null,
+            "completed_at": null,
+            "agent_runner_started_at": null,
+            "total_tokens_read": 0,
+            "total_tokens_write": 0,
+            "total_tokens_cache": 0,
+            "total_duration_ms": 0,
+            "total_num_actions": 0,
+            "token_usage_by_model": [],
+            "estimated_cost_usd": null,
+            "cost_disclaimer": null
+          }
+        ]
+      }
+    },
+    {
+      "path": "/api/runs/unrelated-legacy-independent",
+      "status": 200,
+      "body": {
+        "id": "unrelated-legacy-independent",
+        "repo_name": "audit",
+        "status": "blocked",
+        "available_actions": [],
+        "action_availability": {},
+        "pending_action_count": 0,
+        "pending_action_step_id": null,
+        "pending_action_task_id": null,
+        "pending_action_type": null,
+        "pause_reason": null,
+        "pause_kind": null,
+        "resume_warnings": [],
+        "resume_confirmation_required": false,
+        "last_error": "Canonical graph history is missing for a previously active run; operator repair is required",
+        "is_graph_backed": false,
+        "execution_mode": "graph",
+        "routine_id": "graph-kernel-slice",
+        "routine_sha": null,
+        "routine_source": "local",
+        "routine_embedded": {
+          "id": "graph-kernel-slice",
+          "name": "Graph Kernel Slice",
+          "description": "Executes one graph-kernel implementation slice using the 3-agent pattern:\nBuilder (implement) \u2192 Auditor/Verifier (grade against spec \"Done when\") \u2192\nFixer (retry with verifier feedback).\n\nThe orchestrator's builder/verifier/retry cycle IS the 3-agent pattern.\nSee docs/graph-approach/slice-process.md for the full methodology.\n",
+          "inputs": [
+            {
+              "name": "slice_id",
+              "required": true,
+              "default": null,
+              "description": "Slice identifier, e.g. '2.6'"
+            },
+            {
+              "name": "spec_path",
+              "required": true,
+              "default": null,
+              "description": "Repo-relative path to the slice spec file, e.g. docs/graph-approach/slice-2.6-spec.md"
+            }
+          ],
+          "steps": [
+            {
+              "id": "S-01",
+              "kind": null,
+              "file": null,
+              "title": "Implement Slice {{slice_id}}",
+              "step_context": "Graph-kernel implementation slice. All work happens inside this run's\nworktree. No git ops on the main repo. No server. No touching orchestrator.db.\n\nUniversal hard constraints (non-negotiable):\n- NO unittest.mock / monkeypatching. Hand-written fake classes only.\n- Real SQLite in tmp dirs. Never touch orchestrator.db / main repo git state.\n- Kernel purity: src/orchestrator/graph/ must have zero IO/DB/HTTP imports.\n  Check: grep -r 'sqlite\\|subprocess\\|aiohttp\\|fastapi\\|httpx' src/orchestrator/graph/\n- graph_runtime must import no FastAPI / workflow-service internals.\n- Kernel tests stay fast: tests/unit/test_graph_* in low single-digit seconds.\n  Full tests/unit suite has no time bound (~33s is normal).\n- \u00a728 rule 1: only GraphController.handle_command() appends accepted graph events.\n",
+              "builder_agent": null,
+              "verifier_agent": null,
+              "gate": null,
+              "tasks": [
+                {
+                  "id": "T-01",
+                  "title": "Build and test the slice",
+                  "task_context": "You are the BUILDER for graph kernel slice {{slice_id}}.\n\nRead the SPEC below in full before writing any code. The spec defines\nthe exact scope, constraints, and done-when criteria.\n\nSPEC:\n{{context.spec}}\n\nImplementation checklist (do all before submitting):\n1. Implement every file listed in the spec scope.\n2. Write every test described in the spec tests section.\n3. Run `uv run pytest tests/unit -q` \u2014 must pass (kernel-only test_graph_* tests stay fast; full suite has no time bound).\n4. Run `uv run pytest tests/integration -q` \u2014 must pass.\n5. Run `uv run ruff check src tests` \u2014 zero errors.\n6. Run `uv run pyright src/orchestrator/graph src/orchestrator/graph_runtime` \u2014 zero errors.\n7. Check kernel purity: `grep -r 'sqlite\\|subprocess\\|aiohttp\\|fastapi\\|httpx' src/orchestrator/graph/` \u2014 zero hits.\n8. Check no mocks: `grep -r 'unittest.mock\\|monkeypatch' tests/` \u2014 zero hits in new test files.\n\nInclude full test output in your submission summary.\n",
+                  "work_mode": "implementation",
+                  "complexity": "standard",
+                  "profile": null,
+                  "builder_agent": null,
+                  "verifier_agent": null,
+                  "available_tools": null,
+                  "mcp_servers": null,
+                  "model_overrides": null,
+                  "requirements": [
+                    {
+                      "id": "R-impl",
+                      "desc": "All files specified in the spec are created/modified as described",
+                      "must": true,
+                      "priority": "critical"
+                    },
+                    {
+                      "id": "R-tests",
+                      "desc": "uv run pytest tests/unit -q and tests/integration -q both pass with zero failures",
+                      "must": true,
+                      "priority": "critical"
+                    },
+                    {
+                      "id": "R-lint",
+                      "desc": "uv run ruff check src tests and uv run pyright both pass with zero errors",
+                      "must": true,
+                      "priority": "critical"
+                    },
+                    {
+                      "id": "R-purity",
+                      "desc": "src/orchestrator/graph/ has zero IO/DB/subprocess/HTTP imports",
+                      "must": true,
+                      "priority": "critical"
+                    },
+                    {
+                      "id": "R-no-mocks",
+                      "desc": "No unittest.mock or monkeypatching in any test file",
+                      "must": true,
+                      "priority": "critical"
+                    },
+                    {
+                      "id": "R-done-when",
+                      "desc": "Every 'Done when' criterion in the spec is satisfied",
+                      "must": true,
+                      "priority": "critical"
+                    }
+                  ],
+                  "auto_verify": {
+                    "items": [
+                      {
+                        "id": "context_from_exists_spec",
+                        "cmd": "test -f {{spec_path}}",
+                        "must": true
+                      }
+                    ],
+                    "tail_lines": 20
+                  },
+                  "verifier": {
+                    "rubric": [
+                      {
+                        "id": "hard-constraints",
+                        "text": "Check non-negotiable constraints first. Any failure = immediate F.\n\n1. Run: grep -r 'unittest.mock\\|monkeypatch' tests/unit/test_graph*.py tests/integration/test_graph*.py\n   Expected: zero hits in files modified/created by this slice.\n2. Run: grep -r 'sqlite\\|subprocess\\|aiohttp\\|fastapi\\|httpx' src/orchestrator/graph/\n   Expected: zero hits (kernel purity).\n3. Run: uv run pytest tests/unit -q\n   Expected: zero failures. (Kernel test_graph_* tests stay in low single-digit seconds; full suite ~33s is normal.)\n4. Run: uv run pytest tests/integration -q\n   Expected: zero failures.\n5. Run: uv run ruff check src tests && uv run pyright src/orchestrator/graph src/orchestrator/graph_runtime\n   Expected: zero errors.\n\nIf any of the above fail, grade F immediately and list the exact\nfailing check + output. Builder uses this for the fix.\n"
+                      },
+                      {
+                        "id": "done-when",
+                        "text": "Grade each 'Done when' criterion from the spec:\nA: criterion fully met with evidence.\nB: criterion mostly met, minor gap.\nF: criterion not met.\n\nList the criteria and your verdict for each. Be specific about\nwhat is missing so the builder can fix it on retry.\n\nOverall:\nA: all criteria met, all hard constraints pass.\nB: hard constraints pass, one or two expected criteria have minor gaps.\nF: any hard constraint fails, or a critical criterion is not met.\n"
+                      }
+                    ],
+                    "submission_template": {
+                      "grade_scale": [
+                        "A",
+                        "B",
+                        "C",
+                        "D",
+                        "F"
+                      ],
+                      "require_reason_if_below": "A",
+                      "require_remediation_if_below": "B"
+                    }
+                  },
+                  "retry": {
+                    "max_attempts": 3
+                  },
+                  "artifacts": [],
+                  "context_from": [
+                    {
+                      "artifact": "{{spec_path}}",
+                      "as": "spec",
+                      "required": true,
+                      "section": null,
+                      "max_tokens": null,
+                      "summarize": false,
+                      "critical": null,
+                      "summarize_model": null
+                    }
+                  ],
+                  "fan_out": null,
+                  "script": null
+                }
+              ],
+              "transitions": null,
+              "type": "standard",
+              "dry_run": null,
+              "available_tools": null,
+              "mcp_servers": null,
+              "step_auto_verify": [],
+              "condition": null
+            }
+          ],
+          "builder_agent": null,
+          "verifier_agent": null,
+          "env_files": [],
+          "clarifications": null,
+          "strict_validation": false,
+          "planner_generation_budget": 8
+        },
+        "routine_path": null,
+        "routine_commit": null,
+        "parent_run_id": null,
+        "parent_slice_id": null,
+        "oversight_state": {},
+        "agent_runner_type": "codex_server",
+        "agent_runner_type_display": "Codex Server",
+        "agent_icon": "codex",
+        "agent_runner_config": {
+          "model": "gpt-5.5"
+        },
+        "verifier_model": "gpt-5.5",
+        "worktree_enabled": true,
+        "worktree_path": null,
+        "worktree_relative_path": null,
+        "source_branch": "main",
+        "source_branch_sha": null,
+        "intended_seed_sha": null,
+        "merge_strategy": "squash",
+        "config": {
+          "slice_id": "2.7",
+          "spec_path": "docs/graph-approach/slice-2.7-spec.md"
+        },
+        "env_file_specs": [],
+        "env_source_dir": null,
+        "steps": [
+          {
+            "pending_action_count": 0,
+            "id": "S-01",
+            "config_id": "S-01",
+            "title": "Implement Slice {{slice_id}}",
+            "completed": false,
+            "tasks": [
+              {
+                "step_id": "S-01",
+                "task_region_id": "S-01/T-01",
+                "graph_state": null,
+                "graph_progress_available": false,
+                "graph_disposition": null,
+                "graph_blockers": [],
+                "graph_node_states": {},
+                "available_actions": [],
+                "id": "T-01",
+                "config_id": "T-01",
+                "title": "Build and test the slice",
+                "status": "pending",
+                "current_attempt": 0,
+                "max_attempts": 3,
+                "grade_summary": [
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  },
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  },
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  },
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  },
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  },
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  }
+                ],
+                "attempts_summary": [],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              }
+            ],
+            "has_approval_gate": false,
+            "approval_status": null,
+            "skipped": false,
+            "skip_reason": null,
+            "condition": null
+          }
+        ],
+        "graph_step_summary_available": true,
+        "current_step_index": 0,
+        "created_at": "2026-06-13T08:12:07.671793Z",
+        "updated_at": "2026-06-13T08:12:07.671797Z",
+        "started_at": null,
+        "completed_at": null,
+        "agent_runner_started_at": null,
+        "total_tokens_read": 0,
+        "total_tokens_write": 0,
+        "total_tokens_cache": 0,
+        "total_duration_ms": 0,
+        "total_num_actions": 0,
+        "token_usage_by_model": [],
+        "estimated_cost_usd": null,
+        "cost_disclaimer": null
+      }
+    },
+    {
+      "path": "/api/runs/new-legacy-independent",
+      "status": 200,
+      "body": {
+        "id": "new-legacy-independent",
+        "repo_name": "audit",
+        "status": "blocked",
+        "available_actions": [],
+        "action_availability": {},
+        "pending_action_count": 0,
+        "pending_action_step_id": null,
+        "pending_action_task_id": null,
+        "pending_action_type": null,
+        "pause_reason": null,
+        "pause_kind": null,
+        "resume_warnings": [],
+        "resume_confirmation_required": false,
+        "last_error": "Canonical graph history is missing for a previously active run; operator repair is required",
+        "is_graph_backed": false,
+        "execution_mode": "graph",
+        "routine_id": "graph-kernel-slice",
+        "routine_sha": null,
+        "routine_source": "local",
+        "routine_embedded": {
+          "id": "graph-kernel-slice",
+          "name": "Graph Kernel Slice",
+          "description": "Executes one graph-kernel implementation slice using the 3-agent pattern:\nBuilder (implement) \u2192 Auditor/Verifier (grade against spec \"Done when\") \u2192\nFixer (retry with verifier feedback).\n\nThe orchestrator's builder/verifier/retry cycle IS the 3-agent pattern.\nSee docs/graph-approach/slice-process.md for the full methodology.\n",
+          "inputs": [
+            {
+              "name": "slice_id",
+              "required": true,
+              "default": null,
+              "description": "Slice identifier, e.g. '2.6'"
+            },
+            {
+              "name": "spec_path",
+              "required": true,
+              "default": null,
+              "description": "Repo-relative path to the slice spec file, e.g. docs/graph-approach/slice-2.6-spec.md"
+            }
+          ],
+          "steps": [
+            {
+              "id": "S-01",
+              "kind": null,
+              "file": null,
+              "title": "Implement Slice {{slice_id}}",
+              "step_context": "Graph-kernel implementation slice. All work happens inside this run's\nworktree. No git ops on the main repo. No server. No touching orchestrator.db.\n\nUniversal hard constraints (non-negotiable):\n- NO unittest.mock / monkeypatching. Hand-written fake classes only.\n- Real SQLite in tmp dirs. Never touch orchestrator.db / main repo git state.\n- Kernel purity: src/orchestrator/graph/ must have zero IO/DB/HTTP imports.\n  Check: grep -r 'sqlite\\|subprocess\\|aiohttp\\|fastapi\\|httpx' src/orchestrator/graph/\n- graph_runtime must import no FastAPI / workflow-service internals.\n- Kernel tests stay fast: tests/unit/test_graph_* in low single-digit seconds.\n  Full tests/unit suite has no time bound (~33s is normal).\n- \u00a728 rule 1: only GraphController.handle_command() appends accepted graph events.\n",
+              "builder_agent": null,
+              "verifier_agent": null,
+              "gate": null,
+              "tasks": [
+                {
+                  "id": "T-01",
+                  "title": "Build and test the slice",
+                  "task_context": "You are the BUILDER for graph kernel slice {{slice_id}}.\n\nRead the SPEC below in full before writing any code. The spec defines\nthe exact scope, constraints, and done-when criteria.\n\nSPEC:\n{{context.spec}}\n\nImplementation checklist (do all before submitting):\n1. Implement every file listed in the spec scope.\n2. Write every test described in the spec tests section.\n3. Run `uv run pytest tests/unit -q` \u2014 must pass (kernel-only test_graph_* tests stay fast; full suite has no time bound).\n4. Run `uv run pytest tests/integration -q` \u2014 must pass.\n5. Run `uv run ruff check src tests` \u2014 zero errors.\n6. Run `uv run pyright src/orchestrator/graph src/orchestrator/graph_runtime` \u2014 zero errors.\n7. Check kernel purity: `grep -r 'sqlite\\|subprocess\\|aiohttp\\|fastapi\\|httpx' src/orchestrator/graph/` \u2014 zero hits.\n8. Check no mocks: `grep -r 'unittest.mock\\|monkeypatch' tests/` \u2014 zero hits in new test files.\n\nInclude full test output in your submission summary.\n",
+                  "work_mode": "implementation",
+                  "complexity": "standard",
+                  "profile": null,
+                  "builder_agent": null,
+                  "verifier_agent": null,
+                  "available_tools": null,
+                  "mcp_servers": null,
+                  "model_overrides": null,
+                  "requirements": [
+                    {
+                      "id": "R-impl",
+                      "desc": "All files specified in the spec are created/modified as described",
+                      "must": true,
+                      "priority": "critical"
+                    },
+                    {
+                      "id": "R-tests",
+                      "desc": "uv run pytest tests/unit -q and tests/integration -q both pass with zero failures",
+                      "must": true,
+                      "priority": "critical"
+                    },
+                    {
+                      "id": "R-lint",
+                      "desc": "uv run ruff check src tests and uv run pyright both pass with zero errors",
+                      "must": true,
+                      "priority": "critical"
+                    },
+                    {
+                      "id": "R-purity",
+                      "desc": "src/orchestrator/graph/ has zero IO/DB/subprocess/HTTP imports",
+                      "must": true,
+                      "priority": "critical"
+                    },
+                    {
+                      "id": "R-no-mocks",
+                      "desc": "No unittest.mock or monkeypatching in any test file",
+                      "must": true,
+                      "priority": "critical"
+                    },
+                    {
+                      "id": "R-done-when",
+                      "desc": "Every 'Done when' criterion in the spec is satisfied",
+                      "must": true,
+                      "priority": "critical"
+                    }
+                  ],
+                  "auto_verify": {
+                    "items": [
+                      {
+                        "id": "context_from_exists_spec",
+                        "cmd": "test -f {{spec_path}}",
+                        "must": true
+                      }
+                    ],
+                    "tail_lines": 20
+                  },
+                  "verifier": {
+                    "rubric": [
+                      {
+                        "id": "hard-constraints",
+                        "text": "Check non-negotiable constraints first. Any failure = immediate F.\n\n1. Run: grep -r 'unittest.mock\\|monkeypatch' tests/unit/test_graph*.py tests/integration/test_graph*.py\n   Expected: zero hits in files modified/created by this slice.\n2. Run: grep -r 'sqlite\\|subprocess\\|aiohttp\\|fastapi\\|httpx' src/orchestrator/graph/\n   Expected: zero hits (kernel purity).\n3. Run: uv run pytest tests/unit -q\n   Expected: zero failures. (Kernel test_graph_* tests stay in low single-digit seconds; full suite ~33s is normal.)\n4. Run: uv run pytest tests/integration -q\n   Expected: zero failures.\n5. Run: uv run ruff check src tests && uv run pyright src/orchestrator/graph src/orchestrator/graph_runtime\n   Expected: zero errors.\n\nIf any of the above fail, grade F immediately and list the exact\nfailing check + output. Builder uses this for the fix.\n"
+                      },
+                      {
+                        "id": "done-when",
+                        "text": "Grade each 'Done when' criterion from the spec:\nA: criterion fully met with evidence.\nB: criterion mostly met, minor gap.\nF: criterion not met.\n\nList the criteria and your verdict for each. Be specific about\nwhat is missing so the builder can fix it on retry.\n\nOverall:\nA: all criteria met, all hard constraints pass.\nB: hard constraints pass, one or two expected criteria have minor gaps.\nF: any hard constraint fails, or a critical criterion is not met.\n"
+                      }
+                    ],
+                    "submission_template": {
+                      "grade_scale": [
+                        "A",
+                        "B",
+                        "C",
+                        "D",
+                        "F"
+                      ],
+                      "require_reason_if_below": "A",
+                      "require_remediation_if_below": "B"
+                    }
+                  },
+                  "retry": {
+                    "max_attempts": 3
+                  },
+                  "artifacts": [],
+                  "context_from": [
+                    {
+                      "artifact": "{{spec_path}}",
+                      "as": "spec",
+                      "required": true,
+                      "section": null,
+                      "max_tokens": null,
+                      "summarize": false,
+                      "critical": null,
+                      "summarize_model": null
+                    }
+                  ],
+                  "fan_out": null,
+                  "script": null
+                }
+              ],
+              "transitions": null,
+              "type": "standard",
+              "dry_run": null,
+              "available_tools": null,
+              "mcp_servers": null,
+              "step_auto_verify": [],
+              "condition": null
+            }
+          ],
+          "builder_agent": null,
+          "verifier_agent": null,
+          "env_files": [],
+          "clarifications": null,
+          "strict_validation": false,
+          "planner_generation_budget": 8
+        },
+        "routine_path": null,
+        "routine_commit": null,
+        "parent_run_id": null,
+        "parent_slice_id": null,
+        "oversight_state": {},
+        "agent_runner_type": "codex_server",
+        "agent_runner_type_display": "Codex Server",
+        "agent_icon": "codex",
+        "agent_runner_config": {
+          "model": "gpt-5.5"
+        },
+        "verifier_model": "gpt-5.5",
+        "worktree_enabled": true,
+        "worktree_path": null,
+        "worktree_relative_path": null,
+        "source_branch": "main",
+        "source_branch_sha": null,
+        "intended_seed_sha": null,
+        "merge_strategy": "squash",
+        "config": {
+          "slice_id": "2.7",
+          "spec_path": "docs/graph-approach/slice-2.7-spec.md"
+        },
+        "env_file_specs": [],
+        "env_source_dir": null,
+        "steps": [
+          {
+            "pending_action_count": 0,
+            "id": "S-01",
+            "config_id": "S-01",
+            "title": "Implement Slice {{slice_id}}",
+            "completed": false,
+            "tasks": [
+              {
+                "step_id": "S-01",
+                "task_region_id": "S-01/T-01",
+                "graph_state": null,
+                "graph_progress_available": false,
+                "graph_disposition": null,
+                "graph_blockers": [],
+                "graph_node_states": {},
+                "available_actions": [],
+                "id": "T-01",
+                "config_id": "T-01",
+                "title": "Build and test the slice",
+                "status": "pending",
+                "current_attempt": 0,
+                "max_attempts": 3,
+                "grade_summary": [
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  },
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  },
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  },
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  },
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  },
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  }
+                ],
+                "attempts_summary": [],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              }
+            ],
+            "has_approval_gate": false,
+            "approval_status": null,
+            "skipped": false,
+            "skip_reason": null,
+            "condition": null
+          }
+        ],
+        "graph_step_summary_available": true,
+        "current_step_index": 0,
+        "created_at": "2026-06-13T08:12:07.671793Z",
+        "updated_at": "2026-06-13T08:12:07.671797Z",
+        "started_at": null,
+        "completed_at": null,
+        "agent_runner_started_at": null,
+        "total_tokens_read": 0,
+        "total_tokens_write": 0,
+        "total_tokens_cache": 0,
+        "total_duration_ms": 0,
+        "total_num_actions": 0,
+        "token_usage_by_model": [],
+        "estimated_cost_usd": null,
+        "cost_disclaimer": null
+      }
+    },
+    {
+      "path": "/api/runs/04818168-f301-4f0b-b755-ed9c4badf901",
+      "status": 200,
+      "body": {
+        "id": "04818168-f301-4f0b-b755-ed9c4badf901",
+        "repo_name": "audit",
+        "status": "blocked",
+        "available_actions": [],
+        "action_availability": {},
+        "pending_action_count": 0,
+        "pending_action_step_id": null,
+        "pending_action_task_id": null,
+        "pending_action_type": null,
+        "pause_reason": null,
+        "pause_kind": null,
+        "resume_warnings": [],
+        "resume_confirmation_required": false,
+        "last_error": "Canonical graph history is missing for a previously active run; operator repair is required",
+        "is_graph_backed": false,
+        "execution_mode": "graph",
+        "routine_id": "graph-kernel-slice",
+        "routine_sha": null,
+        "routine_source": "local",
+        "routine_embedded": {
+          "id": "graph-kernel-slice",
+          "name": "Graph Kernel Slice",
+          "description": "Executes one graph-kernel implementation slice using the 3-agent pattern:\nBuilder (implement) \u2192 Auditor/Verifier (grade against spec \"Done when\") \u2192\nFixer (retry with verifier feedback).\n\nThe orchestrator's builder/verifier/retry cycle IS the 3-agent pattern.\nSee docs/graph-approach/slice-process.md for the full methodology.\n",
+          "inputs": [
+            {
+              "name": "slice_id",
+              "required": true,
+              "default": null,
+              "description": "Slice identifier, e.g. '2.6'"
+            },
+            {
+              "name": "spec_path",
+              "required": true,
+              "default": null,
+              "description": "Repo-relative path to the slice spec file, e.g. docs/graph-approach/slice-2.6-spec.md"
+            }
+          ],
+          "steps": [
+            {
+              "id": "S-01",
+              "kind": null,
+              "file": null,
+              "title": "Implement Slice {{slice_id}}",
+              "step_context": "Graph-kernel implementation slice. All work happens inside this run's\nworktree. No git ops on the main repo. No server. No touching orchestrator.db.\n\nUniversal hard constraints (non-negotiable):\n- NO unittest.mock / monkeypatching. Hand-written fake classes only.\n- Real SQLite in tmp dirs. Never touch orchestrator.db / main repo git state.\n- Kernel purity: src/orchestrator/graph/ must have zero IO/DB/HTTP imports.\n  Check: grep -r 'sqlite\\|subprocess\\|aiohttp\\|fastapi\\|httpx' src/orchestrator/graph/\n- graph_runtime must import no FastAPI / workflow-service internals.\n- Kernel tests stay fast: tests/unit/test_graph_* in low single-digit seconds.\n  Full tests/unit suite has no time bound (~33s is normal).\n- \u00a728 rule 1: only GraphController.handle_command() appends accepted graph events.\n",
+              "builder_agent": null,
+              "verifier_agent": null,
+              "gate": null,
+              "tasks": [
+                {
+                  "id": "T-01",
+                  "title": "Build and test the slice",
+                  "task_context": "You are the BUILDER for graph kernel slice {{slice_id}}.\n\nRead the SPEC below in full before writing any code. The spec defines\nthe exact scope, constraints, and done-when criteria.\n\nSPEC:\n{{context.spec}}\n\nImplementation checklist (do all before submitting):\n1. Implement every file listed in the spec scope.\n2. Write every test described in the spec tests section.\n3. Run `uv run pytest tests/unit -q` \u2014 must pass (kernel-only test_graph_* tests stay fast; full suite has no time bound).\n4. Run `uv run pytest tests/integration -q` \u2014 must pass.\n5. Run `uv run ruff check src tests` \u2014 zero errors.\n6. Run `uv run pyright src/orchestrator/graph src/orchestrator/graph_runtime` \u2014 zero errors.\n7. Check kernel purity: `grep -r 'sqlite\\|subprocess\\|aiohttp\\|fastapi\\|httpx' src/orchestrator/graph/` \u2014 zero hits.\n8. Check no mocks: `grep -r 'unittest.mock\\|monkeypatch' tests/` \u2014 zero hits in new test files.\n\nInclude full test output in your submission summary.\n",
+                  "work_mode": "implementation",
+                  "complexity": "standard",
+                  "profile": null,
+                  "builder_agent": null,
+                  "verifier_agent": null,
+                  "available_tools": null,
+                  "mcp_servers": null,
+                  "model_overrides": null,
+                  "requirements": [
+                    {
+                      "id": "R-impl",
+                      "desc": "All files specified in the spec are created/modified as described",
+                      "must": true,
+                      "priority": "critical"
+                    },
+                    {
+                      "id": "R-tests",
+                      "desc": "uv run pytest tests/unit -q and tests/integration -q both pass with zero failures",
+                      "must": true,
+                      "priority": "critical"
+                    },
+                    {
+                      "id": "R-lint",
+                      "desc": "uv run ruff check src tests and uv run pyright both pass with zero errors",
+                      "must": true,
+                      "priority": "critical"
+                    },
+                    {
+                      "id": "R-purity",
+                      "desc": "src/orchestrator/graph/ has zero IO/DB/subprocess/HTTP imports",
+                      "must": true,
+                      "priority": "critical"
+                    },
+                    {
+                      "id": "R-no-mocks",
+                      "desc": "No unittest.mock or monkeypatching in any test file",
+                      "must": true,
+                      "priority": "critical"
+                    },
+                    {
+                      "id": "R-done-when",
+                      "desc": "Every 'Done when' criterion in the spec is satisfied",
+                      "must": true,
+                      "priority": "critical"
+                    }
+                  ],
+                  "auto_verify": {
+                    "items": [
+                      {
+                        "id": "context_from_exists_spec",
+                        "cmd": "test -f {{spec_path}}",
+                        "must": true
+                      }
+                    ],
+                    "tail_lines": 20
+                  },
+                  "verifier": {
+                    "rubric": [
+                      {
+                        "id": "hard-constraints",
+                        "text": "Check non-negotiable constraints first. Any failure = immediate F.\n\n1. Run: grep -r 'unittest.mock\\|monkeypatch' tests/unit/test_graph*.py tests/integration/test_graph*.py\n   Expected: zero hits in files modified/created by this slice.\n2. Run: grep -r 'sqlite\\|subprocess\\|aiohttp\\|fastapi\\|httpx' src/orchestrator/graph/\n   Expected: zero hits (kernel purity).\n3. Run: uv run pytest tests/unit -q\n   Expected: zero failures. (Kernel test_graph_* tests stay in low single-digit seconds; full suite ~33s is normal.)\n4. Run: uv run pytest tests/integration -q\n   Expected: zero failures.\n5. Run: uv run ruff check src tests && uv run pyright src/orchestrator/graph src/orchestrator/graph_runtime\n   Expected: zero errors.\n\nIf any of the above fail, grade F immediately and list the exact\nfailing check + output. Builder uses this for the fix.\n"
+                      },
+                      {
+                        "id": "done-when",
+                        "text": "Grade each 'Done when' criterion from the spec:\nA: criterion fully met with evidence.\nB: criterion mostly met, minor gap.\nF: criterion not met.\n\nList the criteria and your verdict for each. Be specific about\nwhat is missing so the builder can fix it on retry.\n\nOverall:\nA: all criteria met, all hard constraints pass.\nB: hard constraints pass, one or two expected criteria have minor gaps.\nF: any hard constraint fails, or a critical criterion is not met.\n"
+                      }
+                    ],
+                    "submission_template": {
+                      "grade_scale": [
+                        "A",
+                        "B",
+                        "C",
+                        "D",
+                        "F"
+                      ],
+                      "require_reason_if_below": "A",
+                      "require_remediation_if_below": "B"
+                    }
+                  },
+                  "retry": {
+                    "max_attempts": 3
+                  },
+                  "artifacts": [],
+                  "context_from": [
+                    {
+                      "artifact": "{{spec_path}}",
+                      "as": "spec",
+                      "required": true,
+                      "section": null,
+                      "max_tokens": null,
+                      "summarize": false,
+                      "critical": null,
+                      "summarize_model": null
+                    }
+                  ],
+                  "fan_out": null,
+                  "script": null
+                }
+              ],
+              "transitions": null,
+              "type": "standard",
+              "dry_run": null,
+              "available_tools": null,
+              "mcp_servers": null,
+              "step_auto_verify": [],
+              "condition": null
+            }
+          ],
+          "builder_agent": null,
+          "verifier_agent": null,
+          "env_files": [],
+          "clarifications": null,
+          "strict_validation": false,
+          "planner_generation_budget": 8
+        },
+        "routine_path": null,
+        "routine_commit": null,
+        "parent_run_id": null,
+        "parent_slice_id": null,
+        "oversight_state": {},
+        "agent_runner_type": "codex_server",
+        "agent_runner_type_display": "Codex Server",
+        "agent_icon": "codex",
+        "agent_runner_config": {
+          "model": "gpt-5.5"
+        },
+        "verifier_model": "gpt-5.5",
+        "worktree_enabled": true,
+        "worktree_path": null,
+        "worktree_relative_path": null,
+        "source_branch": "main",
+        "source_branch_sha": null,
+        "intended_seed_sha": null,
+        "merge_strategy": "squash",
+        "config": {
+          "slice_id": "2.7",
+          "spec_path": "docs/graph-approach/slice-2.7-spec.md"
+        },
+        "env_file_specs": [],
+        "env_source_dir": null,
+        "steps": [
+          {
+            "pending_action_count": 0,
+            "id": "S-01",
+            "config_id": "S-01",
+            "title": "Implement Slice {{slice_id}}",
+            "completed": false,
+            "tasks": [
+              {
+                "step_id": "S-01",
+                "task_region_id": "S-01/T-01",
+                "graph_state": null,
+                "graph_progress_available": false,
+                "graph_disposition": null,
+                "graph_blockers": [],
+                "graph_node_states": {},
+                "available_actions": [],
+                "id": "T-01",
+                "config_id": "T-01",
+                "title": "Build and test the slice",
+                "status": "pending",
+                "current_attempt": 0,
+                "max_attempts": 3,
+                "grade_summary": [
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  },
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  },
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  },
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  },
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  },
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  }
+                ],
+                "attempts_summary": [],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              }
+            ],
+            "has_approval_gate": false,
+            "approval_status": null,
+            "skipped": false,
+            "skip_reason": null,
+            "condition": null
+          }
+        ],
+        "graph_step_summary_available": true,
+        "current_step_index": 0,
+        "created_at": "2026-06-13T08:12:07.671793Z",
+        "updated_at": "2026-06-13T08:12:07.671797Z",
+        "started_at": null,
+        "completed_at": null,
+        "agent_runner_started_at": null,
+        "total_tokens_read": 0,
+        "total_tokens_write": 0,
+        "total_tokens_cache": 0,
+        "total_duration_ms": 0,
+        "total_num_actions": 0,
+        "token_usage_by_model": [],
+        "estimated_cost_usd": null,
+        "cost_disclaimer": null
+      }
+    },
+    {
+      "path": "/api/runs/09ae96ca-0a20-44cf-9163-2b47fc13919c",
+      "status": 404,
+      "body": {
+        "error": "run_not_found",
+        "run_id": "09ae96ca-0a20-44cf-9163-2b47fc13919c"
+      }
+    },
+    {
+      "path": "/api/repos/audit/stats",
+      "status": 200,
+      "body": {
+        "run_count": 3
+      }
+    },
+    {
+      "path": "/api/repos/retire-only/stats",
+      "status": 200,
+      "body": {
+        "run_count": 0
+      }
+    },
+    {
+      "path": "/api/runs/09ae96ca-0a20-44cf-9163-2b47fc13919c/start",
+      "status": 404,
+      "body": {
+        "error": "run_not_found",
+        "run_id": "09ae96ca-0a20-44cf-9163-2b47fc13919c"
+      }
+    },
+    {
+      "path": "/api/runs/09ae96ca-0a20-44cf-9163-2b47fc13919c/resume",
+      "status": 404,
+      "body": {
+        "error": "run_not_found",
+        "run_id": "09ae96ca-0a20-44cf-9163-2b47fc13919c"
+      }
+    }
+  ],
+  "repository": {
+    "all": [
+      "unrelated-legacy-independent",
+      "new-legacy-independent",
+      "04818168-f301-4f0b-b755-ed9c4badf901"
+    ],
+    "limit1": [
+      "unrelated-legacy-independent"
+    ],
+    "liveness_paused": [
+      "04818168-f301-4f0b-b755-ed9c4badf901",
+      "new-legacy-independent",
+      "unrelated-legacy-independent"
+    ],
+    "graph_liveness_limit1": [
+      "04818168-f301-4f0b-b755-ed9c4badf901"
+    ],
+    "repo_names": [
+      "audit"
+    ]
+  },
+  "fs_before": {
+    "branches": "* main\n+ retained-retired",
+    "worktrees": "worktree /private/tmp/verifier-r03-retirement/repos/retire-only\nHEAD ef61bd124a1bf76ecf2003ac089e8c1d49533a4c\nbranch refs/heads/main\n\nworktree /private/tmp/verifier-r03-retirement/worktrees/retired\nHEAD ef61bd124a1bf76ecf2003ac089e8c1d49533a4c\nbranch refs/heads/retained-retired",
+    "marker_sha256": "0df5df0d92c3d849bf32b441f61c7235245391cc959dc28ad4109965311a682f"
+  },
+  "fs_after": {
+    "branches": "* main\n+ retained-retired",
+    "worktrees": "worktree /private/tmp/verifier-r03-retirement/repos/retire-only\nHEAD ef61bd124a1bf76ecf2003ac089e8c1d49533a4c\nbranch refs/heads/main\n\nworktree /private/tmp/verifier-r03-retirement/worktrees/retired\nHEAD ef61bd124a1bf76ecf2003ac089e8c1d49533a4c\nbranch refs/heads/retained-retired",
+    "marker_sha256": "0df5df0d92c3d849bf32b441f61c7235245391cc959dc28ad4109965311a682f"
+  },
+  "initial_source_digests": {
+    "src/orchestrator/db/retirement_policy.py": "5a73a06bf1d91eb54433b039c247f75513d9a9a7dfb272aea90df7ac0c775a46",
+    "src/orchestrator/db/access/repositories.py": "9f2ff63add3efefe3ad597259706a212233f2da443c25bf36fc61c17adcf3901",
+    "src/orchestrator/api/routers/repos.py": "c3d680eed2e1bce81bfd4b3159ca7faec57305810d03352098d0a7832c2803b7",
+    "src/orchestrator/api/routers/cost_rollup.py": "939e59ef311f76956477bc40c3d4d4915f3aa8140b63bffacdcb9e39673bbf16"
+  },
+  "final_source_digests": {
+    "src/orchestrator/db/retirement_policy.py": "5a73a06bf1d91eb54433b039c247f75513d9a9a7dfb272aea90df7ac0c775a46",
+    "src/orchestrator/db/access/repositories.py": "9f2ff63add3efefe3ad597259706a212233f2da443c25bf36fc61c17adcf3901",
+    "src/orchestrator/api/routers/repos.py": "c3d680eed2e1bce81bfd4b3159ca7faec57305810d03352098d0a7832c2803b7",
+    "src/orchestrator/api/routers/cost_rollup.py": "939e59ef311f76956477bc40c3d4d4915f3aa8140b63bffacdcb9e39673bbf16"
+  },
+  "assertions": {
+    "graph_mode_known_id_retained": true,
+    "new_unrelated_legacy_retained": true,
+    "retired_start_resume404_no_event_mutation": true,
+    "repeated_bootstrap_equal": true,
+    "before_pagination_and_liveness": true,
+    "repo_stats_counts_only_operational": true,
+    "branches_worktrees_retained": true,
+    "source_equal": true
+  }
+}

@@ -1,0 +1,18 @@
+......FF                                                                 [100%]
+=================================== FAILURES ===================================
+__ test_late_generic_old_candidate_cannot_replace_current_verification_owner ___
+tests/integration/test_graph_progress_retry_ownership.py:719: in test_late_generic_old_candidate_cannot_replace_current_verification_owner
+    await _assert_current_callback_retry_metadata(
+tests/integration/test_graph_progress_retry_ownership.py:415: in _assert_current_callback_retry_metadata
+    assert t["grade_summary"][0]["grade"] == "C"
+E   AssertionError: assert None == 'C'
+_ test_late_old_implementation_candidate_cannot_replace_current_verification_owner _
+tests/integration/test_graph_progress_retry_ownership.py:728: in test_late_old_implementation_candidate_cannot_replace_current_verification_owner
+    await _assert_current_callback_retry_metadata(tmp_path, 3, 2, late_candidate_kind="candidate")
+tests/integration/test_graph_progress_retry_ownership.py:415: in _assert_current_callback_retry_metadata
+    assert t["grade_summary"][0]["grade"] == "C"
+E   AssertionError: assert None == 'C'
+=========================== short test summary info ============================
+FAILED tests/integration/test_graph_progress_retry_ownership.py::test_late_generic_old_candidate_cannot_replace_current_verification_owner
+FAILED tests/integration/test_graph_progress_retry_ownership.py::test_late_old_implementation_candidate_cannot_replace_current_verification_owner
+2 failed, 6 passed in 5.78s

@@ -64,6 +64,7 @@ class GraphProjectionResponse(ApiModel):
 
 
 class GraphTopologyNodeResponse(ApiModel):
+    task_region_id: str | None = None
     node_id: str
     kind: str | None = None
     role: str | None = None
@@ -371,6 +372,7 @@ def _empty_verifier_items() -> list[str | dict[str, Any]]:
 
 
 class NodeDetailResponse(ApiModel):
+    graph_position: int | None = None
     run_id: str
     node_id: str
     kind: str | None

@@ -1,0 +1,45 @@
+/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+  warnings.warn(  # deprecated in 14.0 - 2024-11-09
+/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+  from websockets.server import WebSocketServerProtocol
+[09/30/26 16:26:33] WARNING  Agent 'Builder' referenced in      resolution.py:75
+                             config does not exist in the                       
+                             database.                                          
+[09/30/26 16:26:33] INFO     Processing request of type            server.py:720
+                             ListToolsRequest                                   
+[09/30/26 16:26:33] INFO     Created 1 MCP tools: ['submit']         utils.py:90
+[09/30/26 16:26:33] INFO     Processing request of type            server.py:720
+                             CallToolRequest                                    
+[09/30/26 16:26:33] WARNING  Tool 'graph_grade' not listed, no     server.py:488
+                             validation will be performed                       
+[09/30/26 16:26:33] INFO     Processing request of type            server.py:720
+                             CallToolRequest                                    
+[09/30/26 16:26:34] INFO     Processing request of type            server.py:720
+                             CallToolRequest                                    
+Traceback (most recent call last):
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/src/orchestrator/graph/projection_collections.py", line 102, in _serialize_frozen_map
+    return handler(dict(backend))
+           ^^^^^^^^^^^^^^^^^^^^^^
+TypeError: 'MockValSer' object cannot be converted to 'SchemaSerializer'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/docs/reviews/architecture-recovery-implementation/openhands-adapter-probe.py", line 111, in <module>
+    asyncio.run(main())
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/docs/reviews/architecture-recovery-implementation/openhands-adapter-probe.py", line 105, in main
+    facts['restart_projection_equal'] = projection.model_dump() == again.model_dump()
+                                        ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/pydantic/main.py", line 464, in model_dump
+    return self.__pydantic_serializer__.to_python(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+pydantic_core._pydantic_core.PydanticSerializationError: Error calling function `_serialize_frozen_map`: TypeError: 'MockValSer' object cannot be converted to 'SchemaSerializer'

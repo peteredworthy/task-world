@@ -1,0 +1,562 @@
+{
+  "scope": "Public pure-command callback accepted with prospective lease; new work metadata remains absent and authority unavailable until explicit canonical event positioning. No live mutation.",
+  "events": [
+    {
+      "event_id": "run_lifecycle_changed-0",
+      "run_id": "run-1",
+      "position": 0,
+      "event_type": "run_lifecycle_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller"
+      },
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "to_state": "active",
+        "command_type": "fixture_transition",
+        "from_state": "queued",
+        "trigger": "fixture_transition"
+      }
+    },
+    {
+      "event_id": "node_created-1",
+      "run_id": "run-1",
+      "position": 1,
+      "event_type": "node_created",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller"
+      },
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "worker-1",
+        "kind": "worker",
+        "state": "leased",
+        "task_region_id": "prospective-region",
+        "attempt_number": 1,
+        "max_attempts": 3
+      }
+    },
+    {
+      "event_id": "lease_granted-2",
+      "run_id": "run-1",
+      "position": -1,
+      "event_type": "lease_granted",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller"
+      },
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "worker-1",
+        "lease_id": "lease-1",
+        "generation": 1,
+        "execution_id": "exec-1",
+        "base_snapshot_id": "S0"
+      }
+    },
+    {
+      "event_id": "event-1",
+      "run_id": "run-1",
+      "position": -1,
+      "event_type": "node_state_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller"
+      },
+      "causation_id": "acknowledge_start",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "worker-1",
+        "new_state": "running",
+        "trigger": "runtime_start_acknowledged"
+      }
+    },
+    {
+      "event_id": "event-1",
+      "run_id": "run-1",
+      "position": -1,
+      "event_type": "callback_accepted",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller"
+      },
+      "causation_id": "submit_callback",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "worker-1",
+        "lease_id": "lease-1",
+        "lease_generation": 1,
+        "execution_id": "exec-1",
+        "idempotency_key": "key-1",
+        "payload_hash": "sha256:deab16fe57c68a4aca9e53a6e9905f429328a70824db7c822430b3132779c77d",
+        "payload_size_bytes": 466,
+        "record_ids": [
+          "candidate-1",
+          "file-state-1"
+        ],
+        "reason": "accepted"
+      }
+    },
+    {
+      "event_id": "event-2",
+      "run_id": "run-1",
+      "position": -1,
+      "event_type": "file_state_accepted",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller"
+      },
+      "causation_id": "submit_callback",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "record_type": "file_state",
+        "record_id": "file-state-1",
+        "record_kind": "file_state",
+        "snapshot_id": "snapshot-1",
+        "base_snapshot_id": "S0",
+        "producer_node_id": "worker-1",
+        "port": "file_state",
+        "schema": "FileStateRecord",
+        "paths": [],
+        "verdict": "captured"
+      }
+    },
+    {
+      "event_id": "event-3",
+      "run_id": "run-1",
+      "position": -1,
+      "event_type": "output_record_accepted",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller"
+      },
+      "causation_id": "submit_callback",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "record_type": "candidate",
+        "provenance": {
+          "file_state_record_ids": [
+            "file-state-1"
+          ],
+          "producer_lease_id": "lease-1",
+          "producer_execution_id": "exec-1",
+          "producer_lease_generation": 1
+        },
+        "record_id": "candidate-1",
+        "record_kind": "output",
+        "producer_node_id": "worker-1",
+        "port": "candidate",
+        "schema": "ImplementationCandidate",
+        "candidate_id": "candidate-1",
+        "value": {
+          "summary": "done",
+          "file_state_record_ids": [
+            "file-state-1"
+          ]
+        },
+        "file_state_record_id": "file-state-1",
+        "file_state_record_ids": [
+          "file-state-1"
+        ]
+      }
+    },
+    {
+      "event_id": "event-4",
+      "run_id": "run-1",
+      "position": -1,
+      "event_type": "node_state_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller"
+      },
+      "causation_id": "submit_callback",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "worker-1",
+        "new_state": "completed",
+        "trigger": "callback_accepted"
+      }
+    },
+    {
+      "event_id": "event-5",
+      "run_id": "run-1",
+      "position": -1,
+      "event_type": "lease_released",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller"
+      },
+      "causation_id": "submit_callback",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "payload": {
+        "node_id": "worker-1",
+        "lease_id": "lease-1",
+        "generation": 1
+      }
+    }
+  ],
+  "prospective_authority": {
+    "candidate_id": null,
+    "candidate_position": null,
+    "candidate_work_position": null,
+    "candidate_node_id": null,
+    "candidate_record_id": null,
+    "report_position": null,
+    "report_id": null,
+    "node_id": null,
+    "ambiguous": true
+  },
+  "prospective": {
+    "lifecycle": {
+      "run_state": "active"
+    },
+    "nodes": {
+      "worker-1": {
+        "spec": {
+          "node_id": "worker-1",
+          "creation_position": 1,
+          "kind": "worker",
+          "task_region_id": "prospective-region",
+          "max_attempts": 3,
+          "dispatch_payload": {
+            "max_attempts": 3,
+            "kind": "worker",
+            "task_region_id": "prospective-region",
+            "node_id": "worker-1",
+            "attempt_number": 1,
+            "state": "leased"
+          }
+        },
+        "runtime": {
+          "state": "completed",
+          "attempt_number": 1
+        },
+        "scheduling": {}
+      }
+    },
+    "tasks": {
+      "prospective-region": {
+        "state": "accepted",
+        "candidates": [
+          {
+            "producer_record_id": "candidate-1",
+            "candidate_id": "candidate-1",
+            "attempt_number": 1,
+            "position": -1,
+            "file_state_record_ids": [
+              "file-state-1"
+            ],
+            "supersedes_task_region_ids": []
+          }
+        ],
+        "current_candidate_snapshot": {
+          "candidate_id": "candidate-1",
+          "snapshot_id": "snapshot-1",
+          "base_snapshot_id": "S0",
+          "file_state_record_id": "file-state-1",
+          "position": -1
+        }
+      }
+    },
+    "execution": {
+      "leases": {
+        "lease-1": {
+          "lease_id": "lease-1",
+          "state": "released",
+          "node_id": "worker-1",
+          "generation": 1,
+          "execution_id": "exec-1",
+          "base_snapshot_id": "S0",
+          "task_region_id": "prospective-region",
+          "kind": "worker",
+          "resource_claims": []
+        }
+      },
+      "lease_ids_in_grant_order": [
+        "lease-1"
+      ],
+      "callback_events_by_key": {
+        "worker-1\u0000key-1": {
+          "event_type": "callback_accepted",
+          "node_id": "worker-1",
+          "idempotency_key": "key-1",
+          "outcome": "callback_accepted",
+          "payload_hash": "sha256:deab16fe57c68a4aca9e53a6e9905f429328a70824db7c822430b3132779c77d",
+          "payload_size_bytes": 466,
+          "record_ids": [
+            "candidate-1",
+            "file-state-1"
+          ]
+        }
+      }
+    },
+    "records": {
+      "by_id": {
+        "file-state-1": {
+          "record_type": "file_state",
+          "run_id": "run-1",
+          "record_id": "file-state-1",
+          "record_kind": "file_state",
+          "snapshot_id": "snapshot-1",
+          "base_snapshot_id": "S0",
+          "producer_node_id": "worker-1",
+          "port": "file_state",
+          "schema": "FileStateRecord",
+          "paths": [],
+          "verdict": "captured",
+          "position": -1,
+          "acceptance_identity": "b91e4d131eaa437b3626e5aa5f79d15901764178e4dc1b1f3cab2757dfa9c8b7"
+        },
+        "candidate-1": {
+          "record_type": "candidate",
+          "provenance": {
+            "producer_execution_id": "exec-1",
+            "file_state_record_ids": [
+              "file-state-1"
+            ],
+            "producer_lease_id": "lease-1",
+            "producer_lease_generation": 1
+          },
+          "record_id": "candidate-1",
+          "record_kind": "output",
+          "producer_node_id": "worker-1",
+          "port": "candidate",
+          "schema": "ImplementationCandidate",
+          "candidate_id": "candidate-1",
+          "value": {
+            "summary": "done",
+            "file_state_record_ids": [
+              "file-state-1"
+            ]
+          },
+          "file_state_record_id": "file-state-1",
+          "file_state_record_ids": [
+            "file-state-1"
+          ]
+        }
+      },
+      "ids_by_node_port": {
+        "worker-1": {
+          "candidate": [
+            "candidate-1"
+          ],
+          "file_state": [
+            "file-state-1"
+          ]
+        }
+      },
+      "summaries_by_id": {
+        "file-state-1": {
+          "record_id": "file-state-1",
+          "record_type": "file_state",
+          "record_kind": "file_state",
+          "schema_": "FileStateRecord",
+          "producer_node_id": "worker-1",
+          "producer_port": "file_state",
+          "position": -1
+        },
+        "candidate-1": {
+          "record_id": "candidate-1",
+          "record_type": "candidate",
+          "record_kind": "output",
+          "schema_": "ImplementationCandidate",
+          "producer_node_id": "worker-1",
+          "producer_port": "candidate"
+        }
+      }
+    },
+    "topology": {},
+    "scheduling": {},
+    "planning": {},
+    "verification": {},
+    "governance": {},
+    "requirements": {},
+    "usage": {}
+  },
+  "canonical_authority": {
+    "candidate_id": "candidate-1",
+    "candidate_position": 6,
+    "candidate_work_position": 2,
+    "candidate_node_id": "worker-1",
+    "candidate_record_id": "candidate-1",
+    "report_position": null,
+    "report_id": null,
+    "node_id": null,
+    "ambiguous": false
+  },
+  "canonical": {
+    "lifecycle": {
+      "run_state": "active"
+    },
+    "nodes": {
+      "worker-1": {
+        "spec": {
+          "node_id": "worker-1",
+          "creation_position": 1,
+          "kind": "worker",
+          "task_region_id": "prospective-region",
+          "max_attempts": 3,
+          "dispatch_payload": {
+            "max_attempts": 3,
+            "kind": "worker",
+            "task_region_id": "prospective-region",
+            "node_id": "worker-1",
+            "attempt_number": 1,
+            "state": "leased"
+          }
+        },
+        "runtime": {
+          "work_started_position": 3,
+          "state": "completed",
+          "attempt_number": 1
+        },
+        "scheduling": {}
+      }
+    },
+    "tasks": {
+      "prospective-region": {
+        "state": "accepted",
+        "candidates": [
+          {
+            "producer_record_id": "candidate-1",
+            "producer_work_position": 2,
+            "candidate_id": "candidate-1",
+            "attempt_number": 1,
+            "position": 6,
+            "file_state_record_ids": [
+              "file-state-1"
+            ],
+            "supersedes_task_region_ids": []
+          }
+        ],
+        "current_candidate_snapshot": {
+          "candidate_id": "candidate-1",
+          "snapshot_id": "snapshot-1",
+          "base_snapshot_id": "S0",
+          "file_state_record_id": "file-state-1",
+          "position": 6
+        }
+      }
+    },
+    "execution": {
+      "leases": {
+        "lease-1": {
+          "grant_position": 2,
+          "lease_id": "lease-1",
+          "state": "released",
+          "node_id": "worker-1",
+          "generation": 1,
+          "execution_id": "exec-1",
+          "base_snapshot_id": "S0",
+          "task_region_id": "prospective-region",
+          "kind": "worker",
+          "resource_claims": []
+        }
+      },
+      "lease_ids_in_grant_order": [
+        "lease-1"
+      ],
+      "callback_events_by_key": {
+        "worker-1\u0000key-1": {
+          "event_type": "callback_accepted",
+          "node_id": "worker-1",
+          "idempotency_key": "key-1",
+          "outcome": "callback_accepted",
+          "payload_hash": "sha256:deab16fe57c68a4aca9e53a6e9905f429328a70824db7c822430b3132779c77d",
+          "payload_size_bytes": 466,
+          "record_ids": [
+            "candidate-1",
+            "file-state-1"
+          ]
+        }
+      }
+    },
+    "records": {
+      "by_id": {
+        "file-state-1": {
+          "record_type": "file_state",
+          "run_id": "run-1",
+          "record_id": "file-state-1",
+          "record_kind": "file_state",
+          "snapshot_id": "snapshot-1",
+          "base_snapshot_id": "S0",
+          "producer_node_id": "worker-1",
+          "port": "file_state",
+          "schema": "FileStateRecord",
+          "paths": [],
+          "verdict": "captured",
+          "position": 5,
+          "acceptance_identity": "b91e4d131eaa437b3626e5aa5f79d15901764178e4dc1b1f3cab2757dfa9c8b7"
+        },
+        "candidate-1": {
+          "record_type": "candidate",
+          "provenance": {
+            "producer_execution_id": "exec-1",
+            "file_state_record_ids": [
+              "file-state-1"
+            ],
+            "producer_lease_id": "lease-1",
+            "producer_lease_generation": 1
+          },
+          "record_id": "candidate-1",
+          "record_kind": "output",
+          "producer_node_id": "worker-1",
+          "port": "candidate",
+          "schema": "ImplementationCandidate",
+          "candidate_id": "candidate-1",
+          "value": {
+            "summary": "done",
+            "file_state_record_ids": [
+              "file-state-1"
+            ]
+          },
+          "file_state_record_id": "file-state-1",
+          "file_state_record_ids": [
+            "file-state-1"
+          ]
+        }
+      },
+      "ids_by_node_port": {
+        "worker-1": {
+          "candidate": [
+            "candidate-1"
+          ],
+          "file_state": [
+            "file-state-1"
+          ]
+        }
+      },
+      "summaries_by_id": {
+        "file-state-1": {
+          "record_id": "file-state-1",
+          "record_type": "file_state",
+          "record_kind": "file_state",
+          "schema_": "FileStateRecord",
+          "producer_node_id": "worker-1",
+          "producer_port": "file_state",
+          "position": 5
+        },
+        "candidate-1": {
+          "record_id": "candidate-1",
+          "record_type": "candidate",
+          "record_kind": "output",
+          "schema_": "ImplementationCandidate",
+          "producer_node_id": "worker-1",
+          "producer_port": "candidate"
+        }
+      }
+    },
+    "topology": {},
+    "scheduling": {},
+    "planning": {},
+    "verification": {},
+    "governance": {},
+    "requirements": {},
+    "usage": {}
+  },
+  "source_digests": {
+    "src/orchestrator/graph/projections.py": "4274818b6592d4df7209fef2dc1163c9f217da83705ea69cd8823436b56d455d",
+    "src/orchestrator/graph/projection_queries.py": "010ccecae4c58d5d206cd1e69328d2052aa0f93f47abf38289143fa709ce8145"
+  }
+}

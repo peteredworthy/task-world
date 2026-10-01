@@ -113,6 +113,7 @@ export interface FanOutChildSummary {
 }
 
 export interface TaskDetailResponse {
+  graph_detail?: { requirementsAvailable?: boolean; taskRegionId: string; nodes: import("./runs").NodeDetailResponse[]; partial: boolean };
   id: string;
   config_id: string;
   title: string;
@@ -120,7 +121,7 @@ export interface TaskDetailResponse {
   checklist: ChecklistItemSchema[];
   attempts: AttemptSchema[];
   current_attempt: number;
-  max_attempts: number;
+  max_attempts: number | null;
 
   // Fan-out fields
   parent_task_id: string | null;

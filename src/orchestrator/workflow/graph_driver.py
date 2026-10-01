@@ -1066,7 +1066,26 @@ class GraphRunDriver:
             # an operator action (or a failed bridge) halts the agent-dispatch
             # loop instead of retrying dead agents indefinitely.
             if should_continue is not None and not await should_continue():
-                return project_graph_outcome(run_id, await read_projection(run_id))
+                stopped_projection = await read_projection(run_id)
+                stopped_outcome = project_graph_outcome(run_id, stopped_projection)
+                if (
+                    stopped_projection.run_state == "active"
+                    and stopped_projection.ready_nodes
+                    and not stopped_projection.active_leases
+                ):
+                    async with self._session_factory() as session:
+                        accounting = await GraphEventStore(session).run_effort_accounting(run_id)
+                    if (
+                        accounting.remaining_run_allowance == 0
+                        and accounting.runner_start_limit is not None
+                    ):
+                        return GraphRunOutcome(
+                            run_id=run_id,
+                            run_state=stopped_projection.run_state,
+                            completed=False,
+                            blocked_reason=f"{GRAPH_EXECUTION_BUDGET_EXHAUSTED}: runner starts {accounting.runner_execution_count}/{accounting.runner_start_limit}",
+                        )
+                return stopped_outcome
             if prime_dispatch:
                 await dispatcher.dispatch_pending(
                     run_id=run_id,
@@ -1075,14 +1094,18 @@ class GraphRunDriver:
                 prime_dispatch = False
             clock = getattr(self, "_clock", None) or getattr(controller, "_clock", SystemClock())
             preflight_projection = await read_projection(run_id)
-            if (
-                execution_budget is not None
-                and not preflight_projection.active_leases
-                and preflight_projection.ready_nodes
-            ):
+            if not preflight_projection.active_leases and preflight_projection.ready_nodes:
                 async with self._session_factory() as session:
                     accounting = await GraphEventStore(session).run_effort_accounting(run_id)
-                if accounting.runner_execution_count >= execution_budget.max_runner_starts:
+                runner_start_limit = (
+                    execution_budget.max_runner_starts
+                    if execution_budget is not None
+                    else accounting.runner_start_limit
+                )
+                if (
+                    runner_start_limit is not None
+                    and accounting.runner_execution_count >= runner_start_limit
+                ):
                     return GraphRunOutcome(
                         run_id=run_id,
                         run_state=preflight_projection.run_state,
@@ -1090,7 +1113,7 @@ class GraphRunDriver:
                         blocked_reason=(
                             f"{GRAPH_EXECUTION_BUDGET_EXHAUSTED}: runner starts "
                             f"{accounting.runner_execution_count}/"
-                            f"{execution_budget.max_runner_starts}"
+                            f"{runner_start_limit}"
                         ),
                     )
             # Renew live executions from a fresh projection before scheduling.

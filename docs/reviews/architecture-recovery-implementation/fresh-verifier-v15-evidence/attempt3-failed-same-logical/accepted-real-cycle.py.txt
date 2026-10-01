@@ -1,0 +1,32 @@
+import asyncio,json,tempfile,hashlib
+from pathlib import Path
+from httpx import ASGITransport,AsyncClient
+from orchestrator.api import create_app
+from orchestrator.db import create_engine,init_db,RunModel
+from orchestrator.graph_runtime import GraphEventStore,GraphController
+from tests.integration.test_graph_api import _seed_worker_verifier_cycle,_event,_routine,FakeClock,_RunSeedIdGenerator
+async def main():
+ root=Path(tempfile.mkdtemp(prefix='verifier-v15-accepted-',dir='/private/tmp'));engine=create_engine(str(root/'test.db'));await init_db(engine)
+ app=create_app(db_path=str(root/'test.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[]);run='v15-real-accepted'
+ await _seed_worker_verifier_cycle(app,run)
+ async with app.state.session_factory() as s:
+  row=await s.get(RunModel,run);row.routine_embedded=_routine().model_dump(mode='json',by_alias=True);await s.commit()
+ async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as client:
+  before=await client.get('/api/runs/'+run);assert before.status_code==200;control=before.json()['steps'][0]['tasks'][0];assert control['graph_state']=='accepted',control
+  async with app.state.session_factory() as s:
+   store=GraphEventStore(s);await store.append_events(run,await store.current_position(run),[_event('node_created',{'node_id':'late-historical-worker','kind':'worker','role':'builder','state':'running','task_region_id':'step-1/task-1','attempt_number':9,'max_attempts':9}),_event('lease_granted',{'node_id':'late-historical-worker','lease_id':'late-lease','generation':1,'execution_id':'late-exec','base_snapshot_id':'S0'})]);await s.commit()
+  controller=GraphController(app.state.session_factory,FakeClock(),_RunSeedIdGenerator(run),auto_dispatch=False)
+  death=await controller.handle_command(run,await controller.current_position(run),'agent_died',{'lease_id':'late-lease','execution_id':'late-exec','reason':'late historical worker death'})
+  assert any(e.payload.get('trigger')=='max_attempts_exhausted' for e in death.events),[e.model_dump(mode='json') for e in death.events]
+  current=await client.get('/api/runs/'+run);assert current.status_code==200;t=current.json()['steps'][0]['tasks'][0]
+  async with app.state.session_factory() as s:
+   store=GraphEventStore(s);events=await store.read_run(run);await store.rebuild_read_models(run);await store.rebuild_archival_views(run);await s.commit()
+  rebuilt=await client.get('/api/runs/'+run);assert current.json()['steps']==rebuilt.json()['steps']
+  nodes={}
+  for node in ['late-historical-worker',*[e.payload['node_id'] for e in events if e.event_type=='node_created' and e.payload.get('kind') in {'worker','verifier'}]]:
+   detail=await client.get('/api/runs/'+run+'/graph/nodes/'+node+'?payload_mode=full');nodes[node]={'status':detail.status_code,'body':detail.json()};assert detail.status_code==200
+  out={'scope':'Real compiled routine->worker/verifier producer callbacks and canonical retained captured file state; accepted task before/after actual late unrelated agent_died. No model or physical captured filesystem claim.','root':str(root),'before':before.json(),'body':current.json(),'rebuilt':rebuilt.json(),'events':[e.model_dump(mode='json') for e in events],'full_nodes':nodes,'source_digests':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in ['src/orchestrator/graph_runtime/lifecycle_service.py','src/orchestrator/graph_runtime/maintained_writers.py','src/orchestrator/api/presenters/graph_steps.py']}}
+  print(json.dumps(out,indent=2))
+  for field in ['current_attempt','max_attempts','grade_summary','graph_state','graph_disposition','graph_blockers']:assert t[field]==control[field],(field,control,t)
+ await engine.dispose()
+asyncio.run(main())

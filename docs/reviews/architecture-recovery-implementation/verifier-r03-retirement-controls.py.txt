@@ -1,0 +1,35 @@
+import asyncio,json,hashlib,subprocess
+from pathlib import Path
+from datetime import datetime,UTC
+from httpx import AsyncClient,ASGITransport
+from sqlalchemy import select
+from orchestrator.api import create_app
+from orchestrator.config import GlobalConfig,RunStatus
+from orchestrator.db import create_engine,create_session_factory,init_db,RunModel,EventV2Model,RunRepository,ProjectionRegistry,RunStateProjector,bootstrap_from_jsonl,RETIRED_LEGACY_RUN_IDS
+from orchestrator.workflow import RunWorktreeUpdated
+from tests.integration.test_graph_run_driver import _init_repo
+ROOT=Path('/private/tmp/verifier-r03-retirement');records=[json.loads(line) for line in (ROOT/'fresh/history.jsonl').read_text().splitlines()];base=next(x for x in records if x['aggregate_id']==RETIRED_LEGACY_RUN_IDS[0]);retired=RETIRED_LEGACY_RUN_IDS[1]
+def git(path,*args):return subprocess.run(['git','-C',str(path),*args],check=True,capture_output=True,text=True).stdout.strip()
+for name in ['audit','retire-only']:_init_repo(ROOT/'repos'/name)
+wt=ROOT/'worktrees/retired';wt.parent.mkdir(exist_ok=True);git(ROOT/'repos/retire-only','worktree','add','-b','retained-retired',str(wt));(wt/'retained.txt').write_text('retained audit worktree\n')
+def fs_signature():return {'branches':git(ROOT/'repos/retire-only','branch','--list'),'worktrees':git(ROOT/'repos/retire-only','worktree','list','--porcelain'),'marker_sha256':hashlib.sha256((wt/'retained.txt').read_bytes()).hexdigest()}
+fs_before=fs_signature();journal=[]
+for i,(id,mode,repo) in enumerate([(RETIRED_LEGACY_RUN_IDS[0],'graph','audit'),(retired,'legacy','retire-only'),('new-legacy-independent','legacy','audit'),('unrelated-legacy-independent','legacy','audit')],1):
+ payload=dict(base['payload']);payload.update(run_id=id,execution_mode=mode,repo_name=repo,status='paused',pause_reason='manual_pause');journal.append({'position':i,'aggregate_id':id,'event_type':'run_created','timestamp':base['timestamp'],'payload':payload})
+e=RunWorktreeUpdated(run_id=retired,worktree_path=str(wt));journal.append({'position':5,'aggregate_id':retired,'event_type':e.event_type,'timestamp':e.timestamp.isoformat(),'payload':e.model_dump(mode='json')});p=ROOT/'controls/history.jsonl';p.parent.mkdir(exist_ok=True);p.write_text(''.join(json.dumps(x)+'\n' for x in journal));FILES=['src/orchestrator/db/retirement_policy.py','src/orchestrator/db/access/repositories.py','src/orchestrator/api/routers/repos.py','src/orchestrator/api/routers/cost_rollup.py'];hashes=lambda:{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in FILES};initial=hashes()
+async def sig(s):
+ es=(await s.execute(select(EventV2Model.position,EventV2Model.aggregate_id,EventV2Model.event_type,EventV2Model.payload).order_by(EventV2Model.position))).all();rows=(await s.execute(select(RunModel.id,RunModel.execution_mode,RunModel.status,RunModel.worktree_path).order_by(RunModel.id))).all();return {'canonical_event_digest':hashlib.sha256(json.dumps([list(r) for r in es]).encode()).hexdigest(),'events':len(es),'rows':[list(r) for r in rows]}
+async def main():
+ engine=create_engine(ROOT/'controls.db');await init_db(engine);factory=create_session_factory(engine);registry=ProjectionRegistry();registry.register(RunStateProjector())
+ async with factory() as s:
+  await bootstrap_from_jsonl(s,p,registry);await s.commit();before=await sig(s);await bootstrap_from_jsonl(s,p,registry);await s.commit();assert before==await sig(s);repo=RunRepository(s);all_ids=[r.id for r in await repo.list_all()];limit_ids=[r.id for r in await repo.list_all(limit=1)];live=[r.id for r in await repo.list_liveness_records_by_status(RunStatus.PAUSED)];graph_live=[r.id for r in await repo.list_graph_liveness_records(limit=1)];names=await repo.list_repo_names();assert set(all_ids)=={RETIRED_LEGACY_RUN_IDS[0],'new-legacy-independent','unrelated-legacy-independent'};assert len(limit_ids)==len(graph_live)==1;assert retired not in limit_ids+live+graph_live;assert 'retire-only' not in names
+ app=create_app(db_path=str(ROOT/'controls.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=ROOT/'control-artifacts',routine_dirs=[],global_config=GlobalConfig(paths={'repos_dir':str(ROOT/'repos'),'worktrees_dir':str(ROOT/'worktrees')}));responses=[]
+ async with AsyncClient(transport=ASGITransport(app,raise_app_exceptions=False),base_url='http://independent-controls') as client:
+  for path in ['/api/runs?limit=1','/api/runs?limit=20']+[f'/api/runs/{id}' for id in all_ids]+[f'/api/runs/{retired}','/api/repos/audit/stats','/api/repos/retire-only/stats']:
+   r=await client.get(path);responses.append({'path':path,'status':r.status_code,'body':r.json()})
+  for action in ['start','resume']:
+   r=await client.post(f'/api/runs/{retired}/{action}',json={});responses.append({'path':f'/api/runs/{retired}/{action}','status':r.status_code,'body':r.json()});assert r.status_code==404
+ assert all(x['status']==200 for x in responses if x['path'] not in [f'/api/runs/{retired}',f'/api/runs/{retired}/start',f'/api/runs/{retired}/resume']);assert next(x['body']['run_count'] for x in responses if x['path']=='/api/repos/audit/stats')==3;assert next(x['body']['run_count'] for x in responses if x['path']=='/api/repos/retire-only/stats')==0
+ async with factory() as s:after=await sig(s)
+ assert before==after and fs_before==fs_signature() and initial==hashes();result={'criteria':'v8','criteria_sha256':'32008d2cd415663f0aedf7932afcc23fd50fc1f2b4e667183a3642b58a9cddb4','before':before,'after':after,'responses':responses,'repository':{'all':all_ids,'limit1':limit_ids,'liveness_paused':live,'graph_liveness_limit1':graph_live,'repo_names':names},'fs_before':fs_before,'fs_after':fs_signature(),'initial_source_digests':initial,'final_source_digests':hashes(),'assertions':{'graph_mode_known_id_retained':True,'new_unrelated_legacy_retained':True,'retired_start_resume404_no_event_mutation':True,'repeated_bootstrap_equal':True,'before_pagination_and_liveness':True,'repo_stats_counts_only_operational':True,'branches_worktrees_retained':True,'source_equal':True}};(ROOT/'controls-result.json').write_text(json.dumps(result,indent=2));print(result['assertions']);await app.state.engine.dispose();await engine.dispose()
+asyncio.run(main())

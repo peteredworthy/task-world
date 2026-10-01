@@ -1,5 +1,7 @@
 """Pure Pydantic execution graph models."""
 
+from typing import TYPE_CHECKING
+
 from orchestrator.graph.clock import FakeClock, SequentialIdGenerator
 from orchestrator.graph.command_types import Clock, IdGenerator
 from orchestrator.graph._error_rendering import safe_validation_diagnostics, safe_validation_path
@@ -524,6 +526,7 @@ from orchestrator.graph.projection_queries import (
     EvidenceClosure,
     EvidenceClosureError,
     clarification_decisions_for_task,
+    ClarificationIdentityAmbiguousError,
     clarifications_for_task,
     pending_clarification_for_task,
     pending_clarifications_view,
@@ -595,6 +598,9 @@ from orchestrator.graph.projection_queries import (
     usage_metrics_view,
     run_state,
     task_candidates_view,
+    task_verification_authority_view,
+    candidate_producing_work_positions_view,
+    TaskVerificationAuthority,
     task_states_view,
     task_region_snapshot_authority_view,
     retry_not_before_by_node_view,
@@ -660,7 +666,9 @@ from orchestrator.graph.projections import (
     insert_record,
     ProjectionReplayConflictError,
 )
-from orchestrator.graph.scenario import run_scenario
+
+if TYPE_CHECKING:
+    from orchestrator.graph.scenario import run_scenario
 from orchestrator.graph.scheduler import (
     InputEdgeInfo,
     NodeScheduleInfo,
@@ -681,6 +689,7 @@ from orchestrator.graph.store import DuplicateEventError, InMemoryEventStore
 __all__ = [
     "ClarificationValue",
     "clarification_decisions_for_task",
+    "ClarificationIdentityAmbiguousError",
     "clarifications_for_task",
     "pending_clarification_for_task",
     "pending_clarifications_view",
@@ -1151,6 +1160,9 @@ __all__ = [
     "routine_snapshot_dynamic_feature_view",
     "record_payloads_view",
     "task_candidates_view",
+    "task_verification_authority_view",
+    "candidate_producing_work_positions_view",
+    "TaskVerificationAuthority",
     "task_states_view",
     "task_region_snapshot_authority_view",
     "region_snapshot_representation",
@@ -1315,3 +1327,12 @@ __all__ = [
     "resolve_batch_decision_context",
     "resolve_correction_decision_context",
 ]
+
+
+def __getattr__(name: str) -> object:
+    """Load the deterministic scenario harness only through its public entry point."""
+    if name == "run_scenario":
+        from orchestrator.graph import scenario
+
+        return scenario.run_scenario
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

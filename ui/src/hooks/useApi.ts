@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { api, getConfig, isExpectedGraphPositionMismatch, isRetryableGraphReadError, validateRoutine } from '../api/client';
 import type {
   CreateRunRequest,
@@ -21,7 +21,7 @@ import type {
   RecordGraphDecisionRequest,
 } from '../types';
 
-const TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled', 'stopping']);
+const TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled']);
 
 /** Graph owners may briefly lag their authority stream; obsolete positions never will recover. */
 export function retryGraphRead(failureCount: number, error: unknown): boolean {
@@ -45,7 +45,8 @@ export function useRuns(params?: { status?: string; repo_name?: string; limit?: 
 }
 
 export function useRun(runId: string | undefined) {
-  return useQuery({
+  const qc = useQueryClient();
+  const query = useQuery({
     queryKey: ['run', runId],
     queryFn: () => api.getRun(runId!),
     enabled: !!runId,
@@ -56,6 +57,15 @@ export function useRun(runId: string | undefined) {
         : 10000;
     },
   });
+  const status = query.data?.status;
+  useEffect(() => {
+    if (status && TERMINAL_STATUSES.has(status)) {
+      void qc.invalidateQueries({ queryKey: ['graphEvents', runId] });
+      void qc.invalidateQueries({ queryKey: ['runEvidenceDigest', runId] });
+      void qc.invalidateQueries({ queryKey: ['graphProjection', runId] });
+    }
+  }, [qc, runId, status]);
+  return query;
 }
 
 export function useRunEvidenceDigest(
@@ -102,7 +112,7 @@ export function useArchivalGraphSnapshot(runId: string | undefined) {
     queryFn: async () => {
       let lastMismatch: unknown = null;
       for (let attempt = 0; attempt < 2; attempt += 1) {
-        const anchor = await api.getRunGraphProjection(runId!);
+        const anchor = await api.getRunGraphTopology(runId!, { limit: 1 });
         try {
           const [topology, finalBlockers, regions] = await Promise.all([
             api.getRunGraphTopology(runId!, { expectedPosition: anchor.event_count }),
@@ -347,10 +357,10 @@ export function useFileStateReport(runId: string | undefined) {
   return { ...query, data: report };
 }
 
-export function useGraphNodeDetail(runId: string | undefined, nodeId: string | undefined) {
+export function useGraphNodeDetail(runId: string | undefined, nodeId: string | undefined, payloadMode: 'summary' | 'full' = 'summary') {
   return useQuery<NodeDetailResponse>({
-    queryKey: ['graphNodeDetail', runId, nodeId],
-    queryFn: () => api.getRunGraphNodeDetail(runId!, nodeId!),
+    queryKey: ['graphNodeDetail', runId, nodeId, payloadMode],
+    queryFn: () => api.getRunGraphNodeDetail(runId!, nodeId!, undefined, payloadMode),
     enabled: !!runId && !!nodeId,
     staleTime: 5000,
   });
@@ -443,10 +453,62 @@ export function useAgentRunners() {
   });
 }
 
-export function useTask(runId: string, taskId: string | undefined) {
+export function useTask(runId: string, taskId: string | undefined, stepId?: string) {
   return useQuery({
-    queryKey: ['task', runId, taskId],
-    queryFn: () => api.getTask(runId, taskId!),
+    queryKey: ['task', runId, stepId, taskId],
+    queryFn: async (): Promise<import('../types').TaskDetailResponse> => {
+      const run = await api.getRun(runId);
+      let candidates: Array<Record<string, unknown>> = [];
+      let nodes: NodeDetailResponse[] = [];
+      let partial = false;
+      for (let readAttempt = 0; readAttempt < 3; readAttempt += 1) {
+        try {
+          const first = await api.getRunGraphTopology(runId);
+          let page = first;
+          const selected = new Map<string, Record<string, unknown>>();
+          const seenCursors = new Set<number>();
+          while (true) {
+            for (const node of page.nodes) if (typeof node.node_id === 'string' && typeof node.task_region_id === 'string'
+              && (stepId ? node.task_region_id === `${stepId}/${taskId}` : node.task_region_id.endsWith('/' + taskId))) selected.set(node.node_id, node);
+            if (page.next_cursor === null) { partial = page.partial; break; }
+            if (seenCursors.has(page.next_cursor)) throw new Error('Graph pagination did not advance. Retry task detail.');
+            seenCursors.add(page.next_cursor);
+            page = await api.getRunGraphTopology(runId, { cursor: page.next_cursor, expectedPosition: first.event_count });
+          }
+          candidates = [...selected.values()];
+          nodes = await Promise.all(candidates.map(node => api.getRunGraphNodeDetail(runId, String(node.node_id), first.event_count, 'full')));
+          await api.getRunGraphTopology(runId, { limit: 1, expectedPosition: first.event_count });
+          break;
+        } catch (error) {
+          if (!isExpectedGraphPositionMismatch(error) || readAttempt === 2) throw error;
+        }
+      }
+      const owners = new Set(candidates.map(node => String(node.task_region_id)));
+      if (owners.size > 1) throw new Error('Task identity is ambiguous. Select its step.');
+      const taskRegionId = [...owners][0] ?? (stepId ? `${stepId}/${taskId}` : taskId!);
+      const task = run.steps.flatMap(step => step.tasks).find(item => item.task_region_id === taskRegionId);
+      const embeddedSteps = run.routine_embedded?.steps;
+      const routineSteps = Array.isArray(embeddedSteps) ? embeddedSteps : [];
+      const embeddedStep = routineSteps.find((value: unknown) => value !== null && typeof value === 'object' && 'id' in value && value.id === (stepId ?? taskRegionId.split('/')[0]));
+      const embeddedTasks: unknown = embeddedStep && typeof embeddedStep === 'object' && 'tasks' in embeddedStep ? embeddedStep.tasks : undefined;
+      const embeddedTask = Array.isArray(embeddedTasks) ? embeddedTasks.find((value: unknown) => value !== null && typeof value === 'object' && 'id' in value && value.id === taskId) : undefined;
+      const requirements: unknown = embeddedTask && typeof embeddedTask === 'object' && 'requirements' in embeddedTask ? embeddedTask.requirements : undefined;
+      const checklist: import('../types').ChecklistItemSchema[] = [];
+      if (Array.isArray(requirements)) for (const requirement of requirements as unknown[]) {
+        if (!requirement || typeof requirement !== 'object') continue;
+        const value = requirement as Record<string, unknown>;
+        if (typeof value.id !== 'string' || typeof value.desc !== 'string') continue;
+        const priority = value.priority;
+        if (priority !== 'critical' && priority !== 'expected' && priority !== 'nice') continue;
+        checklist.push({ req_id: value.id, desc: value.desc, priority, status: 'open', note: null, grade: null, grade_reason: null });
+      }
+      return { id: taskId!, config_id: taskId!, title: task?.title ?? taskId!, status: task?.status ?? 'pending',
+        checklist, attempts: [], current_attempt: task?.current_attempt ?? 0,
+        max_attempts: task?.max_attempts ?? null, parent_task_id: null, fan_out_index: null,
+        fan_out_input: null, fan_out_output: null, fan_out_children: [],
+        graph_detail: { taskRegionId, nodes, requirementsAvailable: Array.isArray(requirements), partial },
+      };
+    },
     enabled: !!taskId,
     refetchInterval: 10000,
   });
@@ -454,7 +516,8 @@ export function useTask(runId: string, taskId: string | undefined) {
 
 export function useActivity(runId: string | undefined, runStatus?: string) {
   return useQuery({
-    queryKey: ['activity', runId],
+    queryKey: ['activity', runId, runStatus],
+    placeholderData: keepPreviousData,
     queryFn: () => api.getActivity(runId!, { payload_mode: 'full' }),
     enabled: !!runId,
     refetchInterval: () => {
@@ -471,15 +534,6 @@ export function useRunTrace(runId: string | undefined) {
     queryFn: () => api.getRunTrace(runId!),
     enabled: !!runId,
     staleTime: 30000,
-  });
-}
-
-export function useTaskPrompt(runId: string, taskId: string | undefined) {
-  return useQuery({
-    queryKey: ['task-prompt', runId, taskId],
-    queryFn: () => api.getTaskPrompt(runId, taskId!),
-    enabled: !!taskId,
-    retry: false,
   });
 }
 
@@ -510,31 +564,34 @@ export function usePauseRun() {
 export function useResumeRun() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ runId, agentType, agentConfig, resumeStrategy }: {
+    mutationFn: ({ runId, agentType, agentConfig, resumeStrategy, confirmSkipClarifications }: {
       runId: string;
       agentType?: string;
       agentConfig?: Record<string, unknown>;
       resumeStrategy?: string;
+      confirmSkipClarifications?: boolean;
     }) => {
       return api.resumeRun(
         runId,
-        buildResumeRunPayload({ agentType, agentConfig, resumeStrategy }),
+        buildResumeRunPayload({ agentType, agentConfig, resumeStrategy, confirmSkipClarifications }),
       );
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['runs'] }),
   });
 }
 
-export function buildResumeRunPayload({ agentType, agentConfig, resumeStrategy }: {
+export function buildResumeRunPayload({ agentType, agentConfig, resumeStrategy, confirmSkipClarifications }: {
   agentType?: string;
   agentConfig?: Record<string, unknown>;
   resumeStrategy?: string;
+  confirmSkipClarifications?: boolean;
 }) {
-  if (!agentType && !agentConfig && !resumeStrategy) return undefined;
+  if (!agentType && !agentConfig && !resumeStrategy && !confirmSkipClarifications) return undefined;
   return {
     agent_runner_type: agentType,
     agent_runner_config: agentConfig,
     resume_strategy: resumeStrategy,
+    ...(confirmSkipClarifications ? { confirm_skip_clarifications: true } : {}),
   };
 }
 

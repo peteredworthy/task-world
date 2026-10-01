@@ -1,0 +1,35 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-9.0.2, pluggy-1.6.0
+rootdir: /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world
+configfile: pyproject.toml
+plugins: anyio-4.9.0, libtmux-0.53.0, xdist-3.8.0, timeout-2.4.0, hypothesis-6.156.1, asyncio-1.3.0, testmon-2.2.0
+timeout: 30.0s
+timeout method: signal
+timeout func_only: False
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=module, asyncio_default_test_loop_scope=function
+collected 1 item
+
+tests/integration/test_legacy_operational_retirement.py F                [100%]
+
+=================================== FAILURES ===================================
+_ test_exact_retired_legacy_is_hidden_but_audit_row_and_graph_collision_survive _
+
+    @pytest.mark.asyncio
+    async def test_exact_retired_legacy_is_hidden_but_audit_row_and_graph_collision_survive():
+        engine = create_engine(":memory:")
+        await init_db(engine)
+        factory = create_session_factory(engine)
+        retired_id = "04818168-f301-4f0b-b755-ed9c4badf901"
+        async with factory() as session:
+            session.add(RunModel(id=retired_id, repo_name="audit", status="paused", execution_mode="legacy", created_at=datetime.now(UTC), updated_at=datetime.now(UTC)))
+            session.add(RunModel(id="new-legacy", repo_name="audit", status="paused", execution_mode="legacy", created_at=datetime.now(UTC), updated_at=datetime.now(UTC)))
+            await session.commit()
+            repository = RunRepository(session)
+>           with pytest.raises(RunNotFoundError):
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           Failed: DID NOT RAISE <class 'orchestrator.state.errors.RunNotFoundError'>
+
+tests/integration/test_legacy_operational_retirement.py:22: Failed
+=========================== short test summary info ============================
+FAILED tests/integration/test_legacy_operational_retirement.py::test_exact_retired_legacy_is_hidden_but_audit_row_and_graph_collision_survive
+============================== 1 failed in 0.25s ===============================

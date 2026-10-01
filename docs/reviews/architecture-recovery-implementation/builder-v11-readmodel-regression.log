@@ -1,0 +1,648 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-9.0.2, pluggy-1.6.0
+rootdir: /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world
+configfile: pyproject.toml
+plugins: anyio-4.9.0, libtmux-0.53.0, xdist-3.8.0, timeout-2.4.0, hypothesis-6.156.1, asyncio-1.3.0, testmon-2.2.0
+timeout: 30.0s
+timeout method: signal
+timeout func_only: False
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=module, asyncio_default_test_loop_scope=function
+collected 136 items
+
+tests/integration/test_graph_node_detail_read_models.py ..............   [ 10%]
+tests/integration/test_graph_maintained_writers.py .....                 [ 13%]
+tests/integration/test_graph_lifecycle_product_readback.py ............. [ 23%]
+.......................                                                  [ 40%]
+tests/integration/test_graph_read_models.py .......                      [ 45%]
+tests/integration/test_graph_api.py .F.................................. [ 72%]
+......................................                                   [100%]
+
+=================================== FAILURES ===================================
+________ test_crash_barrier_http_readback_uses_exact_durable_run_state _________
+
+_shared_app_fixture = (<httpx.AsyncClient object at 0x11bd8e120>, <function make_drain_fn.<locals>._drain at 0x11c4eaa20>, PosixPath('/priva...0hbr0000gn/T/pytest-of-peter/pytest-6929/shared_app0/worktrees'), <fastapi.applications.FastAPI object at 0x110908d70>)
+tmp_path = PosixPath('/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/pytest-of-peter/pytest-6929/test_crash_barrier_http_readba0')
+
+    async def test_crash_barrier_http_readback_uses_exact_durable_run_state(
+        _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+        tmp_path: Path,
+    ) -> None:
+        client, _drain, _, _, app = _shared_app_fixture
+        run_id = "crash-barrier-http-readback"
+        await _save_manual_graph_run(app, run_id)
+        state_dir = tmp_path / "crash-barrier-http"
+        config = CrashBarrierPlanConfig(
+            schema_version=2,
+            authorization=CRASH_BARRIER_AUTHORIZATION,
+            run_id=run_id,
+            nonce="crash_barrier_http_nonce",
+            target=CrashBarrierTarget(kind="worker", semantic_stage="effectful_batch"),
+            slots=("after_staging_pre_witness", "after_witness_pre_finalization"),
+        )
+        writer = FileCrashBarrier(config, state_dir=state_dir)
+        observation = CrashBarrierObservation(
+            run_id=run_id,
+            node_id="effectful-worker",
+            execution_id="execution-1",
+            lease_id="lease-1",
+            lease_generation=1,
+            node_kind="worker",
+            node_role="builder",
+            semantic_stage="effectful_batch",
+            point="after_staging_pre_witness",
+            attempt_state="submission_staged",
+        )
+        wait_task = asyncio.create_task(
+            writer.wait_if_armed(
+                run_id=run_id,
+                execution_id=observation.execution_id,
+                point=observation.point,
+                observation=observation,
+            )
+        )
+        try:
+            for _ in range(200):
+                state = writer.read_status()
+                if isinstance(state, CrashBarrierPlanState) and state.slots[0].status == "reached":
+                    break
+                await asyncio.sleep(0.01)
+            else:
+                raise AssertionError("crash barrier did not reach slot 1")
+    
+            app.dependency_overrides[get_crash_barrier_status_reader] = lambda: FileCrashBarrier(
+                config, state_dir=state_dir
+            )
+            response = await client.get(f"/api/runs/{run_id}/graph/crash-barrier")
+    
+            assert response.status_code == 200
+            body = response.json()
+            assert body["run_id"] == run_id
+>           assert body["enabled"] is True
+E           assert False is True
+
+tests/integration/test_graph_api.py:298: AssertionError
+------------------------------ Captured log setup ------------------------------
+INFO     sqlalchemy.engine.Engine:base.py:2710 BEGIN (implicit)
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("reliable_plan_qualifications")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("reliable_plan_qualifications")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("runs")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("runs")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_conflict_resolution_jobs")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_conflict_resolution_jobs")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("events_v2")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("events_v2")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_event_summaries")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_event_summaries")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_artifact_references")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_artifact_references")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_projection_snapshots")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_projection_snapshots")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_projection_checkpoints")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_projection_checkpoints")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_archival_view_checkpoints")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_archival_view_checkpoints")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_topology_view_entries")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_topology_view_entries")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_final_blocker_view_entries")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_final_blocker_view_entries")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_region_view_entries")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_region_view_entries")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_node_detail_summaries_v2")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_node_detail_summaries_v2")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_node_detail_summary_checkpoints_v2")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_node_detail_summary_checkpoints_v2")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_node_detail_collection_facts")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_node_detail_collection_facts")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_outbox")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_outbox")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_runtime_supervision")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_runtime_supervision")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("graph_submission_gate_audits")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("graph_submission_gate_audits")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("projection_checkpoints")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("projection_checkpoints")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("clarification_requests")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("clarification_requests")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("agent_runner_model_profile_defaults")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("agent_runner_model_profile_defaults")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("routine_meta")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("routine_meta")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("clarification_responses")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("clarification_responses")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA main.table_info("agent_configs")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 PRAGMA temp.table_info("agent_configs")
+INFO     sqlalchemy.engine.Engine:base.py:1846 [raw sql] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE reliable_plan_qualifications (
+	reference VARCHAR NOT NULL, 
+	facts JSON NOT NULL, 
+	consumed_by_run_id VARCHAR, 
+	PRIMARY KEY (reference), 
+	UNIQUE (consumed_by_run_id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00004s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE runs (
+	id VARCHAR NOT NULL, 
+	repo_name VARCHAR NOT NULL, 
+	status VARCHAR NOT NULL, 
+	pause_reason VARCHAR, 
+	last_error VARCHAR, 
+	execution_mode VARCHAR NOT NULL, 
+	routine_id VARCHAR, 
+	routine_sha VARCHAR, 
+	routine_source VARCHAR, 
+	routine_embedded JSON, 
+	routine_path VARCHAR, 
+	routine_commit VARCHAR, 
+	parent_run_id VARCHAR, 
+	parent_task_id VARCHAR, 
+	parent_slice_id VARCHAR, 
+	oversight_state JSON NOT NULL, 
+	runner_type VARCHAR, 
+	runner_config JSON NOT NULL, 
+	verifier_model VARCHAR, 
+	worktree_enabled INTEGER NOT NULL, 
+	worktree_path VARCHAR, 
+	delete_worktree_on_completion INTEGER NOT NULL, 
+	source_branch VARCHAR, 
+	source_branch_sha VARCHAR, 
+	intended_seed_sha VARCHAR, 
+	merge_strategy VARCHAR, 
+	config JSON NOT NULL, 
+	env_file_specs JSON NOT NULL, 
+	env_source_dir VARCHAR, 
+	current_step_index INTEGER NOT NULL, 
+	transition_tracker JSON, 
+	created_at DATETIME NOT NULL, 
+	updated_at DATETIME NOT NULL, 
+	started_at DATETIME, 
+	completed_at DATETIME, 
+	runner_started_at DATETIME, 
+	scheduled_resume_at DATETIME, 
+	total_duration_ms INTEGER NOT NULL, 
+	total_num_actions INTEGER NOT NULL, 
+	token_usage_by_model JSON, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(parent_run_id) REFERENCES runs (id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00005s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX ix_runs_parent_run_id ON runs (parent_run_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00004s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX ix_runs_status ON runs (status)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00004s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX ix_runs_created_at ON runs (created_at)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX ix_runs_repo_name ON runs (repo_name)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE events_v2 (
+	position INTEGER NOT NULL, 
+	aggregate_id VARCHAR NOT NULL, 
+	event_type VARCHAR NOT NULL, 
+	payload TEXT NOT NULL, 
+	timestamp VARCHAR NOT NULL, 
+	version INTEGER NOT NULL, 
+	PRIMARY KEY (position), 
+	CONSTRAINT uq_events_v2_aggregate_version UNIQUE (aggregate_id, version)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_events_v2_aggregate ON events_v2 (aggregate_id, position)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_events_v2_type ON events_v2 (event_type, position)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_event_summaries (
+	run_id VARCHAR NOT NULL, 
+	position INTEGER NOT NULL, 
+	event_id VARCHAR NOT NULL, 
+	event_type VARCHAR NOT NULL, 
+	timestamp VARCHAR NOT NULL, 
+	payload JSON NOT NULL, 
+	PRIMARY KEY (run_id, position)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_event_summaries_run_position ON graph_event_summaries (run_id, position)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_event_summaries_run_type ON graph_event_summaries (run_id, event_type, position)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_artifact_references (
+	run_id VARCHAR NOT NULL, 
+	content_hash VARCHAR NOT NULL, 
+	artifact_id VARCHAR NOT NULL, 
+	size_bytes INTEGER NOT NULL, 
+	media_type VARCHAR NOT NULL, 
+	encoding VARCHAR, 
+	storage_uri VARCHAR NOT NULL, 
+	position INTEGER NOT NULL, 
+	PRIMARY KEY (run_id, content_hash)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_artifact_references_run_hash ON graph_artifact_references (run_id, content_hash)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_projection_snapshots (
+	run_id VARCHAR NOT NULL, 
+	position INTEGER NOT NULL, 
+	run_state VARCHAR, 
+	node_states JSON NOT NULL, 
+	task_states JSON NOT NULL, 
+	leases JSON NOT NULL, 
+	ready_nodes JSON NOT NULL, 
+	scheduler JSON NOT NULL, 
+	lease_view JSON NOT NULL, 
+	decisions JSON NOT NULL, 
+	PRIMARY KEY (run_id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_projection_checkpoints (
+	run_id VARCHAR NOT NULL, 
+	position INTEGER NOT NULL, 
+	projection_schema_version INTEGER NOT NULL, 
+	terminal BOOLEAN NOT NULL, 
+	checksum VARCHAR(64) NOT NULL, 
+	envelope JSON NOT NULL, 
+	PRIMARY KEY (run_id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_archival_view_checkpoints (
+	run_id VARCHAR NOT NULL, 
+	position INTEGER NOT NULL, 
+	target_position INTEGER, 
+	PRIMARY KEY (run_id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_topology_view_entries (
+	run_id VARCHAR NOT NULL, 
+	sequence INTEGER NOT NULL, 
+	entry_kind VARCHAR NOT NULL, 
+	entry_id VARCHAR NOT NULL, 
+	payload JSON NOT NULL, 
+	payload_bytes INTEGER NOT NULL, 
+	PRIMARY KEY (run_id, sequence)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_topology_view_entries_run_sequence ON graph_topology_view_entries (run_id, sequence)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_final_blocker_view_entries (
+	run_id VARCHAR NOT NULL, 
+	sequence INTEGER NOT NULL, 
+	task_region_id VARCHAR, 
+	payload JSON NOT NULL, 
+	payload_bytes INTEGER NOT NULL, 
+	PRIMARY KEY (run_id, sequence)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_final_blocker_view_entries_run_region_sequence ON graph_final_blocker_view_entries (run_id, task_region_id, sequence)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_final_blocker_view_entries_run_sequence ON graph_final_blocker_view_entries (run_id, sequence)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_region_view_entries (
+	run_id VARCHAR NOT NULL, 
+	sequence INTEGER NOT NULL, 
+	task_region_id VARCHAR NOT NULL, 
+	payload JSON NOT NULL, 
+	payload_bytes INTEGER NOT NULL, 
+	PRIMARY KEY (run_id, sequence)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_region_view_entries_run_region ON graph_region_view_entries (run_id, task_region_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_region_view_entries_run_sequence ON graph_region_view_entries (run_id, sequence)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_node_detail_summaries_v2 (
+	run_id VARCHAR NOT NULL, 
+	node_id VARCHAR NOT NULL, 
+	position INTEGER NOT NULL, 
+	kind VARCHAR, 
+	role VARCHAR, 
+	state VARCHAR, 
+	task_region_id VARCHAR, 
+	semantic_contract JSON NOT NULL, 
+	readiness_reason VARCHAR, 
+	usage_summary JSON NOT NULL, 
+	snapshot_authority JSON, 
+	input_ports JSON NOT NULL, 
+	output_records JSON NOT NULL, 
+	file_state_records JSON NOT NULL, 
+	leases JSON NOT NULL, 
+	active_lease JSON, 
+	callback_history JSON NOT NULL, 
+	events JSON NOT NULL, 
+	prompt_summary JSON, 
+	PRIMARY KEY (run_id, node_id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_node_detail_summaries_v2_run ON graph_node_detail_summaries_v2 (run_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_node_detail_summaries_v2_run_position ON graph_node_detail_summaries_v2 (run_id, position)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_node_detail_summary_checkpoints_v2 (
+	run_id VARCHAR NOT NULL, 
+	position INTEGER NOT NULL, 
+	PRIMARY KEY (run_id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_node_detail_collection_facts (
+	run_id VARCHAR NOT NULL, 
+	node_id VARCHAR NOT NULL, 
+	collection_name VARCHAR NOT NULL, 
+	item_key VARCHAR NOT NULL, 
+	position INTEGER NOT NULL, 
+	payload_json TEXT NOT NULL, 
+	payload_bytes INTEGER NOT NULL, 
+	PRIMARY KEY (run_id, node_id, collection_name, item_key)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_node_detail_collection_facts_keyset ON graph_node_detail_collection_facts (run_id, node_id, collection_name, item_key)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_node_detail_collection_facts_lookup ON graph_node_detail_collection_facts (run_id, collection_name, item_key)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_outbox (
+	outbox_id INTEGER NOT NULL, 
+	event_id VARCHAR NOT NULL, 
+	run_id VARCHAR NOT NULL, 
+	kind VARCHAR NOT NULL, 
+	payload JSON NOT NULL, 
+	status VARCHAR NOT NULL, 
+	attempts INTEGER NOT NULL, 
+	created_at DATETIME NOT NULL, 
+	updated_at DATETIME NOT NULL, 
+	next_attempt_at DATETIME, 
+	last_error TEXT, 
+	PRIMARY KEY (outbox_id), 
+	CONSTRAINT uq_graph_outbox_event_id UNIQUE (event_id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00004s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_outbox_status_next_attempt_id ON graph_outbox (status, next_attempt_at, outbox_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_outbox_status_id ON graph_outbox (status, outbox_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_outbox_run ON graph_outbox (run_id, outbox_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_runtime_supervision (
+	run_id VARCHAR NOT NULL, 
+	observed_position INTEGER NOT NULL, 
+	progress_fingerprint VARCHAR(64) NOT NULL, 
+	last_progress_at DATETIME NOT NULL, 
+	last_reconciled_at DATETIME NOT NULL, 
+	no_progress_attempts INTEGER NOT NULL, 
+	driver_generation INTEGER NOT NULL, 
+	driver_state VARCHAR NOT NULL, 
+	last_action VARCHAR NOT NULL, 
+	stalled_execution_id VARCHAR, 
+	stall_deadline_at DATETIME, 
+	staged_count INTEGER NOT NULL, 
+	witnessed_count INTEGER NOT NULL, 
+	finalized_count INTEGER NOT NULL, 
+	active_lease_count INTEGER NOT NULL, 
+	expired_lease_count INTEGER NOT NULL, 
+	disposition_counts JSON NOT NULL, 
+	root_error TEXT, 
+	PRIMARY KEY (run_id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_submission_gate_audits (
+	id INTEGER NOT NULL, 
+	run_id VARCHAR NOT NULL, 
+	node_id VARCHAR NOT NULL, 
+	execution_id VARCHAR NOT NULL, 
+	phase VARCHAR NOT NULL, 
+	base_snapshot_id VARCHAR NOT NULL, 
+	base_tree_sha VARCHAR NOT NULL, 
+	candidate_tree_sha VARCHAR, 
+	status VARCHAR NOT NULL, 
+	failure_fingerprint VARCHAR(64), 
+	report JSON NOT NULL, 
+	created_at DATETIME NOT NULL, 
+	PRIMARY KEY (id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00011s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_submission_gate_audits_execution_id ON graph_submission_gate_audits (run_id, execution_id, id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00004s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE projection_checkpoints (
+	projector_name VARCHAR NOT NULL, 
+	last_position INTEGER NOT NULL, 
+	updated_at VARCHAR NOT NULL, 
+	PRIMARY KEY (projector_name)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE agent_runner_model_profile_defaults (
+	id VARCHAR NOT NULL, 
+	runner_type VARCHAR NOT NULL, 
+	profile VARCHAR NOT NULL, 
+	model VARCHAR NOT NULL, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_agent_runner_model_profile UNIQUE (runner_type, profile)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE routine_meta (
+	id INTEGER NOT NULL, 
+	routine_id VARCHAR NOT NULL, 
+	source VARCHAR NOT NULL, 
+	is_archived INTEGER NOT NULL, 
+	archived_at DATETIME, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_routine_meta_id_source UNIQUE (routine_id, source)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00004s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX ix_routine_meta_routine_id ON routine_meta (routine_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE agent_configs (
+	id VARCHAR NOT NULL, 
+	name VARCHAR NOT NULL, 
+	system_prompt TEXT NOT NULL, 
+	default_prompt TEXT NOT NULL, 
+	model_profile VARCHAR NOT NULL, 
+	created_at DATETIME NOT NULL, 
+	updated_at DATETIME NOT NULL, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_agent_configs_name UNIQUE (name), 
+	UNIQUE (name)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE graph_conflict_resolution_jobs (
+	job_id VARCHAR NOT NULL, 
+	run_id VARCHAR NOT NULL, 
+	active_run_id VARCHAR, 
+	status VARCHAR NOT NULL, 
+	runner_type VARCHAR NOT NULL, 
+	runner_config JSON NOT NULL, 
+	conflict_files JSON NOT NULL, 
+	runner_runtime_mode VARCHAR, 
+	runner_process_identity JSON, 
+	error TEXT, 
+	created_at DATETIME NOT NULL, 
+	started_at DATETIME, 
+	finished_at DATETIME, 
+	PRIMARY KEY (job_id), 
+	FOREIGN KEY(run_id) REFERENCES runs (id) ON DELETE CASCADE, 
+	UNIQUE (active_run_id)
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX idx_graph_conflict_jobs_status ON graph_conflict_resolution_jobs (status, created_at)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00003s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX ix_graph_conflict_resolution_jobs_run_id ON graph_conflict_resolution_jobs (run_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE clarification_requests (
+	id VARCHAR NOT NULL, 
+	run_id VARCHAR NOT NULL, 
+	task_id VARCHAR NOT NULL, 
+	attempt_num INTEGER NOT NULL, 
+	questions JSON NOT NULL, 
+	created_at DATETIME NOT NULL, 
+	responded_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(run_id) REFERENCES runs (id) ON DELETE CASCADE
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX ix_clarification_requests_run_id ON clarification_requests (run_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 CREATE INDEX ix_clarification_requests_task_id ON clarification_requests (task_id)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:1846 
+CREATE TABLE clarification_responses (
+	id VARCHAR NOT NULL, 
+	request_id VARCHAR NOT NULL, 
+	answers JSON NOT NULL, 
+	responded_by VARCHAR NOT NULL, 
+	responded_at DATETIME NOT NULL, 
+	PRIMARY KEY (id), 
+	UNIQUE (request_id), 
+	FOREIGN KEY(request_id) REFERENCES clarification_requests (id) ON DELETE CASCADE
+)
+
+
+INFO     sqlalchemy.engine.Engine:base.py:1846 [no key 0.00002s] ()
+INFO     sqlalchemy.engine.Engine:base.py:2716 COMMIT
+------------------------------ Captured log call -------------------------------
+INFO     sqlalchemy.engine.Engine:base.py:2710 BEGIN (implicit)
+INFO     sqlalchemy.engine.Engine:base.py:1846 SELECT runs.id AS runs_id, runs.repo_name AS runs_repo_name, runs.status AS runs_status, runs.pause_reason AS runs_pause_reason, runs.last_error AS runs_last_error, runs.execution_mode AS runs_execution_mode, runs.routine_id AS runs_routine_id, runs.routine_sha AS runs_routine_sha, runs.routine_source AS runs_routine_source, runs.routine_embedded AS runs_routine_embedded, runs.routine_path AS runs_routine_path, runs.routine_commit AS runs_routine_commit, runs.parent_run_id AS runs_parent_run_id, runs.parent_task_id AS runs_parent_task_id, runs.parent_slice_id AS runs_parent_slice_id, runs.oversight_state AS runs_oversight_state, runs.runner_type AS runs_runner_type, runs.runner_config AS runs_runner_config, runs.verifier_model AS runs_verifier_model, runs.worktree_enabled AS runs_worktree_enabled, runs.worktree_path AS runs_worktree_path, runs.delete_worktree_on_completion AS runs_delete_worktree_on_completion, runs.source_branch AS runs_source_branch, runs.source_branch_sha AS runs_source_branch_sha, runs.intended_seed_sha AS runs_intended_seed_sha, runs.merge_strategy AS runs_merge_strategy, runs.config AS runs_config, runs.env_file_specs AS runs_env_file_specs, runs.env_source_dir AS runs_env_source_dir, runs.current_step_index AS runs_current_step_index, runs.transition_tracker AS runs_transition_tracker, runs.created_at AS runs_created_at, runs.updated_at AS runs_updated_at, runs.started_at AS runs_started_at, runs.completed_at AS runs_completed_at, runs.runner_started_at AS runs_runner_started_at, runs.scheduled_resume_at AS runs_scheduled_resume_at, runs.total_duration_ms AS runs_total_duration_ms, runs.total_num_actions AS runs_total_num_actions, runs.token_usage_by_model AS runs_token_usage_by_model 
+FROM runs 
+WHERE runs.id = ?
+INFO     sqlalchemy.engine.Engine:base.py:1846 [generated in 0.00011s] ('crash-barrier-http-readback',)
+INFO     sqlalchemy.engine.Engine:base.py:1846 INSERT INTO runs (id, repo_name, status, pause_reason, last_error, execution_mode, routine_id, routine_sha, routine_source, routine_embedded, routine_path, routine_commit, parent_run_id, parent_task_id, parent_slice_id, oversight_state, runner_type, runner_config, verifier_model, worktree_enabled, worktree_path, delete_worktree_on_completion, source_branch, source_branch_sha, intended_seed_sha, merge_strategy, config, env_file_specs, env_source_dir, current_step_index, transition_tracker, created_at, updated_at, started_at, completed_at, runner_started_at, scheduled_resume_at, total_duration_ms, total_num_actions, token_usage_by_model) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INFO     sqlalchemy.engine.Engine:base.py:1846 [generated in 0.00023s] ('crash-barrier-http-readback', 'graph-api-manual-repo-crash-barrier-http-readback', 'draft', None, None, 'graph', 'graph-api-test', None, None, 'null', None, None, None, None, None, '{}', None, '{}', None, True, None, False, 'main', None, None, 'squash', '{}', '[]', None, 0, '{"counts": {}}', '2026-10-01 00:55:12.740617', '2026-10-01 00:55:12.740626', None, None, None, None, 0, 0, 'null')
+INFO     sqlalchemy.engine.Engine:base.py:2716 COMMIT
+INFO     sqlalchemy.engine.Engine:base.py:2710 BEGIN (implicit)
+INFO     sqlalchemy.engine.Engine:base.py:1846 SELECT runs.id, runs.repo_name, runs.status, runs.pause_reason, runs.last_error, runs.execution_mode, runs.routine_id, runs.routine_sha, runs.routine_source, runs.routine_embedded, runs.routine_path, runs.routine_commit, runs.parent_run_id, runs.parent_task_id, runs.parent_slice_id, runs.oversight_state, runs.runner_type, runs.runner_config, runs.verifier_model, runs.worktree_enabled, runs.worktree_path, runs.delete_worktree_on_completion, runs.source_branch, runs.source_branch_sha, runs.intended_seed_sha, runs.merge_strategy, runs.config, runs.env_file_specs, runs.env_source_dir, runs.current_step_index, runs.transition_tracker, runs.created_at, runs.updated_at, runs.started_at, runs.completed_at, runs.runner_started_at, runs.scheduled_resume_at, runs.total_duration_ms, runs.total_num_actions, runs.token_usage_by_model 
+FROM runs 
+WHERE NOT (runs.id IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) AND coalesce(runs.execution_mode, ?) = ?) AND runs.id = ?
+INFO     sqlalchemy.engine.Engine:base.py:1846 [generated in 0.00022s] ('04818168-f301-4f0b-b755-ed9c4badf901', '09ae96ca-0a20-44cf-9163-2b47fc13919c', '0be2ef52-51bb-45c7-b205-472205315c67', '0f9a64b0-55c0-4a39-a890-7a05b3020122', '131bf95e-c5e7-4d0a-bf6a-207fd93f9aaa', '177454dc-b507-4b10-bbbf-5e6af1ce34cd', '17a78d9a-d2d6-4c66-8d2f-5552e92212c1', '1896282d-8edf-4731-b202-c6ea0b4c0f0a', '211353f8-d7ea-4e8f-a60e-9376b46c0c1d', '269b9541-1616-4bfb-a2f7-6e69713d1663', '2a78847f-cc61-46db-b8f0-ce0203a9a85b', '2b7b7410-a950-40c2-990a-00d0bbc579cc', '330e0347-41b4-4aa5-9fef-6ab2e2f39f70', '3684d00c-f63f-490f-ae71-9a9bf3f35870', '3868d26e-f6cc-4863-a5bf-a5b749843feb', '38ab0331-469b-4cd8-9ddd-0e3172ac3f30', '3ba4a106-d230-4866-88ce-c78d57e4e832', '3bd46598-0548-43e0-8db3-dcb5467d44ab', '3c391d7e-9ad4-43a3-8cd3-a32f1bba2346', '4204d27b-6541-4133-84ad-82d8f2326263', '4289fe54-c7eb-4d35-9d94-f01bb40528d2', '44f8c410-7dab-43b4-8f2d-9348bb1d83ce', '481149a8-8793-4da6-a845-9fd0830c2ab5', '4844a202-b6dd-4ce1-b990-a88c7b16d163', '52206429-d919-4178-a0e3-bda112506e8b', '5505daad-1fc9-46a0-b514-0fd74c8b6d7d', '5602fc84-f62e-41ab-9e33-e9ff28a62cac', '5ae62a13-cf20-471a-93ee-132613c5024f', '5d498e34-7701-4c31-b1ab-6b82a85431df', '5f61595c-68d8-469a-bb58-4307f6d0ed9e', '672cf982-3513-4469-b267-a07856e4c5a6', '6cc4e69c-9ff3-44e6-94f9-b988a2daa4c8', '6ce6cda9-45ec-412b-8657-a4a2a7710242', '6d335119-7e16-4455-ab17-67980fc893e5', '773643ca-8234-4aa3-b00d-f35ec72570d0', '7a03f18c-02b1-43f7-b7a1-c3e0e22372c5', '7c0fd63e-862d-4663-8bf7-844355d2dc14', '7eef8eaf-8fb7-4a70-9bb9-0934fabfb653', '7ff67bbe-4184-43de-9bc7-faf66bfc2c4e', '81b5f506-dbab-4d81-bc70-a7c73960af79', '896aaac4-1b23-4b6e-8154-12265c321bb3', '97f6db4e-a525-4b78-afb4-da0fe33c4237', 'a2f920f6-ef11-4f71-9034-1d31a425df16', 'a83f8de4-7028-4592-a229-13326b1464d8', 'ae4bd571-0148-4a93-806e-318c7fe3c763', 'aeebd6b1-3ef9-4505-9c84-a2ca3d9ba7f8', 'b449f198-71ff-4da7-87b7-7e052e0c0e48', 'be99a659-8fa2-44b0-9785-596bd792ef6d', 'c8ae2eff-b53b-423e-acb1-fe82b90bcf2a', 'cf4c18c1-b720-49f9-8764-7e3003a09291', 'd24ac94b-b1b3-4580-9365-7b9a94bce300', 'd6cf51be-2824-4c91-9a39-5df51f1f9641', 'df143e53-f50d-43a5-b679-91e01ee0765d', 'e02a7da8-e665-4bd8-a4a8-a216948a2a91', 'e3c8089d-0004-4665-9d2b-eeb2183d3c93', 'faa36935-84da-47eb-ad72-3dbbd03cc1ab', 'faad2b67-d1e1-47d7-98d9-0d62e578e947', 'faee8557-3bbb-4e8f-aa65-f548d7d85e6b', 'legacy', 'legacy', 'crash-barrier-http-readback')
+INFO     sqlalchemy.engine.Engine:base.py:2713 ROLLBACK
+---------------------------- Captured log teardown -----------------------------
+INFO     sqlalchemy.pool.impl.StaticPool:impl.py:485 Pool recreating
+=========================== short test summary info ============================
+FAILED tests/integration/test_graph_api.py::test_crash_barrier_http_readback_uses_exact_durable_run_state
+=================== 1 failed, 135 passed in 79.80s (0:01:19) ===================

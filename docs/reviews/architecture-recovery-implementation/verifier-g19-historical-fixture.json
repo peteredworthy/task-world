@@ -1,0 +1,135 @@
+{
+  "root": "/private/tmp/verifier-g19-eh55uhph",
+  "run_id": "verifier-historical-owners",
+  "run": {
+    "id": "verifier-historical-owners",
+    "repo_name": "proj-1",
+    "status": "draft",
+    "pause_reason": null,
+    "last_error": null,
+    "execution_mode": "legacy",
+    "routine_id": "simple-routine",
+    "routine_sha": null,
+    "routine_source": "local",
+    "routine_embedded": null,
+    "routine_path": null,
+    "routine_commit": null,
+    "routine_source_dir": null,
+    "parent_run_id": null,
+    "parent_task_id": null,
+    "parent_slice_id": null,
+    "oversight_state": {},
+    "agent_runner_type": "cli_subprocess",
+    "agent_runner_config": {},
+    "verifier_model": null,
+    "worktree_enabled": true,
+    "worktree_path": null,
+    "delete_worktree_on_completion": false,
+    "source_branch": "main",
+    "source_branch_sha": null,
+    "intended_seed_sha": null,
+    "merge_strategy": "squash",
+    "config": {},
+    "env_file_specs": [],
+    "env_source_dir": null,
+    "steps": [
+      {
+        "id": "runtime-step-a",
+        "config_id": "S-01",
+        "title": "",
+        "tasks": [
+          {
+            "id": "runtime-a",
+            "config_id": "T-01",
+            "title": "",
+            "status": "pending",
+            "complexity": "standard",
+            "checklist": [
+              {
+                "req_id": "R1",
+                "desc": "Complete the task",
+                "priority": "critical",
+                "status": "open",
+                "note": null,
+                "grade": null,
+                "grade_reason": null
+              }
+            ],
+            "attempts": [],
+            "current_attempt": 0,
+            "max_attempts": 3,
+            "pending_action_type": null,
+            "pending_clarification_id": null,
+            "has_verification": true,
+            "parent_task_id": null,
+            "fan_out_index": null,
+            "fan_out_input": null,
+            "fan_out_output": null,
+            "child_id": null
+          }
+        ],
+        "completed": false,
+        "human_approval": null,
+        "condition": null,
+        "skipped": false,
+        "skip_reason": null
+      },
+      {
+        "id": "runtime-step-b",
+        "config_id": "S-02",
+        "title": "",
+        "tasks": [
+          {
+            "id": "runtime-b",
+            "config_id": "T-01",
+            "title": "",
+            "status": "pending",
+            "complexity": "standard",
+            "checklist": [
+              {
+                "req_id": "R1",
+                "desc": "Complete the task",
+                "priority": "critical",
+                "status": "open",
+                "note": null,
+                "grade": null,
+                "grade_reason": null
+              }
+            ],
+            "attempts": [],
+            "current_attempt": 0,
+            "max_attempts": 3,
+            "pending_action_type": null,
+            "pending_clarification_id": null,
+            "has_verification": true,
+            "parent_task_id": null,
+            "fan_out_index": null,
+            "fan_out_input": null,
+            "fan_out_output": null,
+            "child_id": null
+          }
+        ],
+        "completed": false,
+        "human_approval": null,
+        "condition": null,
+        "skipped": false,
+        "skip_reason": null
+      }
+    ],
+    "current_step_index": 0,
+    "transition_tracker": {
+      "counts": {}
+    },
+    "created_at": "2025-01-15T10:30:00Z",
+    "updated_at": "2025-01-15T10:30:00Z",
+    "started_at": null,
+    "completed_at": null,
+    "agent_runner_started_at": null,
+    "total_tokens_read": 0,
+    "total_tokens_write": 0,
+    "total_tokens_cache": 0,
+    "total_duration_ms": 0,
+    "total_num_actions": 0,
+    "token_usage_by_model": []
+  }
+}

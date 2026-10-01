@@ -298,7 +298,7 @@ async def test_aclose_cancels_timer_and_flushes_pending_line() -> None:
     )
 
     await batcher.add_line("run-1", "task-1", 1, "line a")
-    entry = batcher._buffer[("run-1", "task-1", 1)]
+    entry = batcher._buffer[("run-1", "task-1", 1, None)]
     assert entry.timer_task is not None
 
     await batcher.aclose()
@@ -362,7 +362,7 @@ async def test_buffer_not_cleared_on_append_failure(clock: FakeClock) -> None:
         await batcher.add_line("run-1", "task-1", 1, "line b")  # triggers flush
 
     # Buffer should still contain the lines since append failed
-    key = ("run-1", "task-1", 1)
+    key = ("run-1", "task-1", 1, None)
     assert key in batcher._buffer
     assert len(batcher._buffer[key].lines) > 0
     assert manager.broadcasted == []

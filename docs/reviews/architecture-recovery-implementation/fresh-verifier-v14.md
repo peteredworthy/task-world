@@ -1,0 +1,57 @@
+# Fresh independent verifier v14 — G29/R04
+
+**Assigned corrective pass: PASS, attempt1.** This is source-bound independent mechanical validation of G29 and its retained interactions, not a claim that every original receipt was regenerated or that the full architecture task is complete. Required final gates and another fresh Astra Medium full-target review remain root-owned completion requirements.
+
+Acknowledged immutable `criteria-v14.md` SHA-256 `169b04d992d9dd7f4668dd8e9f1ac0782f9221918f5d69957a45e5fd1037fa9c`. Read the full implementation prompt, mind-the-gap skill, local instructions, owner decisions, recommendations, current architecture/proof obligations, all21 finding summaries,17-row ledger/scope map, and Astra v13 report/counterexamples. No source/test/ledger/criteria edits, Git operations, live database changes, auth changes, or paid models by this verifier. All database probes use disposable SQLite; modern callbacks use real controller admission and actual leases, with historical fixture setup explicitly distinguished.
+
+## Source binding and procedure
+
+Frozen-source manifests in `verifier-v14/frozen-source-before.json` and `frozen-source-after.json` contain956 Python/TypeScript/JSON source/test/script files; exact before/after maps match. Builder's7-file freeze additionally binds its docs and changed owner files. This956-file manifest does not claim root's broader1172-file gate manifest was regenerated. Probe JSON also includes applicable owner digests; RunBoard renderer binds its current component/grade/outcome source.
+
+Reproduce from this worktree by copying retained `.py.txt` scripts to `/private/tmp/verifier-v14/<name>.py`, then running `PYTHONPATH=. UV_CACHE_DIR=/private/tmp/verifier-v14-uv-cache uv run --no-sync python /private/tmp/verifier-v14/<name>.py`. Output files `<name>-green.json` and logs retain observed actual API responses, command receipts, full-node history and rebuilt responses. Scripts contain behavior assertions; `assertions.py.txt` independently checks the joined artifact set and frozen source. Expected failure before code change was independently observed in `passed-red.json`, `historical-red.json`, and `passed-assert-red.log`: actual needs_revision returned old A/passed, and old failed reasons leaked into current revision/environment/invalid-test. The assertion exited1 expecting C while receiving A.
+
+## Canonical verification ownership proof
+
+- `passed-assert.py`, `passed-renamed-assert.py`, `same-assert.py`, `renamed-assert.py` exercise old passed/A or failed/F candidate reports colliding with current verifier localattempt2. Actual GET `/api/runs/{id}` reports current failed/C and both current action reasons for needs_revision. Current replacement environment/invalid-test have no inherited old grade/outcome/reasons. Budget remains2of3. Renaming old verifier from z- to a- changes no current public field; actual full-node GETs preserve the old and current exact report/candidate/grade records.
+- Newer running worker with no replacement candidate clears old A/F grade and passed/failed current outcome despite colliding localattempt2. The failed-old active fixture's canonical graph_state remains needs_revision and its old candidate is still the current candidate, so current candidate reasons intentionally remain action-relevant until candidate replacement. The original draft assertion masking those reasons was corrected to respect the unchanged revision-ready criterion; this is not a production defect or criteria change.
+- `modern-producer.py`: historical canonical candidate/old report setup, followed by a real current verifier lease/input binding/represented requirement and actual `GraphController.submit_callback`. It emits callback_accepted, accepted report and verification_failed; actual API returns2of3/C/failed/current reasons. Both old/new full-node reports survive runtime and archival owner rebuilds.
+- `same-candidate-producer.py`: two real accepted callbacks for the **same current candidate**, distinct verifier node/lease/execution/report IDs, older passed/A then current failed/C. Final canonical semantic verdict selects the precise current report. Before the draft correction this real supported case became unavailable/attempt0 under blanket report ambiguity. Final source returns2of3/C/failed with both report histories retained and both owner rebuilds equal.
+- `reused-verifier-producer.py`: same current candidate **and same verifier node/localattempt2**, older accepted A/passed, then real renewed generation2 lease/execution and accepted C/failed. Final exact report2 owns current API; both reports remain in that same full-node view. This proves the newer semantic owner rather than a node-ID, phase-counter, or arbitrary report iteration heuristic.
+- `historical-ambiguity.py`: two accepted report-only historical owners for one current candidate, with no semantic verdict selecting either, remain explicitly unavailable. Actual full-node evidence is retained. This proves true ambiguity separately from the supported modern repeated-verdict cases.
+
+Every probe uses actual public run/node routes and explicit `GraphEventStore.rebuild_read_models` plus `rebuild_archival_views`; reported comparisons survive both owners. Historical injected carriers prove supported history readback, not modern planner admission or model reliability.
+
+## Availability, boundedness and retained controls
+
+`missing-report.py`, `ambiguous-authority.py`, `malformed-authority.py` remove/corrupt only disposable maintained serving evidence. Expected and observed: API200 with explicit progress unavailable, never500 or a fabricated current report; repeated read preserves corrupted serving row and canonical event position; explicit maintenance owners restore current C/failed exactly. These are availability/repair-owner probes, not canonical database deletion.
+
+`bounded-101.py` persists101 declared historical candidate regions. Actual API200 retains101 declared tasks,100 bounded authority entries; T100 outside the authority map is explicitly unavailable, not defaulted to a valid no-report owner. T080 remains available atattempt2 and its actual full-node candidate detail is coherent. Repeated GETs write no events; both owner rebuilds preserve the same response. No modern101-region planning claim.
+
+Independent retained G25–G28 proofs: `producer.py`, `current.py`, `pending.py`, `reused.py`, `late-output.py`, `matrix.py`, `recovery.py`. Actual agent_died and request/complete_runner_recovery producers preserve typed exhaustion independent of display wording; old exhausted work cannot mask replacement revision/environment/invalid-test/active state. Paired genuine current exhaustion remains visible despite planned verifier sibling, reused worker lease and late old usage/output. Non-exhausted and misleading wording controls remain ordinary. Obsolete revision4 serving cache stays unavailable and unchanged until explicit owners recover it; final contract is7. No phase-local budget reinterpretation.
+
+Original `grade-budget.py` and `revision-ready.py` pass: worker budget precedence at same localattempt2/max5 with current C; later verifierattempt3/max3 has gradeNone. Revision-ready workerattempt3/max5 retains current failed requirement reasons but has no invented future grade/outcome. Initial semantic-result-only draft filtering independently failed the valid report-only grade-budget control and was corrected before source freeze.
+
+`route-isolation.py` independently passes8 actual GETs through two cached real create_app instances, separate real SQLite databases and injected real file/disabled crash barriers. Both request orders and exchanged collaborator ownership pass (G27/R07/R08).
+
+## Actual RunBoard and regression
+
+`render.ts` compiles the current actual RunBoard with current dependencies via `ui/node_modules/.bin/esbuild /private/tmp/verifier-v14/render.ts --bundle --platform=node --format=cjs --jsx=automatic --outfile=/private/tmp/verifier-v14/render.cjs`; `node /private/tmp/verifier-v14/render.cjs` renders19 actual API-derived cases. Observed current C/Failed/reasons, no old A/F or Accepted in current replacement work, explicit Outcome unavailable for no current outcome, and explicit Attempt progress unavailable for missing/malformed/ambiguous authority. Old-current-candidate revision reasons remain visible as required. This is actual component SSR, not a browser interaction claim.
+
+`assertions-green.log`: joined expected-behavior assertions pass across all proofs and956 frozen file hashes remain identical.
+
+Foreground command `UV_CACHE_DIR=/private/tmp/verifier-v14-uv-cache uv run --no-sync pytest --run-slow -n 0 -o cache_dir=/private/tmp/verifier-v14-pytest-cache tests/integration/test_graph_progress_failure_ownership.py tests/integration/test_graph_api.py tests/unit/test_graph_projection_queries.py` passed **127** in69.99s. This complete affected-file regression supports the product proofs; it does not replace the final required gate. No performance suite ran concurrently with root's pure timing closure.
+
+## Full-target reconciliation and limits
+
+All21 findings map to17 requirement rows via the retained scope map. This pass newly supports R04/G29 and revalidates its R02/R06 availability and R07/R08 app-ownership interactions. No additional unresolved in-scope defect was found in final frozen proof. Other rows remain attributed to their existing independent product receipts, reviewed here rather than regenerated:
+
+- R01/R02: complete compound clarification/leased retry/verifier isolation, navigation/serialized answers, retained graph detail/file/prompt views and coherent bounded node history.
+- R03: exact owner-approved58 mode-sensitive legacy retirement, canonical audit/Git retention, fresh and populated bootstrap receipts. Root's current174 retired404s/38graph200s corpus refresh remains separately attributed; no second62GB restore by this verifier.
+- R05/R06: exact resume confirmation/cancel/skipped agent notice, typed pause kinds, actual shutdown continuation, unavailable recovery and stopping terminal polling receipts.
+- R07/R08: injected durable submission/lock/receipt/recovery ownership, lazy qualification import/startup proof; two-app route cache independently rerun here. Remaining package coupling is documented, not claimed eliminated.
+- R09/R11/R12/R13: typed real HTTP causes/wording independence, completed authority rejection and late evidence-only callbacks, detector/factory/public compatibility ownership, shared bounds and durable budget accounting.
+- R10: retained deterministic CLI/Codex/OpenHands transport-to-durable acceptance/receipts/replay/scoped exact MCP URL and owned-process proof. **Docker container execution and scope remain explicitly unproven** under the original unavailable-environment disposition. No paid-model reliability or arbitrary detached-descendant containment claim.
+- A01/A02: representative transitive input and context-specific terminal semantics evidence support scoped dispositions; no wholesale projection-interface or universal terminal rewrite claim.
+- A03: invalid attempt/checkpoint counterexamples, omission controls and six-phase/legacy preservation receipts; A04 preserves historical display-only marker with identified resume authority.
+
+Root must reconcile the ledger, run required final gates and obtain another fresh Astra Medium full-target review before completion. A clean count or this assigned-pass result does not supersede those obligations or the Docker limitation.

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 from copy import deepcopy
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 import json
 import re
 import shutil
+import socket
+import sys
 import subprocess
 import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -15,10 +17,15 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlsplit
 
+import uvicorn
+from mcp import ClientSession
+from mcp.client.sse import sse_client
+
 from httpx import ASGITransport, AsyncClient
 from starlette.types import Message
 
 import pytest
+import psutil
 import yaml
 from sqlalchemy import select
 
@@ -58,9 +65,11 @@ from orchestrator.graph_runtime import (
     replay_decision_answer_receipt,
     resolve_orchestrator_source_root,
     StaticGraphAgentFactory,
+    build_graph_mcp_server,
 )
 from orchestrator.runners import (
     AgentRunnerInfo,
+    CLIAgent,
     CodexServerAgent,
     ExecutionContext,
     ExecutionResult,
@@ -1843,6 +1852,79 @@ class _BoundaryRestartObserver:
             await self.release_witness.wait()
 
 
+class _ListeningGraphMcpClient:
+    """MCP SDK against the exact TCP URL handed to a runner."""
+
+    def __init__(self, registry: GraphMcpExecutionRegistry, url: str) -> None:
+        del registry
+        self._url = url
+        self._session: ClientSession | None = None
+
+    @asynccontextmanager
+    async def connected(self) -> AsyncIterator[_ListeningGraphMcpClient]:
+        async with sse_client(self._url) as streams:
+            async with ClientSession(*streams) as session:
+                self._session = session
+                await session.initialize()
+                yield self
+                self._session = None
+
+    async def request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        assert self._session is not None
+        assert method == "tools/list" and params == {}
+        return (await self._session.list_tools()).model_dump(mode="json", by_alias=True)
+
+    async def submit(self, invocation: SubmissionInvocation) -> SubmissionAcknowledgement:
+        assert self._session is not None
+        result = await self._session.call_tool("submit", invocation.arguments)
+        content = result.content[0]
+        assert content.type == "text"
+        if result.isError:
+            raise SubmissionRejectedError(
+                SubmissionAcknowledgement(
+                    disposition="rejected",
+                    message=content.text[:4096],
+                    execution_id=invocation.execution_id,
+                )
+            )
+        return SubmissionAcknowledgement.model_validate_json(content.text)
+
+
+@asynccontextmanager
+async def _listening_graph_mcp(registry: GraphMcpExecutionRegistry) -> AsyncIterator[str]:
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    port = listener.getsockname()[1]
+    assert port != 8000
+
+    class EmbeddedServer(uvicorn.Server):
+        @contextmanager
+        def capture_signals(self):
+            # Embedded test servers own their serving task, not process signals.
+            # SSE-Starlette's shutdown watcher otherwise retains a process-wide
+            # exit flag after the first server closes, poisoning later contexts.
+            yield
+
+    server = EmbeddedServer(
+        uvicorn.Config(
+            GraphMcpDispatcher(registry),
+            lifespan="off",
+            log_level="error",
+        )
+    )
+    serving = asyncio.create_task(server.serve(sockets=[listener]))
+    try:
+        async with asyncio.timeout(5):
+            while not server.started:
+                await asyncio.sleep(0.01)
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.should_exit = True
+        await asyncio.wait_for(serving, 5)
+        listener.close()
+
+
 class _GraphMcpProtocolClient:
     """Real JSON-RPC over registered ASGI SSE, without a listening server."""
 
@@ -1949,6 +2031,7 @@ class _DecisionRunner:
         mutate_path_after_submit: Path | None = None,
         runner_type: AgentRunnerType = AgentRunnerType.CODEX_SERVER,
         graph_mcp_registry: Any | None = None,
+        network_mcp: bool = False,
         authority_change: Callable[[ExecutionContext], Awaitable[None]] | None = None,
         authority_change_after_answer: bool = False,
         expect_rejection: bool = False,
@@ -1961,6 +2044,7 @@ class _DecisionRunner:
         self._mutate_path_after_submit = mutate_path_after_submit
         self._runner_type = runner_type
         self._graph_mcp_registry = graph_mcp_registry
+        self._network_mcp = network_mcp
         self._authority_change = authority_change
         self._authority_change_after_answer = authority_change_after_answer
         self._expect_rejection = expect_rejection
@@ -1999,7 +2083,8 @@ class _DecisionRunner:
         if self._runner_type == AgentRunnerType.CLI_SUBPROCESS:
             assert context.graph_mcp_url is not None
             assert self._graph_mcp_registry is not None
-            client = _GraphMcpProtocolClient(self._graph_mcp_registry, context.graph_mcp_url)
+            client_type = _ListeningGraphMcpClient if self._network_mcp else _GraphMcpProtocolClient
+            client = client_type(self._graph_mcp_registry, context.graph_mcp_url)
             async with client.connected():
                 listed = await client.request("tools/list", {})
                 assert [tool["name"] for tool in listed["tools"]] == ["submit"]
@@ -3256,6 +3341,7 @@ async def test_initial_discovery_failed_verifier_recovers_through_verified_secon
     )
 
 
+@pytest.mark.graph_qualification
 @pytest.mark.asyncio
 async def test_claude_cli_decision_dispatch_uses_a_live_per_execution_graph_mcp_route(
     tmp_path: Path,
@@ -3318,6 +3404,7 @@ async def test_claude_cli_decision_dispatch_uses_a_live_per_execution_graph_mcp_
         lease.execution_id,
         runner_type=AgentRunnerType.CLI_SUBPROCESS,
         graph_mcp_registry=registry,
+        network_mcp=True,
     )
 
     def build_runner(
@@ -3330,21 +3417,22 @@ async def test_claude_cli_decision_dispatch_uses_a_live_per_execution_graph_mcp_
         del run_id, phase
         return runner
 
-    executor = GraphDispatchExecutor(
-        sessions,
-        controller,
-        StaticGraphAgentFactory(
-            AgentRunnerType.CLI_SUBPROCESS,
-            {"command": "claude"},
-            runner_builder=build_runner,
-        ),
-        worktree_path=worktree,
-        artifact_store=artifacts,
-        graph_mcp_registry=registry,
-        base_url="http://localhost:8000",
-    )
-    await executor.dispatch(dispatch_item)
-    await executor.wait_for_all(timeout_seconds=10)
+    async with _listening_graph_mcp(registry) as base_url:
+        executor = GraphDispatchExecutor(
+            sessions,
+            controller,
+            StaticGraphAgentFactory(
+                AgentRunnerType.CLI_SUBPROCESS,
+                {"command": "claude"},
+                runner_builder=build_runner,
+            ),
+            worktree_path=worktree,
+            artifact_store=artifacts,
+            graph_mcp_registry=registry,
+            base_url=base_url,
+        )
+        await executor.dispatch(dispatch_item)
+        await executor.wait_for_all(timeout_seconds=10)
 
     final = await controller.read_projection(run_id)
     answers = [
@@ -4126,3 +4214,74 @@ async def test_cancellation_after_completion_witness_wins_before_atomic_finaliza
     tmp_path: Path,
 ) -> None:
     await _exercise_completion_witness_race(tmp_path, cancel_after_witness=True)
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_cli_subprocess_reaches_configured_mcp_scope_and_joins_owned_process(
+    tmp_path: Path,
+) -> None:
+    """Configured CLI execution reaches TCP MCP and returns only after root exit."""
+    registry = GraphMcpExecutionRegistry()
+
+    async def accept_patch(payload: dict[str, Any]) -> str:
+        return "accepted"
+
+    mcp = build_graph_mcp_server(accept_patch, None, allowed_tools=["submit_graph_patch"])
+    registry.register("transport-probe", mcp.sse_app(mount_path="/"))
+    probe = tmp_path / "probe.py"
+    probe.write_text(
+        "import asyncio, json, re, sys\n"
+        "from mcp import ClientSession\n"
+        "from mcp.client.sse import sse_client\n"
+        "print('PROBE_STARTED',flush=True)\n"
+        "prompt=sys.stdin.read()\n"
+        "print('PROMPT_RECEIVED',flush=True)\n"
+        "url=re.search(r'http://127[.]0[.]0[.]1:[0-9]+/mcp-graph/transport-probe/sse',prompt)[0]\n"
+        "async def main():\n"
+        " async with sse_client(url) as streams:\n"
+        "  async with ClientSession(*streams) as session:\n"
+        "   await session.initialize()\n"
+        "   print('INITIALIZED',flush=True)\n"
+        "   names=[tool.name for tool in (await session.list_tools()).tools]\n"
+        "   assert names==['submit_graph_patch'], names\n"
+        "   print('TOOLS_LISTED',flush=True)\n"
+        "   rejected=await session.call_tool('graph_grade',{})\n"
+        "   assert rejected.isError\n"
+        "   print('SCOPED_MCP_REACHED '+url,flush=True)\n"
+        "async def bounded():\n"
+        " async with asyncio.timeout(10):\n"
+        "  await main()\n"
+        "asyncio.run(bounded())\n",
+        encoding="utf-8",
+    )
+
+    async def checklist(req_id: str, status: Any, note: str | None) -> None:
+        pass
+
+    async def submit() -> None:
+        pass
+
+    async with _listening_graph_mcp(registry) as base_url:
+        url = base_url + "/mcp-graph/transport-probe/sse"
+        context = ExecutionContext(
+            run_id="transport",
+            task_id="probe",
+            working_dir=str(tmp_path),
+            prompt=url,
+            requirements=[],
+            graph_mcp_url=url,
+        )
+        runner = CLIAgent(command=sys.executable, args=[str(probe)])
+        output: list[str] = []
+
+        async def collect(lines: list[str]) -> None:
+            output.extend(lines)
+
+        try:
+            async with asyncio.timeout(15):
+                result = await runner.execute(context, checklist, submit, collect)
+        finally:
+            await runner.cancel()
+        assert result.success, (result.error, "\n".join(output))
+        assert not psutil.pid_exists(result.agent_metadata["pid"])

@@ -1,0 +1,129 @@
+<class 'dict'> ['R01', 'R02', 'R03', 'R04', 'R05', 'R06', 'R07', 'R08', 'R09', 'R10', 'R11', 'R12', 'R13', 'A01', 'A02', 'A03', 'A04']
+{
+  "criteria_sha256": "7e506c17c7026768212c09c09019d46018b0c4e8d3de83de59c6d6558eef9482",
+  "requirements": [
+    {
+      "id": "R01",
+      "findings": [
+        "UI-IDENTITY-03"
+      ],
+      "status": "validated"
+    },
+    {
+      "id": "R02",
+      "findings": [
+        "STRUCT-08"
+      ],
+      "status": "validated"
+    },
+    {
+      "id": "R03",
+      "findings": [
+        "LIFE-03"
+      ],
+      "status": "validated"
+    },
+    {
+      "id": "R04",
+      "findings": [
+        "UI-IDENTITY-05"
+      ],
+      "status": "partial"
+    },
+    {
+      "id": "R05",
+      "findings": [
+        "LIFE-02"
+      ],
+      "status": "validated"
+    },
+    {
+      "id": "R06",
+      "findings": [
+        "UI-IDENTITY-01",
+        "UI-IDENTITY-04"
+      ],
+      "status": "validated"
+    },
+    {
+      "id": "R07",
+      "findings": [
+        "STRUCT-02"
+      ],
+      "status": "validated"
+    },
+    {
+      "id": "R08",
+      "findings": [
+        "STRUCT-01"
+      ],
+      "status": "validated"
+    },
+    {
+      "id": "R09",
+      "findings": [
+        "STRUCT-04"
+      ],
+      "status": "validated"
+    },
+    {
+      "id": "R10",
+      "findings": [
+        "STRUCT-07",
+        "CONTRACT-03",
+        "CONTRACT-04"
+      ],
+      "status": "partial"
+    },
+    {
+      "id": "R11",
+      "findings": [
+        "LIFE-01"
+      ],
+      "status": "validated"
+    },
+    {
+      "id": "R12",
+      "findings": [
+        "STRUCT-03",
+        "LIFE-05"
+      ],
+      "status": "validated"
+    },
+    {
+      "id": "R13",
+      "findings": [
+        "CONTRACT-01"
+      ],
+      "status": "validated"
+    },
+    {
+      "id": "A01",
+      "findings": [
+        "STRUCT-05"
+      ],
+      "status": "validated"
+    },
+    {
+      "id": "A02",
+      "findings": [
+        "STRUCT-06"
+      ],
+      "status": "validated"
+    },
+    {
+      "id": "A03",
+      "findings": [
+        "CONTRACT-02"
+      ],
+      "status": "validated"
+    },
+    {
+      "id": "A04",
+      "findings": [
+        "LIFE-04"
+      ],
+      "status": "validated"
+    }
+  ]
+}

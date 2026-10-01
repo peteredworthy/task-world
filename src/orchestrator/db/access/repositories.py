@@ -15,6 +15,7 @@ from orchestrator.config.enums import (
     RunStatus,
 )
 from orchestrator.config import normalize_persisted_agent_runner_type
+from orchestrator.db.retirement_policy import operational_run_predicate
 from orchestrator.db.orm.models import (
     ClarificationRequestModel,
     RunModel,
@@ -118,7 +119,7 @@ def _eager_run_query(
         include_routine_embedded: If False, defers the routine_embedded
             column for list and summary endpoints.
     """
-    query = select(RunModel)
+    query = select(RunModel).where(operational_run_predicate())
     if not include_routine_embedded:
         query = query.options(defer(RunModel.routine_embedded))
     return query
@@ -391,7 +392,7 @@ class RunRepository:
                 RunModel.runner_type,
                 RunModel.runner_config,
             )
-            .where(RunModel.status == status.value)
+            .where(RunModel.status == status.value, operational_run_predicate())
             .order_by(RunModel.id)
         )
         if after_run_id is not None:
@@ -422,7 +423,12 @@ class RunRepository:
         """Enumerate graph metadata without consulting compatibility status."""
         if limit < 1:
             raise ValueError("limit must be positive")
-        query = select(RunModel.id).order_by(RunModel.id).limit(limit)
+        query = (
+            select(RunModel.id)
+            .where(operational_run_predicate())
+            .order_by(RunModel.id)
+            .limit(limit)
+        )
         if after_run_id is not None:
             query = query.where(RunModel.id > after_run_id)
         result = await self._session.execute(query)
@@ -482,7 +488,9 @@ class RunRepository:
     async def list_repo_names(self) -> list[str]:
         """Return unique repo_name values from all runs."""
         result = await self._session.execute(
-            select(distinct(RunModel.repo_name)).order_by(RunModel.repo_name)
+            select(distinct(RunModel.repo_name))
+            .where(operational_run_predicate())
+            .order_by(RunModel.repo_name)
         )
         return [row[0] for row in result.all()]
 

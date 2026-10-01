@@ -1,0 +1,25 @@
+import asyncio,json,tempfile,hashlib
+from pathlib import Path
+from datetime import datetime,UTC,timedelta
+from sqlalchemy import select,func
+from orchestrator.config import RoutineConfig,StepConfig,TaskConfig
+from orchestrator.db import create_engine,create_session_factory,init_db,EventV2Model,create_wired_event_store_v2
+from orchestrator.graph import compile_routine,FakeClock,SequentialIdGenerator,EventEnvelope,Actor,ActorKind
+from orchestrator.graph_runtime import GraphEventStore,request_graph_clarification
+from orchestrator.workflow import SignalQueue,EventSignalTransport,ClarificationQuestion
+root=Path(tempfile.mkdtemp(prefix='verifier-r01-negative-',dir='/private/tmp'));factory=create_session_factory(create_engine(str(root/'test.db')));now=datetime.now(UTC)
+async def main():
+ await init_db(factory.kw['bind']);routine=RoutineConfig(id='negative',name='Negative',steps=[StepConfig(id='S-01',title='one',tasks=[TaskConfig(id='T-01',title='one')])]);events=compile_routine(routine,FakeClock(),SequentialIdGenerator(),run_id='negative');worker=next(e.payload for e in events if e.event_type=='node_created' and e.payload.get('kind')=='worker')
+ lease=EventEnvelope(event_id='lease',run_id='negative',position=-1,event_type='lease_granted',schema_version=1,actor=Actor(kind=ActorKind.SYSTEM),timestamp=now,payload={'node_id':worker['node_id'],'lease_id':'lease','execution_id':worker['execution_id'],'generation':1,'task_region_id':'S-01/T-01','expires_at':(now+timedelta(seconds=60)).isoformat()})
+ async with factory() as s:await GraphEventStore(s).append_events('negative',0,[*events,lease]);await s.commit()
+ results=[]
+ for field,wrong in [('run_id','other-run'),('task_id','other-task'),('node_id','other-node'),('execution_id','other-execution'),('attempt_num',2),('step_id','S-02')]:
+  args={'run_id':'negative','node_id':worker['node_id'],'task_id':'T-01','step_id':'S-01','execution_id':worker['execution_id'],'attempt_num':1,'request_id':'request-'+field,'questions':[ClarificationQuestion(id='q',question='Owner?',question_type='free_text')],'requested_at':now};args[field]=wrong
+  async with factory() as s:
+   before=await s.scalar(select(func.count()).select_from(EventV2Model));error=None
+   try:await request_graph_clarification(s,SignalQueue(EventSignalTransport(create_wired_event_store_v2(s))),**args)
+   except ValueError as caught:error={'type':type(caught).__name__,'message':str(caught)}
+   except RuntimeError as caught:error={'type':type(caught).__name__,'message':str(caught)}
+   after=await s.scalar(select(func.count()).select_from(EventV2Model));assert error is not None,(field,'accepted');assert before==after,(field,before,after);results.append({'field':field,'error':error,'before_all_canonical_events':before,'after_all_canonical_events':after});await s.rollback()
+ print(json.dumps({'root':str(root),'cases':results,'source_digests':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in ['src/orchestrator/graph_runtime/clarifications.py','src/orchestrator/graph_runtime/lifecycle_acceptance.py']}},indent=2))
+asyncio.run(main())

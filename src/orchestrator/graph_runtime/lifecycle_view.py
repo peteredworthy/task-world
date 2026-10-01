@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from orchestrator.config import PauseKind, pause_kind_for_reason
 from orchestrator.db import EventV2Model, RunModel
 from orchestrator.graph import decide_graph_lifecycle
 from orchestrator.graph_runtime.lifecycle_acceptance import (
@@ -23,7 +24,11 @@ from orchestrator.graph_runtime.lifecycle_acceptance import (
     has_pending_graph_stop,
     latest_graph_lifecycle_blocked_error,
 )
-from orchestrator.graph_runtime.store import GraphEventStore, graph_aggregate_id
+from orchestrator.graph_runtime.store import (
+    GraphEventStore,
+    GraphReadModelUnavailable,
+    graph_aggregate_id,
+)
 
 
 GraphPublicStatus = Literal[
@@ -46,6 +51,8 @@ class GraphRunLifecycleView(BaseModel):
     run_state: str | None
     status: GraphPublicStatus
     pause_reason: str | None = None
+    pause_kind: PauseKind | None = None
+    resume_warnings: tuple[str, ...] = ()
     last_error: str | None = None
     pending_stop: bool = False
     pending_activation: bool = False
@@ -131,12 +138,14 @@ async def read_graph_lifecycle_view(session: AsyncSession, run_id: str) -> Graph
             .limit(1)
         )
     pause_diagnostics: tuple[str | None, str | None] = (None, None)
+    pause_version: int | None = None
     if state == "paused":
         pause_row = (
             await session.execute(
                 select(
                     func.json_extract(EventV2Model.payload, "$.payload.trigger"),
                     func.json_extract(EventV2Model.payload, "$.payload.error_detail"),
+                    EventV2Model.version,
                 )
                 .where(
                     EventV2Model.aggregate_id == graph_aggregate_id(run_id),
@@ -149,6 +158,7 @@ async def read_graph_lifecycle_view(session: AsyncSession, run_id: str) -> Graph
         ).one_or_none()
         if pause_row is not None:
             pause_diagnostics = (pause_row[0], pause_row[1])
+            pause_version = pause_row[2]
     historical_row = None
     if health.event_count == 0 or state == "failed":
         historical_row = (
@@ -320,8 +330,38 @@ async def read_graph_lifecycle_view(session: AsyncSession, run_id: str) -> Graph
         )
     else:
         visible_error = None
+    if (
+        health.summaries_complete
+        and status in {"active", "stopping", "blocked"}
+        and visible_error is None
+    ):
+        try:
+            snapshot = await store.read_current_projection_snapshot(run_id)
+        except GraphReadModelUnavailable:
+            # Optional budget detail cannot hide the explicit unavailable summary.
+            snapshot = None
+        if (
+            snapshot is not None
+            and snapshot.run_state == "active"
+            and snapshot.ready_nodes
+            and not any(lease.get("state") == "active" for lease in snapshot.leases.values())
+        ):
+            accounting = await store.run_effort_accounting(run_id)
+            if (
+                accounting.remaining_run_allowance == 0
+                and accounting.runner_start_limit is not None
+            ):
+                visible_error = f"graph_execution_budget_exhausted: runner starts {accounting.runner_execution_count}/{accounting.runner_start_limit}"
+    pause_kind = pause_kind_for_reason(pause_diagnostics[0]) if status == "paused" else None
+    warnings = (
+        ("Nothing has changed since this run blocked; resuming may block again.",)
+        if pause_kind == "blocked" and pause_version == health.event_count
+        else ((visible_error,) if pause_kind == "system_fault" and visible_error else ())
+    )
     return GraphRunLifecycleView(
         run_state=state,
+        pause_kind=pause_kind,
+        resume_warnings=warnings,
         status=status,
         pause_reason=(pause_diagnostics[0] or "graph_paused") if status == "paused" else None,
         last_error=visible_error,

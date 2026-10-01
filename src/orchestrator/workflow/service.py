@@ -503,6 +503,21 @@ class WorkflowService:
         await commit_with_event_outbox(self._session)
         return await self._repo.get(run_id)
 
+    async def discard_run(self, run_id: str) -> None:
+        """Tombstone an operator-discarded run while retaining source and artifacts.
+
+        Caller must guarantee execution is disabled; this does not apply graph
+        cancellation or claim historical runner quiescence.
+        """
+        await self._repo.get(run_id)
+        events = await handle_delete_run(
+            DeleteRunCommand(run_id=run_id, reason="operator maintenance discard"),
+            self._store_v2,
+            self._session,
+        )
+        self._event_emitter.notify_persisted(events[0])
+        await commit_with_event_outbox(self._session)
+
     async def delete_run(self, run_id: str) -> None:
         """Delete a run."""
         if self._artifact_gc is None:

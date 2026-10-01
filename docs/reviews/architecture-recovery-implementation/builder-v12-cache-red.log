@@ -1,0 +1,160 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-9.0.2, pluggy-1.6.0
+rootdir: /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world
+configfile: pyproject.toml
+plugins: anyio-4.9.0, libtmux-0.53.0, xdist-3.8.0, timeout-2.4.0, hypothesis-6.156.1, asyncio-1.3.0, testmon-2.2.0
+timeout: 30.0s
+timeout method: signal
+timeout func_only: False
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=module, asyncio_default_test_loop_scope=function
+collected 6 items / 4 deselected / 2 selected
+
+tests/integration/test_route_cache_isolation.py FF                       [100%]
+
+=================================== FAILURES ===================================
+______ test_cached_apps_use_their_own_injected_barriers_in_creation_order ______
+
+tmp_path = PosixPath('/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/pytest-of-peter/pytest-6932/test_cached_apps_use_their_own0')
+
+    async def test_cached_apps_use_their_own_injected_barriers_in_creation_order(
+        tmp_path: Path,
+    ) -> None:
+>       await _assert_injected_barriers_belong_to_each_cached_app(tmp_path, False)
+
+tests/integration/test_route_cache_isolation.py:209: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/pytest-of-peter/pytest-6932/test_cached_apps_use_their_own0')
+reverse = False
+
+    async def _assert_injected_barriers_belong_to_each_cached_app(
+        tmp_path: Path, reverse: bool
+    ) -> None:
+        from fastapi.routing import APIRoute
+    
+        from orchestrator.api import get_crash_barrier_status_reader
+        from orchestrator.graph_runtime import (
+            CRASH_BARRIER_AUTHORIZATION,
+            CrashBarrierPlanConfig,
+            CrashBarrierTarget,
+            FileCrashBarrier,
+        )
+        from tests.integration.test_graph_api import _save_manual_graph_run
+    
+        set_route_cache_enabled(True)
+        app_a = create_app(db_path=":memory:", routine_dirs=[])
+        app_b = create_app(db_path=":memory:", routine_dirs=[])
+        run_id = "cached-override-isolation"
+        await init_db(app_a.state.engine)
+        await init_db(app_b.state.engine)
+        try:
+            for app, nonce in [(app_a, "first_app_nonce_123"), (app_b, "second_app_nonce_456")]:
+                await _save_manual_graph_run(app, run_id)
+                config = CrashBarrierPlanConfig(
+                    schema_version=2,
+                    authorization=CRASH_BARRIER_AUTHORIZATION,
+                    run_id=run_id,
+                    nonce=nonce,
+                    target=CrashBarrierTarget(kind="worker", semantic_stage="effectful_batch"),
+                    slots=("after_staging_pre_witness", "after_witness_pre_finalization"),
+                )
+                barrier = FileCrashBarrier(config, state_dir=tmp_path / nonce)
+                app.dependency_overrides[get_crash_barrier_status_reader] = (
+                    lambda selected=barrier: selected
+                )
+            path = "/api/runs/{run_id}/graph/crash-barrier"
+            route_a = next(r for r in app_a.routes if isinstance(r, APIRoute) and r.path == path)
+            route_b = next(r for r in app_b.routes if isinstance(r, APIRoute) and r.path == path)
+            # Expensive compiled dependency topology is reused; request binding is per app.
+            assert route_a.dependant is route_b.dependant
+            ordered = [(app_a, "first_app_nonce_123"), (app_b, "second_app_nonce_456")]
+            if reverse:
+                ordered.reverse()
+            for app, nonce in ordered:
+                async with AsyncClient(
+                    transport=ASGITransport(app=app), base_url="http://test"
+                ) as client:
+                    response = await client.get(f"/api/runs/{run_id}/graph/crash-barrier")
+                assert response.status_code == 200
+                assert response.json()["enabled"] is True
+>               assert response.json()["state"]["nonce"] == nonce
+E               AssertionError: assert 'first_app_nonce_123' == 'second_app_nonce_456'
+E                 
+E                 - second_app_nonce_456
+E                 + first_app_nonce_123
+
+tests/integration/test_route_cache_isolation.py:194: AssertionError
+______ test_cached_apps_use_their_own_injected_barriers_in_reverse_order _______
+
+tmp_path = PosixPath('/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/pytest-of-peter/pytest-6932/test_cached_apps_use_their_own1')
+
+    async def test_cached_apps_use_their_own_injected_barriers_in_reverse_order(tmp_path: Path) -> None:
+>       await _assert_injected_barriers_belong_to_each_cached_app(tmp_path, True)
+
+tests/integration/test_route_cache_isolation.py:213: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/pytest-of-peter/pytest-6932/test_cached_apps_use_their_own1')
+reverse = True
+
+    async def _assert_injected_barriers_belong_to_each_cached_app(
+        tmp_path: Path, reverse: bool
+    ) -> None:
+        from fastapi.routing import APIRoute
+    
+        from orchestrator.api import get_crash_barrier_status_reader
+        from orchestrator.graph_runtime import (
+            CRASH_BARRIER_AUTHORIZATION,
+            CrashBarrierPlanConfig,
+            CrashBarrierTarget,
+            FileCrashBarrier,
+        )
+        from tests.integration.test_graph_api import _save_manual_graph_run
+    
+        set_route_cache_enabled(True)
+        app_a = create_app(db_path=":memory:", routine_dirs=[])
+        app_b = create_app(db_path=":memory:", routine_dirs=[])
+        run_id = "cached-override-isolation"
+        await init_db(app_a.state.engine)
+        await init_db(app_b.state.engine)
+        try:
+            for app, nonce in [(app_a, "first_app_nonce_123"), (app_b, "second_app_nonce_456")]:
+                await _save_manual_graph_run(app, run_id)
+                config = CrashBarrierPlanConfig(
+                    schema_version=2,
+                    authorization=CRASH_BARRIER_AUTHORIZATION,
+                    run_id=run_id,
+                    nonce=nonce,
+                    target=CrashBarrierTarget(kind="worker", semantic_stage="effectful_batch"),
+                    slots=("after_staging_pre_witness", "after_witness_pre_finalization"),
+                )
+                barrier = FileCrashBarrier(config, state_dir=tmp_path / nonce)
+                app.dependency_overrides[get_crash_barrier_status_reader] = (
+                    lambda selected=barrier: selected
+                )
+            path = "/api/runs/{run_id}/graph/crash-barrier"
+            route_a = next(r for r in app_a.routes if isinstance(r, APIRoute) and r.path == path)
+            route_b = next(r for r in app_b.routes if isinstance(r, APIRoute) and r.path == path)
+            # Expensive compiled dependency topology is reused; request binding is per app.
+            assert route_a.dependant is route_b.dependant
+            ordered = [(app_a, "first_app_nonce_123"), (app_b, "second_app_nonce_456")]
+            if reverse:
+                ordered.reverse()
+            for app, nonce in ordered:
+                async with AsyncClient(
+                    transport=ASGITransport(app=app), base_url="http://test"
+                ) as client:
+                    response = await client.get(f"/api/runs/{run_id}/graph/crash-barrier")
+                assert response.status_code == 200
+                assert response.json()["enabled"] is True
+>               assert response.json()["state"]["nonce"] == nonce
+E               AssertionError: assert 'first_app_nonce_123' == 'second_app_nonce_456'
+E                 
+E                 - second_app_nonce_456
+E                 + first_app_nonce_123
+
+tests/integration/test_route_cache_isolation.py:194: AssertionError
+=========================== short test summary info ============================
+FAILED tests/integration/test_route_cache_isolation.py::test_cached_apps_use_their_own_injected_barriers_in_creation_order
+FAILED tests/integration/test_route_cache_isolation.py::test_cached_apps_use_their_own_injected_barriers_in_reverse_order
+======================= 2 failed, 4 deselected in 0.90s ========================

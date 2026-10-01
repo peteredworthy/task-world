@@ -1,0 +1,10 @@
+
+[boundary-check] 3.614s | files_checked=1180 ast_parsed=15
+........s.ss............................................................ [ 36%]
+........................................................................ [ 72%]
+......................................................                   [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/integration/test_openhands_docker_agent.py:41: docker is available in PATH; cannot test missing-docker path
+SKIPPED [1] tests/integration/test_openhands_docker_agent.py:77: SDK is installed; cannot test missing-SDK path
+SKIPPED [1] tests/integration/test_openhands_docker_agent.py:99: openhands-workspace is installed; cannot test missing-workspace path
+195 passed, 3 skipped, 3 deselected in 11.94s

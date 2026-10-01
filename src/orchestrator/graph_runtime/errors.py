@@ -27,6 +27,18 @@ class SubmissionQualityGateError(GraphRuntimeError, ValueError):
         super().__init__(message)
 
 
+class SubmissionExecutionIdentityError(GraphRuntimeError, ValueError):
+    """Trusted transport invocation targets a different leased dispatch."""
+
+
+def validate_submission_execution_identity(invoked: str, dispatched: str) -> None:
+    """Shared deterministic admission predicate for ingress and receipt replay."""
+    if invoked != dispatched:
+        raise SubmissionExecutionIdentityError(
+            "submission invocation execution does not match dispatch"
+        )
+
+
 class InvalidExecutionContractError(SubmissionQualityGateError):
     """Raised when immutable node execution authority is malformed."""
 

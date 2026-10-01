@@ -1,0 +1,29 @@
+import asyncio,json,hashlib
+from pathlib import Path
+from httpx import AsyncClient,ASGITransport
+from orchestrator.api import create_app
+from orchestrator.db import create_engine,create_session_factory
+from orchestrator.graph import initial_projection,reduce_event,projection_to_checkpoint,projection_from_checkpoint,ProjectionCheckpointIntegrityError
+from orchestrator.graph_runtime import GraphEventStore
+root=Path('/private/tmp/verifier-r01-real-swj4jxd1');factory=create_session_factory(create_engine(str(root/'test.db')))
+async def main():
+ app=create_app(db_path=str(root/'test.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[]);responses=[]
+ async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as client:
+  for url in ['/api/runs/compound-real','/api/runs/compound-real/tasks/T-01/clarifications?step_id=S-01','/api/runs/compound-real/tasks/T-01/clarifications?step_id=S-02']:
+   r=await client.get(url);assert r.status_code==200,r.text;responses.append({'url':url,'status':r.status_code,'body':r.json()})
+ assert responses[0]['body']['status']=='completed'
+ for i,step in enumerate(['S-01','S-02'],start=1):assert responses[i]['body']['items'][0]['response']['answers'][0]['free_text']=='Independent answer '+step
+ async with factory() as s:events=await GraphEventStore(s).read_run('compound-real')
+ p=initial_projection()
+ for e in events:p=reduce_event(p,e)
+ fallback=[];prefix=initial_projection()
+ for split in range(len(events)+1):
+  if split:prefix=reduce_event(prefix,events[split-1])
+  try:again=projection_from_checkpoint(projection_to_checkpoint(prefix,position=split))
+  except ProjectionCheckpointIntegrityError as error:
+   fallback.append({'split':split,'reason':str(error)});again=initial_projection()
+   for event in events[:split]:again=reduce_event(again,event)
+  for e in events[split:]:again=reduce_event(again,e)
+  assert again==p,split
+ print(json.dumps({'fresh_process':True,'responses':responses,'event_count':len(events),'every_split_count':len(events)+1,'every_split_equal':True,'checkpoint_rejection_canonical_fallback':fallback,'source_digests':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in ['src/orchestrator/graph/projection_models.py','src/orchestrator/graph/projection_codec.py','src/orchestrator/graph/projections.py','src/orchestrator/graph_runtime/clarifications.py','src/orchestrator/graph_runtime/dispatch.py']}},indent=2))
+asyncio.run(main())

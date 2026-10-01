@@ -1,0 +1,569 @@
+Agent 'Builder' referenced in config does not exist in the database.
+[09/30/26 15:26:44] INFO     CodexServerAgent: thread started —     agent.py:940
+                             run=identity-wrong_execution                       
+                             task=batch-core                                    
+                             thread_id=thread-receipt                           
+                    INFO     CodexServerAgent: turn started —       agent.py:973
+                             run=identity-wrong_execution                       
+                             task=batch-core phase=builder                      
+                             thread_id=thread-receipt                           
+[09/30/26 15:26:45] WARNING  CodexServerAgent: submit rejected     agent.py:1128
+                             with actionable feedback; continuing               
+                             the same session: submit callback                  
+                             rejected:                                          
+                             {"disposition":"rejected","message":"              
+                             submission_format_rejected:                        
+                             submission invocation execution does               
+                             not match                                          
+                             dispatch","execution_id":"exec-6","gr              
+                             aph_position":null,"rejection_categor              
+                             y":"submission_format_rejected","reje              
+                             ction_evidence":{"category":"submissi              
+                             on_format_rejected","command":null,"c              
+                             ommand_source":null,"command_sha256":              
+                             null,"exit_code":null,"timed_out":fal              
+                             se,"failed_test_ids":[],"failed_test_              
+                             ids_truncated":false,"final_diagnosti              
+                             c":"submission invocation execution                
+                             does not match                                     
+                             dispatch","stdout_sha256":null,"stder              
+                             r_sha256":null,"stdout_bytes":null,"s              
+                             tderr_bytes":null,"stdout_truncated":              
+                             false,"stderr_truncated":false,"evide              
+                             nce_truncated":false,"failure_identit              
+                             y_status":"unknown","semantic_failure              
+                             _fingerprint":null,"durable_audit_ref              
+                             erence":null},"failure_diagnostic":{"              
+                             schema_version":1,"category":"answer_              
+                             validation","code":"answer_validation              
+                             _failed","message":"The submitted                  
+                             answer does not match the bound                    
+                             answer                                             
+                             contract.","next_action":"correct_ans              
+                             wer","correction_allowed":true,"prote              
+                             cted_evidence_refs":["artifact:sha256              
+                             :34be240aedb271d759bf05437f5c5c455c51              
+                             455fdb3e343e6c84021397af0609"]}}                   
+/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/src/orchestrator/graph/projection_collections.py:102: UserWarning: Pydantic serializer warnings:
+  PydanticSerializationUnexpectedValue(Expected `OutputRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `RunContextRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `RoutineSnapshotRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `ArtifactReferenceRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `list[GradeRow]` - serialized value may not be as expected [field_name='grades', input_value=(), input_type=tuple])
+  PydanticSerializationUnexpectedValue(Expected `CompletionDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `JoinResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `CheckResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `CandidateRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `GapClassificationRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionAnswerRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `AnalysisSummaryRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `GraphPatchProposalRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `RequirementRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `FailureRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `RecoveryPlanRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `SemanticSchemaDeclarationRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `SemanticArtifactRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `FileStateRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `OutputRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `RunContextRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `RoutineSnapshotRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `ArtifactReferenceRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `VerificationReportRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `CompletionDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `JoinResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `CheckResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `CandidateRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `GapClassificationRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionAnswerRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `AnalysisSummaryRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `GraphPatchProposalRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `RequirementRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `FailureRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `RecoveryPlanRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `dict[str, any]` - serialized value may not be as expected [field_name='json_schema', input_value=FrozenMap({'required': ('...gs.', 'type': 'object'}), input_type=FrozenMap])
+  PydanticSerializationUnexpectedValue(Expected `SemanticArtifactRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `FileStateRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `OutputRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `RunContextRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `dict[str, any]` - serialized value may not be as expected [field_name='dynamic_feature', input_value=FrozenMap({'acceptance_co...ue', 'patch_budget': 2}), input_type=FrozenMap])
+  PydanticSerializationUnexpectedValue(Expected `ArtifactReferenceRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `VerificationReportRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `CompletionDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `JoinResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `CheckResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `CandidateRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `GapClassificationRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionAnswerRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `AnalysisSummaryRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `GraphPatchProposalRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `RequirementRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `FailureRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `RecoveryPlanRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `SemanticSchemaDeclarationRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `SemanticArtifactRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `FileStateRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `OutputRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `RunContextRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `RoutineSnapshotRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `ArtifactReferenceRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `VerificationReportRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `CompletionDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `JoinResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `CheckResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `CandidateRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `GapClassificationRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionAnswerRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `AnalysisSummaryRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `GraphPatchProposalRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `RequirementRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `FailureRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `RecoveryPlanRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `dict[str, any]` - serialized value may not be as expected [field_name='json_schema', input_value=FrozenMap({'required': ('...})}), 'type': 'object'}), input_type=FrozenMap])
+  PydanticSerializationUnexpectedValue(Expected `SemanticArtifactRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `FileStateRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `OutputRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `RunContextRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `RoutineSnapshotRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `ArtifactReferenceRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `VerificationReportRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `CompletionDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `JoinResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `CheckResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `CandidateRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `GapClassificationRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionAnswerRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `AnalysisSummaryRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `GraphPatchProposalRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `list[str]` - serialized value may not be as expected [field_name='acceptance_criteria', input_value=(), input_type=tuple])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `FailureRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `RecoveryPlanRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `SemanticSchemaDeclarationRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `SemanticArtifactRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `FileStateRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `OutputRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `RunContextRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `RoutineSnapshotRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `ArtifactReferenceRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `VerificationReportRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `CompletionDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `JoinResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `CheckResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `CandidateRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `GapClassificationRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionAnswerRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `AnalysisSummaryRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `GraphPatchProposalRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `RequirementRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `FailureRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `RecoveryPlanRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `SemanticSchemaDeclarationRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `dict[str, any]` - serialized value may not be as expected [field_name='content', input_value=FrozenMap({'batches': (Fr... in dependency order.'}), input_type=FrozenMap])
+  PydanticSerializationUnexpectedValue(Expected `FileStateRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  return handler(dict(backend))
+{"dispatch_execution_id": "exec-6", "adapter_execution_id": "fabricated-execution", "tool_response": {"jsonrpc": "2.0", "id": 7, "result": {"success": false, "contentItems": [{"type": "inputText", "text": "submit callback rejected: {\"disposition\":\"rejected\",\"message\":\"submission_format_rejected: submission invocation execution does not match dispatch\",\"execution_id\":\"exec-6\",\"graph_position\":null,\"rejection_category\":\"submission_format_rejected\",\"rejection_evidence\":{\"category\":\"submission_format_rejected\",\"command\":null,\"command_source\":null,\"command_sha256\":null,\"exit_code\":null,\"timed_out\":false,\"failed_test_ids\":[],\"failed_test_ids_truncated\":false,\"final_diagnostic\":\"submission invocation execution does not match dispatch\",\"stdout_sha256\":null,\"stderr_sha256\":null,\"stdout_bytes\":null,\"stderr_bytes\":null,\"stdout_truncated\":false,\"stderr_truncated\":false,\"evidence_truncated\":false,\"failure_identity_status\":\"unknown\",\"semantic_failure_fingerprint\":null,\"durable_audit_reference\":null},\"failure_diagnostic\":{\"schema_version\":1,\"category\":\"answer_validation\",\"code\":\"answer_validation_failed\",\"message\":\"The submitted answer does not match the bound answer contract.\",\"next_action\":\"correct_answer\",\"correction_allowed\":true,\"protected_evidence_refs\":[\"artifact:sha256:34be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609\"]}}"}]}}, "mode": "wrong_execution", "forbidden_mutation_events": [], "decision_records": 0, "durable_events": [{"event_type": "decision_answer_rejected", "payload": {"execution_id": "exec-6", "node_id": "worker-core", "lease_id": "lease-5", "lease_generation": 1, "answer_attempt_id": "answer-attempt-e2aba92d709870f406e5362f", "delivery_id": "e5c9ec9c0a46252797983fc647227e95018d1dce57d1f530df4f5cd6982edd4c", "transport_channel": "codex_dynamic_tool", "transport_session_id": "thread-receipt:turn-receipt", "transport_request_id": "7", "answer_sha256": "ee151c516d5a07a56cc5c9ea6014b373194ad1ae47bd1cb2a579539ff857549f", "failure_diagnostic": {"schema_version": 1, "category": "answer_validation", "code": "answer_validation_failed", "message": "The submitted answer does not match the bound answer contract.", "next_action": "correct_answer", "correction_allowed": true, "protected_evidence_refs": ["artifact:sha256:34be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609"]}, "decision_answer_receipt_ref": {"artifact_id": "sha256:34be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609", "content_hash": "sha256:34be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609", "size_bytes": 47292, "media_type": "application/vnd.orchestrator.decision-answer-receipt+json", "encoding": "utf-8", "storage_uri": "artifact://sha256/34be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609"}, "rejection_evidence": {"category": "submission_format_rejected", "command": null, "command_source": null, "command_sha256": null, "exit_code": null, "timed_out": false, "failed_test_ids": [], "failed_test_ids_truncated": false, "final_diagnostic": "submission invocation execution does not match dispatch", "stdout_sha256": null, "stderr_sha256": null, "stdout_bytes": null, "stderr_bytes": null, "stdout_truncated": false, "stderr_truncated": false, "evidence_truncated": false, "failure_identity_status": "unknown", "semantic_failure_fingerprint": null, "durable_audit_reference": null}}}, {"event_type": "runner_recovery_requested", "payload": {"execution_id": "exec-6", "recovery_id": "recovery:exec-6:submission_format_rejected", "node_id": "worker-core", "lease_id": "lease-5", "lease_generation": 1, "reason": "submission_format_rejected", "error_detail": "submission invocation execution does not match dispatch", "first_error_detail": "submission_format_rejected: submission_format_rejected: submission invocation execution does not match dispatch", "max_attempts": 3, "retry_after_recovery": false, "recovery_snapshot_id": "84bd03802765a39078a4d357bbc8fc70e106d87b348c42e2389fa44a75d39f94", "recovery_snapshot_ref": "refs/orchestrator/snapshots/84bd03802765a39078a4d357bbc8fc70e106d87b348c42e2389fa44a75d39f94", "recovery_commit_sha": "5ac2f487117e1a2ec24247516bb14f6a2a452693", "baseline_snapshot_id": "6fb5e7eea8fddc1a75e2f791950fa1590378b504b7a81bc0f9a862ddc1150a9f", "baseline_tree_sha": "35bdb6a450116ff3962cf0c9f3d67167a52b2b75", "final_tree_sha": "35bdb6a450116ff3962cf0c9f3d67167a52b2b75", "final_boundary_hash": "sha256:fb4f72c1659fd6fd2f8ddc62a54e7fcf2af7db5c956571a99292407d4cae6b2e", "final_boundary_entries": [], "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7", "cache_status_evidence": [], "paths": [], "recovery_scope": "selective"}}], "artifacts": ["artifacts/sha256/34/be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609", "artifacts/sha256/34/be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609.checkpoint.json", "artifacts/sha256/f1/9842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d.checkpoint.json", "artifacts/sha256/f1/9842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d"], "restart_projection_equal": true, "model_calls": 0, "protected_receipt_replay_error": {"type": "BoundaryValidationError", "message": "decision answer receipt rejected status was not reproduced by compiler replay"}, "artifact_digests": {"sha256/34/be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609": "34be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609", "sha256/34/be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609.checkpoint.json": "e71252b070b4b49d6cedde266b81a28f749a4922084eb51b4e5bbcea345c77d9", "sha256/f1/9842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d.checkpoint.json": "9ccf8a91f4d37226fc1bc47f0096841ae9bb08b2778463babe8dfbff590168b8", "sha256/f1/9842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d": "f19842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d"}}
+[09/30/26 15:26:46] WARNING  Agent 'Builder' referenced in      resolution.py:75
+                             config does not exist in the                       
+                             database.                                          
+                    INFO     CodexServerAgent: thread started —     agent.py:940
+                             run=identity-expired_lease                         
+                             task=batch-core                                    
+                             thread_id=thread-receipt                           
+                    INFO     CodexServerAgent: turn started —       agent.py:973
+                             run=identity-expired_lease                         
+                             task=batch-core phase=builder                      
+                             thread_id=thread-receipt                           
+/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/src/orchestrator/graph/projection_collections.py:102: UserWarning: Pydantic serializer warnings:
+  PydanticSerializationUnexpectedValue(Expected `OutputRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `RunContextRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `RoutineSnapshotRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `ArtifactReferenceRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `list[GradeRow]` - serialized value may not be as expected [field_name='grades', input_value=(), input_type=tuple])
+  PydanticSerializationUnexpectedValue(Expected `CompletionDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `JoinResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `CheckResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `CandidateRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `GapClassificationRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionAnswerRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `AnalysisSummaryRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `GraphPatchProposalRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `RequirementRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `FailureRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `RecoveryPlanRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `SemanticSchemaDeclarationRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `SemanticArtifactRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `FileStateRecord` - serialized value may not be as expected [field_name='by_id', input_value=VerificationReportRecord(...'requirement-record-1')), input_type=VerificationReportRecord])
+  PydanticSerializationUnexpectedValue(Expected `OutputRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `RunContextRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `RoutineSnapshotRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `ArtifactReferenceRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `VerificationReportRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `CompletionDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `JoinResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `CheckResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `CandidateRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `GapClassificationRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionAnswerRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `AnalysisSummaryRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `GraphPatchProposalRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `RequirementRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `FailureRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `RecoveryPlanRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `dict[str, any]` - serialized value may not be as expected [field_name='json_schema', input_value=FrozenMap({'required': ('...gs.', 'type': 'object'}), input_type=FrozenMap])
+  PydanticSerializationUnexpectedValue(Expected `SemanticArtifactRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `FileStateRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `OutputRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `RunContextRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `dict[str, any]` - serialized value may not be as expected [field_name='dynamic_feature', input_value=FrozenMap({'acceptance_co...ue', 'patch_budget': 2}), input_type=FrozenMap])
+  PydanticSerializationUnexpectedValue(Expected `ArtifactReferenceRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `VerificationReportRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `CompletionDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `JoinResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `CheckResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `CandidateRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `GapClassificationRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionAnswerRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `AnalysisSummaryRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `GraphPatchProposalRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `RequirementRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `FailureRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `RecoveryPlanRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `SemanticSchemaDeclarationRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `SemanticArtifactRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `FileStateRecord` - serialized value may not be as expected [field_name='by_id', input_value=RoutineSnapshotRecord(rec...n='cache-authority-v1')), input_type=RoutineSnapshotRecord])
+  PydanticSerializationUnexpectedValue(Expected `OutputRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `RunContextRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `RoutineSnapshotRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `ArtifactReferenceRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `VerificationReportRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `CompletionDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `JoinResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `CheckResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `CandidateRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `GapClassificationRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionAnswerRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `AnalysisSummaryRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `GraphPatchProposalRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `RequirementRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `FailureRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `RecoveryPlanRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `dict[str, any]` - serialized value may not be as expected [field_name='json_schema', input_value=FrozenMap({'required': ('...})}), 'type': 'object'}), input_type=FrozenMap])
+  PydanticSerializationUnexpectedValue(Expected `SemanticArtifactRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `FileStateRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticSchemaDeclaration...aration_record_id=None)), input_type=SemanticSchemaDeclarationRecord])
+  PydanticSerializationUnexpectedValue(Expected `OutputRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `RunContextRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `RoutineSnapshotRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `ArtifactReferenceRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `VerificationReportRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `CompletionDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `JoinResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `CheckResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `CandidateRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `GapClassificationRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionAnswerRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `AnalysisSummaryRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `GraphPatchProposalRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `list[str]` - serialized value may not be as expected [field_name='acceptance_criteria', input_value=(), input_type=tuple])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `FailureRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `RecoveryPlanRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `SemanticSchemaDeclarationRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `SemanticArtifactRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `FileStateRecord` - serialized value may not be as expected [field_name='by_id', input_value=RequirementRecord(record_...rsedes=None, must=True)), input_type=RequirementRecord])
+  PydanticSerializationUnexpectedValue(Expected `OutputRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `RunContextRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `RoutineSnapshotRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `ArtifactReferenceRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `VerificationReportRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `CompletionDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `JoinResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `CheckResultRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `CandidateRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `GapClassificationRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionAnswerRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityDecisionRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `AnalysisSummaryRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `GraphPatchProposalRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `RequirementRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `DecisionRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `AuthorityRequestRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `FailureRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `RecoveryPlanRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `SemanticSchemaDeclarationRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  PydanticSerializationUnexpectedValue(Expected `dict[str, any]` - serialized value may not be as expected [field_name='content', input_value=FrozenMap({'batches': (Fr... in dependency order.'}), input_type=FrozenMap])
+  PydanticSerializationUnexpectedValue(Expected `FileStateRecord` - serialized value may not be as expected [field_name='by_id', input_value=SemanticArtifactRecord(re...ersedes_record_id=None)), input_type=SemanticArtifactRecord])
+  return handler(dict(backend))
+{"dispatch_execution_id": "exec-6", "pre_expire_projection": "ready_node_ids=()", "expiration_events": ["lease_expired", "output_record_accepted", "node_state_changed"], "adapter_execution_id": "exec-6", "tool_response": {"jsonrpc": "2.0", "id": 7, "result": {"success": false, "contentItems": [{"type": "inputText", "text": "decision answer rejection could not be recorded: active lease identity mismatch"}]}}, "mode": "expired_lease", "forbidden_mutation_events": [], "decision_records": 0, "durable_events": [{"event_type": "command_rejected", "payload": {"command_type": "stage_runner_submission", "reason": "active lease identity mismatch"}}, {"event_type": "command_rejected", "payload": {"command_type": "record_decision_answer_rejection", "reason": "active lease identity mismatch"}}, {"event_type": "runner_recovery_requested", "payload": {"execution_id": "exec-6", "recovery_id": "recovery:exec-6:runner_died", "node_id": "worker-core", "lease_id": "lease-5", "lease_generation": 1, "reason": "runner_died", "error_detail": "probe rejected stale/identity ingress", "max_attempts": 3, "retry_after_recovery": false, "recovery_snapshot_id": "84bd03802765a39078a4d357bbc8fc70e106d87b348c42e2389fa44a75d39f94", "recovery_snapshot_ref": "refs/orchestrator/snapshots/84bd03802765a39078a4d357bbc8fc70e106d87b348c42e2389fa44a75d39f94", "recovery_commit_sha": "2bea113fe5e0b78dc3441d51be2f29ffa1eb30c1", "baseline_snapshot_id": "6fb5e7eea8fddc1a75e2f791950fa1590378b504b7a81bc0f9a862ddc1150a9f", "baseline_tree_sha": "35bdb6a450116ff3962cf0c9f3d67167a52b2b75", "final_tree_sha": "35bdb6a450116ff3962cf0c9f3d67167a52b2b75", "final_boundary_hash": "sha256:fb4f72c1659fd6fd2f8ddc62a54e7fcf2af7db5c956571a99292407d4cae6b2e", "final_boundary_entries": [], "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7", "cache_status_evidence": [], "paths": [], "recovery_scope": "selective"}}], "artifacts": ["artifacts/sha256/51/214290df3d0e671e52e46e7dbdb24d0bf24aae1b1d3d993c7680c25b53fe3e", "artifacts/sha256/51/214290df3d0e671e52e46e7dbdb24d0bf24aae1b1d3d993c7680c25b53fe3e.checkpoint.json", "artifacts/sha256/ae/0f7434814b280658cacbbbe554d68416db9d214e6c30fe942a290812619710", "artifacts/sha256/ae/0f7434814b280658cacbbbe554d68416db9d214e6c30fe942a290812619710.checkpoint.json", "artifacts/sha256/f5/11c75d0d70261f3ccd0fdd5b858f3cc5d3a6441be0efbbe7c4e812e0b7c513", "artifacts/sha256/f5/11c75d0d70261f3ccd0fdd5b858f3cc5d3a6441be0efbbe7c4e812e0b7c513.checkpoint.json", "artifacts/sha256/f1/9842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d.checkpoint.json", "artifacts/sha256/f1/9842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d"], "restart_projection_equal": true, "model_calls": 0, "artifact_digests": {"sha256/51/214290df3d0e671e52e46e7dbdb24d0bf24aae1b1d3d993c7680c25b53fe3e": "51214290df3d0e671e52e46e7dbdb24d0bf24aae1b1d3d993c7680c25b53fe3e", "sha256/51/214290df3d0e671e52e46e7dbdb24d0bf24aae1b1d3d993c7680c25b53fe3e.checkpoint.json": "4da8d0a64495fea3de9d51971bc3255f137f2dea099269a35b0b791ea996a983", "sha256/ae/0f7434814b280658cacbbbe554d68416db9d214e6c30fe942a290812619710": "ae0f7434814b280658cacbbbe554d68416db9d214e6c30fe942a290812619710", "sha256/ae/0f7434814b280658cacbbbe554d68416db9d214e6c30fe942a290812619710.checkpoint.json": "b1f5d18b9e8629eeacf10fa73393969196781c1f536e47da7d2ad2b5e2836608", "sha256/f5/11c75d0d70261f3ccd0fdd5b858f3cc5d3a6441be0efbbe7c4e812e0b7c513": "f511c75d0d70261f3ccd0fdd5b858f3cc5d3a6441be0efbbe7c4e812e0b7c513", "sha256/f5/11c75d0d70261f3ccd0fdd5b858f3cc5d3a6441be0efbbe7c4e812e0b7c513.checkpoint.json": "621a90c421d4d888a16f65d74a2e339268b5536b1b282727012cdd003e3f5b27", "sha256/f1/9842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d.checkpoint.json": "29d4dab3b309ef9cec91ebd190f2bdc401cfa87a404e2122875ecd5ac63a2c5a", "sha256/f1/9842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d": "f19842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d"}}
+[
+  {
+    "dispatch_execution_id": "exec-6",
+    "adapter_execution_id": "fabricated-execution",
+    "tool_response": {
+      "jsonrpc": "2.0",
+      "id": 7,
+      "result": {
+        "success": false,
+        "contentItems": [
+          {
+            "type": "inputText",
+            "text": "submit callback rejected: {\"disposition\":\"rejected\",\"message\":\"submission_format_rejected: submission invocation execution does not match dispatch\",\"execution_id\":\"exec-6\",\"graph_position\":null,\"rejection_category\":\"submission_format_rejected\",\"rejection_evidence\":{\"category\":\"submission_format_rejected\",\"command\":null,\"command_source\":null,\"command_sha256\":null,\"exit_code\":null,\"timed_out\":false,\"failed_test_ids\":[],\"failed_test_ids_truncated\":false,\"final_diagnostic\":\"submission invocation execution does not match dispatch\",\"stdout_sha256\":null,\"stderr_sha256\":null,\"stdout_bytes\":null,\"stderr_bytes\":null,\"stdout_truncated\":false,\"stderr_truncated\":false,\"evidence_truncated\":false,\"failure_identity_status\":\"unknown\",\"semantic_failure_fingerprint\":null,\"durable_audit_reference\":null},\"failure_diagnostic\":{\"schema_version\":1,\"category\":\"answer_validation\",\"code\":\"answer_validation_failed\",\"message\":\"The submitted answer does not match the bound answer contract.\",\"next_action\":\"correct_answer\",\"correction_allowed\":true,\"protected_evidence_refs\":[\"artifact:sha256:34be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609\"]}}"
+          }
+        ]
+      }
+    },
+    "mode": "wrong_execution",
+    "forbidden_mutation_events": [],
+    "decision_records": 0,
+    "durable_events": [
+      {
+        "event_type": "decision_answer_rejected",
+        "payload": {
+          "execution_id": "exec-6",
+          "node_id": "worker-core",
+          "lease_id": "lease-5",
+          "lease_generation": 1,
+          "answer_attempt_id": "answer-attempt-e2aba92d709870f406e5362f",
+          "delivery_id": "e5c9ec9c0a46252797983fc647227e95018d1dce57d1f530df4f5cd6982edd4c",
+          "transport_channel": "codex_dynamic_tool",
+          "transport_session_id": "thread-receipt:turn-receipt",
+          "transport_request_id": "7",
+          "answer_sha256": "ee151c516d5a07a56cc5c9ea6014b373194ad1ae47bd1cb2a579539ff857549f",
+          "failure_diagnostic": {
+            "schema_version": 1,
+            "category": "answer_validation",
+            "code": "answer_validation_failed",
+            "message": "The submitted answer does not match the bound answer contract.",
+            "next_action": "correct_answer",
+            "correction_allowed": true,
+            "protected_evidence_refs": [
+              "artifact:sha256:34be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609"
+            ]
+          },
+          "decision_answer_receipt_ref": {
+            "artifact_id": "sha256:34be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609",
+            "content_hash": "sha256:34be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609",
+            "size_bytes": 47292,
+            "media_type": "application/vnd.orchestrator.decision-answer-receipt+json",
+            "encoding": "utf-8",
+            "storage_uri": "artifact://sha256/34be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609"
+          },
+          "rejection_evidence": {
+            "category": "submission_format_rejected",
+            "command": null,
+            "command_source": null,
+            "command_sha256": null,
+            "exit_code": null,
+            "timed_out": false,
+            "failed_test_ids": [],
+            "failed_test_ids_truncated": false,
+            "final_diagnostic": "submission invocation execution does not match dispatch",
+            "stdout_sha256": null,
+            "stderr_sha256": null,
+            "stdout_bytes": null,
+            "stderr_bytes": null,
+            "stdout_truncated": false,
+            "stderr_truncated": false,
+            "evidence_truncated": false,
+            "failure_identity_status": "unknown",
+            "semantic_failure_fingerprint": null,
+            "durable_audit_reference": null
+          }
+        }
+      },
+      {
+        "event_type": "runner_recovery_requested",
+        "payload": {
+          "execution_id": "exec-6",
+          "recovery_id": "recovery:exec-6:submission_format_rejected",
+          "node_id": "worker-core",
+          "lease_id": "lease-5",
+          "lease_generation": 1,
+          "reason": "submission_format_rejected",
+          "error_detail": "submission invocation execution does not match dispatch",
+          "first_error_detail": "submission_format_rejected: submission_format_rejected: submission invocation execution does not match dispatch",
+          "max_attempts": 3,
+          "retry_after_recovery": false,
+          "recovery_snapshot_id": "84bd03802765a39078a4d357bbc8fc70e106d87b348c42e2389fa44a75d39f94",
+          "recovery_snapshot_ref": "refs/orchestrator/snapshots/84bd03802765a39078a4d357bbc8fc70e106d87b348c42e2389fa44a75d39f94",
+          "recovery_commit_sha": "5ac2f487117e1a2ec24247516bb14f6a2a452693",
+          "baseline_snapshot_id": "6fb5e7eea8fddc1a75e2f791950fa1590378b504b7a81bc0f9a862ddc1150a9f",
+          "baseline_tree_sha": "35bdb6a450116ff3962cf0c9f3d67167a52b2b75",
+          "final_tree_sha": "35bdb6a450116ff3962cf0c9f3d67167a52b2b75",
+          "final_boundary_hash": "sha256:fb4f72c1659fd6fd2f8ddc62a54e7fcf2af7db5c956571a99292407d4cae6b2e",
+          "final_boundary_entries": [],
+          "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+          "cache_status_evidence": [],
+          "paths": [],
+          "recovery_scope": "selective"
+        }
+      }
+    ],
+    "artifacts": [
+      "artifacts/sha256/34/be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609",
+      "artifacts/sha256/34/be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609.checkpoint.json",
+      "artifacts/sha256/f1/9842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d.checkpoint.json",
+      "artifacts/sha256/f1/9842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d"
+    ],
+    "restart_projection_equal": true,
+    "model_calls": 0,
+    "protected_receipt_replay_error": {
+      "type": "BoundaryValidationError",
+      "message": "decision answer receipt rejected status was not reproduced by compiler replay"
+    },
+    "artifact_digests": {
+      "sha256/34/be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609": "34be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609",
+      "sha256/34/be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609.checkpoint.json": "e71252b070b4b49d6cedde266b81a28f749a4922084eb51b4e5bbcea345c77d9",
+      "sha256/f1/9842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d.checkpoint.json": "9ccf8a91f4d37226fc1bc47f0096841ae9bb08b2778463babe8dfbff590168b8",
+      "sha256/f1/9842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d": "f19842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d"
+    }
+  },
+  {
+    "dispatch_execution_id": "exec-6",
+    "pre_expire_projection": "ready_node_ids=()",
+    "expiration_events": [
+      "lease_expired",
+      "output_record_accepted",
+      "node_state_changed"
+    ],
+    "adapter_execution_id": "exec-6",
+    "tool_response": {
+      "jsonrpc": "2.0",
+      "id": 7,
+      "result": {
+        "success": false,
+        "contentItems": [
+          {
+            "type": "inputText",
+            "text": "decision answer rejection could not be recorded: active lease identity mismatch"
+          }
+        ]
+      }
+    },
+    "mode": "expired_lease",
+    "forbidden_mutation_events": [],
+    "decision_records": 0,
+    "durable_events": [
+      {
+        "event_type": "command_rejected",
+        "payload": {
+          "command_type": "stage_runner_submission",
+          "reason": "active lease identity mismatch"
+        }
+      },
+      {
+        "event_type": "command_rejected",
+        "payload": {
+          "command_type": "record_decision_answer_rejection",
+          "reason": "active lease identity mismatch"
+        }
+      },
+      {
+        "event_type": "runner_recovery_requested",
+        "payload": {
+          "execution_id": "exec-6",
+          "recovery_id": "recovery:exec-6:runner_died",
+          "node_id": "worker-core",
+          "lease_id": "lease-5",
+          "lease_generation": 1,
+          "reason": "runner_died",
+          "error_detail": "probe rejected stale/identity ingress",
+          "max_attempts": 3,
+          "retry_after_recovery": false,
+          "recovery_snapshot_id": "84bd03802765a39078a4d357bbc8fc70e106d87b348c42e2389fa44a75d39f94",
+          "recovery_snapshot_ref": "refs/orchestrator/snapshots/84bd03802765a39078a4d357bbc8fc70e106d87b348c42e2389fa44a75d39f94",
+          "recovery_commit_sha": "2bea113fe5e0b78dc3441d51be2f29ffa1eb30c1",
+          "baseline_snapshot_id": "6fb5e7eea8fddc1a75e2f791950fa1590378b504b7a81bc0f9a862ddc1150a9f",
+          "baseline_tree_sha": "35bdb6a450116ff3962cf0c9f3d67167a52b2b75",
+          "final_tree_sha": "35bdb6a450116ff3962cf0c9f3d67167a52b2b75",
+          "final_boundary_hash": "sha256:fb4f72c1659fd6fd2f8ddc62a54e7fcf2af7db5c956571a99292407d4cae6b2e",
+          "final_boundary_entries": [],
+          "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+          "cache_status_evidence": [],
+          "paths": [],
+          "recovery_scope": "selective"
+        }
+      }
+    ],
+    "artifacts": [
+      "artifacts/sha256/51/214290df3d0e671e52e46e7dbdb24d0bf24aae1b1d3d993c7680c25b53fe3e",
+      "artifacts/sha256/51/214290df3d0e671e52e46e7dbdb24d0bf24aae1b1d3d993c7680c25b53fe3e.checkpoint.json",
+      "artifacts/sha256/ae/0f7434814b280658cacbbbe554d68416db9d214e6c30fe942a290812619710",
+      "artifacts/sha256/ae/0f7434814b280658cacbbbe554d68416db9d214e6c30fe942a290812619710.checkpoint.json",
+      "artifacts/sha256/f5/11c75d0d70261f3ccd0fdd5b858f3cc5d3a6441be0efbbe7c4e812e0b7c513",
+      "artifacts/sha256/f5/11c75d0d70261f3ccd0fdd5b858f3cc5d3a6441be0efbbe7c4e812e0b7c513.checkpoint.json",
+      "artifacts/sha256/f1/9842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d.checkpoint.json",
+      "artifacts/sha256/f1/9842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d"
+    ],
+    "restart_projection_equal": true,
+    "model_calls": 0,
+    "artifact_digests": {
+      "sha256/51/214290df3d0e671e52e46e7dbdb24d0bf24aae1b1d3d993c7680c25b53fe3e": "51214290df3d0e671e52e46e7dbdb24d0bf24aae1b1d3d993c7680c25b53fe3e",
+      "sha256/51/214290df3d0e671e52e46e7dbdb24d0bf24aae1b1d3d993c7680c25b53fe3e.checkpoint.json": "4da8d0a64495fea3de9d51971bc3255f137f2dea099269a35b0b791ea996a983",
+      "sha256/ae/0f7434814b280658cacbbbe554d68416db9d214e6c30fe942a290812619710": "ae0f7434814b280658cacbbbe554d68416db9d214e6c30fe942a290812619710",
+      "sha256/ae/0f7434814b280658cacbbbe554d68416db9d214e6c30fe942a290812619710.checkpoint.json": "b1f5d18b9e8629eeacf10fa73393969196781c1f536e47da7d2ad2b5e2836608",
+      "sha256/f5/11c75d0d70261f3ccd0fdd5b858f3cc5d3a6441be0efbbe7c4e812e0b7c513": "f511c75d0d70261f3ccd0fdd5b858f3cc5d3a6441be0efbbe7c4e812e0b7c513",
+      "sha256/f5/11c75d0d70261f3ccd0fdd5b858f3cc5d3a6441be0efbbe7c4e812e0b7c513.checkpoint.json": "621a90c421d4d888a16f65d74a2e339268b5536b1b282727012cdd003e3f5b27",
+      "sha256/f1/9842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d.checkpoint.json": "29d4dab3b309ef9cec91ebd190f2bdc401cfa87a404e2122875ecd5ac63a2c5a",
+      "sha256/f1/9842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d": "f19842a8ca104a82ed514673ea3ef10a8aedba8432c1ad5a4d0c3c72e1af318d"
+    }
+  }
+]
+Traceback (most recent call last):
+  File "/private/tmp/verifier-transport-identity.py", line 84, in <module>
+    asyncio.run(main())
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/private/tmp/verifier-transport-identity.py", line 83, in main
+    assert not any('protected_receipt_replay_error' in row for row in results),'adapter rejection receipts must independently reproduce their rejected status'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: adapter rejection receipts must independently reproduce their rejected status

@@ -1,0 +1,4672 @@
+{
+  "first": "Close inspector\nT-01\n\ngenerated-a/T-01\n\nRequirements\n\nRequirements are unavailable in the retained routine.\n\nRunner model and token metrics are unavailable in this retained graph execution view.\n\nExecution: worker-generated-a · builder · running\n\nAn agent currently owns this execution.\n\nInputs\nAccepted outputs\n\nNo accepted outputs in this view.\n\nFiles and snapshots\n\nFile evidence is unavailable for this execution.\n\nView prompt context\nExecution history\n\n2: node_created\n\n3: lease_granted\n\n13: clarification_requested\n\n15: clarification_answered",
+  "second": "Close inspector\nT-01\n\ngenerated-b/T-01\n\nRequirements\n\nRequirements are unavailable in the retained routine.\n\nRunner model and token metrics are unavailable in this retained graph execution view.\n\nExecution: worker-generated-b · builder · running\n\nAn agent currently owns this execution.\n\nInputs\nAccepted outputs\n\nNo accepted outputs in this view.\n\nFiles and snapshots\n\nFile evidence is unavailable for this execution.\n\nView prompt context\nExecution history\n\n4: node_created\n\n5: lease_granted\n\n14: clarification_requested\n\n16: clarification_answered",
+  "responses": [
+    {
+      "url": "http://127.0.0.1:18321/api/runs/v10-dynamic-pending",
+      "status": 200,
+      "body": {
+        "id": "v10-dynamic-pending",
+        "repo_name": "graph-api-manual-repo-v10-dynamic-pending",
+        "status": "stopping",
+        "available_actions": [
+          "cancel"
+        ],
+        "action_availability": {
+          "cancel": {
+            "available": true,
+            "required_inputs": []
+          }
+        },
+        "pending_action_count": 0,
+        "pending_action_step_id": null,
+        "pending_action_task_id": null,
+        "pending_action_type": null,
+        "pause_reason": null,
+        "pause_kind": null,
+        "resume_warnings": [],
+        "resume_confirmation_required": false,
+        "last_error": null,
+        "is_graph_backed": true,
+        "execution_mode": "graph",
+        "routine_id": "graph-api-test",
+        "routine_sha": null,
+        "routine_source": null,
+        "routine_embedded": {
+          "id": "planner-run",
+          "name": "Planner run",
+          "description": null,
+          "inputs": [],
+          "steps": [
+            {
+              "id": "plan",
+              "kind": "planner",
+              "file": null,
+              "title": "Plan",
+              "step_context": null,
+              "builder_agent": null,
+              "verifier_agent": null,
+              "gate": null,
+              "tasks": [],
+              "transitions": null,
+              "type": "standard",
+              "dry_run": null,
+              "child_routines": [],
+              "available_tools": null,
+              "mcp_servers": null,
+              "step_auto_verify": [],
+              "condition": null
+            }
+          ],
+          "builder_agent": null,
+          "verifier_agent": null,
+          "execution_mode": "graph",
+          "agent_interaction_contract": null,
+          "env_files": [],
+          "clarifications": null,
+          "strict_validation": false,
+          "planner_generation_budget": 8,
+          "file_state_policy": null,
+          "semantic_artifact_schemas": []
+        },
+        "routine_path": null,
+        "routine_commit": null,
+        "parent_run_id": null,
+        "parent_slice_id": null,
+        "oversight_state": {},
+        "agent_runner_type": null,
+        "agent_runner_type_display": "No Agent Runner",
+        "agent_icon": "none",
+        "agent_runner_config": {},
+        "verifier_model": null,
+        "worktree_enabled": true,
+        "worktree_path": null,
+        "worktree_relative_path": null,
+        "source_branch": "main",
+        "source_branch_sha": null,
+        "intended_seed_sha": null,
+        "merge_strategy": "squash",
+        "config": {},
+        "env_file_specs": [],
+        "env_source_dir": null,
+        "steps": [
+          {
+            "pending_action_count": 0,
+            "id": "plan",
+            "config_id": "plan",
+            "title": "Plan",
+            "completed": false,
+            "tasks": [
+              {
+                "step_id": "generated-a",
+                "task_region_id": "generated-a/T-01",
+                "graph_state": "in_progress",
+                "graph_progress_available": true,
+                "graph_disposition": null,
+                "graph_blockers": [],
+                "graph_node_states": {
+                  "worker-generated-a": "running"
+                },
+                "available_actions": [
+                  "cancel"
+                ],
+                "id": "T-01",
+                "config_id": "T-01",
+                "title": "T-01",
+                "status": "building",
+                "current_attempt": 2,
+                "max_attempts": 5,
+                "grade_summary": [],
+                "attempts_summary": [
+                  {
+                    "attempt_num": 2,
+                    "outcome": null
+                  }
+                ],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              },
+              {
+                "step_id": "generated-b",
+                "task_region_id": "generated-b/T-01",
+                "graph_state": "in_progress",
+                "graph_progress_available": true,
+                "graph_disposition": null,
+                "graph_blockers": [],
+                "graph_node_states": {
+                  "worker-generated-b": "running"
+                },
+                "available_actions": [
+                  "cancel"
+                ],
+                "id": "T-01",
+                "config_id": "T-01",
+                "title": "T-01",
+                "status": "building",
+                "current_attempt": 2,
+                "max_attempts": 5,
+                "grade_summary": [],
+                "attempts_summary": [
+                  {
+                    "attempt_num": 2,
+                    "outcome": null
+                  }
+                ],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              },
+              {
+                "step_id": "generated-exhausted",
+                "task_region_id": "generated-exhausted/EX",
+                "graph_state": "pending",
+                "graph_progress_available": true,
+                "graph_disposition": "retry_exhausted",
+                "graph_blockers": [
+                  "max_attempts_exhausted"
+                ],
+                "graph_node_states": {
+                  "worker-exhausted": "failed"
+                },
+                "available_actions": [
+                  "cancel"
+                ],
+                "id": "EX",
+                "config_id": "EX",
+                "title": "EX",
+                "status": "failed",
+                "current_attempt": 3,
+                "max_attempts": 3,
+                "grade_summary": [],
+                "attempts_summary": [
+                  {
+                    "attempt_num": 3,
+                    "outcome": null
+                  }
+                ],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              },
+              {
+                "step_id": "generated-revision",
+                "task_region_id": "generated-revision/REV",
+                "graph_state": "needs_revision",
+                "graph_progress_available": true,
+                "graph_disposition": null,
+                "graph_blockers": [
+                  "REVISION REASON OWNED"
+                ],
+                "graph_node_states": {
+                  "verifier-revision": "completed",
+                  "worker-revision": "completed"
+                },
+                "available_actions": [
+                  "cancel"
+                ],
+                "id": "REV",
+                "config_id": "REV",
+                "title": "REV",
+                "status": "failed",
+                "current_attempt": 2,
+                "max_attempts": 4,
+                "grade_summary": [],
+                "attempts_summary": [
+                  {
+                    "attempt_num": 2,
+                    "outcome": "failed"
+                  }
+                ],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              }
+            ],
+            "has_approval_gate": false,
+            "approval_status": null,
+            "skipped": false,
+            "skip_reason": null,
+            "condition": null
+          }
+        ],
+        "graph_step_summary_available": true,
+        "current_step_index": 0,
+        "created_at": "2026-10-01T00:19:08.809174Z",
+        "updated_at": "2026-10-01T00:19:08.809179Z",
+        "started_at": null,
+        "completed_at": null,
+        "agent_runner_started_at": null,
+        "total_tokens_read": 0,
+        "total_tokens_write": 0,
+        "total_tokens_cache": 0,
+        "total_duration_ms": 0,
+        "total_num_actions": 0,
+        "token_usage_by_model": [],
+        "estimated_cost_usd": null,
+        "cost_disclaimer": null
+      }
+    },
+    {
+      "url": "http://127.0.0.1:18321/api/runs/v10-dynamic-pending/graph/topology",
+      "status": 200,
+      "body": {
+        "run_id": "v10-dynamic-pending",
+        "event_count": 16,
+        "nodes": [
+          {
+            "task_region_id": "generated-revision/REV",
+            "node_id": "verifier-revision",
+            "kind": "verifier",
+            "role": null,
+            "state": "completed",
+            "contract": {
+              "allowed_tools": [],
+              "contract_version": 1,
+              "fulfillment": {
+                "contribution": "task_acceptance",
+                "required_outputs": [
+                  "verification_report"
+                ]
+              },
+              "handler_type": "agent",
+              "input_ports": {
+                "approval": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_record"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionRecord"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "authority": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "authority_decision"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AuthorityDecision"
+                  ]
+                },
+                "base_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "candidate_under_test": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "check_result": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "check_result"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "CheckResult"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "prior_step_completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "requirement_record": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "requirement_record"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "Requirement",
+                    "RequirementRecord"
+                  ]
+                },
+                "root_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "routine_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                }
+              },
+              "node_type": "verifier",
+              "output_ports": {
+                "completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "decision": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_answer"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionAnswer"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "region_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RegionSummary"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                },
+                "verification_report": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "verification_report"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "VerificationReport"
+                  ]
+                }
+              },
+              "roles": [
+                "reviewer",
+                "verifier"
+              ]
+            }
+          },
+          {
+            "task_region_id": "generated-exhausted/EX",
+            "node_id": "worker-exhausted",
+            "kind": "worker",
+            "role": "builder",
+            "state": "failed",
+            "contract": {
+              "allowed_tools": [],
+              "contract_version": 1,
+              "fulfillment": {
+                "contribution": "task_acceptance",
+                "required_outputs": [
+                  "candidate",
+                  "file_state"
+                ]
+              },
+              "handler_type": "agent",
+              "input_ports": {
+                "analysis_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "approval": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_record"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionRecord"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "authority": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "authority_decision"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AuthorityDecision"
+                  ]
+                },
+                "base_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "check_result": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "check_result"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "CheckResult"
+                  ]
+                },
+                "classified_gap": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "fan_out_inputs": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "FanOutJoinedInputs"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "prior_step_completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "root_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "routine_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                },
+                "verification_report": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "verification_report"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "VerificationReport"
+                  ]
+                }
+              },
+              "node_type": "worker",
+              "output_ports": {
+                "analysis_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "classified_gap": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "decision": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_answer"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionAnswer"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "gap_classification": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "region_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                }
+              },
+              "roles": [
+                "builder",
+                "discovery",
+                "fixer",
+                "implementer",
+                "reviewer",
+                "summarizer"
+              ]
+            }
+          },
+          {
+            "task_region_id": "generated-a/T-01",
+            "node_id": "worker-generated-a",
+            "kind": "worker",
+            "role": "builder",
+            "state": "running",
+            "contract": {
+              "allowed_tools": [],
+              "contract_version": 1,
+              "fulfillment": {
+                "contribution": "task_acceptance",
+                "required_outputs": [
+                  "candidate",
+                  "file_state"
+                ]
+              },
+              "handler_type": "agent",
+              "input_ports": {
+                "analysis_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "approval": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_record"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionRecord"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "authority": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "authority_decision"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AuthorityDecision"
+                  ]
+                },
+                "base_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "check_result": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "check_result"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "CheckResult"
+                  ]
+                },
+                "classified_gap": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "fan_out_inputs": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "FanOutJoinedInputs"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "prior_step_completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "root_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "routine_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                },
+                "verification_report": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "verification_report"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "VerificationReport"
+                  ]
+                }
+              },
+              "node_type": "worker",
+              "output_ports": {
+                "analysis_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "classified_gap": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "decision": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_answer"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionAnswer"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "gap_classification": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "region_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                }
+              },
+              "roles": [
+                "builder",
+                "discovery",
+                "fixer",
+                "implementer",
+                "reviewer",
+                "summarizer"
+              ]
+            }
+          },
+          {
+            "task_region_id": "generated-b/T-01",
+            "node_id": "worker-generated-b",
+            "kind": "worker",
+            "role": "builder",
+            "state": "running",
+            "contract": {
+              "allowed_tools": [],
+              "contract_version": 1,
+              "fulfillment": {
+                "contribution": "task_acceptance",
+                "required_outputs": [
+                  "candidate",
+                  "file_state"
+                ]
+              },
+              "handler_type": "agent",
+              "input_ports": {
+                "analysis_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "approval": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_record"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionRecord"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "authority": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "authority_decision"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AuthorityDecision"
+                  ]
+                },
+                "base_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "check_result": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "check_result"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "CheckResult"
+                  ]
+                },
+                "classified_gap": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "fan_out_inputs": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "FanOutJoinedInputs"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "prior_step_completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "root_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "routine_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                },
+                "verification_report": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "verification_report"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "VerificationReport"
+                  ]
+                }
+              },
+              "node_type": "worker",
+              "output_ports": {
+                "analysis_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "classified_gap": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "decision": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_answer"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionAnswer"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "gap_classification": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "region_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                }
+              },
+              "roles": [
+                "builder",
+                "discovery",
+                "fixer",
+                "implementer",
+                "reviewer",
+                "summarizer"
+              ]
+            }
+          },
+          {
+            "task_region_id": "generated-revision/REV",
+            "node_id": "worker-revision",
+            "kind": "worker",
+            "role": null,
+            "state": "completed",
+            "contract": {
+              "allowed_tools": [],
+              "contract_version": 1,
+              "fulfillment": {
+                "contribution": "task_acceptance",
+                "required_outputs": [
+                  "candidate",
+                  "file_state"
+                ]
+              },
+              "handler_type": "agent",
+              "input_ports": {
+                "analysis_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "approval": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_record"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionRecord"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "authority": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "authority_decision"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AuthorityDecision"
+                  ]
+                },
+                "base_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "check_result": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "check_result"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "CheckResult"
+                  ]
+                },
+                "classified_gap": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "fan_out_inputs": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "FanOutJoinedInputs"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "prior_step_completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "root_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "routine_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                },
+                "verification_report": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "verification_report"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "VerificationReport"
+                  ]
+                }
+              },
+              "node_type": "worker",
+              "output_ports": {
+                "analysis_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "classified_gap": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "decision": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_answer"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionAnswer"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "gap_classification": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "region_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                }
+              },
+              "roles": [
+                "builder",
+                "discovery",
+                "fixer",
+                "implementer",
+                "reviewer",
+                "summarizer"
+              ]
+            }
+          }
+        ],
+        "edges": [],
+        "truncated": false,
+        "total_known": 5,
+        "next_cursor": null,
+        "partial": false,
+        "collection_meta": {}
+      }
+    },
+    {
+      "url": "http://127.0.0.1:18321/api/runs/v10-dynamic-pending/graph/nodes/worker-generated-a?payload_mode=full&expected_position=16",
+      "status": 200,
+      "body": {
+        "graph_position": 16,
+        "run_id": "v10-dynamic-pending",
+        "node_id": "worker-generated-a",
+        "kind": "worker",
+        "role": "builder",
+        "state": "running",
+        "task_region_id": "generated-a/T-01",
+        "base_snapshot_selection": null,
+        "resolved_base_snapshot_id": null,
+        "snapshot_authority": {
+          "accepted_snapshot": null,
+          "current_candidate_snapshot": null,
+          "rejected_snapshots": []
+        },
+        "contract": {
+          "node_type": "worker",
+          "contract_version": 1,
+          "handler_type": "agent",
+          "roles": [
+            "builder",
+            "discovery",
+            "fixer",
+            "implementer",
+            "reviewer",
+            "summarizer"
+          ],
+          "input_ports": {
+            "analysis_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "AnalysisSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "approval": {
+              "record_types": [
+                "decision_record"
+              ],
+              "schemas": [
+                "DecisionRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "artifact_reference": {
+              "record_types": [
+                "artifact_reference"
+              ],
+              "schemas": [],
+              "required": false,
+              "cardinality": "one"
+            },
+            "authority": {
+              "record_types": [
+                "authority_decision"
+              ],
+              "schemas": [
+                "AuthorityDecision"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "base_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "candidate": {
+              "record_types": [
+                "candidate"
+              ],
+              "schemas": [
+                "ImplementationCandidate"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "check_result": {
+              "record_types": [
+                "check_result"
+              ],
+              "schemas": [
+                "CheckResult"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "classified_gap": {
+              "record_types": [
+                "classified_gap"
+              ],
+              "schemas": [
+                "GapClassification"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "fan_out_inputs": {
+              "record_types": [
+                "fan_out_inputs"
+              ],
+              "schemas": [
+                "FanOutJoinedInputs"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "file_state": {
+              "record_types": [
+                "file_state"
+              ],
+              "schemas": [
+                "FileStateRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "prior_step_completion": {
+              "record_types": [
+                "completion"
+              ],
+              "schemas": [
+                "NodeCompletion"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "root_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "routine_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "semantic_artifact": {
+              "record_types": [
+                "semantic_artifact"
+              ],
+              "schemas": [
+                "SemanticArtifact"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "verification_report": {
+              "record_types": [
+                "verification_report"
+              ],
+              "schemas": [
+                "VerificationReport"
+              ],
+              "required": false,
+              "cardinality": "one"
+            }
+          },
+          "output_ports": {
+            "analysis_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "AnalysisSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "artifact_reference": {
+              "record_types": [
+                "artifact_reference"
+              ],
+              "schemas": [],
+              "required": false,
+              "cardinality": "one"
+            },
+            "candidate": {
+              "record_types": [
+                "candidate"
+              ],
+              "schemas": [
+                "ImplementationCandidate"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "classified_gap": {
+              "record_types": [
+                "classified_gap"
+              ],
+              "schemas": [
+                "GapClassification"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "completion": {
+              "record_types": [
+                "completion"
+              ],
+              "schemas": [
+                "NodeCompletion"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "decision": {
+              "record_types": [
+                "decision_answer"
+              ],
+              "schemas": [
+                "DecisionAnswer"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "file_state": {
+              "record_types": [
+                "file_state"
+              ],
+              "schemas": [
+                "FileStateRecord"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "gap_classification": {
+              "record_types": [
+                "classified_gap"
+              ],
+              "schemas": [
+                "GapClassification"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "region_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "AnalysisSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "semantic_artifact": {
+              "record_types": [
+                "semantic_artifact"
+              ],
+              "schemas": [
+                "SemanticArtifact"
+              ],
+              "required": false,
+              "cardinality": "one"
+            }
+          },
+          "allowed_tools": [],
+          "fulfillment": {
+            "contribution": "task_acceptance",
+            "required_outputs": [
+              "candidate",
+              "file_state"
+            ]
+          }
+        },
+        "resource_claims": [],
+        "allowed_actions": [],
+        "preconditions": [],
+        "command_definition": null,
+        "input_ports": {},
+        "output_records": [],
+        "file_state_records": [],
+        "active_lease": {
+          "execution_id": "exec-generated-a",
+          "generation": 1,
+          "kind": "worker",
+          "lease_id": "lease-generated-a",
+          "node_id": "worker-generated-a",
+          "state": "active",
+          "task_region_id": "generated-a/T-01"
+        },
+        "callback_history": [],
+        "events": [
+          {
+            "event_id": "node_created-da8b39f5cc97435b855a2088622b5b40",
+            "event_type": "node_created",
+            "run_id": "v10-dynamic-pending",
+            "position": 2,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "worker-generated-a",
+              "kind": "worker",
+              "role": "builder",
+              "state": "running",
+              "task_region_id": "generated-a/T-01",
+              "attempt_number": 2,
+              "max_attempts": 5,
+              "step_id": "generated-a",
+              "task_id": "T-01"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "lease_granted-034b2aa978d4412092b3553780e2803c",
+            "event_type": "lease_granted",
+            "run_id": "v10-dynamic-pending",
+            "position": 3,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "worker-generated-a",
+              "lease_id": "lease-generated-a",
+              "generation": 1,
+              "execution_id": "exec-generated-a"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "clarification-request:request-generated-a",
+            "event_type": "clarification_requested",
+            "run_id": "v10-dynamic-pending",
+            "position": 13,
+            "timestamp": "2026-10-01T00:19:08.980859+00:00",
+            "payload": {
+              "request_id": "request-generated-a",
+              "node_id": "worker-generated-a",
+              "task_id": "T-01",
+              "step_id": "generated-a",
+              "execution_id": "exec-generated-a",
+              "attempt_num": 2,
+              "questions": [
+                {
+                  "id": "question-generated-a",
+                  "question": "Which generated-a?",
+                  "context": "",
+                  "options": [],
+                  "question_type": "free_text",
+                  "allow_other": true,
+                  "required": true,
+                  "min": null,
+                  "max": null,
+                  "placeholder": null
+                }
+              ]
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "clarification-answer:request-generated-a",
+            "event_type": "clarification_answered",
+            "run_id": "v10-dynamic-pending",
+            "position": 15,
+            "timestamp": "2026-10-01T00:19:38.648058+00:00",
+            "payload": {
+              "request_id": "request-generated-a",
+              "node_id": "worker-generated-a",
+              "task_id": "T-01",
+              "step_id": "generated-a",
+              "answers": [
+                {
+                  "question_id": "question-generated-a",
+                  "selected_option": null,
+                  "free_text": "ANSWER GENERATED A",
+                  "selected_options": null,
+                  "skipped": false,
+                  "skip_reason": null,
+                  "answered_by": "user",
+                  "answered_at": "2026-10-01T00:19:38.635446Z"
+                }
+              ],
+              "decisions": [
+                {
+                  "question": "Which generated-a?",
+                  "decision": "ANSWER GENERATED A",
+                  "rationale": ""
+                }
+              ]
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          }
+        ],
+        "prompt_summary": {
+          "task_progress": {
+            "attempt_number": 2,
+            "max_attempts": 5,
+            "reason": null
+          }
+        },
+        "semantic_stage": null,
+        "objective": null,
+        "work_mode": null,
+        "scope": null,
+        "bound_requirement_ids": [],
+        "correction_reason": null,
+        "planning_horizon": null,
+        "declared_artifacts": [],
+        "declared_batch_ids": [],
+        "deterministic_checks": [],
+        "verifier_obligations": [],
+        "readiness_reason": "running",
+        "usage_summary": {},
+        "hydration_summary": {
+          "task_progress": {
+            "attempt_number": 2,
+            "max_attempts": 5,
+            "reason": null
+          }
+        },
+        "truncated": false,
+        "total_known": 4,
+        "next_cursor": null,
+        "collection_meta": {
+          "input_ports": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "output_records": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "file_state_records": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "leases": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "callback_history": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "events": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 4,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "prompt_summary": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          }
+        }
+      }
+    },
+    {
+      "url": "http://127.0.0.1:18321/api/runs/v10-dynamic-pending/graph/topology?limit=1&expected_position=16",
+      "status": 200,
+      "body": {
+        "run_id": "v10-dynamic-pending",
+        "event_count": 16,
+        "nodes": [
+          {
+            "task_region_id": "generated-revision/REV",
+            "node_id": "verifier-revision",
+            "kind": "verifier",
+            "role": null,
+            "state": "completed",
+            "contract": {
+              "allowed_tools": [],
+              "contract_version": 1,
+              "fulfillment": {
+                "contribution": "task_acceptance",
+                "required_outputs": [
+                  "verification_report"
+                ]
+              },
+              "handler_type": "agent",
+              "input_ports": {
+                "approval": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_record"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionRecord"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "authority": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "authority_decision"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AuthorityDecision"
+                  ]
+                },
+                "base_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "candidate_under_test": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "check_result": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "check_result"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "CheckResult"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "prior_step_completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "requirement_record": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "requirement_record"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "Requirement",
+                    "RequirementRecord"
+                  ]
+                },
+                "root_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "routine_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                }
+              },
+              "node_type": "verifier",
+              "output_ports": {
+                "completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "decision": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_answer"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionAnswer"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "region_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RegionSummary"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                },
+                "verification_report": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "verification_report"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "VerificationReport"
+                  ]
+                }
+              },
+              "roles": [
+                "reviewer",
+                "verifier"
+              ]
+            }
+          }
+        ],
+        "edges": [],
+        "truncated": true,
+        "total_known": 5,
+        "next_cursor": 1,
+        "partial": false,
+        "collection_meta": {}
+      }
+    },
+    {
+      "url": "http://127.0.0.1:18321/api/runs/v10-dynamic-pending",
+      "status": 200,
+      "body": {
+        "id": "v10-dynamic-pending",
+        "repo_name": "graph-api-manual-repo-v10-dynamic-pending",
+        "status": "stopping",
+        "available_actions": [
+          "cancel"
+        ],
+        "action_availability": {
+          "cancel": {
+            "available": true,
+            "required_inputs": []
+          }
+        },
+        "pending_action_count": 0,
+        "pending_action_step_id": null,
+        "pending_action_task_id": null,
+        "pending_action_type": null,
+        "pause_reason": null,
+        "pause_kind": null,
+        "resume_warnings": [],
+        "resume_confirmation_required": false,
+        "last_error": null,
+        "is_graph_backed": true,
+        "execution_mode": "graph",
+        "routine_id": "graph-api-test",
+        "routine_sha": null,
+        "routine_source": null,
+        "routine_embedded": {
+          "id": "planner-run",
+          "name": "Planner run",
+          "description": null,
+          "inputs": [],
+          "steps": [
+            {
+              "id": "plan",
+              "kind": "planner",
+              "file": null,
+              "title": "Plan",
+              "step_context": null,
+              "builder_agent": null,
+              "verifier_agent": null,
+              "gate": null,
+              "tasks": [],
+              "transitions": null,
+              "type": "standard",
+              "dry_run": null,
+              "child_routines": [],
+              "available_tools": null,
+              "mcp_servers": null,
+              "step_auto_verify": [],
+              "condition": null
+            }
+          ],
+          "builder_agent": null,
+          "verifier_agent": null,
+          "execution_mode": "graph",
+          "agent_interaction_contract": null,
+          "env_files": [],
+          "clarifications": null,
+          "strict_validation": false,
+          "planner_generation_budget": 8,
+          "file_state_policy": null,
+          "semantic_artifact_schemas": []
+        },
+        "routine_path": null,
+        "routine_commit": null,
+        "parent_run_id": null,
+        "parent_slice_id": null,
+        "oversight_state": {},
+        "agent_runner_type": null,
+        "agent_runner_type_display": "No Agent Runner",
+        "agent_icon": "none",
+        "agent_runner_config": {},
+        "verifier_model": null,
+        "worktree_enabled": true,
+        "worktree_path": null,
+        "worktree_relative_path": null,
+        "source_branch": "main",
+        "source_branch_sha": null,
+        "intended_seed_sha": null,
+        "merge_strategy": "squash",
+        "config": {},
+        "env_file_specs": [],
+        "env_source_dir": null,
+        "steps": [
+          {
+            "pending_action_count": 0,
+            "id": "plan",
+            "config_id": "plan",
+            "title": "Plan",
+            "completed": false,
+            "tasks": [
+              {
+                "step_id": "generated-a",
+                "task_region_id": "generated-a/T-01",
+                "graph_state": "in_progress",
+                "graph_progress_available": true,
+                "graph_disposition": null,
+                "graph_blockers": [],
+                "graph_node_states": {
+                  "worker-generated-a": "running"
+                },
+                "available_actions": [
+                  "cancel"
+                ],
+                "id": "T-01",
+                "config_id": "T-01",
+                "title": "T-01",
+                "status": "building",
+                "current_attempt": 2,
+                "max_attempts": 5,
+                "grade_summary": [],
+                "attempts_summary": [
+                  {
+                    "attempt_num": 2,
+                    "outcome": null
+                  }
+                ],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              },
+              {
+                "step_id": "generated-b",
+                "task_region_id": "generated-b/T-01",
+                "graph_state": "in_progress",
+                "graph_progress_available": true,
+                "graph_disposition": null,
+                "graph_blockers": [],
+                "graph_node_states": {
+                  "worker-generated-b": "running"
+                },
+                "available_actions": [
+                  "cancel"
+                ],
+                "id": "T-01",
+                "config_id": "T-01",
+                "title": "T-01",
+                "status": "building",
+                "current_attempt": 2,
+                "max_attempts": 5,
+                "grade_summary": [],
+                "attempts_summary": [
+                  {
+                    "attempt_num": 2,
+                    "outcome": null
+                  }
+                ],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              },
+              {
+                "step_id": "generated-exhausted",
+                "task_region_id": "generated-exhausted/EX",
+                "graph_state": "pending",
+                "graph_progress_available": true,
+                "graph_disposition": "retry_exhausted",
+                "graph_blockers": [
+                  "max_attempts_exhausted"
+                ],
+                "graph_node_states": {
+                  "worker-exhausted": "failed"
+                },
+                "available_actions": [
+                  "cancel"
+                ],
+                "id": "EX",
+                "config_id": "EX",
+                "title": "EX",
+                "status": "failed",
+                "current_attempt": 3,
+                "max_attempts": 3,
+                "grade_summary": [],
+                "attempts_summary": [
+                  {
+                    "attempt_num": 3,
+                    "outcome": null
+                  }
+                ],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              },
+              {
+                "step_id": "generated-revision",
+                "task_region_id": "generated-revision/REV",
+                "graph_state": "needs_revision",
+                "graph_progress_available": true,
+                "graph_disposition": null,
+                "graph_blockers": [
+                  "REVISION REASON OWNED"
+                ],
+                "graph_node_states": {
+                  "verifier-revision": "completed",
+                  "worker-revision": "completed"
+                },
+                "available_actions": [
+                  "cancel"
+                ],
+                "id": "REV",
+                "config_id": "REV",
+                "title": "REV",
+                "status": "failed",
+                "current_attempt": 2,
+                "max_attempts": 4,
+                "grade_summary": [],
+                "attempts_summary": [
+                  {
+                    "attempt_num": 2,
+                    "outcome": "failed"
+                  }
+                ],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              }
+            ],
+            "has_approval_gate": false,
+            "approval_status": null,
+            "skipped": false,
+            "skip_reason": null,
+            "condition": null
+          }
+        ],
+        "graph_step_summary_available": true,
+        "current_step_index": 0,
+        "created_at": "2026-10-01T00:19:08.809174Z",
+        "updated_at": "2026-10-01T00:19:08.809179Z",
+        "started_at": null,
+        "completed_at": null,
+        "agent_runner_started_at": null,
+        "total_tokens_read": 0,
+        "total_tokens_write": 0,
+        "total_tokens_cache": 0,
+        "total_duration_ms": 0,
+        "total_num_actions": 0,
+        "token_usage_by_model": [],
+        "estimated_cost_usd": null,
+        "cost_disclaimer": null
+      }
+    },
+    {
+      "url": "http://127.0.0.1:18321/api/runs/v10-dynamic-pending/graph/topology",
+      "status": 200,
+      "body": {
+        "run_id": "v10-dynamic-pending",
+        "event_count": 16,
+        "nodes": [
+          {
+            "task_region_id": "generated-revision/REV",
+            "node_id": "verifier-revision",
+            "kind": "verifier",
+            "role": null,
+            "state": "completed",
+            "contract": {
+              "allowed_tools": [],
+              "contract_version": 1,
+              "fulfillment": {
+                "contribution": "task_acceptance",
+                "required_outputs": [
+                  "verification_report"
+                ]
+              },
+              "handler_type": "agent",
+              "input_ports": {
+                "approval": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_record"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionRecord"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "authority": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "authority_decision"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AuthorityDecision"
+                  ]
+                },
+                "base_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "candidate_under_test": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "check_result": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "check_result"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "CheckResult"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "prior_step_completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "requirement_record": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "requirement_record"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "Requirement",
+                    "RequirementRecord"
+                  ]
+                },
+                "root_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "routine_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                }
+              },
+              "node_type": "verifier",
+              "output_ports": {
+                "completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "decision": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_answer"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionAnswer"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "region_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RegionSummary"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                },
+                "verification_report": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "verification_report"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "VerificationReport"
+                  ]
+                }
+              },
+              "roles": [
+                "reviewer",
+                "verifier"
+              ]
+            }
+          },
+          {
+            "task_region_id": "generated-exhausted/EX",
+            "node_id": "worker-exhausted",
+            "kind": "worker",
+            "role": "builder",
+            "state": "failed",
+            "contract": {
+              "allowed_tools": [],
+              "contract_version": 1,
+              "fulfillment": {
+                "contribution": "task_acceptance",
+                "required_outputs": [
+                  "candidate",
+                  "file_state"
+                ]
+              },
+              "handler_type": "agent",
+              "input_ports": {
+                "analysis_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "approval": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_record"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionRecord"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "authority": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "authority_decision"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AuthorityDecision"
+                  ]
+                },
+                "base_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "check_result": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "check_result"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "CheckResult"
+                  ]
+                },
+                "classified_gap": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "fan_out_inputs": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "FanOutJoinedInputs"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "prior_step_completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "root_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "routine_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                },
+                "verification_report": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "verification_report"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "VerificationReport"
+                  ]
+                }
+              },
+              "node_type": "worker",
+              "output_ports": {
+                "analysis_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "classified_gap": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "decision": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_answer"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionAnswer"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "gap_classification": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "region_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                }
+              },
+              "roles": [
+                "builder",
+                "discovery",
+                "fixer",
+                "implementer",
+                "reviewer",
+                "summarizer"
+              ]
+            }
+          },
+          {
+            "task_region_id": "generated-a/T-01",
+            "node_id": "worker-generated-a",
+            "kind": "worker",
+            "role": "builder",
+            "state": "running",
+            "contract": {
+              "allowed_tools": [],
+              "contract_version": 1,
+              "fulfillment": {
+                "contribution": "task_acceptance",
+                "required_outputs": [
+                  "candidate",
+                  "file_state"
+                ]
+              },
+              "handler_type": "agent",
+              "input_ports": {
+                "analysis_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "approval": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_record"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionRecord"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "authority": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "authority_decision"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AuthorityDecision"
+                  ]
+                },
+                "base_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "check_result": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "check_result"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "CheckResult"
+                  ]
+                },
+                "classified_gap": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "fan_out_inputs": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "FanOutJoinedInputs"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "prior_step_completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "root_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "routine_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                },
+                "verification_report": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "verification_report"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "VerificationReport"
+                  ]
+                }
+              },
+              "node_type": "worker",
+              "output_ports": {
+                "analysis_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "classified_gap": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "decision": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_answer"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionAnswer"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "gap_classification": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "region_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                }
+              },
+              "roles": [
+                "builder",
+                "discovery",
+                "fixer",
+                "implementer",
+                "reviewer",
+                "summarizer"
+              ]
+            }
+          },
+          {
+            "task_region_id": "generated-b/T-01",
+            "node_id": "worker-generated-b",
+            "kind": "worker",
+            "role": "builder",
+            "state": "running",
+            "contract": {
+              "allowed_tools": [],
+              "contract_version": 1,
+              "fulfillment": {
+                "contribution": "task_acceptance",
+                "required_outputs": [
+                  "candidate",
+                  "file_state"
+                ]
+              },
+              "handler_type": "agent",
+              "input_ports": {
+                "analysis_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "approval": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_record"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionRecord"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "authority": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "authority_decision"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AuthorityDecision"
+                  ]
+                },
+                "base_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "check_result": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "check_result"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "CheckResult"
+                  ]
+                },
+                "classified_gap": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "fan_out_inputs": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "FanOutJoinedInputs"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "prior_step_completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "root_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "routine_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                },
+                "verification_report": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "verification_report"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "VerificationReport"
+                  ]
+                }
+              },
+              "node_type": "worker",
+              "output_ports": {
+                "analysis_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "classified_gap": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "decision": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_answer"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionAnswer"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "gap_classification": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "region_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                }
+              },
+              "roles": [
+                "builder",
+                "discovery",
+                "fixer",
+                "implementer",
+                "reviewer",
+                "summarizer"
+              ]
+            }
+          },
+          {
+            "task_region_id": "generated-revision/REV",
+            "node_id": "worker-revision",
+            "kind": "worker",
+            "role": null,
+            "state": "completed",
+            "contract": {
+              "allowed_tools": [],
+              "contract_version": 1,
+              "fulfillment": {
+                "contribution": "task_acceptance",
+                "required_outputs": [
+                  "candidate",
+                  "file_state"
+                ]
+              },
+              "handler_type": "agent",
+              "input_ports": {
+                "analysis_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "approval": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_record"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionRecord"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "authority": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "authority_decision"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AuthorityDecision"
+                  ]
+                },
+                "base_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "check_result": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "check_result"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "CheckResult"
+                  ]
+                },
+                "classified_gap": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "fan_out_inputs": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "fan_out_inputs"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "FanOutJoinedInputs"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "prior_step_completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "root_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "routine_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                },
+                "verification_report": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "verification_report"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "VerificationReport"
+                  ]
+                }
+              },
+              "node_type": "worker",
+              "output_ports": {
+                "analysis_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "classified_gap": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "decision": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_answer"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionAnswer"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "gap_classification": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "classified_gap"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "GapClassification"
+                  ]
+                },
+                "region_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AnalysisSummary"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                }
+              },
+              "roles": [
+                "builder",
+                "discovery",
+                "fixer",
+                "implementer",
+                "reviewer",
+                "summarizer"
+              ]
+            }
+          }
+        ],
+        "edges": [],
+        "truncated": false,
+        "total_known": 5,
+        "next_cursor": null,
+        "partial": false,
+        "collection_meta": {}
+      }
+    },
+    {
+      "url": "http://127.0.0.1:18321/api/runs/v10-dynamic-pending/graph/nodes/worker-generated-b?payload_mode=full&expected_position=16",
+      "status": 200,
+      "body": {
+        "graph_position": 16,
+        "run_id": "v10-dynamic-pending",
+        "node_id": "worker-generated-b",
+        "kind": "worker",
+        "role": "builder",
+        "state": "running",
+        "task_region_id": "generated-b/T-01",
+        "base_snapshot_selection": null,
+        "resolved_base_snapshot_id": null,
+        "snapshot_authority": {
+          "accepted_snapshot": null,
+          "current_candidate_snapshot": null,
+          "rejected_snapshots": []
+        },
+        "contract": {
+          "node_type": "worker",
+          "contract_version": 1,
+          "handler_type": "agent",
+          "roles": [
+            "builder",
+            "discovery",
+            "fixer",
+            "implementer",
+            "reviewer",
+            "summarizer"
+          ],
+          "input_ports": {
+            "analysis_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "AnalysisSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "approval": {
+              "record_types": [
+                "decision_record"
+              ],
+              "schemas": [
+                "DecisionRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "artifact_reference": {
+              "record_types": [
+                "artifact_reference"
+              ],
+              "schemas": [],
+              "required": false,
+              "cardinality": "one"
+            },
+            "authority": {
+              "record_types": [
+                "authority_decision"
+              ],
+              "schemas": [
+                "AuthorityDecision"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "base_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "candidate": {
+              "record_types": [
+                "candidate"
+              ],
+              "schemas": [
+                "ImplementationCandidate"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "check_result": {
+              "record_types": [
+                "check_result"
+              ],
+              "schemas": [
+                "CheckResult"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "classified_gap": {
+              "record_types": [
+                "classified_gap"
+              ],
+              "schemas": [
+                "GapClassification"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "fan_out_inputs": {
+              "record_types": [
+                "fan_out_inputs"
+              ],
+              "schemas": [
+                "FanOutJoinedInputs"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "file_state": {
+              "record_types": [
+                "file_state"
+              ],
+              "schemas": [
+                "FileStateRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "prior_step_completion": {
+              "record_types": [
+                "completion"
+              ],
+              "schemas": [
+                "NodeCompletion"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "root_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "routine_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "semantic_artifact": {
+              "record_types": [
+                "semantic_artifact"
+              ],
+              "schemas": [
+                "SemanticArtifact"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "verification_report": {
+              "record_types": [
+                "verification_report"
+              ],
+              "schemas": [
+                "VerificationReport"
+              ],
+              "required": false,
+              "cardinality": "one"
+            }
+          },
+          "output_ports": {
+            "analysis_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "AnalysisSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "artifact_reference": {
+              "record_types": [
+                "artifact_reference"
+              ],
+              "schemas": [],
+              "required": false,
+              "cardinality": "one"
+            },
+            "candidate": {
+              "record_types": [
+                "candidate"
+              ],
+              "schemas": [
+                "ImplementationCandidate"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "classified_gap": {
+              "record_types": [
+                "classified_gap"
+              ],
+              "schemas": [
+                "GapClassification"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "completion": {
+              "record_types": [
+                "completion"
+              ],
+              "schemas": [
+                "NodeCompletion"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "decision": {
+              "record_types": [
+                "decision_answer"
+              ],
+              "schemas": [
+                "DecisionAnswer"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "file_state": {
+              "record_types": [
+                "file_state"
+              ],
+              "schemas": [
+                "FileStateRecord"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "gap_classification": {
+              "record_types": [
+                "classified_gap"
+              ],
+              "schemas": [
+                "GapClassification"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "region_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "AnalysisSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "semantic_artifact": {
+              "record_types": [
+                "semantic_artifact"
+              ],
+              "schemas": [
+                "SemanticArtifact"
+              ],
+              "required": false,
+              "cardinality": "one"
+            }
+          },
+          "allowed_tools": [],
+          "fulfillment": {
+            "contribution": "task_acceptance",
+            "required_outputs": [
+              "candidate",
+              "file_state"
+            ]
+          }
+        },
+        "resource_claims": [],
+        "allowed_actions": [],
+        "preconditions": [],
+        "command_definition": null,
+        "input_ports": {},
+        "output_records": [],
+        "file_state_records": [],
+        "active_lease": {
+          "execution_id": "exec-generated-b",
+          "generation": 1,
+          "kind": "worker",
+          "lease_id": "lease-generated-b",
+          "node_id": "worker-generated-b",
+          "state": "active",
+          "task_region_id": "generated-b/T-01"
+        },
+        "callback_history": [],
+        "events": [
+          {
+            "event_id": "node_created-b0fc5abefc434fce8b32c47b03dd1005",
+            "event_type": "node_created",
+            "run_id": "v10-dynamic-pending",
+            "position": 4,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "worker-generated-b",
+              "kind": "worker",
+              "role": "builder",
+              "state": "running",
+              "task_region_id": "generated-b/T-01",
+              "attempt_number": 2,
+              "max_attempts": 5,
+              "step_id": "generated-b",
+              "task_id": "T-01"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "lease_granted-c182a2a08c204ec7b038b6e13562049c",
+            "event_type": "lease_granted",
+            "run_id": "v10-dynamic-pending",
+            "position": 5,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "worker-generated-b",
+              "lease_id": "lease-generated-b",
+              "generation": 1,
+              "execution_id": "exec-generated-b"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "clarification-request:request-generated-b",
+            "event_type": "clarification_requested",
+            "run_id": "v10-dynamic-pending",
+            "position": 14,
+            "timestamp": "2026-10-01T00:19:09.068557+00:00",
+            "payload": {
+              "request_id": "request-generated-b",
+              "node_id": "worker-generated-b",
+              "task_id": "T-01",
+              "step_id": "generated-b",
+              "execution_id": "exec-generated-b",
+              "attempt_num": 2,
+              "questions": [
+                {
+                  "id": "question-generated-b",
+                  "question": "Which generated-b?",
+                  "context": "",
+                  "options": [],
+                  "question_type": "free_text",
+                  "allow_other": true,
+                  "required": true,
+                  "min": null,
+                  "max": null,
+                  "placeholder": null
+                }
+              ]
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "clarification-answer:request-generated-b",
+            "event_type": "clarification_answered",
+            "run_id": "v10-dynamic-pending",
+            "position": 16,
+            "timestamp": "2026-10-01T00:19:40.983225+00:00",
+            "payload": {
+              "request_id": "request-generated-b",
+              "node_id": "worker-generated-b",
+              "task_id": "T-01",
+              "step_id": "generated-b",
+              "answers": [
+                {
+                  "question_id": "question-generated-b",
+                  "selected_option": null,
+                  "free_text": "ANSWER GENERATED B",
+                  "selected_options": null,
+                  "skipped": false,
+                  "skip_reason": null,
+                  "answered_by": "user",
+                  "answered_at": "2026-10-01T00:19:40.979684Z"
+                }
+              ],
+              "decisions": [
+                {
+                  "question": "Which generated-b?",
+                  "decision": "ANSWER GENERATED B",
+                  "rationale": ""
+                }
+              ]
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          }
+        ],
+        "prompt_summary": {
+          "task_progress": {
+            "attempt_number": 2,
+            "max_attempts": 5,
+            "reason": null
+          }
+        },
+        "semantic_stage": null,
+        "objective": null,
+        "work_mode": null,
+        "scope": null,
+        "bound_requirement_ids": [],
+        "correction_reason": null,
+        "planning_horizon": null,
+        "declared_artifacts": [],
+        "declared_batch_ids": [],
+        "deterministic_checks": [],
+        "verifier_obligations": [],
+        "readiness_reason": "running",
+        "usage_summary": {},
+        "hydration_summary": {
+          "task_progress": {
+            "attempt_number": 2,
+            "max_attempts": 5,
+            "reason": null
+          }
+        },
+        "truncated": false,
+        "total_known": 4,
+        "next_cursor": null,
+        "collection_meta": {
+          "input_ports": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "output_records": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "file_state_records": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "leases": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "callback_history": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "events": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 4,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "prompt_summary": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          }
+        }
+      }
+    },
+    {
+      "url": "http://127.0.0.1:18321/api/runs/v10-dynamic-pending/graph/topology?limit=1&expected_position=16",
+      "status": 200,
+      "body": {
+        "run_id": "v10-dynamic-pending",
+        "event_count": 16,
+        "nodes": [
+          {
+            "task_region_id": "generated-revision/REV",
+            "node_id": "verifier-revision",
+            "kind": "verifier",
+            "role": null,
+            "state": "completed",
+            "contract": {
+              "allowed_tools": [],
+              "contract_version": 1,
+              "fulfillment": {
+                "contribution": "task_acceptance",
+                "required_outputs": [
+                  "verification_report"
+                ]
+              },
+              "handler_type": "agent",
+              "input_ports": {
+                "approval": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_record"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionRecord"
+                  ]
+                },
+                "artifact_reference": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "required": false,
+                  "schemas": []
+                },
+                "authority": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "authority_decision"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "AuthorityDecision"
+                  ]
+                },
+                "base_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "candidate": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "candidate_under_test": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ]
+                },
+                "check_result": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "check_result"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "CheckResult"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "prior_step_completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "requirement_record": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "requirement_record"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "Requirement",
+                    "RequirementRecord"
+                  ]
+                },
+                "root_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "routine_snapshot": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                }
+              },
+              "node_type": "verifier",
+              "output_ports": {
+                "completion": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "completion"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "NodeCompletion"
+                  ]
+                },
+                "decision": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "decision_answer"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "DecisionAnswer"
+                  ]
+                },
+                "file_state": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "FileStateRecord"
+                  ]
+                },
+                "region_summary": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "RegionSummary"
+                  ]
+                },
+                "semantic_artifact": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "required": false,
+                  "schemas": [
+                    "SemanticArtifact"
+                  ]
+                },
+                "verification_report": {
+                  "cardinality": "one",
+                  "record_types": [
+                    "verification_report"
+                  ],
+                  "required": true,
+                  "schemas": [
+                    "VerificationReport"
+                  ]
+                }
+              },
+              "roles": [
+                "reviewer",
+                "verifier"
+              ]
+            }
+          }
+        ],
+        "edges": [],
+        "truncated": true,
+        "total_known": 5,
+        "next_cursor": 1,
+        "partial": false,
+        "collection_meta": {}
+      }
+    }
+  ],
+  "body": "O\nOrchestrator\nMission Control\n▣\nDashboard\n📁\nRepositories\n🤖\nAgent Runners\n🧠\nAgents\n📋\nRoutine Library\n⏱\nHistory\nD\nDevUser\nPro Plan\nD\nRuns\n⌘K\nAll statuses\nDraft\nActive\nStopping\nPaused\nFinalizing\nFinalization Failed\nBlocked\nCompleted\nFailed\nCancelled\nNeeds Input\nAll time\nLast hour\nLast 4 hours\nLast 24 hours\nLast week\nRunning: 0\n/\nTotal: 1\nNew Run\nSTOPPING\ngraph-api-test\nRUN ID\nv10-dynamic-pending\nSOURCE BRANCH\nmain\nAGENT RUNNER\nNo Agent Runner\nSTARTED\nNot started\nTOTAL TOKENS\n0\nEST. COST\n--\nS1\nPlan (0/4)\nPLAN\nT-01\nx2\n\nin progress\n\nAttempt 2 of 5\n\nRun actions: cancel\n\n#2\nOutcome unavailable\nT-01\nx2\n\nin progress\n\nAttempt 2 of 5\n\nRun actions: cancel\n\n#2\nOutcome unavailable\nEX\nx3\n\nretry exhausted\n\nAttempt 3 of 3\n\nmax_attempts_exhausted\n\nRun actions: cancel\n\n#3\nOutcome unavailable\nREV\nx2\n\nneeds revision\n\nAttempt 2 of 4\n\nREVISION REASON OWNED\n\nRun actions: cancel\n\n#2\nFailed\nLLM History\nView Changes\nAbort Run\nClose inspector\nT-01\n\ngenerated-b/T-01\n\nRequirements\n\nRequirements are unavailable in the retained routine.\n\nRunner model and token metrics are unavailable in this retained graph execution view.\n\nExecution: worker-generated-b · builder · running\n\nAn agent currently owns this execution.\n\nInputs\nAccepted outputs\n\nNo accepted outputs in this view.\n\nFiles and snapshots\n\nFile evidence is unavailable for this execution.\n\nView prompt context\nExecution history\n\n4: node_created\n\n5: lease_granted\n\n14: clarification_requested\n\n16: clarification_answered",
+  "progressAssertions": {
+    "active": true,
+    "revision": true,
+    "exhausted": true
+  }
+}
