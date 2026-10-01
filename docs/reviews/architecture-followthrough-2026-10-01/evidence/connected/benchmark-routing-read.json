@@ -1,0 +1,52 @@
+{
+  "method": "Measure the optional narrow read, not an implemented endpoint optimization.\n\nTemporary real SQLite, current repository hydration, identical visibility\npredicate, interleaved warm reads and fresh sessions. Does not measure HTTP,\nartifact authorization, Git/filesystem resolution, blob hashing or production\nrequest frequency. Run while the checkout is stable; stdout is JSON evidence.\n",
+  "implemented_change": false,
+  "rows": [
+    {
+      "fixture": "tests/fixtures/routines/valid_simple.yaml",
+      "fixture_sha256": "75112a9a1b8c33abbdd783e9c96277f44b09e13617d7772f7e743bd756519fc0",
+      "embedded_json_bytes": 261,
+      "samples_per_mode": 200,
+      "warmup_per_mode": 20,
+      "median_ms": {
+        "full": 2.1876255000000002,
+        "narrow": 1.9997295
+      },
+      "p95_ms": {
+        "full": 4.58075,
+        "narrow": 5.413875
+      },
+      "median_saved_ms": 0.18789600000000029,
+      "median_fraction_saved": 0.08589038663153281
+    },
+    {
+      "fixture": "tests/fixtures/routines/valid_complete.yaml",
+      "fixture_sha256": "5f0b19a5b1c964e97d89856957619a27aad9d2f4c0560336536708f864e1a42a",
+      "embedded_json_bytes": 1722,
+      "samples_per_mode": 200,
+      "warmup_per_mode": 20,
+      "median_ms": {
+        "full": 1.768146,
+        "narrow": 1.6433545
+      },
+      "p95_ms": {
+        "full": 2.304167,
+        "narrow": 2.085792
+      },
+      "median_saved_ms": 0.12479149999999994,
+      "median_fraction_saved": 0.07057759936113872
+    }
+  ],
+  "sql_queries_per_read": {
+    "full": 1,
+    "narrow": 1
+  },
+  "selected_columns": {
+    "full": 40,
+    "narrow": 3
+  },
+  "source_sha256": {
+    "src/orchestrator/db/access/repositories.py": "9f2ff63add3efefe3ad597259706a212233f2da443c25bf36fc61c17adcf3901",
+    "src/orchestrator/db/orm/models.py": "89b2c65eca739bac76f76ac0c2804c343e6adcb4484cdee5eb2fea2945a28187"
+  }
+}

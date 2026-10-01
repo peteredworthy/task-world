@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from orchestrator.api import build_run_evidence_digest_response
+from orchestrator.api import StepSummary, TaskSummary, build_run_evidence_digest_response
 from orchestrator.config.enums import RunStatus, TaskStatus
 from orchestrator.config.models import RoutineConfig
 from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock, project_lease_view
@@ -82,7 +82,10 @@ def _run_with_metrics() -> tuple[Any, str, str]:
             cost_usd=0.00005,
         )
     ]
-    step.tasks[0].attempts = [attempt]
+    run.token_usage_by_model = attempt.token_usage_by_model
+    run.total_duration_ms = attempt.metrics.duration_ms
+    run.total_num_actions = attempt.metrics.num_actions
+    run.steps = []
 
     return run, step.id, step.tasks[0].id
 
@@ -186,6 +189,26 @@ def test_build_run_evidence_digest_response_hides_evidence_and_limits_nodes() ->
         pending_actions=[{"action_type": "clarification", "task_id": task_id}],
         max_nodes=2,
         include_node_evidence=False,
+        graph_steps=[
+            StepSummary(
+                id="step",
+                config_id="step",
+                title="Step",
+                completed=False,
+                tasks=[
+                    TaskSummary(
+                        id=f"task-{index}",
+                        step_id="step",
+                        config_id=f"task-{index}",
+                        title=status,
+                        status=status,
+                        current_attempt=0,
+                        max_attempts=3,
+                    )
+                    for index, status in enumerate(("pending", "completed", "failed"))
+                ],
+            )
+        ],
     )
 
     assert digest.run_id == run.id
@@ -197,7 +220,7 @@ def test_build_run_evidence_digest_response_hides_evidence_and_limits_nodes() ->
     assert digest.run_summary.step_count == 1
     assert digest.run_summary.task_count == 3
     assert digest.run_summary.task_status_counts == {
-        "pending_user_action": 1,
+        "pending": 1,
         "completed": 1,
         "failed": 1,
     }

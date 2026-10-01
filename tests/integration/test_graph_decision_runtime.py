@@ -68,6 +68,7 @@ from orchestrator.graph_runtime import (
     build_graph_mcp_server,
 )
 from orchestrator.runners import (
+    seed_default_agents,
     AgentRunnerInfo,
     CLIAgent,
     CodexServerAgent,
@@ -149,6 +150,8 @@ async def _exercise_runtime_check_verifier(
     engine = create_engine(tmp_path / "runtime-check.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     ids = SequentialIdGenerator()
     clock = FakeClock()
     controller = GraphController(sessions, clock, ids, auto_dispatch=False)
@@ -812,6 +815,8 @@ async def _exercise_work_result_worker(
     engine = create_engine(tmp_path / "work-result.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     controller = GraphController(
         sessions,
         FakeClock(),
@@ -1356,6 +1361,8 @@ def _correction_seed_events() -> list[Any]:
             {
                 "node_id": "worker-batch-core",
                 "kind": "worker",
+                "semantic_stage": "effectful_batch",
+                "declared_batch_id": "core",
                 "role": "worker",
                 "state": "completed",
                 "cache_authority_hash": cache_authority_hash,
@@ -1533,6 +1540,8 @@ async def _exercise_decision_dispatch_authority_revision(
     engine = create_engine(tmp_path / f"{run_id}.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     controller = GraphController(
         sessions,
         FakeClock(),
@@ -2886,6 +2895,8 @@ async def _exercise_initial_discovery_brief(
     engine = create_engine(tmp_path / "initial-decision.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     controller = GraphController(
         sessions,
         FakeClock(),
@@ -3352,6 +3363,8 @@ async def test_claude_cli_decision_dispatch_uses_a_live_per_execution_graph_mcp_
     engine = create_engine(tmp_path / "cli-decision.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     controller = GraphController(
         sessions,
         FakeClock(),
@@ -3460,6 +3473,8 @@ async def test_rejected_batch_dispatches_a_bounded_correction_decision(
     engine = create_engine(tmp_path / "correction-decision.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     controller = GraphController(
         sessions,
         FakeClock(),
@@ -3580,6 +3595,8 @@ async def test_rejected_plan_repair_post_answer_mutation_publishes_no_effects(
     engine = create_engine(tmp_path / "rejected-plan-repair.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     controller = GraphController(
         sessions,
         FakeClock(),
@@ -3920,6 +3937,8 @@ async def _exercise_completion_witness_race(
     engine = create_engine(tmp_path / "decision.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     boundary_observer = _BoundaryRestartObserver()
     controller = GraphController(
         sessions,

@@ -1118,6 +1118,7 @@ class ReliablePlanProductPathRunner:
                         "planner-plan",
                         "implementation_plan",
                         {"batches": [{"batch_id": "batch-1"}]},
+                        source_record_ids=["req-incident"],
                     )
                 ],
                 callback_id="accepted-plan",
@@ -1130,9 +1131,42 @@ class ReliablePlanProductPathRunner:
                 ),
                 _event_summary(accepted_plan.events),
             )
+            _require(
+                any(
+                    event.event_type == "input_bound"
+                    and event.payload.get("to_node_id") == "plan-verifier"
+                    and event.payload.get("record_ids") == ["accepted-plan"]
+                    for event in accepted_plan.events
+                ),
+                _event_summary(accepted_plan.events),
+            )
+            position, plan_verifier_lease = await _lease_node(
+                probe, accepted_plan.projection_position, "plan-verifier"
+            )
+            verified_plan = await _submit_records(
+                probe,
+                position,
+                plan_verifier_lease,
+                [
+                    _verification_record(
+                        "passed", evaluated_record_ids=["req-incident", "accepted-plan"]
+                    )
+                ],
+                callback_id="verified-plan",
+            )
+            _require(
+                any(
+                    event.event_type == "input_bound"
+                    and event.payload.get("to_node_id") == "worker-batch"
+                    and event.payload.get("to_port") == "verification_report"
+                    and event.payload.get("record_ids") == ["verification-plan"]
+                    for event in verified_plan.events
+                ),
+                _event_summary(verified_plan.events),
+            )
             position, worker_lease = await _lease_node(
                 probe,
-                accepted_plan.projection_position,
+                verified_plan.projection_position,
                 "worker-batch",
             )
             candidate = await _submit_records(
@@ -1207,7 +1241,6 @@ class ReliablePlanProductPathRunner:
                         record_id="batch-report",
                         producer="batch-verifier",
                         candidate_id="candidate-batch",
-                        grades=[],
                         evaluated_record_ids=[
                             "check-result-batch",
                             "candidate-batch",
@@ -1273,7 +1306,6 @@ class ReliablePlanProductPathRunner:
                 record_id="audit-report",
                 producer="final-audit",
                 candidate_id="batch-report",
-                grades=[],
                 evaluated_record_ids=[
                     "final-acceptance-report",
                     "batch-report",
@@ -2471,6 +2503,50 @@ def _final_gate_facts() -> list[tuple[str, dict[str, object]]]:
         (
             "node_created",
             {
+                "node_id": "requirement",
+                "kind": "requirement",
+                "role": "requirement",
+                "state": "completed",
+            },
+        ),
+        ("output_record_accepted", _requirement_record(source="routine")),
+        (
+            "node_created",
+            {
+                "node_id": "plan-verifier",
+                "kind": "verifier",
+                "role": "verifier",
+                "state": "planned",
+                "semantic_stage": "plan_verification",
+                "semantic_schema_id": "ordered-plan",
+                "semantic_schema_version": 1,
+                "inputs": [
+                    {
+                        "port": "semantic_artifact",
+                        "direction": "input",
+                        "schema": "SemanticArtifact",
+                        "required": True,
+                    },
+                    {
+                        "port": "requirement_1",
+                        "direction": "input",
+                        "schema": "RequirementRecord",
+                        "required": True,
+                    },
+                ],
+                "outputs": [
+                    {
+                        "port": "verification_report",
+                        "direction": "output",
+                        "schema": "VerificationReport",
+                        "record_layers": ["verification"],
+                    }
+                ],
+            },
+        ),
+        (
+            "node_created",
+            {
                 **_executable_worker("worker-batch", "batch-1", access_mode="write"),
                 "role": "implementer",
                 "semantic_stage": "effectful_batch",
@@ -2543,6 +2619,75 @@ def _final_gate_facts() -> list[tuple[str, dict[str, object]]]:
             },
         ),
     ]
+    facts.extend(
+        [
+            (
+                "edge_created",
+                {
+                    "edge_id": "edge-plan-independent-verification",
+                    "from_node_id": "planner-plan",
+                    "from_port": "semantic_artifact",
+                    "to_node_id": "plan-verifier",
+                    "to_port": "semantic_artifact",
+                    "required": True,
+                    "accepted_record_selector": {
+                        "record_type": "semantic_artifact",
+                        "schema": "SemanticArtifact",
+                        "record_id": "accepted-plan",
+                        "semantic_schema_id": "ordered-plan",
+                        "semantic_schema_version": 1,
+                    },
+                },
+            ),
+            (
+                "edge_created",
+                {
+                    "edge_id": "edge-requirement-plan-verifier",
+                    "from_node_id": "requirement",
+                    "from_port": "requirement",
+                    "to_node_id": "plan-verifier",
+                    "to_port": "requirement_1",
+                    "required": True,
+                    "accepted_record_selector": {
+                        "record_type": "requirement_record",
+                        "schema": "RequirementRecord",
+                        "record_id": "req-incident",
+                    },
+                },
+            ),
+            (
+                "edge_created",
+                {
+                    "edge_id": "edge-verified-plan-worker",
+                    "from_node_id": "plan-verifier",
+                    "from_port": "verification_report",
+                    "to_node_id": "worker-batch",
+                    "to_port": "verification_report",
+                    "required": True,
+                    "accepted_record_selector": {
+                        "record_type": "verification_report",
+                        "schema": "VerificationReport",
+                        "record_id": "verification-plan",
+                        "outcome": "passed",
+                    },
+                },
+            ),
+        ]
+    )
+    # Static requirement facts are compiler-like seed inputs; dynamic plan and
+    # verification bindings below must still be produced by real callbacks.
+    facts.append(
+        (
+            "input_bound",
+            {
+                "edge_id": "edge-requirement-plan-verifier",
+                "to_node_id": "plan-verifier",
+                "to_port": "requirement_1",
+                "record_ids": ["req-incident"],
+                "bound_at_position": 0,
+            },
+        )
+    )
     facts.extend(_final_gate_topology())
     return facts
 

@@ -9,11 +9,11 @@ from pydantic import Field, field_validator, model_validator
 
 from orchestrator.api.schemas.base import ApiModel
 from orchestrator.api.schemas.model_profiles import SelectableAgentRunnerType
-from orchestrator.api.schemas.tasks import ActionLogSchema, AttemptSchema, ModelTokenUsageSchema
+from orchestrator.api.schemas.tasks import ModelTokenUsageSchema
 
 from orchestrator.config import AgentRunnerType, ExecutionMode, MergeStrategy
 from orchestrator.graph import ReliablePlanRuntimeLimits
-from orchestrator.graph_runtime import RunEffortAccounting
+from orchestrator.graph_runtime import GraphExecutionHistoryEntry, RunEffortAccounting
 
 
 _VALID_MERGE_STRATEGIES = [e.value for e in MergeStrategy]
@@ -226,49 +226,29 @@ class RunListResponse(ApiModel):
     runs: list[RunResponse]
 
 
-class RunTracePhase(ApiModel):
-    phase: Literal["builder", "verifier"]
-    prompt: str | None = None
-    note: str | None = None
-    message_count: int = 0
-    action_sequence_start: int | None = None
-    action_sequence_end: int | None = None
-
-
-class RunTraceAttempt(ApiModel):
-    step_index: int
-    step_id: str
-    step_config_id: str
-    step_title: str = ""
-    task_id: str
-    task_config_id: str
-    task_title: str = ""
-    task_status: str
-    task_current_attempt: int
-    task_max_attempts: int
-    attempt: AttemptSchema
-    phases: list[RunTracePhase] = []
-    action_log: ActionLogSchema | None = None
+class RunTraceExecution(GraphExecutionHistoryEntry):
+    step_title: str | None = None
+    task_title: str | None = None
 
 
 class RunTraceResponse(ApiModel):
     run_id: str
-    total_tokens_read: int = 0
-    total_tokens_write: int = 0
-    total_tokens_cache: int = 0
-    total_duration_ms: int = 0
-    total_num_actions: int = 0
-    token_usage_by_model: list[ModelTokenUsageSchema] = []
-    attempts: list[RunTraceAttempt]
+    availability: Literal["available", "unavailable"]
+    unavailable_reason: str | None = None
+    graph_position: int
+    executions: list[RunTraceExecution] = []
+    has_more: bool = False
+    next_before: int | None = None
 
 
 class RunEvidenceDigestRunSummary(ApiModel):
     routine_id: str | None = None
     repo_name: str
-    current_step_index: int
-    step_count: int
-    task_count: int
-    task_status_counts: dict[str, int] = Field(default_factory=dict)
+    structure_available: bool = False
+    current_step_index: int | None = None
+    step_count: int | None = None
+    task_count: int | None = None
+    task_status_counts: dict[str, int] | None = None
     pause_reason: str | None = None
     last_error: str | None = None
 

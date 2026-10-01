@@ -162,7 +162,7 @@ function StepColumn({ step, index, isCurrent, runId, onTaskClick }: { step: Step
       <div className="space-y-1.5">
         {step.tasks.map(task => (
           <TaskCard
-            key={task.task_region_id ?? `${task.step_id ?? step.id}/${task.id}`}
+            key={task.task_region_id ?? JSON.stringify([task.step_id ?? step.id, task.id])}
             runId={runId}
             task={task}
             onClick={onTaskClick ? () => onTaskClick(runId, task) : undefined}

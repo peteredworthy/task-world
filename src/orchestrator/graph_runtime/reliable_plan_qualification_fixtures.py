@@ -48,6 +48,7 @@ from orchestrator.runners import (
     SubmissionInvocation,
     SubmitCallback,
     ensure_gitignore,
+    seed_default_agents,
 )
 
 
@@ -98,6 +99,8 @@ class SqliteGraphProbe:
 
     async def initialize(self) -> None:
         await init_db(self.engine)
+        async with self.sessions() as session:
+            await seed_default_agents(session)
 
     async def close(self) -> None:
         await self.engine.dispose()

@@ -1,14 +1,19 @@
 import { useState } from 'react';
 import { useTask } from '../../hooks/useApi';
-import { getAgentRunnerDisplayName } from './taskDisplayShared';
-import { formatTokens } from '../../lib/format';
 import type { NodeDetailResponse } from '../../types';
 
 export function GraphNodeDetails({ node }: { node: NodeDetailResponse }) {
   const [showPrompt, setShowPrompt] = useState(false);
   return <div className="space-y-3 text-sm">
     {node.truncated && <p role="status" className="text-text-muted">Execution evidence is partial; bounded records may omit older details.</p>}
-    <p className="text-text-muted">Runner model and token metrics are unavailable in this retained graph execution view.</p>
+    {node.usage_summary && Object.keys(node.usage_summary).length ? <section>
+      <h4 className="font-semibold">Recorded node usage</h4>
+      {typeof node.usage_summary.tokens === 'number' && <p>{node.usage_summary.tokens} input and output tokens</p>}
+      {typeof node.usage_summary.actions === 'number' && <p>{node.usage_summary.actions} actions</p>}
+      {typeof node.usage_summary.duration_ms === 'number' && <p>{node.usage_summary.duration_ms} ms</p>}
+      {typeof node.usage_summary.actions_for_node_kind === 'number' && <p>{node.usage_summary.actions_for_node_kind} actions across this node kind</p>}
+      {typeof node.usage_summary.duration_ms_for_node_kind === 'number' && <p>{node.usage_summary.duration_ms_for_node_kind} ms across this node kind</p>}
+    </section> : <p className="text-text-muted">No model usage has been recorded for this node.</p>}
     <p>Execution: {node.node_id} · {node.role ?? node.kind} · {node.state ?? 'Unavailable'}</p>
     {node.active_lease?.state === 'active' && <p className="text-text-muted">An agent currently owns this execution.</p>}
     <section><h4 className="font-semibold">Inputs</h4>{Object.entries(node.input_ports).map(([port, ids]) => <div key={port}><p>{port}</p>{ids.map(id => <p key={id}>{id}</p>)}</div>)}</section>
@@ -24,7 +29,6 @@ export function GraphTaskDetails({ runId, taskId, stepId }: { runId: string; tas
   const query = useTask(runId, taskId, stepId);
   if (query.isLoading) return <p role="status">Loading graph task detail…</p>;
   if (query.error) return <p role="alert">{query.error.message}</p>;
-  if (query.data && !query.data.graph_detail && query.data.attempts.length) return <section>{query.data.attempts.map(attempt => <details key={attempt.id}><summary role="button">Attempt #{attempt.attempt_num}</summary><p>Agent Runner:</p><p>{getAgentRunnerDisplayName(attempt)}</p>{attempt.agent_model && <p>{attempt.agent_model}</p>}{typeof attempt.metrics.tokens_read === 'number' && typeof attempt.metrics.tokens_write === 'number' && <p>{formatTokens(attempt.metrics.tokens_read + attempt.metrics.tokens_write)} tokens</p>}</details>)}</section>;
   if (!query.data?.graph_detail) return <p role="status">Graph task detail unavailable.</p>;
   const graph = query.data.graph_detail;
   return <div className="space-y-4">

@@ -297,6 +297,25 @@ class TestResetPrompt:
 
 
 class TestSeedDefaultAgents:
+    async def test_concurrent_creation_bootstraps_one_identity_per_default(
+        self, session: AsyncSession
+    ) -> None:
+        import asyncio
+
+        sessions = async_sessionmaker(session.bind, expire_on_commit=False)
+
+        async def bootstrap() -> None:
+            async with sessions() as fresh:
+                await seed_default_agents(fresh)
+
+        await asyncio.gather(bootstrap(), bootstrap())
+        agents = await AgentService(session).list_agents()
+        assert {agent.id for agent in agents} == {
+            "default-planner",
+            "default-builder",
+            "default-verifier",
+        }
+
     async def test_seeds_three_agents(self, session: AsyncSession) -> None:
         await seed_default_agents(session)
         svc = AgentService(session)

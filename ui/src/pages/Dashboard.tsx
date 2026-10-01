@@ -60,8 +60,8 @@ export function Dashboard() {
 
   function handleTaskClick(runId: string, task: TaskSummary) {
     if (inspectorTarget?.runId === runId
-      && (inspectorTarget.task.task_region_id ?? `${inspectorTarget.task.step_id}/${inspectorTarget.task.id}`)
-        === (task.task_region_id ?? `${task.step_id}/${task.id}`)) {
+      && (inspectorTarget.task.task_region_id ?? JSON.stringify([inspectorTarget.task.step_id, inspectorTarget.task.id]))
+        === (task.task_region_id ?? JSON.stringify([task.step_id, task.id]))) {
       setInspectorTarget(null); // toggle off
     } else {
       setInspectorTarget({ runId, task });

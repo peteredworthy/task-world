@@ -1061,6 +1061,65 @@ def test_evaluate_final_gate_releases_runtime_lease_when_present() -> None:
     }
 
 
+def _declared_final_gate_plan_events(producer: str, *, start: int) -> list[EventEnvelope]:
+    """Select the fixture plan explicitly; report tags confer no plan authority."""
+    payloads = [
+        ("node_created", {"node_id": "routine-snapshot", "kind": "artifact", "state": "completed"}),
+        (
+            "output_record_accepted",
+            {
+                "record_id": "schema-plan",
+                "record_kind": "graph_record",
+                "record_type": "semantic_schema_declaration",
+                "producer_node_id": "routine-snapshot",
+                "port": "semantic_schema_declaration",
+                "schema": "SemanticSchemaDeclaration",
+                "value": {
+                    "schema_id": "plan",
+                    "version": 1,
+                    "semantic_role": "implementation_plan",
+                    "authority": "routine_snapshot",
+                    "json_schema": {"type": "object"},
+                },
+            },
+        ),
+        (
+            "node_created",
+            {
+                "node_id": "plan-verifier",
+                "kind": "verifier",
+                "state": "completed",
+                "semantic_stage": "plan_verification",
+                "semantic_schema_id": "plan",
+                "semantic_schema_version": 1,
+            },
+        ),
+        (
+            "edge_created",
+            {
+                "edge_id": "plan-selection",
+                "from_node_id": producer,
+                "from_port": "semantic_artifact",
+                "to_node_id": "plan-verifier",
+                "to_port": "semantic_artifact",
+            },
+        ),
+        (
+            "input_bound",
+            {
+                "edge_id": "plan-selection",
+                "to_node_id": "plan-verifier",
+                "to_port": "semantic_artifact",
+                "record_ids": ["accepted-plan"],
+                "bound_at_position": start,
+            },
+        ),
+    ]
+    return [
+        _event(kind, payload, position) for position, (kind, payload) in enumerate(payloads, start)
+    ]
+
+
 def test_evaluate_final_gate_rejects_unbound_globally_tagged_semantic_reports() -> None:
     events = [
         _event("run_lifecycle_changed", {"to_state": "active"}, 0),
@@ -1147,6 +1206,12 @@ def test_evaluate_final_gate_rejects_unbound_globally_tagged_semantic_reports() 
         ),
     ]
 
+    events.append(
+        _event(
+            "node_created", {"node_id": "planner-plan", "kind": "planner", "state": "completed"}, 7
+        )
+    )
+    events.extend(_declared_final_gate_plan_events("planner-plan", start=8))
     output = _apply(events, "evaluate_final_gate", {"node_id": "gate-final"})
     blockers = output[0].payload["value"]["blockers"]
 
@@ -1587,7 +1652,10 @@ def test_final_gate_excludes_stale_acceptance_after_distinct_corrected_candidate
             2,
         ),
     ]
-    candidate_a_events = _exact_final_gate_candidate_events("a", start=3)
+    plan_events.extend(_declared_final_gate_plan_events("plan", start=3))
+    candidate_a_events = _exact_final_gate_candidate_events(
+        "a", start=max(event.position for event in plan_events) + 1
+    )
     a_result = _apply(
         [*plan_events, *candidate_a_events],
         "evaluate_final_gate",

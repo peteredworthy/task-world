@@ -1,8 +1,6 @@
 import type {
   ActivityResponse,
-  AgentLogsResponse,
   AgentRunnerOption,
-  AttemptSchema,
   ApproveTaskRequest,
   ForceAcceptTaskRequest,
   ArchiveRoutineResponse,
@@ -36,7 +34,6 @@ import type {
   RecoverResponse,
   RecordGraphDecisionRequest,
   RecordGraphDecisionResponse,
-  PromptResponse,
   RejectTaskRequest,
   RepoResponse,
   ReposListResponse,
@@ -50,7 +47,6 @@ import type {
   RunTraceResponse,
   AgentRunnerModelDefaults,
   SetGradeRequest,
-  TaskDetailResponse,
   TransitionResponse,
   UpdateChecklistRequest,
 } from '../types';
@@ -330,59 +326,6 @@ function normalizeEnvDefaultTarget(value: unknown): EnvDefaultTarget {
   return { target_path: '' };
 }
 
-interface RawRunTraceAttempt {
-  step_id: string;
-  step_config_id: string;
-  step_title?: string;
-  step_index: number;
-  task_id: string;
-  task_config_id: string;
-  task_title?: string;
-  task_status: RunTraceResponse['attempts'][number]['task_status'];
-  task_index?: number;
-  attempt: AttemptSchema;
-  phases?: RunTraceResponse['attempts'][number]['phases'];
-  action_log: RunTraceResponse['attempts'][number]['action_log'];
-}
-
-interface RawRunTraceResponse {
-  run_id: string;
-  attempts: RawRunTraceAttempt[];
-}
-
-function normalizeRunTrace(response: RawRunTraceResponse): RunTraceResponse {
-  return {
-    run_id: response.run_id,
-    attempts: response.attempts.map((row) => ({
-      step_id: row.step_id,
-      step_config_id: row.step_config_id,
-      step_title: row.step_title ?? '',
-      step_index: row.step_index,
-      task_id: row.task_id,
-      task_config_id: row.task_config_id,
-      task_title: row.task_title ?? '',
-      task_status: row.task_status,
-      task_index: row.task_index ?? 0,
-      attempt_id: row.attempt.id,
-      attempt_num: row.attempt.attempt_num,
-      started_at: row.attempt.started_at,
-      completed_at: row.attempt.completed_at,
-      outcome: row.attempt.outcome,
-      metrics: row.attempt.metrics,
-      token_usage_by_model: row.attempt.token_usage_by_model,
-      agent_runner_type: row.attempt.agent_runner_type,
-      agent_model: row.attempt.agent_model,
-      agent_settings: row.attempt.agent_settings,
-      builder_prompt: row.attempt.builder_prompt,
-      verifier_prompt: row.attempt.verifier_prompt,
-      verifier_comment: row.attempt.verifier_comment,
-      error: row.attempt.error,
-      phases: row.phases ?? [],
-      action_log: row.action_log,
-    })),
-  };
-}
-
 export const api = {
   getConfig(): Promise<GlobalConfig> {
     return fetchApi('/api/config');
@@ -477,20 +420,12 @@ export const api = {
     return fetchApi('/api/runs/' + runId, { method: 'DELETE' });
   },
 
-  getTask(runId: string, taskId: string): Promise<TaskDetailResponse> {
-    return fetchApi('/api/runs/' + runId + '/tasks/' + taskId);
-  },
-
   startTask(runId: string, taskId: string): Promise<TransitionResponse> {
     return fetchApi('/api/runs/' + runId + '/tasks/' + taskId + '/start', { method: 'POST' });
   },
 
   submitTask(runId: string, taskId: string): Promise<TransitionResponse> {
     return fetchApi('/api/runs/' + runId + '/tasks/' + taskId + '/submit', { method: 'POST' });
-  },
-
-  getTaskPrompt(runId: string, taskId: string): Promise<PromptResponse> {
-    return fetchApi('/api/runs/' + runId + '/tasks/' + taskId + '/prompt');
   },
 
   listRoutines(params?: { includeArchived?: boolean }): Promise<RoutineListResponse> {
@@ -563,7 +498,7 @@ export const api = {
     }
     const taskStates: Record<string, string> = {};
     for (const step of run.steps) for (const task of step.tasks) {
-      if (task.graph_state) taskStates[task.task_region_id ?? `${step.id}/${task.id}`] = task.graph_state;
+      if (task.graph_state && task.task_region_id) taskStates[task.task_region_id] = task.graph_state;
     }
     const leases: Record<string, Record<string, unknown>> = {};
     for (const lease of [...scheduler.leases.active, ...scheduler.leases.suspended]) leases[lease.lease_id] = { ...lease };
@@ -696,13 +631,11 @@ export const api = {
     return fetchApi('/api/runs/' + runId + '/activity' + (qs ? '?' + qs : ''));
   },
 
-  async getRunTrace(runId: string): Promise<RunTraceResponse> {
-    const response = await fetchApi<RawRunTraceResponse>('/api/runs/' + runId + '/trace');
-    return normalizeRunTrace(response);
-  },
-
-  getAttemptLogs(runId: string, taskId: string, attemptNum: number): Promise<AgentLogsResponse> {
-    return fetchApi('/api/runs/' + runId + '/tasks/' + taskId + '/attempts/' + attemptNum + '/logs');
+  getRunTrace(runId: string, params?: { before?: number; limit?: number }): Promise<RunTraceResponse> {
+    const query = new URLSearchParams();
+    if (params?.before !== undefined) query.set('before', String(params.before));
+    if (params?.limit !== undefined) query.set('limit', String(params.limit));
+    return fetchApi('/api/runs/' + encodeURIComponent(runId) + '/trace' + (query.size ? '?' + query : ''));
   },
 
   getPendingActions(runId: string): Promise<PendingAction[]> {
@@ -752,7 +685,7 @@ export const api = {
   },
 
   respondToClarification(runId: string, taskId: string, requestId: string, data: RespondToClarificationRequest, stepId?: string): Promise<TransitionResponse> {
-    return fetchApi('/api/runs/' + runId + '/tasks/' + taskId + '/clarifications/' + encodeURIComponent(requestId) + '/respond' + (stepId ? '?step_id=' + encodeURIComponent(stepId) : ''), {
+    return fetchApi('/api/runs/' + encodeURIComponent(runId) + '/tasks/' + encodeURIComponent(taskId) + '/clarifications/' + encodeURIComponent(requestId) + '/respond' + (stepId ? '?step_id=' + encodeURIComponent(stepId) : ''), {
       method: 'POST',
       body: JSON.stringify(data),
     });

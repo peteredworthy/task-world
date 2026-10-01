@@ -35,6 +35,7 @@ from orchestrator.graph_runtime import (
     reconcile_runtime,
 )
 from orchestrator.graph import compile_routine, execution_attempts_view, leases_view
+from orchestrator.runners import seed_default_agents
 from orchestrator.workflow import GraphRunnerRuntimeObserved
 from tests.integration.test_graph_runner_e2e import (
     AgentFactory,
@@ -53,6 +54,8 @@ async def _exercise_dispatch_barrier_boundary(tmp_path: Path, point: CrashBarrie
     engine = create_engine(tmp_path / f"{point}.db")
     await init_db(engine)
     session_factory = create_session_factory(engine)
+    async with session_factory() as agent_session:
+        await seed_default_agents(agent_session)
     repo = tmp_path / f"repo-{point}"
     _init_repo(repo)
     clock = FixedClock()
@@ -150,6 +153,8 @@ async def test_schema_two_survives_checkpointed_two_process_dispatch_recovery(
     engine = create_engine(database)
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     clock = FixedClock()
     ids = SequentialIds()
     run_id = "schema-two-dispatch-recovery"

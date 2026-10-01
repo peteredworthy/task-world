@@ -11,9 +11,8 @@ def resolve_model_for_profile(
     """Resolve model for a task profile using the fallback chain.
 
     Resolution order:
-    1. Per-run profile overrides (future — not yet implemented)
-    2. Agent runner model defaults (model_profile_defaults, keyed by profile.value)
-    3. Runner built-in default model (fallback_model from agent_runner_config)
+    1. Selected runner model defaults for the effective profile (task > Agent)
+    2. Explicit runner model or its built-in fallback from agent_runner_config
 
     Args:
         profile: The task's assigned cognitive profile, if any.

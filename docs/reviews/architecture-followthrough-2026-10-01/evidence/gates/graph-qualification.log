@@ -1,0 +1,17 @@
+uv run pytest --run-slow --run-e2e --audit-graph-qualification --collect-only -q \
+		-m graph_qualification tests/unit tests/integration > /dev/null
+uv run pytest --run-slow --run-e2e -n 0 --timeout=180 -q \
+		-m graph_qualification tests/unit/test_graph_projection_performance.py
+
+[boundary-check] 0.137s | files_checked=239 ast_parsed=3
+........                                                                 [100%]
+8 passed in 7.67s
+uv run pytest --run-slow --run-e2e --timeout=180 -q --dist loadgroup \
+		-m graph_qualification --deselect=tests/unit/test_graph_projection_performance.py tests/unit tests/integration
+bringing up nodes...
+bringing up nodes...
+
+........................................................................ [ 48%]
+........................................................................ [ 97%]
+....                                                                     [100%]
+148 passed in 111.49s (0:01:51)

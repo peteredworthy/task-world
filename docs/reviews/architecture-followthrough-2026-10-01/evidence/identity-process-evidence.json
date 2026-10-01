@@ -1,0 +1,172 @@
+{
+  "api_validation": {
+    "invalid_profile_http": 422,
+    "malformed_binding_cases": [
+      {
+        "level": "routine",
+        "malformed": "../escape",
+        "rejected": true
+      },
+      {
+        "level": "routine",
+        "malformed": "agent/name",
+        "rejected": true
+      },
+      {
+        "level": "routine",
+        "malformed": " ",
+        "rejected": true
+      },
+      {
+        "level": "routine",
+        "malformed": "agent\n",
+        "rejected": true
+      },
+      {
+        "level": "step",
+        "malformed": "../escape",
+        "rejected": true
+      },
+      {
+        "level": "step",
+        "malformed": "agent/name",
+        "rejected": true
+      },
+      {
+        "level": "step",
+        "malformed": " ",
+        "rejected": true
+      },
+      {
+        "level": "step",
+        "malformed": "agent\n",
+        "rejected": true
+      },
+      {
+        "level": "task",
+        "malformed": "../escape",
+        "rejected": true
+      },
+      {
+        "level": "task",
+        "malformed": "agent/name",
+        "rejected": true
+      },
+      {
+        "level": "task",
+        "malformed": " ",
+        "rejected": true
+      },
+      {
+        "level": "task",
+        "malformed": "agent\n",
+        "rejected": true
+      }
+    ]
+  },
+  "concurrent_defaults": {
+    "concurrent_sessions_per_round": 8,
+    "restored_id": "default-builder",
+    "restored_label": "Builder (default-builder-3)",
+    "rounds": 3,
+    "total_agents": 6
+  },
+  "domain_errors": [
+    {
+      "body": {
+        "error": "run_not_found",
+        "run_id": "validator-missing"
+      },
+      "path": "/api/runs/validator-missing",
+      "status": 404
+    },
+    {
+      "body": {
+        "error": "routine_not_found",
+        "path": "validator-missing"
+      },
+      "path": "/api/routines/validator-missing",
+      "status": 404
+    },
+    {
+      "body": {
+        "detail": "Agent not found: validator-missing"
+      },
+      "path": "/api/agents/validator-missing",
+      "status": 404
+    }
+  ],
+  "identity_profile_matrix": [
+    {
+      "actual_model": "codex-task",
+      "effective_profile": "designer",
+      "fallback": "wrong-fallback",
+      "runner": "codex_server",
+      "task_profile": "designer"
+    },
+    {
+      "actual_model": "codex-agent",
+      "effective_profile": "architect",
+      "fallback": "wrong-fallback",
+      "runner": "codex_server",
+      "task_profile": null
+    },
+    {
+      "actual_model": "cli-task",
+      "effective_profile": "designer",
+      "fallback": "wrong-fallback",
+      "runner": "cli_subprocess",
+      "task_profile": "designer"
+    },
+    {
+      "actual_model": "cli-agent",
+      "effective_profile": "architect",
+      "fallback": "wrong-fallback",
+      "runner": "cli_subprocess",
+      "task_profile": null
+    },
+    {
+      "actual_model": "explicit-fallback",
+      "effective_profile": "designer",
+      "fallback": "explicit-fallback",
+      "runner": "codex_server",
+      "task_profile": "designer"
+    },
+    {
+      "actual_model": null,
+      "effective_profile": "designer",
+      "fallback": null,
+      "runner": "codex_server",
+      "task_profile": "designer"
+    }
+  ],
+  "rename_and_missing_id": {
+    "agent_profile_edit_seen_only_without_task_profile": true,
+    "deleted_id_fails_both_contexts": true,
+    "old_name_reuse_ignored": true,
+    "rename_retained_prompt": true
+  },
+  "root_only_recovery": {
+    "caller_wait_before_root_observation": false,
+    "child_continued_writing": true,
+    "immediate_child_state": "alive",
+    "immediate_root_state": "gone"
+  },
+  "sealed_assignment": {
+    "factory": [
+      {
+        "model": "gpt-5.6-sol",
+        "runner": "codex_server"
+      }
+    ],
+    "thread_start_model": "gpt-5.6-sol"
+  },
+  "source": "/Users/peter/.codex/worktrees/architecture-recovery-followthrough/task-world/src/orchestrator/__init__.py",
+  "unknown_conflict": {
+    "error": "runner process exit is unconfirmed (pid=1, state=unknown); the worktree remains reserved",
+    "finished_at": null,
+    "reservation": "task-profile",
+    "status": "recovery_needed"
+  },
+  "unknown_executor": "runner process exit is unconfirmed (pid=1, state=unknown)"
+}

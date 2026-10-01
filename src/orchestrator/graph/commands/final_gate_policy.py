@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
 from orchestrator.graph.models import (
     CandidateRecord,
     CheckResultRecord,
-    SemanticArtifactRecord,
     VerificationReportRecord,
 )
 from orchestrator.graph.projection_models import GraphProjection
@@ -21,7 +19,11 @@ from orchestrator.graph.projection_queries import (
     node_payload_view,
     output_record_payloads_view,
 )
-from orchestrator.graph.semantic_applicability import correction_superseded_task_region_id
+from orchestrator.graph.semantic_applicability import (
+    accepted_declared_batch_ids,
+    implementation_plan_authority_errors,
+    correction_superseded_task_region_id,
+)
 
 
 def semantic_final_gate_blockers(
@@ -29,22 +31,17 @@ def semantic_final_gate_blockers(
 ) -> list[FinalInvariantBlocker]:
     """Return semantic blockers for the current final-gate evidence set."""
 
-    declared_batches: set[str] = set()
-    for record in output_record_payloads_view(projection).values():
-        if not isinstance(record, SemanticArtifactRecord):
-            continue
-        if record.value.authority_status != "accepted" or record.value.content is None:
-            continue
-        raw_batches = record.value.content.get("batches")
-        if not isinstance(raw_batches, Sequence) or isinstance(raw_batches, (str, bytes)):
-            continue
-        for raw_batch in cast(Sequence[Any], raw_batches):
-            if isinstance(raw_batch, str):
-                declared_batches.add(raw_batch)
-            elif isinstance(raw_batch, Mapping):
-                batch_id = cast(Mapping[str, Any], raw_batch).get("batch_id")
-                if isinstance(batch_id, str):
-                    declared_batches.add(batch_id)
+    authority_errors = implementation_plan_authority_errors(projection)
+    if authority_errors:
+        return [
+            {
+                "kind": "invalid_declared_plan_authority",
+                "support_ids": [record_id],
+                "reason": reason,
+            }
+            for record_id, reason in sorted(authority_errors.items())
+        ]
+    declared_batches = accepted_declared_batch_ids(projection)
     if not declared_batches:
         return []
     gate_payload = node_payload_view(projection, final_gate_node_id) or {}

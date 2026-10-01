@@ -1,0 +1,43 @@
+{
+  "boundary": "public apply_command \u2192 real SQLite GraphEventStore append \u2192 fresh-session projection load",
+  "limits": "Seeded topology/lease history; no compiled routine, HTTP transport, managed runner or paid model. Assertions test intended behavior.",
+  "cases": [
+    {
+      "case": "ordinary-completion",
+      "callback_outcome": "callback_accepted",
+      "reason": "accepted",
+      "producer_state": "completed",
+      "consumer_state": "leased",
+      "bound_records": [
+        "candidate-1"
+      ],
+      "consumer_granted": true,
+      "persisted_position": 15,
+      "active_leases": 1
+    },
+    {
+      "case": "uncontested-expiry",
+      "callback_outcome": "callback_accepted",
+      "reason": "accepted_late_expired_lease",
+      "producer_state": "completed",
+      "consumer_state": "leased",
+      "bound_records": [
+        "candidate-1"
+      ],
+      "consumer_granted": true,
+      "persisted_position": 17,
+      "active_leases": 1
+    },
+    {
+      "case": "contested-expiry",
+      "callback_outcome": "callback_rejected_stale",
+      "reason": "lease expired and redispatched",
+      "producer_state": "running",
+      "consumer_state": "planned",
+      "bound_records": [],
+      "consumer_granted": false,
+      "persisted_position": 11,
+      "active_leases": 1
+    }
+  ]
+}

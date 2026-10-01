@@ -18,14 +18,18 @@ from typing import Any, Literal, Protocol, cast
 from sqlalchemy import func, select, text as sql_text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from orchestrator.artifacts import ArtifactIntegrityError, ArtifactNotFoundError, ArtifactStore
 from orchestrator.config import (
+    AgentId,
+    resolve_agent_id,
     AgentRunnerType,
     ChecklistStatus,
+    ModelProfile,
 )
 from orchestrator.db import (
+    AgentRunnerModelProfileDefaultModel,
     EventV2Model,
     SqliteEventStore,
     create_engine,
@@ -181,8 +185,7 @@ from orchestrator.graph_runtime.process_ownership import (
     RunnerProcessOwner,
     join_tasks_through_cancellation,
     read_runner_process_identity,
-    runner_process_identity_is_alive,
-    signal_exact_runner_process,
+    stop_exact_runner_process,
 )
 from orchestrator.graph_runtime.snapshot_publication import SnapshotPublicationEffect
 from orchestrator.graph_runtime.snapshot_cleanup import SnapshotCleanupEffect
@@ -218,6 +221,8 @@ from orchestrator.graph_runtime.submission_gate import (
 )
 from orchestrator.runners import (
     AgentConfigError,
+    AgentNotFoundError,
+    resolve_agent_binding,
     AgentRunner,
     ExecutionContext,
     ExecutionResult,
@@ -225,10 +230,10 @@ from orchestrator.runners import (
     ReliablePlanToolPreflightError,
     build_dynamic_tool_specs,
     create_agent_runner,
-    get_agent_system_prompt,
     is_decision_submission,
     is_reliable_plan_planner,
     resolve_dispatch_tools,
+    resolve_model_for_profile,
     SubmissionContract,
     SubmissionAcknowledgement,
     SubmissionOutputContract,
@@ -933,6 +938,10 @@ def _empty_event_list() -> list[EventEnvelope]:
     return []
 
 
+def _empty_profile_defaults() -> dict[str, dict[str, str]]:
+    return {}
+
+
 @dataclass(frozen=True)
 class GraphDispatchContext:
     """Graph facts mapped into an existing runner execution context.
@@ -967,6 +976,10 @@ class GraphDispatchContext:
     runtime_task_id: str | None = None
     clarification_decisions: tuple[dict[str, str], ...] = ()
     agent_system_prompt: str | None = None
+    effective_profile: ModelProfile | None = None
+    model_profile_defaults: dict[str, dict[str, str]] = field(
+        default_factory=_empty_profile_defaults
+    )
 
     def __post_init__(self) -> None:
         """Keep direct legacy contexts truthful while production supplies the head."""
@@ -1062,20 +1075,25 @@ async def assemble_graph_dispatch_context(
 
         node_payload = _node_payload(events, node_id, projection=projection)
         node_kind = str(node_payload.get("kind", "worker"))
-        agent_name = _graph_agent_name(node_kind, node_payload)
-        agent_system_prompt = (
-            await get_agent_system_prompt(session, agent_name) if agent_name is not None else None
+        agent_id = _graph_agent_id(node_kind, node_payload)
+        task_profile = node_payload.get("profile")
+        agent_binding = (
+            await resolve_agent_binding(
+                session, agent_id, ModelProfile(task_profile) if task_profile is not None else None
+            )
+            if agent_id is not None
+            else None
         )
+        agent_system_prompt = agent_binding.agent.system_prompt if agent_binding else None
+        effective_profile = agent_binding.effective_profile if agent_binding else None
+        model_profile_defaults: dict[str, dict[str, str]] = {}
+        defaults = await session.scalars(select(AgentRunnerModelProfileDefaultModel))
+        for default in defaults:
+            model_profile_defaults.setdefault(default.runner_type, {})[default.profile] = (
+                default.model
+            )
         config_task_id = node_payload.get("task_id")
-        task_region_id = node_payload.get("task_region_id")
         owner_step_id = node_payload.get("step_id")
-        if isinstance(task_region_id, str):
-            region_parts = task_region_id.split("/", 1)
-            if len(region_parts) == 2:
-                if config_task_id is None:
-                    config_task_id = region_parts[1]
-                if owner_step_id is None:
-                    owner_step_id = region_parts[0]
         runtime_task_id = config_task_id if isinstance(config_task_id, str) else None
         clarification_decisions = (
             clarification_decisions_for_task(projection, runtime_task_id, step_id=owner_step_id)
@@ -1127,24 +1145,31 @@ async def assemble_graph_dispatch_context(
         runtime_task_id=runtime_task_id,
         clarification_decisions=clarification_decisions,
         agent_system_prompt=agent_system_prompt,
+        effective_profile=effective_profile,
+        model_profile_defaults=model_profile_defaults,
     )
 
 
-def _graph_agent_name(node_kind: str, node_payload: dict[str, Any]) -> str | None:
-    """Resolve the configured graph Agent with the same seeded role defaults."""
+def _graph_agent_id(node_kind: str, node_payload: dict[str, Any]) -> str | None:
+    """Resolve a durable graph binding with stable factory role IDs."""
     if node_kind == "verifier":
         field = "verifier_agent"
-        default = "Verifier"
+        phase = "verifier"
     elif node_kind == "planner":
         field = "builder_agent"
-        default = "Planner"
+        phase = "planner"
     elif node_kind in {"worker", "summarizer", "appeal", "oversight", "recovery"}:
         field = "builder_agent"
-        default = "Builder"
+        phase = "builder"
     else:
         return None
     configured = node_payload.get(field)
-    return configured if isinstance(configured, str) and configured.strip() else default
+    if configured is None:
+        return resolve_agent_id(phase)
+    try:
+        return TypeAdapter[str](AgentId).validate_python(configured)
+    except ValidationError as exc:
+        raise AgentConfigError("graph", f"{field} must be a valid stable Agent ID: {exc}") from exc
 
 
 @dataclass(frozen=True)
@@ -1513,6 +1538,14 @@ class StaticGraphAgentFactory:
         assignment = self._validated_reliable_plan_assignment(context)
         if assignment is not None:
             runner_config["model"] = assignment.model
+        else:
+            model = resolve_model_for_profile(
+                context.effective_profile,
+                context.model_profile_defaults.get(self._runner_type.value, {}),
+                runner_config.get("model"),
+            )
+            if model is not None:
+                runner_config["model"] = model
         return self._runner_builder(
             self._runner_type,
             runner_config,
@@ -2554,8 +2587,8 @@ class GraphDispatchExecutor(SideEffectExecutor):
         """Make sure no earlier runner for this execution can still write.
 
         In this runtime a runner is its ``execute()`` task, so wait for the
-        local owner to finish. A runner from a previous server process died
-        with it; if the process it reported is somehow still alive, stop it.
+        local owner to finish. For an earlier server's reported process, stop
+        the exact root and confirm exit before permitting worktree reuse.
         """
         from orchestrator.workflow import GraphRunnerRuntimeObserved
 
@@ -2596,14 +2629,17 @@ class GraphDispatchExecutor(SideEffectExecutor):
             or observation.process_create_time is None
             or observation.command_sha256 is None
         ):
-            return
+            # The stored row reported a PID. Historical normalization can
+            # remove an incomplete identity, but that is not root exit evidence.
+            raise ProcessQuiescenceError(
+                f"execution {execution_id} reported an incomplete runner process identity"
+            )
         identity = RunnerProcessIdentity(
             pid=observation.pid,
             create_time=observation.process_create_time,
             command_sha256=observation.command_sha256,
         )
-        if runner_process_identity_is_alive(identity):
-            await asyncio.to_thread(signal_exact_runner_process, identity, force=True)
+        await stop_exact_runner_process(identity)
 
     async def dispatch(self, item: OutboxItem) -> None:
         if item.kind == "runner_close":
@@ -2633,8 +2669,27 @@ class GraphDispatchExecutor(SideEffectExecutor):
         if item.kind != "agent_dispatch":
             return
 
-        context = await self._build_dispatch_context(item)
+        try:
+            context = await self._build_dispatch_context(item)
+        except (AgentNotFoundError, AgentConfigError, InvalidExecutionContractError) as exc:
+            await self._dispatch_failed(
+                item.run_id,
+                node_id=str(item.payload["node_id"]),
+                lease_id=str(item.payload["lease_id"]),
+                execution_id=str(item.payload["execution_id"]),
+                lease_generation=_payload_int(item.payload, "generation"),
+                reason=str(exc),
+                error_class=(
+                    "agent_binding_missing"
+                    if isinstance(exc, AgentNotFoundError)
+                    else "invalid_execution_contract"
+                ),
+            )
+            return
         if not await self._agent_dispatch_is_allowed(context.run_id):
+            return
+        lease = leases_view(context.graph_projection).get(context.lease_id)
+        if lease is not None and lease.state != "active":
             return
         try:
             if is_reliable_plan_planner(
@@ -2659,7 +2714,15 @@ class GraphDispatchExecutor(SideEffectExecutor):
                     graph_mcp_available=self._graph_mcp_registry is not None,
                 )
         except (AgentConfigError, InvalidExecutionContractError) as exc:
-            await self._invalid_execution_contract(context, str(exc))
+            await self._dispatch_failed(
+                context.run_id,
+                node_id=context.node_id,
+                lease_id=context.lease_id,
+                execution_id=context.execution_id,
+                lease_generation=context.lease_generation,
+                reason=str(exc),
+                error_class="invalid_execution_contract",
+            )
             return
         existing = self._running.get(context.execution_id)
         if existing is not None and not existing.done():
@@ -2723,7 +2786,15 @@ class GraphDispatchExecutor(SideEffectExecutor):
         ) as exc:
             if registry is not None:
                 registry.release_reservation(context.execution_id, cancellation)
-            await self._invalid_execution_contract(context, str(exc))
+            await self._dispatch_failed(
+                context.run_id,
+                node_id=context.node_id,
+                lease_id=context.lease_id,
+                execution_id=context.execution_id,
+                lease_generation=context.lease_generation,
+                reason=str(exc),
+                error_class="invalid_execution_contract",
+            )
             return
         except BaseException:
             if registry is not None:
@@ -3987,14 +4058,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
             working_dir=working_dir or context.worktree_path,
             prompt=prompt,
             requirements=context.requirements,
-            step_id=(
-                cast(str, node["step_id"])
-                if isinstance(node.get("step_id"), str)
-                else str(node["task_region_id"]).split("/", 1)[0]
-                if isinstance(node.get("task_region_id"), str)
-                and "/" in str(node["task_region_id"])
-                else None
-            ),
+            step_id=(cast(str, node["step_id"]) if isinstance(node.get("step_id"), str) else None),
             node_id=context.node_id,
             node_kind=context.node_kind,
             node_role=context.node_role,
@@ -4746,6 +4810,37 @@ class GraphDispatchExecutor(SideEffectExecutor):
             await self._current_position(context.run_id),
             "agent_died",
             payload,
+        )
+
+    async def _dispatch_failed(
+        self,
+        run_id: str,
+        *,
+        node_id: str,
+        lease_id: str,
+        execution_id: str,
+        lease_generation: int,
+        reason: str,
+        error_class: Literal["agent_binding_missing", "invalid_execution_contract"],
+    ) -> None:
+        if not await self._agent_dispatch_is_allowed(run_id):
+            return
+        projection = await self._controller.read_projection(run_id)
+        lease = leases_view(projection).get(lease_id)
+        if lease is None or lease.state != "active":
+            return
+        await self._handle_command_retry_stale(
+            run_id,
+            await self._current_position(run_id),
+            "dispatch_failed",
+            {
+                "node_id": node_id,
+                "lease_id": lease_id,
+                "execution_id": execution_id,
+                "lease_generation": lease_generation,
+                "reason": reason,
+                "error_class": error_class,
+            },
         )
 
     async def _invalid_execution_contract(self, context: GraphDispatchContext, reason: str) -> None:

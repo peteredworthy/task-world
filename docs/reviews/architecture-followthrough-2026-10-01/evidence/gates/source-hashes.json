@@ -1,0 +1,377 @@
+{
+  "base_commit": "4dc9a8e241c5d3001e23210d4079ffa34fdd65bc",
+  "files": [
+    {
+      "path": "src/orchestrator/api/__init__.py",
+      "sha256": "d731f5e9089a8ec3e262b5501036b8a8a5fe56d0534113f506a8411f6bc7ace6"
+    },
+    {
+      "path": "src/orchestrator/api/presenters/__init__.py",
+      "sha256": "c4bbd1d0fde6b21a5b51d4e429e96902a954176e02a3f23b437875c2b8997d78"
+    },
+    {
+      "path": "src/orchestrator/api/presenters/evidence_digest.py",
+      "sha256": "a618f7d6af670299364c743279aeb383550d8819ad0bce36f57230fb112c968f"
+    },
+    {
+      "path": "src/orchestrator/api/presenters/graph_readback.py",
+      "sha256": "da53bc2313976e447ddcedc4c166e66bc0cea2fc2d44e730055c90e6553695a3"
+    },
+    {
+      "path": "src/orchestrator/api/presenters/graph_steps.py",
+      "sha256": "67d695b20705605a2f9b8d68e5044c5cebb5054f93aead5d98f435d59a9a7a43"
+    },
+    {
+      "path": "src/orchestrator/api/presenters/runs.py",
+      "sha256": "cce56b10874f719306375a85e84f0d95e148f381f88f6f32941e27728d081749"
+    },
+    {
+      "path": "src/orchestrator/api/routers/clarifications.py",
+      "sha256": "5e16b9fa4a3309ec2bd02e92b8f709c3dace09002ba7cb242673031ad610ade9"
+    },
+    {
+      "path": "src/orchestrator/api/routers/runs.py",
+      "sha256": "3c8f69299a7253d1696a0ea5dada7159435388a72f9b112edb05fb818259dfd0"
+    },
+    {
+      "path": "src/orchestrator/api/schemas/runs.py",
+      "sha256": "9e90c7b9996acd6befba9e4759ba059823e7f7148338bd7a54d3aa8d4a566bdf"
+    },
+    {
+      "path": "src/orchestrator/api/schemas/tasks.py",
+      "sha256": "6ea8ab56a64eddca360ae99a5dbb55653273e851b422ff4b4770fc8c37fada1a"
+    },
+    {
+      "path": "src/orchestrator/config/__init__.py",
+      "sha256": "bd7b41f0274259a1b7e1be5845db827848bf1dd14a419d97b6996ea094fb0224"
+    },
+    {
+      "path": "src/orchestrator/config/models.py",
+      "sha256": "b94c63cb3326d7331435190710969a613fd60f52101570367178a6bf98d01acc"
+    },
+    {
+      "path": "src/orchestrator/graph/__init__.py",
+      "sha256": "7ad9fa00ebe961b2d74e16e82827a59884bbe26822f9de8380f20dbbde89c113"
+    },
+    {
+      "path": "src/orchestrator/graph/compiler.py",
+      "sha256": "d7476d699c4e9d4e4634d8d68e39d4bc55480ad1da77ebaf3e5bde5b757a78ae"
+    },
+    {
+      "path": "src/orchestrator/graph/models.py",
+      "sha256": "59b2f5f9589913e3f068483e6885a4c61a5dbd442f9bc4e112b7ae7aaab91315"
+    },
+    {
+      "path": "src/orchestrator/graph/patch_validator.py",
+      "sha256": "65f1d09f04634fce6606e78269bfaef70d2de72f676f52ef261683837ecb4191"
+    },
+    {
+      "path": "src/orchestrator/graph/payload_registry.py",
+      "sha256": "e86836ffa5d3b81fecbd989e1973952e02a71823d87ff09f3d6e2b6d34b3db07"
+    },
+    {
+      "path": "src/orchestrator/graph/projection_codec.py",
+      "sha256": "03e094716f08da5ffe6d058dd3148023c394f71aa47113102307376c2c2ac3d9"
+    },
+    {
+      "path": "src/orchestrator/graph/task_identity.py",
+      "sha256": "66866683b636e6778701e5f95c94ea4d578d76bc9f9ad07d1f93c38e8b7a16c1"
+    },
+    {
+      "path": "src/orchestrator/graph_runtime/__init__.py",
+      "sha256": "be2e77da52fcef6f83de6f1dd9e479e6a4ad69c484f78e974a700b38d461bd65"
+    },
+    {
+      "path": "src/orchestrator/graph_runtime/conflict_resolution.py",
+      "sha256": "b67c792a05742e7223c9ab9dbe1635b24efc3209005220167f101e81675ee75c"
+    },
+    {
+      "path": "src/orchestrator/graph_runtime/dispatch.py",
+      "sha256": "f09db7fa9961de4e8f1f3a2a8f9349a6834e6cdc6e73dab25f3d24d6ac1b8fa6"
+    },
+    {
+      "path": "src/orchestrator/graph_runtime/execution_history.py",
+      "sha256": "546d421260131a16580568fdd8c80e9c10f816326075152dfae68e5d5a05f9bd"
+    },
+    {
+      "path": "src/orchestrator/graph_runtime/lifecycle_service.py",
+      "sha256": "0d6276c0add493ef4897af129cd08edaa52d7c2f35dc574c85801cd3fa8316c5"
+    },
+    {
+      "path": "src/orchestrator/graph_runtime/maintained_writers.py",
+      "sha256": "c88d1a56233874f8bd1250e1c80edc20ad93ec28c197ef95749a6c01d7d8160c"
+    },
+    {
+      "path": "src/orchestrator/graph_runtime/process_ownership.py",
+      "sha256": "b9714ccaa97516bee69df6fc1db8e0aee5a653bfe4b7a9e927df8c61631f5876"
+    },
+    {
+      "path": "src/orchestrator/graph_runtime/reliable_plan_qualification_fixtures.py",
+      "sha256": "4eae5a3c37962182b3ddff2f1492cc5706b1bc0736d98aa4c92e2e2ad9df382e"
+    },
+    {
+      "path": "src/orchestrator/graph_runtime/seeding.py",
+      "sha256": "1beaeeb6eb49e16acbeaf6a5f079c7956ca63596dc39d13fd86178ac90f1da55"
+    },
+    {
+      "path": "src/orchestrator/graph_runtime/store.py",
+      "sha256": "5b1e58a4174137ea9847051a94c24360188aec1a3bda7e51db44847dc488f301"
+    },
+    {
+      "path": "src/orchestrator/runners/__init__.py",
+      "sha256": "674f3167e6da7b7d0a09d66f9ee1a0a71d4a678f1a211c621c0040f8e73d9cad"
+    },
+    {
+      "path": "src/orchestrator/runners/detection/profile_resolution.py",
+      "sha256": "27bb08c70572080c78c4d29d1a0dcc66902204ddef0c13753120364681ca749b"
+    },
+    {
+      "path": "src/orchestrator/runners/profiles/resolution.py",
+      "sha256": "f7425d2b0b007ad0f9264b1781479b41a32e7aaf1e697cafeae09c1f3dac29ae"
+    },
+    {
+      "path": "src/orchestrator/runners/profiles/service.py",
+      "sha256": "dd38c46ec795f9fdf901513896214e16219ef627ddb09410adde818819860f7c"
+    },
+    {
+      "path": "tests/integration/graph_readback_probe.py",
+      "sha256": "3083885291ce5fb93501fbf11c99429e47c5e16f5529475c671fab454f715ada"
+    },
+    {
+      "path": "tests/integration/test_agent_identity_profile_dispatch.py",
+      "sha256": "ca30eea98fa1daefe409ce8d7b40d0ae59e93f8c77f26cd0a1dd012d1285a35a"
+    },
+    {
+      "path": "tests/integration/test_api_runs.py",
+      "sha256": "7c42fc03523370a4ccd13a0202972e8317546a70f7e70bf7d65810697448ba3c"
+    },
+    {
+      "path": "tests/integration/test_decision_recovery_crash_matrix.py",
+      "sha256": "c4de06ca961e4471a98a83e69b89f0598e493d392941f1c907013bbc203144b1"
+    },
+    {
+      "path": "tests/integration/test_graph_activity_stream.py",
+      "sha256": "588ea291dc0b405926f4a98d54518bcb6b0143535039d7cdfa9ee8bbd86fe0ba"
+    },
+    {
+      "path": "tests/integration/test_graph_agent_prompt_dispatch.py",
+      "sha256": "2b1c54cd87558f825f24a33e2203e056ecc46f209cb57991581b32a8ac0515b1"
+    },
+    {
+      "path": "tests/integration/test_graph_api.py",
+      "sha256": "2827f8d0bb6ea581c198fa8d9107a1de9ca9bacffdcff6c3494d1dd021b0b4c9"
+    },
+    {
+      "path": "tests/integration/test_graph_crash_barriers.py",
+      "sha256": "90b3ee7fa66fd231e89946e9a6614fa13a019d2581b25002ed658c5381861c1d"
+    },
+    {
+      "path": "tests/integration/test_graph_decision_runtime.py",
+      "sha256": "a67039a9fe4b694edaab52c3f4fcf1b031f779c5c4a9850dc6d8df917e0dbf96"
+    },
+    {
+      "path": "tests/integration/test_graph_default_carrier.py",
+      "sha256": "f6b98d6b877fbd5a4174319970ee77986247df61bfbe61313a692775040b428e"
+    },
+    {
+      "path": "tests/integration/test_graph_fr01_fr13_fr18_acceptance.py",
+      "sha256": "0ba4b0b54be2b37be41506bc124e9c3f3d41eb07bfc694a4a044796116548b10"
+    },
+    {
+      "path": "tests/integration/test_graph_fr14_final_gate_acceptance.py",
+      "sha256": "4b863a0e1803dd5b8531a0beb122b0631609b8feffb0eee2de8fed113e1fab28"
+    },
+    {
+      "path": "tests/integration/test_graph_history_api.py",
+      "sha256": "a74f625e77eefd5138967d5bbb4d889b91a747a31a06bcd09ede4f319426a035"
+    },
+    {
+      "path": "tests/integration/test_graph_patch_acknowledgement_recovery.py",
+      "sha256": "6edc7eb75b8c4e318a759812881005dd3c14c2cf4f055646b685910246386a03"
+    },
+    {
+      "path": "tests/integration/test_graph_post_exit_process_ownership.py",
+      "sha256": "cac3a87b601368ff2ec60575ab7a0abf6519c0cdb9c40af8a3b3366eda18b9e6"
+    },
+    {
+      "path": "tests/integration/test_graph_progress_failure_ownership.py",
+      "sha256": "84a131c2bce0eb6071e0868b6d52e3f405df18cd9c9963160e60186e37b08239"
+    },
+    {
+      "path": "tests/integration/test_graph_progress_retry_ownership.py",
+      "sha256": "ee2de95ebc3a33e5657ec883a920da7ca93f4b14b9b93019012f5323c2e4deb6"
+    },
+    {
+      "path": "tests/integration/test_graph_run_driver.py",
+      "sha256": "2c18820e7b2e47bd4ce84e555167833bdbd1e08a40e414ad60217c190f86ab05"
+    },
+    {
+      "path": "tests/integration/test_graph_runner_e2e.py",
+      "sha256": "112a4f9975271e10f78303614184e6c82e71f6ee6d19a246248a8399b719eee0"
+    },
+    {
+      "path": "tests/integration/test_graph_startup_recovery.py",
+      "sha256": "b67a440f80bccafb07edb91b4f34c3f6d0c54cf7527d9f5f4176361099e4b3b1"
+    },
+    {
+      "path": "tests/integration/test_graph_submission_quality_gate.py",
+      "sha256": "6f7981b08e42efd8a88a25d565104b8737dfae69f9f6760867428484f1afaeb6"
+    },
+    {
+      "path": "tests/integration/test_reliable_plan_dispatch_packet.py",
+      "sha256": "8ddbb929e35b1b4f936c1038320ef640aaf6838d8d5845e5bd7d6aa7fd946b5a"
+    },
+    {
+      "path": "tests/integration/test_reliable_plan_product_path_qualification.py",
+      "sha256": "abda0d813736e666f2a44c0461b569d1e46b3982638b46ca7911c52487ca9a09"
+    },
+    {
+      "path": "tests/integration/test_run_evidence_digest_api.py",
+      "sha256": "7c82fe9658aed2da01010daf05ba8921445f52fb77a62ac52f145aa92124e68a"
+    },
+    {
+      "path": "tests/integration/test_task_owner_identity.py",
+      "sha256": "8ca6268538335387ef6c0e422907f57582db2865856c3c1598ca209d8290ebcd"
+    },
+    {
+      "path": "tests/unit/test_agent_resolution.py",
+      "sha256": "0b8cd857f8eec8146da9f70070c54019b88baeab7c399d400ce4dc4489ecb50e"
+    },
+    {
+      "path": "tests/unit/test_agent_service.py",
+      "sha256": "2185eb9fb9e5a60352de16b65f96e76b212043a540d44f7a5d6c54bf4ff64fc7"
+    },
+    {
+      "path": "tests/unit/test_agent_system_prompt.py",
+      "sha256": "332c49ebe3b7eea870e27fb97ae0b241c10c95db541636f8d8a1d56b2462ebfc"
+    },
+    {
+      "path": "tests/unit/test_cache_authority_chain.py",
+      "sha256": "d222abebd157c52abecf4f9e237c8a65c703cbb79eab11a7f2d7081842e6c8a5"
+    },
+    {
+      "path": "tests/unit/test_graph_compiler.py",
+      "sha256": "91b63856f99bcc0b1b6b83f0afb9862b57be1d531e4d2335f107cec26b446bef"
+    },
+    {
+      "path": "tests/unit/test_graph_dispatch_profiles.py",
+      "sha256": "0257e3282ca18f8e3c840dba2166e6435f93ce2ab33ac55f3c9c20d0a3e8f339"
+    },
+    {
+      "path": "tests/unit/test_graph_process_ownership.py",
+      "sha256": "61294e63e1f265b68a0e7d404c5d331b1d84ccb2313101d9aea601574eb7e6a7"
+    },
+    {
+      "path": "tests/unit/test_graph_projection_codec.py",
+      "sha256": "178dbc455633abfa730b069ecec0698c66d464cc46e226c9da720924ea377b84"
+    },
+    {
+      "path": "tests/unit/test_graph_readback_labels.py",
+      "sha256": "67671f8f6eac9446b1d31be1db41fa6b5fe2cdc574cce05f4074cfcd524f253c"
+    },
+    {
+      "path": "tests/unit/test_run_evidence_digest_presenter.py",
+      "sha256": "57d3b73926ea782c48edc870325ff756eefb06e325419a5f93b25265f8b6c003"
+    },
+    {
+      "path": "tests/unit/test_run_schemas.py",
+      "sha256": "bdbc4fd3c04481d3ace05ee4d0be68898222a143bb0dfb657baacd667655fa86"
+    },
+    {
+      "path": "tests/unit/test_task_owner_identity.py",
+      "sha256": "ae286563817b9b62e1a01b1b3414cb7e18b4b388a4b32817dc492bdb606f9e6a"
+    },
+    {
+      "path": "tests/unit/test_token_fallback_from_entries.py",
+      "sha256": "f9b0c5524a4a73cfa73614dc927eb56a00c426f7e4bca24cfe364c7b3fd50013"
+    },
+    {
+      "path": "ui/src/api/client.ts",
+      "sha256": "f30ef575b1cc0db64bba7c4d58c54136e9469746be72ac37581fdbd3fdc99b55"
+    },
+    {
+      "path": "ui/src/components/GraphPanel.tsx",
+      "sha256": "d86ac013954377ccea8ede68b6124114b103ef2fd5715174531ec14622a04f9b"
+    },
+    {
+      "path": "ui/src/components/__tests__/GraphPanel.activity.test.tsx",
+      "sha256": "1133dd2c09b1baf795568333e934e6e900ee0159298189a2d387015fda08b153"
+    },
+    {
+      "path": "ui/src/components/dashboard/RunBoard.tsx",
+      "sha256": "7c6c8d659c09e1881a6a4b11b037a3a62f0a921d11b31c387b8d8a483bd93472"
+    },
+    {
+      "path": "ui/src/components/dashboard/RunDetail.tsx",
+      "sha256": "84559d289682157b61bbd1db77e66355228652e1181d5418b93176ddcca28a70"
+    },
+    {
+      "path": "ui/src/components/dashboard/__tests__/RunEvidenceDigest.test.tsx",
+      "sha256": "3d5de1549d1f16baf28f3a2ab909f34bd0b5cb85396856c5a6981c95d82fe00f"
+    },
+    {
+      "path": "ui/src/components/detail/ActivityFeed.tsx",
+      "sha256": "49c697b0ded1e04cb5cab46ca5e4f36d84483919e49d9d958cba2fbc8c5eed49"
+    },
+    {
+      "path": "ui/src/components/detail/GraphTaskDetails.tsx",
+      "sha256": "f40dbd822dcc9c57bd8a7a296eb0dc9a4ebe711e45e0e0e401575fcf18c5f520"
+    },
+    {
+      "path": "ui/src/components/detail/RunTraceExplorer.tsx",
+      "sha256": "04368feb80c36a588ddad6d0485db6259ef76ca92b3692bfb814bd5de2b97a61"
+    },
+    {
+      "path": "ui/src/components/detail/__tests__/RunTraceExplorer.test.tsx",
+      "sha256": "942e9c17df0f4d6659e064541e0d23965a1660911b1bb0917648e6ef3403054c"
+    },
+    {
+      "path": "ui/src/components/review/TaskFilesPanel.tsx",
+      "sha256": "f5c25a7355131ced9b5512715436e1cb5d60bd9a4438f244d74aede8209cd972"
+    },
+    {
+      "path": "ui/src/components/review/TaskRangeSelectorBar.tsx",
+      "sha256": "f2750c7ab3ec6f8f952d0e7179c73e11cf947183a011eac37743a6fa7640322c"
+    },
+    {
+      "path": "ui/src/hooks/useApi.ts",
+      "sha256": "e2b2d201d25ba2c2c97d321370462a8b3c5af5ba89659fd19ec4eb9aa63d13ae"
+    },
+    {
+      "path": "ui/src/lib/taskIdentity.test.ts",
+      "sha256": "ce4f2b6857898ad8a66a37f6a95ea95ba65e2d5541a5745ce487ff9021f458d8"
+    },
+    {
+      "path": "ui/src/lib/taskIdentity.ts",
+      "sha256": "90b3e1bbf3ec6ea003ee88c4d6203d307fdf3b36f6128b66f86c54130e1585f2"
+    },
+    {
+      "path": "ui/src/pages/Agents.tsx",
+      "sha256": "802958c489b7704f2756b74a96767cf1866650c9a6c656101757e3bd3934e66f"
+    },
+    {
+      "path": "ui/src/pages/Dashboard.tsx",
+      "sha256": "3761b4aa6c18941f94cecb418d9e0f59b1f817982f66bf195e825182f8e1d49a"
+    },
+    {
+      "path": "ui/src/types/runs.ts",
+      "sha256": "91b2862cc09d943cb5bb67e6e1e935d02e639f647ad7f760838e9b278a8dfded"
+    },
+    {
+      "path": "ui/src/types/tasks.ts",
+      "sha256": "dc9c664526aa5bc3f87131db2e2fe7d74115fc01c87a9d29280f1a0bec64d734"
+    },
+    {
+      "path": "ui/src/types/trace.ts",
+      "sha256": "74a564dd8a3ff795deaf3417adb2b683a28cf06846156643b9f4042d5eda9f15"
+    },
+    {
+      "path": "ui/tests/components/TaskDetailCard.agent.test.tsx",
+      "sha256": "c20d36eb2f9b4d84038d177e8e7e93a949756a493dc1c2c34f30e6fe6bdc9bc6"
+    },
+    {
+      "path": "ui/tests/graphReadbackProof.ts",
+      "sha256": "b977a1d5e7fd9b973c15a12ba7e0da607a206d0c000cb3c3c9c7a45b147b435d"
+    }
+  ]
+}

@@ -392,13 +392,13 @@ export function ActivityFeed({
   if (useExpandableCards) {
     const assignedEvents = new Set<number>();
     function taskEvents(step: StepSummary, task: TaskSummary): ActivityEvent[] {
-      const ownerStepId = task.step_id ?? task.task_region_id?.split('/')[0] ?? step.id;
-      const owner = task.task_region_id ?? `${ownerStepId}/${task.id}`;
+      const ownerStepId = task.step_id ?? step.id;
+      const owner = task.task_region_id;
       return events.filter(event => {
         const nodeId = event.payload.node_id;
         if (typeof nodeId === 'string') {
           const canonicalOwner = graphNodeTaskOwners?.[nodeId];
-          const belongs = canonicalOwner === owner || (!canonicalOwner && graphTaskNodeIds?.[owner] === nodeId);
+          const belongs = !!owner && (canonicalOwner === owner || (!canonicalOwner && graphTaskNodeIds?.[owner] === nodeId));
           if (belongs) assignedEvents.add(event.id);
           return belongs;
         }
@@ -430,8 +430,8 @@ export function ActivityFeed({
             if (taskSummary.parent_task_id) continue;
 
             const taskId = taskSummary.id;
-            const ownerStepId = taskSummary.step_id ?? taskSummary.task_region_id?.split('/')[0] ?? step.id;
-            const taskOwner = taskSummary.task_region_id ?? `${ownerStepId}/${taskId}`;
+            const ownerStepId = taskSummary.step_id ?? step.id;
+            const taskOwner = taskSummary.task_region_id ?? JSON.stringify([ownerStepId, taskId]);
             const taskTitle = taskSummary.title || taskSummary.config_id;
             const stepTitle = step.title || step.config_id;
             const scopedEvents = taskEvents(step, taskSummary);

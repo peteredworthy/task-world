@@ -642,7 +642,7 @@ routine:
         - id: "T-01"
           title: "Extend Config Models with Agent Fields"
           task_context: |
-            Add optional builder_agent, verifier_agent string
+            Add optional builder_agent, verifier_agent stable ID
             fields to RoutineConfig, StepConfig, and TaskConfig in
             src/orchestrator/config/models.py. All default to None for backward
             compatibility. Verify existing routine YAML files parse unchanged.
@@ -665,11 +665,12 @@ routine:
         - id: "T-02"
           title: "Implement Cascading Agent Resolution"
           task_context: |
-            Create a pure function resolve_agent_name() in
-            src/orchestrator/agents/resolution.py that resolves which agent to
+            Use the pure resolve_agent_id() function exported from
+            orchestrator.config that resolves which agent to
             use for a given phase by cascading: task -> step -> routine ->
-            system default. Create a separate function for DB lookup of agent
-            system_prompt by name. Log warning if referenced agent doesn't exist.
+            stable factory ID. Resolve the current Agent prompt and profile by ID
+            through resolve_agent_binding; a missing ID raises AgentNotFoundError.
+            Task profile takes precedence over the Agent profile.
           requirements:
             - id: "R1"
               desc: "Task-level override takes precedence over step and routine"
@@ -678,15 +679,15 @@ routine:
               desc: "Missing overrides at all levels fall back to system default"
               priority: critical
             - id: "R3"
-              desc: "Warning logged for non-existent agent name"
+              desc: "Missing Agent ID explicitly prevents dispatch"
               priority: expected
           auto_verify:
             items:
               - id: "resolution_import"
-                cmd: "uv run python -c \"from orchestrator.agents.resolution import resolve_agent_name; print('OK')\""
+                cmd: "uv run python -c \"from orchestrator.config import resolve_agent_id; print('OK')\""
                 must: true
               - id: "resolution_fallback"
-                cmd: "uv run python -c \"from orchestrator.agents.resolution import resolve_agent_name; result = resolve_agent_name(task_agent=None, step_agent=None, routine_agent=None, phase='builder'); assert result is not None or result is None; print('OK')\""
+                cmd: "uv run python -c \"from orchestrator.config import resolve_agent_id; result = resolve_agent_id(task_agent=None, step_agent=None, routine_agent=None, phase='builder'); assert result == 'default-builder'; print('OK')\""
                 must: true
 
         - id: "T-03"

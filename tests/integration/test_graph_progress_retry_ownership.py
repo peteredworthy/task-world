@@ -1,6 +1,7 @@
 import pytest
 from pathlib import Path
 from httpx import AsyncClient, ASGITransport
+from orchestrator.graph import task_region_id
 from orchestrator.api import create_app
 from orchestrator.db import create_engine, init_db, RunModel, GraphNodeDetailSummaryModel
 from orchestrator.graph_runtime import GraphEventStore, GraphController
@@ -35,7 +36,7 @@ async def _assert_current_callback_retry_metadata(
             row = await metadata_session.get(RunModel, run)
             row.routine_embedded = _routine().model_dump(mode="json", by_alias=True)
             await metadata_session.commit()
-        region = "step-1/task-1"
+        region = task_region_id("step-1", "task-1")
         candidate = "candidate-" + case
         events = [
             _event("run_lifecycle_changed", {"to_state": "active"}),
@@ -47,6 +48,8 @@ async def _assert_current_callback_retry_metadata(
                     "role": "builder",
                     "state": "completed",
                     "task_region_id": region,
+                    "step_id": "step-1",
+                    "task_id": "task-1",
                     "attempt_number": 2,
                     "max_attempts": 5,
                 },
@@ -79,6 +82,8 @@ async def _assert_current_callback_retry_metadata(
                         "role": "verifier",
                         "state": "completed",
                         "task_region_id": region,
+                        "step_id": "step-1",
+                        "task_id": "task-1",
                         "attempt_number": 2,
                     },
                 ),
@@ -179,6 +184,8 @@ async def _assert_current_callback_retry_metadata(
                 "role": "verifier",
                 "state": "running",
                 "task_region_id": region,
+                "step_id": "step-1",
+                "task_id": "task-1",
                 "attempt_number": current_attempt,
             },
         )
@@ -240,6 +247,8 @@ async def _assert_current_callback_retry_metadata(
                             "role": "builder",
                             "state": "completed",
                             "task_region_id": region,
+                            "step_id": "step-1",
+                            "task_id": "task-1",
                             "attempt_number": 1,
                             "max_attempts": 3,
                         },
@@ -267,6 +276,8 @@ async def _assert_current_callback_retry_metadata(
                             "role": "verifier",
                             "state": "completed",
                             "task_region_id": region,
+                            "step_id": "step-1",
+                            "task_id": "task-1",
                             "attempt_number": old_attempt,
                         },
                     ),
@@ -468,7 +479,9 @@ async def test_accepted_task_metadata_cannot_be_replaced_by_historical_failure(
                             "node_id": "retained-failed",
                             "kind": "worker",
                             "state": "failed",
-                            "task_region_id": "step-1/task-1",
+                            "task_region_id": task_region_id("step-1", "task-1"),
+                            "step_id": "step-1",
+                            "task_id": "task-1",
                             "attempt_number": 99,
                             "max_attempts": 100,
                             "reason": "max_attempts_exhausted",
@@ -574,7 +587,9 @@ async def _assert_generic_candidate_callback_preserves_later_worker(
                         "kind": "planner",
                         "role": "fan_out_reader" if port == "reader_output" else "fan_out_join",
                         "state": "running",
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
+                        "step_id": "step-1",
+                        "task_id": "task-1",
                         "attempt_number": 1,
                         "max_attempts": 3,
                     },
@@ -602,7 +617,7 @@ async def _assert_generic_candidate_callback_preserves_later_worker(
         "producer_node_id": "fanout-producer",
         "port": port,
         "schema": schema,
-        "task_region_id": "step-1/task-1",
+        "task_region_id": task_region_id("step-1", "task-1"),
         "attempt_number": 1,
         "value": {"inputs": ["one"]},
     }
@@ -637,7 +652,9 @@ async def _assert_generic_candidate_callback_preserves_later_worker(
                         "node_id": "current-worker",
                         "kind": "worker",
                         "state": "running",
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
+                        "step_id": "step-1",
+                        "task_id": "task-1",
                         "attempt_number": 3,
                         "max_attempts": 3,
                     },
@@ -747,7 +764,7 @@ async def test_new_worker_candidate_record_does_not_inherit_reused_logical_id_re
         routine_dirs=[],
     )
     run = "v15-modern-environment"
-    region = "step-1/task-1"
+    region = task_region_id("step-1", "task-1")
     await _save_manual_graph_run(app, run)
     async with app.state.session_factory() as s:
         row = await s.get(RunModel, run)
@@ -765,6 +782,8 @@ async def test_new_worker_candidate_record_does_not_inherit_reused_logical_id_re
                         "kind": "worker",
                         "state": "completed",
                         "task_region_id": region,
+                        "step_id": "step-1",
+                        "task_id": "task-1",
                         "attempt_number": 3,
                         "max_attempts": 3,
                     },
@@ -791,6 +810,8 @@ async def test_new_worker_candidate_record_does_not_inherit_reused_logical_id_re
                         "kind": "verifier",
                         "state": "completed",
                         "task_region_id": region,
+                        "step_id": "step-1",
+                        "task_id": "task-1",
                         "attempt_number": 9,
                         "max_attempts": 9,
                     },
@@ -825,6 +846,8 @@ async def test_new_worker_candidate_record_does_not_inherit_reused_logical_id_re
                         "role": "builder",
                         "state": "running",
                         "task_region_id": region,
+                        "step_id": "step-1",
+                        "task_id": "task-1",
                         "attempt_number": 2,
                         "max_attempts": 5,
                     },
@@ -964,6 +987,8 @@ async def test_new_worker_candidate_record_does_not_inherit_reused_logical_id_re
                             "role": "verifier",
                             "state": "running",
                             "task_region_id": region,
+                            "step_id": "step-1",
+                            "task_id": "task-1",
                             "attempt_number": 1,
                             "max_attempts": 3,
                         },

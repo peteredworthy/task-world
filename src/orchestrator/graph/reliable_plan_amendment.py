@@ -342,7 +342,9 @@ def construct_reliable_plan_batch_correction(
             "acceptance, or final audit result"
         )
     failed_verifier = node_payload_view(projection, failed_report.producer_node_id) or {}
-    plan_record, _plan_verifier_id = primitives.accepted_plan_and_verifier(projection, scope)
+    plan_record, _plan_verifier_id = primitives.accepted_plan_and_verifier(
+        projection, scope, bound_node_id=proposed_by_node_id
+    )
     declared_batch_ids = primitives.declared_batch_ids_from_plan(plan_record)
     if correction_trigger == "failed_final_audit":
         batch_id = declared_batch_ids[-1]

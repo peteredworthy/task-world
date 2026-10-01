@@ -52,6 +52,8 @@ from orchestrator.graph.reliable_plan_amendment import (
     construct_reliable_plan_batch_correction as _construct_reliable_plan_batch_correction_impl,
 )
 
+from orchestrator.graph.semantic_applicability import accepted_implementation_plan_records
+from orchestrator.graph.semantic_artifacts import declared_plan_batch_ids
 
 MACRO_FIELD = "macro_invocations"
 
@@ -507,13 +509,7 @@ def _controller_reliable_plan_continuation_ops(
         or node.get("kind") == "final_gate"
     ]
     if final_nodes:
-        accepted_plans = [
-            record
-            for record in output_record_payloads_view(projection).values()
-            if isinstance(record, SemanticArtifactRecord)
-            and record.value.authority_status == "accepted"
-            and record.value.semantic_role == "implementation_plan"
-        ]
+        accepted_plans = list(accepted_implementation_plan_records(projection).values())
         if len(accepted_plans) == 1:
             declared_batch_ids = _declared_batch_ids_from_plan(accepted_plans[0])
             for node in final_nodes:
@@ -2065,22 +2061,7 @@ def _implementation_plan_schema(
 
 
 def _declared_batch_ids_from_plan(plan_record: SemanticArtifactRecord) -> list[str]:
-    content = plan_record.value.content
-    raw_batches: Any = content.get("batches") if content is not None else None
-    if not isinstance(raw_batches, list):
-        raise ValueError("accepted reliable plan does not declare ordered batches")
-    batch_ids: list[str] = []
-    for raw_batch in cast(list[Any], raw_batches):
-        batch_id: object | None = None
-        if isinstance(raw_batch, str):
-            batch_id = raw_batch
-        elif isinstance(raw_batch, dict):
-            batch = cast(dict[str, Any], raw_batch)
-            batch_id = batch.get("key", batch.get("batch_id", batch.get("id")))
-        if not isinstance(batch_id, str) or not batch_id:
-            raise ValueError("accepted reliable plan contains an invalid batch identity")
-        batch_ids.append(batch_id)
-    return list(dict.fromkeys(batch_ids))
+    return declared_plan_batch_ids(plan_record)
 
 
 def _accepted_plan_and_verifier(
@@ -2089,8 +2070,45 @@ def _accepted_plan_and_verifier(
     *,
     trusted_plan_record_id: str | None = None,
     trusted_verification_record_id: str | None = None,
+    bound_node_id: str | None = None,
 ) -> tuple[SemanticArtifactRecord, str]:
     records = output_record_payloads_view(projection)
+    plans_by_id = accepted_implementation_plan_records(projection)
+    if bound_node_id is not None:
+        ports = input_bindings_view(projection).get(bound_node_id, {})
+        binding = ports.get("semantic_artifact")
+        if binding is not None:
+            if len(binding.record_ids) != 1:
+                raise ValueError("exact bound accepted plan is ambiguous")
+            bound_plan_id = binding.record_ids[0]
+            if trusted_plan_record_id is not None and trusted_plan_record_id != bound_plan_id:
+                raise ValueError("trusted plan differs from the consumer's exact bound plan")
+            trusted_plan_record_id = bound_plan_id
+            if trusted_verification_record_id is None:
+                report_binding = ports.get("plan_verification_report")
+                if report_binding is not None:
+                    if len(report_binding.record_ids) != 1:
+                        raise ValueError("exact bound plan requires one independent verification")
+                    trusted_verification_record_id = report_binding.record_ids[0]
+                else:
+                    plan_reports = [
+                        report.record_id
+                        for report in records.values()
+                        if isinstance(report, VerificationReportRecord)
+                        and report.outcome == "passed"
+                        and report.candidate_id == bound_plan_id
+                        and bound_plan_id in report.evaluated_record_ids
+                        and (node_payload_view(projection, report.producer_node_id) or {}).get(
+                            "semantic_stage"
+                        )
+                        == "plan_verification"
+                        and verification_report_directly_binds_candidate(
+                            projection, report, bound_plan_id
+                        )
+                    ]
+                    if len(plan_reports) != 1:
+                        raise ValueError("exact bound plan requires one independent verification")
+                    trusted_verification_record_id = plan_reports[0]
     if trusted_plan_record_id is not None or trusted_verification_record_id is not None:
         if trusted_plan_record_id is None or trusted_verification_record_id is None:
             raise ValueError("trusted plan and verification records must be supplied together")
@@ -2120,14 +2138,11 @@ def _accepted_plan_and_verifier(
             raise ValueError(
                 "exact bound plan verification is not directly bound to the accepted plan"
             )
+        if plan.record_id not in plans_by_id:
+            raise ValueError("exact bound accepted plan has no declared selection authority")
         return plan, verification.producer_node_id
     plans: list[SemanticArtifactRecord] = [
-        record
-        for record in records.values()
-        if isinstance(record, SemanticArtifactRecord)
-        and record.value.authority_status == "accepted"
-        and record.value.semantic_role == "implementation_plan"
-        and scope in _declared_batch_ids_from_plan(record)
+        record for record in plans_by_id.values() if scope in _declared_batch_ids_from_plan(record)
     ]
     if len(plans) != 1:
         raise ValueError(f"scope {scope!r} must identify exactly one accepted plan batch")

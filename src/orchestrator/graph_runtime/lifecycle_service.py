@@ -27,6 +27,7 @@ from orchestrator.graph_runtime.store import (
     GRAPH_READ_CONTRACT_REVISION,
     READ_CONTRACT_KEY,
     GraphEventStore,
+    GraphReadModelUnavailable,
     graph_aggregate_id,
 )
 from orchestrator.graph_runtime.lifecycle_acceptance import has_pending_graph_activation
@@ -167,6 +168,9 @@ class GraphTaskProgressValue(BaseModel):
     """Canonical bounded task progress, separate from legacy task attempt rows."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
+    step_id: str | None = None
+    task_id: str | None = None
+    title: str | None = None
     attempt_number: int = Field(ge=0)
     max_attempts: int | None = Field(default=None, ge=1)
     attempts: tuple[GraphTaskAttemptOutcome, ...] = ()
@@ -465,6 +469,25 @@ class GraphRunLifecycleService:
         snapshot = await GraphEventStore(self._session).read_current_projection_snapshot(run_id)
         if snapshot is None:
             return {}, {}
+        contract = snapshot.decisions.get(READ_CONTRACT_KEY)
+        collections = (
+            cast(dict[str, Any], contract).get("collections")
+            if isinstance(contract, dict)
+            else None
+        )
+        for field in ("task_states", "node_states"):
+            metadata = (
+                cast(dict[str, Any], collections).get(field)
+                if isinstance(collections, dict)
+                else None
+            )
+            if (
+                not isinstance(metadata, dict)
+                or cast(dict[str, Any], metadata).get("truncated") is not False
+            ):
+                raise GraphReadModelUnavailable(
+                    run_id, "graph", "summary_incomplete", current_position=snapshot.position
+                )
         task_states = dict(snapshot.task_states)
         node_states = dict(snapshot.node_states)
         return task_states, node_states
@@ -550,6 +573,11 @@ class GraphRunLifecycleService:
             progress = (row.prompt_summary or {}).get("task_progress", {})
             if not isinstance(progress, dict):
                 continue
+            progress = cast(dict[str, Any], progress)
+            if not isinstance(progress.get("step_id"), str) or not isinstance(
+                progress.get("task_id"), str
+            ):
+                unavailable_work_regions.add(row.task_region_id)
             authority = authorities.get(row.task_region_id)
             candidate_records = [
                 record
@@ -567,11 +595,9 @@ class GraphRunLifecycleService:
                     {
                         "node_id": row.node_id,
                         "kind": row.kind,
-                        "attempt_number": cast(dict[str, Any], progress).get("attempt_number"),
-                        "work_position": cast(dict[str, Any], progress).get(
-                            "work_started_position"
-                        ),
-                        "ready_position": cast(dict[str, Any], progress).get("ready_position"),
+                        "attempt_number": progress.get("attempt_number"),
+                        "work_position": progress.get("work_started_position"),
+                        "ready_position": progress.get("ready_position"),
                         "candidate_work_position": candidate_work_position,
                         "ready": row.node_id in snapshot.ready_nodes,
                         "candidate_ids": tuple(
@@ -585,7 +611,7 @@ class GraphRunLifecycleService:
             except ValidationError:
                 if (
                     row.node_id in snapshot.ready_nodes
-                    or cast(dict[str, Any], progress).get("work_started_position") is not None
+                    or progress.get("work_started_position") is not None
                 ):
                     unavailable_work_regions.add(row.task_region_id)
                 continue
@@ -616,6 +642,9 @@ class GraphRunLifecycleService:
             region = progress_by_region.setdefault(
                 row.task_region_id,
                 {
+                    "step_id": value.get("step_id"),
+                    "task_id": value.get("task_id"),
+                    "title": value.get("title"),
                     "attempt_number": 0,
                     "blockers": [],
                     "node_states": {},
@@ -625,6 +654,11 @@ class GraphRunLifecycleService:
                     "disposition": None,
                 },
             )
+            if (region["step_id"], region["task_id"]) != (
+                value.get("step_id"),
+                value.get("task_id"),
+            ):
+                unavailable_work_regions.add(row.task_region_id)
             owns_current_work = row.node_id in (current_owners.get(row.task_region_id) or ())
             policy_rank = (attempt, row.kind == "worker")
             if owns_current_work and policy_rank > policy_owners.get(

@@ -11,6 +11,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from orchestrator.graph import task_region_id
 from orchestrator.api import advance_graph_archival_maintenance_once, create_app
 from orchestrator.config import AgentRunnerType, RunStatus, RoutineConfig
 from orchestrator.db import init_db
@@ -152,7 +153,9 @@ class PlannerFinalGateAgent:
                             "kind": "final_gate",
                             "role": "final_gate",
                             "state": "planned",
-                            "task_region_id": "s-01/t-01",
+                            "task_region_id": task_region_id("s-01", "t-01"),
+                            "step_id": "s-01",
+                            "task_id": "t-01",
                         },
                     },
                     {
@@ -494,14 +497,16 @@ async def test_final_gate_completion_decision_and_region_readbacks(
     assert scheduler["leases"] == {"active": [], "suspended": []}
     assert blockers["blockers"] == []
     region = next(
-        region for region in regions["regions"] if region["task_region_id"] == "s-01/t-01"
+        region
+        for region in regions["regions"]
+        if region["task_region_id"] == task_region_id("s-01", "t-01")
     )
     assert region["state"] == "accepted"
 
     assert gate["kind"] == "final_gate"
     assert gate["role"] == "final_gate"
     assert gate["state"] == "completed"
-    assert gate["task_region_id"] == "s-01/t-01"
+    assert gate["task_region_id"] == task_region_id("s-01", "t-01")
     final_edge = next(
         edge for edge in topology["edges"] if edge["edge_id"] == "edge-fr14-check-final-gate"
     )

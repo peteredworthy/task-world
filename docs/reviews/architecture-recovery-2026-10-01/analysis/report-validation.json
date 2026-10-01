@@ -1,0 +1,19 @@
+{
+  "status": "passed",
+  "checks": {
+    "source_files_unchanged": 949,
+    "linked_files_and_line_bounds": 39,
+    "finding_count": 9,
+    "scopes": {
+      "STABILITY BLOCKER": 4,
+      "LATENT RISK": 4,
+      "ENHANCEMENT": 1
+    },
+    "agent_probe_assertions": true,
+    "readback_diagnostic_consistent": true,
+    "named_test_samples": 15
+  },
+  "errors": [],
+  "compacted": [],
+  "limitations": "Checks link existence/ranges and recorded evidence consistency, not semantic truth of every source claim."
+}

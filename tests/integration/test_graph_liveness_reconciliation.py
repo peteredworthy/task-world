@@ -40,7 +40,13 @@ from orchestrator.graph_runtime.process_ownership import (
     read_runner_process_identity,
     signal_exact_runner_process,
 )
-from orchestrator.graph import execution_attempts_view, leases_view, run_state
+from orchestrator.graph import (
+    FailureRecord,
+    execution_attempts_view,
+    leases_view,
+    node_states_view,
+    run_state,
+)
 from orchestrator.runners import (
     AgentMetadataCallback,
     AgentRunnerInfo,
@@ -1418,6 +1424,7 @@ async def _exercise_inactive_dispatch_rejection(
 
 
 @pytest.mark.asyncio
+@pytest.mark.graph_qualification
 async def test_missing_close_capability_fails_preflight_before_runner_work(
     tmp_path: Path,
 ) -> None:
@@ -1434,7 +1441,7 @@ async def test_missing_close_capability_fails_preflight_before_runner_work(
 
     try:
         controller = await _seed_active_run(session_factory, run_id, graph_clock, ids)
-        await controller.handle_command(
+        scheduled = await controller.handle_command(
             run_id,
             await controller.current_position(run_id),
             "schedule_tick",
@@ -1449,18 +1456,54 @@ async def test_missing_close_capability_fails_preflight_before_runner_work(
             utcnow=graph_clock.now,
         )
         dispatcher = OutboxDispatcher(session_factory, executor, graph_clock)
-        await dispatcher.dispatch_pending(run_id=run_id)
+        completed = await dispatcher.dispatch_pending(run_id=run_id)
         await executor.wait_for_all()
 
         events = await _events(session_factory, run_id)
         assert factory.create_count == 1
         assert agent.started is False
-        assert any(
-            event.event_type == "agent_died"
-            and "staged execution closure" in str(event.payload.get("reason", ""))
+        dispatch = next(item for item in scheduled.outbox_items if item.kind == "agent_dispatch")
+        assert len(completed) == 1
+        assert completed[0].event_id == dispatch.event_id
+        assert completed[0].status == "completed"
+        assert completed[0].attempts == 1
+        failures = [
+            FailureRecord.model_validate(event.payload)
+            for event in events
+            if event.event_type == "output_record_accepted"
+            and event.payload.get("record_type") == "failure_record"
+        ]
+        assert len(failures) == 1
+        reason = "selected graph runner does not implement staged execution closure"
+        assert failures[0].value.model_dump(exclude_none=True) == {
+            "failed_node_id": dispatch.payload["node_id"],
+            "phase": "dispatch",
+            "failure_class": "invalid_plan_failure",
+            "error_class": "invalid_execution_contract",
+            "retryable": False,
+            "lease_id": dispatch.payload["lease_id"],
+            "lease_generation": dispatch.payload["generation"],
+            "execution_id": dispatch.payload["execution_id"],
+            "reason": reason,
+        }
+        assert not any(
+            event.event_type
+            in {
+                "agent_died",
+                "runtime_retry_scheduled",
+                "runner_baseline_recorded",
+                "runner_baseline_captured",
+                "runner_recovery_requested",
+            }
             for event in events
         )
-        assert not any(event.event_type == "runner_baseline_captured" for event in events)
+        projection = await controller.read_projection(run_id)
+        assert not execution_attempts_view(projection)
+        assert node_states_view(projection)[str(dispatch.payload["node_id"])] == "failed"
+        assert leases_view(projection)[str(dispatch.payload["lease_id"])].state == "revoked"
+        async with session_factory() as session:
+            lifecycle = await read_graph_lifecycle_view(session, run_id)
+        assert lifecycle.last_error == reason
     finally:
         await engine.dispose()
 

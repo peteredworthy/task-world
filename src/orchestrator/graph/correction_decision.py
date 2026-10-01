@@ -55,6 +55,8 @@ from orchestrator.graph.projection_queries import (
     routine_snapshot_dynamic_feature_view,
 )
 from orchestrator.graph.projections import GraphProjection
+from orchestrator.graph.semantic_artifacts import semantic_artifact_content
+from orchestrator.graph.semantic_applicability import accepted_implementation_plan_records
 
 
 _DecisionModel = DecisionModel
@@ -254,29 +256,31 @@ def resolve_correction_decision_context(
     if not isinstance(scope, str) or not scope:
         raise DecisionContractResolutionError("correction evidence has no declared batch scope")
 
+    plans = accepted_implementation_plan_records(projection)
     plan_candidates = [
         record
-        for record in records.values()
-        if isinstance(record, SemanticArtifactRecord)
-        and record.value.authority_status == "accepted"
-        and record.value.schema_id == DECISION_PLAN_SCHEMA_ID
+        for record in plans.values()
+        if record.value.schema_id == DECISION_PLAN_SCHEMA_ID
         and record.value.schema_version == DECISION_PLAN_SCHEMA_VERSION
-        and record.value.semantic_role == "implementation_plan"
     ]
     plan_binding = bindings.get("semantic_artifact")
     if plan_binding is not None and len(plan_binding.record_ids) == 1:
         bound_plan = records.get(plan_binding.record_ids[0])
+        if isinstance(bound_plan, SemanticArtifactRecord) and (
+            bound_plan.value.authority_status != "accepted"
+            or bound_plan.value.semantic_role != "implementation_plan"
+            or bound_plan.value.schema_id != DECISION_PLAN_SCHEMA_ID
+            or bound_plan.value.schema_version != DECISION_PLAN_SCHEMA_VERSION
+        ):
+            bound_plan = None
         plan_candidates = [bound_plan] if isinstance(bound_plan, SemanticArtifactRecord) else []
     if len(plan_candidates) != 1:
         raise DecisionContractResolutionError(
             "correction decision requires one accepted baseline plan"
         )
     plan_record = plan_candidates[0]
-    raw_plan = (
-        thaw_json(plan_record.value.content)
-        if isinstance(plan_record.value.content, FrozenMap)
-        else plan_record.value.content
-    )
+    content = semantic_artifact_content(plan_record)
+    raw_plan = thaw_json(content) if isinstance(content, FrozenMap) else content
     if not isinstance(raw_plan, dict):
         raise DecisionContractResolutionError("accepted correction baseline plan is malformed")
     try:
@@ -315,6 +319,10 @@ def resolve_correction_decision_context(
     if len(plan_verifiers) != 1:
         raise DecisionContractResolutionError(
             "correction decision requires one plan verification directly bound to the accepted plan"
+        )
+    if plan_record.record_id not in plans:
+        raise DecisionContractResolutionError(
+            "correction baseline lacks declared plan selection authority"
         )
     plan_verifier = plan_verifiers[0]
     plan_aliases, plan_requirement_records = _plan_requirement_authority(plan_record, records)
@@ -405,11 +413,8 @@ def _resolve_plan_repair_context(
             or record.value.semantic_role != "implementation_plan"
         ):
             raise DecisionContractResolutionError("plan repair lineage contains an invalid plan")
-        raw = (
-            thaw_json(record.value.content)
-            if isinstance(record.value.content, FrozenMap)
-            else record.value.content
-        )
+        content = semantic_artifact_content(record)
+        raw = thaw_json(content) if isinstance(content, FrozenMap) else content
         try:
             return record, ImplementationPlan.model_validate(raw)
         except ValueError as exc:

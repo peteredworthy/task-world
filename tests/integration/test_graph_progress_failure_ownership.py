@@ -3,6 +3,7 @@
 from pathlib import Path
 import pytest
 from httpx import AsyncClient, ASGITransport
+from orchestrator.graph import task_region_id
 from orchestrator.api import create_app
 from orchestrator.db import create_engine, init_db, RunModel
 from orchestrator.graph_runtime import GraphEventStore, GraphController
@@ -40,7 +41,7 @@ async def _assert_current_execution_owns_failure(
         row = await metadata_session.get(RunModel, run)
         row.routine_embedded = _routine().model_dump(mode="json", by_alias=True)
         await metadata_session.commit()
-    region = "step-1/task-1"
+    region = task_region_id("step-1", "task-1")
     candidate = "candidate-" + case
     events = [
         _event("run_lifecycle_changed", {"to_state": "active"}),
@@ -52,6 +53,8 @@ async def _assert_current_execution_owns_failure(
                 "role": "builder",
                 "state": "running" if case == "active" else "completed",
                 "task_region_id": region,
+                "step_id": "step-1",
+                "task_id": "task-1",
                 "attempt_number": 2,
                 "max_attempts": 3,
             },
@@ -110,6 +113,8 @@ async def _assert_current_execution_owns_failure(
                             "role": "verifier",
                             "state": "completed",
                             "task_region_id": region,
+                            "step_id": "step-1",
+                            "task_id": "task-1",
                             "attempt_number": 2,
                         },
                     ),
@@ -176,6 +181,8 @@ async def _assert_current_execution_owns_failure(
                             "role": "invariant_gate",
                             "state": "completed",
                             "task_region_id": region,
+                            "step_id": "step-1",
+                            "task_id": "task-1",
                         },
                     ),
                     _event(
@@ -274,6 +281,8 @@ async def _assert_current_execution_owns_failure(
                             "kind": "worker",
                             "state": "completed",
                             "task_region_id": region,
+                            "step_id": "step-1",
+                            "task_id": "task-1",
                             "attempt_number": 1,
                             "max_attempts": 3,
                         },
@@ -300,6 +309,8 @@ async def _assert_current_execution_owns_failure(
                             "kind": "verifier",
                             "state": "completed",
                             "task_region_id": region,
+                            "step_id": "step-1",
+                            "task_id": "task-1",
                             "attempt_number": 2,
                         },
                     ),
@@ -348,6 +359,8 @@ async def _assert_current_execution_owns_failure(
                             "kind": "worker",
                             "state": "running",
                             "task_region_id": region,
+                            "step_id": "step-1",
+                            "task_id": "task-1",
                             "attempt_number": 3,
                             "max_attempts": 3,
                         },
@@ -368,6 +381,8 @@ async def _assert_current_execution_owns_failure(
                             "kind": "verifier",
                             "state": "planned",
                             "task_region_id": region,
+                            "step_id": "step-1",
+                            "task_id": "task-1",
                             "attempt_number": 3,
                         },
                     ),

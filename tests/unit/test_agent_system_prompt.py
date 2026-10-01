@@ -1,13 +1,14 @@
-"""Integration tests for get_agent_system_prompt — requires DB."""
+"""Integration tests for resolve_agent_binding — requires DB."""
 
 import uuid
 from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
 
+import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from orchestrator.runners import AgentConfigModel, get_agent_system_prompt
+from orchestrator.runners import AgentConfigModel, AgentNotFoundError, resolve_agent_binding
 from orchestrator.db import Base
 
 
@@ -38,24 +39,24 @@ class TestGetAgentSystemPrompt:
         session.add(model)
         await session.commit()
 
-        result = await get_agent_system_prompt(session, "TestBuilder")
-        assert result == "You are a skilled builder."
+        result = await resolve_agent_binding(session, model.id)
+        assert result.agent.system_prompt == "You are a skilled builder."
 
-    async def test_returns_none_for_unknown_agent(self, session: AsyncSession) -> None:
-        result = await get_agent_system_prompt(session, "NonExistentAgent")
-        assert result is None
+    async def test_missing_agent_id_raises(self, session: AsyncSession) -> None:
+        with pytest.raises(AgentNotFoundError, match="NonExistentAgent"):
+            await resolve_agent_binding(session, "NonExistentAgent")
 
-    async def test_returns_none_when_db_empty(self, session: AsyncSession) -> None:
+    async def test_unseeded_agent_id_raises(self, session: AsyncSession) -> None:
         # Uses a fresh name that was never inserted
-        result = await get_agent_system_prompt(session, "NeverInserted")
-        assert result is None
+        with pytest.raises(AgentNotFoundError, match="NeverInserted"):
+            await resolve_agent_binding(session, "NeverInserted")
 
     async def test_returns_correct_agent_among_multiple(self, session: AsyncSession) -> None:
         now = datetime.now(timezone.utc)
         for name, prompt in [("Alpha", "Alpha prompt"), ("Beta", "Beta prompt")]:
             session.add(
                 AgentConfigModel(
-                    id=str(uuid.uuid4()),
+                    id=f"agent-{name.lower()}",
                     name=name,
                     system_prompt=prompt,
                     default_prompt=prompt,
@@ -66,5 +67,9 @@ class TestGetAgentSystemPrompt:
             )
         await session.commit()
 
-        assert await get_agent_system_prompt(session, "Alpha") == "Alpha prompt"
-        assert await get_agent_system_prompt(session, "Beta") == "Beta prompt"
+        assert (
+            await resolve_agent_binding(session, "agent-alpha")
+        ).agent.system_prompt == "Alpha prompt"
+        assert (
+            await resolve_agent_binding(session, "agent-beta")
+        ).agent.system_prompt == "Beta prompt"

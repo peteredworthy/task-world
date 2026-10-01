@@ -257,7 +257,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
     }
     if (selectedPendingAction) return;
     if (searchParams.get('action')) return; // URL param effect handles this case
-    const key = `${run?.id}:${primaryPendingAction.step_id}/${primaryPendingAction.task_id}:${primaryPendingAction.action_type}:${primaryPendingAction.clarification_request?.id ?? ""}`;
+    const key = JSON.stringify([run?.id, primaryPendingAction.step_id, primaryPendingAction.task_id, primaryPendingAction.action_type, primaryPendingAction.clarification_request?.id]);
     if (autoOpenedRef.current === key) return;
     autoOpenedRef.current = key;
     setSelectedPendingAction(primaryPendingAction);
@@ -706,7 +706,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
 
           {page === 'history' ? (
             <>
-              <RunTraceExplorer runId={run.id} />
+              <RunTraceExplorer runId={run.id} runStatus={run.status} />
               <section className="mb-6 rounded-lg border border-border bg-bg-card p-4">
                 <div className="mb-3">
                   <h2 className="text-sm font-semibold text-text-primary">Run Activity</h2>

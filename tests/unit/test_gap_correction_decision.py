@@ -46,6 +46,28 @@ def _correction_projection(
     misbound_plan_verifier: bool = False,
 ):
     events = decision_successor_events()
+    planner = next(
+        item.payload
+        for item in events
+        if item.event_type == "node_created" and item.payload.get("node_id") == "planner-plan"
+    )
+    # This fixture models a sealed reliable-plan run, including the failed
+    # candidate's actual producer. Batch keys now share the production parser,
+    # so correction admission must exercise its full existing evidence contract.
+    events = [
+        item.model_copy(
+            update={
+                "payload": {
+                    **item.payload,
+                    "reliable_plan_skeleton_id": planner["reliable_plan_skeleton_id"],
+                    "reliable_plan_assignment_carrier": planner["reliable_plan_assignment_carrier"],
+                }
+            }
+        )
+        if item.event_type == "node_created" and item.payload.get("node_id") == "root"
+        else item
+        for item in events
+    ]
     for item in events:
         if item.event_type == "node_created" and item.payload.get("node_id") == "planner-plan":
             payload = dict(item.payload)
@@ -142,6 +164,34 @@ def _correction_projection(
     position = len(events) + 1
     events.extend(
         [
+            graph_event(
+                "node_created",
+                {
+                    "node_id": "worker-batch-core",
+                    "kind": "worker",
+                    "state": "completed",
+                    "semantic_stage": "effectful_batch",
+                    "declared_batch_id": "core",
+                    "task_region_id": "successor-core",
+                },
+                position=position,
+            ),
+            graph_event(
+                "output_record_accepted",
+                {
+                    "record_id": "candidate-core",
+                    "record_kind": "output",
+                    "record_type": "candidate",
+                    "producer_node_id": "worker-batch-core",
+                    "port": "candidate",
+                    "schema": "ImplementationCandidate",
+                    "candidate_id": "candidate-core",
+                    "task_region_id": "successor-core",
+                    "attempt_number": 1,
+                    "value": {"summary": "Failed batch candidate"},
+                },
+                position=position,
+            ),
             graph_event(
                 "node_created",
                 {

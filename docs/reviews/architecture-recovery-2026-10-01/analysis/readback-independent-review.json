@@ -1,0 +1,175 @@
+{
+  "title": "Independent review of completed graph-run readback probe",
+  "scope": "Read-only validation of cached probe output, target repository/presenter/API/UI paths, and cited integration assertions. No production edits, database reads, live mutations, or tests run.",
+  "verdict": {
+    "probe_observation_valid": true,
+    "causal_explanation": "Yes. ORM-to-domain conversion deliberately sets Run.steps=[] because graph task state is owned by the graph event projection. The detail route synthesizes graph steps from the embedded routine and graph summaries, while trace and digest compatibility fields traverse/count the unchanged Run.steps. For this completed single-task probe this accounts for detail 1 step/1 task versus trace attempts[] and digest run_summary counts 0/0.",
+    "classification": "The dataflow mismatch is confirmed. Whether graph trace itself is supposed to be supported remains unknown: the trace endpoint and UI are generic and contain no graph-backed unsupported marker/branch, while their implementation only reads legacy Run.steps and legacy attempt/action-log values. Regardless of intended trace support, the UI message \u201cNo attempts ... yet\u201d misstates the observed completed graph run, which has two runner_execution_finalized facts. The digest\u2019s zero run-summary counts are API-visible but its current UI component does not render those fields.",
+    "not_causally_established": "Digest metric zeros are not proven to result from Run.steps alone: the probe also reports usage_event_count=0 and runner_executions_without_usage_fact=2. Its graph facts are present and marked partial."
+  },
+  "evidence_records": [
+    {
+      "id": "READBACK-01",
+      "claim": "Run.steps is intentionally empty for graph runs after repository conversion.",
+      "status": "OBSERVED",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "file": "src/orchestrator/db/access/repositories.py",
+          "line": 134,
+          "symbol": "run_model_to_domain",
+          "detail": "Docstring says graph step/task state comes from its event projection and historical step rows never enter the Run domain model."
+        },
+        {
+          "file": "src/orchestrator/db/access/repositories.py",
+          "line": 139,
+          "symbol": "run_model_to_domain",
+          "detail": "Creates steps as an empty list and passes that list into Run at line 184."
+        }
+      ],
+      "boundary_path": "RunRepository.get -> run_model_to_domain -> Run(steps=[]) for graph carrier reads."
+    },
+    {
+      "id": "READBACK-02",
+      "claim": "GET /api/runs/{id} synthesizes graph detail steps independently; it does not populate shared Run.steps.",
+      "status": "OBSERVED",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "file": "src/orchestrator/api/routers/runs.py",
+          "line": 550,
+          "symbol": "_graph_run_to_response",
+          "detail": "Docstring says it assembles UI-compatible steps from graph-owned facts; it obtains lifecycle, summary states, pending actions, and task progress before calling _run_to_response."
+        },
+        {
+          "file": "src/orchestrator/api/routers/runs.py",
+          "line": 406,
+          "symbol": "_run_to_response",
+          "detail": "Builds steps using graph_step_summaries(routine_config, task_states, node_states, ...) when graph summary is available."
+        },
+        {
+          "file": "docs/reviews/architecture-recovery-2026-10-01/analysis/readback-probe.json",
+          "line": 28,
+          "symbol": "detail result",
+          "detail": "Completed status, one synthesized step, one completed task, graph_state accepted, and completed worker/verifier node states."
+        },
+        {
+          "file": "docs/reviews/architecture-recovery-2026-10-01/analysis/readback-probe.json",
+          "line": 224,
+          "symbol": "graph_task_states",
+          "detail": "Canonical task-region state is accepted."
+        }
+      ],
+      "boundary_path": "GET /api/runs/{id} -> GraphRunLifecycleService.get_run (empty Run.steps) -> _graph_run_to_response -> routine_embedded + graph summary queries -> synthesized RunResponse.steps."
+    },
+    {
+      "id": "READBACK-03",
+      "claim": "Trace and digest run_summary zero counts follow directly from iterating/counting shared Run.steps.",
+      "status": "OBSERVED",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "file": "src/orchestrator/api/routers/runs.py",
+          "line": 874,
+          "symbol": "get_run_trace",
+          "detail": "Gets a Run through WorkflowService and passes it directly to run_to_trace_response; there is no graph-backed branch."
+        },
+        {
+          "file": "src/orchestrator/api/presenters/runs.py",
+          "line": 300,
+          "symbol": "run_to_trace_response",
+          "detail": "Builds trace_attempts only by nested iteration over run.steps, task.attempts, and appends one trace row per legacy Attempt."
+        },
+        {
+          "file": "src/orchestrator/api/routers/runs.py",
+          "line": 952,
+          "symbol": "get_run_evidence_digest",
+          "detail": "Gets graph run as Run and passes it to the digest presenter while separately supplying graph read-model nodes, scheduler, lifecycle, and graph position."
+        },
+        {
+          "file": "src/orchestrator/api/presenters/evidence_digest.py",
+          "line": 465,
+          "symbol": "build_run_evidence_digest_response",
+          "detail": "run_summary.step_count and task_count are computed as len(run.steps) and sum(len(step.tasks) for step in run.steps); task_status_counts likewise iterates Run.steps."
+        },
+        {
+          "file": "docs/reviews/architecture-recovery-2026-10-01/analysis/readback-probe.json",
+          "line": 55,
+          "symbol": "trace/digest output",
+          "detail": "Trace returns attempts []; digest has graph_state completed and graph_position 70 but run_summary.step_count=0 and task_count=0."
+        },
+        {
+          "file": "docs/reviews/architecture-recovery-2026-10-01/analysis/readback-probe.json",
+          "line": 10,
+          "symbol": "event_counts",
+          "detail": "The completed run has two runner_execution_finalized events."
+        }
+      ],
+      "boundary_path": "/trace: WorkflowService.get_run -> empty Run.steps -> run_to_trace_response. /evidence-digest: GraphRunLifecycleService.get_run -> empty Run.steps for compatibility summary, while separate graph read models supply graph facts."
+    },
+    {
+      "id": "READBACK-04",
+      "claim": "Activity REST title enrichment shares the empty-steps limitation; RunDetail has a separate graph-aware display path.",
+      "status": "OBSERVED",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "file": "src/orchestrator/api/routers/runs.py",
+          "line": 1158,
+          "symbol": "get_activity",
+          "detail": "Uses WorkflowService.get_run, builds title maps only by iterating run.steps, then returns null task_title/step_title where no map entry exists."
+        },
+        {
+          "file": "docs/reviews/architecture-recovery-2026-10-01/analysis/readback-probe.json",
+          "line": 153,
+          "symbol": "activity_titles",
+          "detail": "The task-scoped agent_output and run finalization events in the probe have null API task and step titles."
+        },
+        {
+          "file": "ui/src/components/dashboard/RunDetail.tsx",
+          "line": 476,
+          "symbol": "RunDetail history tab",
+          "detail": "History tab mounts RunEvidenceDigest."
+        },
+        {
+          "file": "ui/src/components/dashboard/RunDetail.tsx",
+          "line": 709,
+          "symbol": "RunDetail history tab",
+          "detail": "History tab mounts RunTraceExplorer unconditionally for both graph and non-graph runs."
+        },
+        {
+          "file": "ui/src/components/detail/RunTraceExplorer.tsx",
+          "line": 642,
+          "symbol": "RunTraceExplorer empty state",
+          "detail": "Any successful empty attempts response renders \u201cNo attempts have been recorded for this run yet.\u201d without checking run status or graph-backed status."
+        },
+        {
+          "file": "ui/src/components/detail/ActivityFeed.tsx",
+          "line": 388,
+          "symbol": "ActivityFeed graph-aware grouping",
+          "detail": "Activity cards consume the separately synthesized run.steps and graph node/task ownership maps; this can group graph events even when REST title fields are null."
+        }
+      ],
+      "boundary_path": "GET /activity returns event rows enriched from empty Run.steps. In RunDetail, activity cards also receive synthesized detail steps and graph node-owner maps, while RunTraceExplorer only requests /trace."
+    }
+  ],
+  "test_coverage_explanation": [
+    {
+      "test": "tests/integration/test_graph_default_carrier.py::test_graph_run_observability_parity_through_run_apis",
+      "evidence": "Lines 501-565 run a real graph path, then assert detail task status completed, one agent_output event exists, graph projection task state accepted, and callback event exists. The test never calls /trace or /evidence-digest and does not assert activity task_title/step_title.",
+      "why_missed": "Its \u201cparity\u201d is among detail/activity presence/projection/events, not parity of legacy attempt traces or digest run-summary counts."
+    },
+    {
+      "test": "tests/integration/test_run_evidence_digest_api.py::test_evidence_digest_graph_run_limits_nodes_and_hides_evidence",
+      "evidence": "Lines 226-256 assert bounded graph nodes, blockers, and metric equality with the detail response. It does not assert run_summary step_count/task_count/task_status_counts against detail steps or graph task states.",
+      "why_missed": "It validates graph digest evidence bounds and compares metrics to the same API\u2019s run totals; it does not pin nonzero summary counts. Other digest tests likewise target graph read-model behavior, not cross-model parity."
+    }
+  ],
+  "intent_and_proof_limits": [
+    "The repository conversion\u2019s empty-step behavior is explicitly intentional for graph ownership; it does not itself decide whether every downstream legacy reader should remain unsupported.",
+    "The trace route description says \u201call task attempts\u201d and has no unsupported-graph response; RunDetail renders it unconditionally. This makes the empty-state wording misleading for the observed completed graph case, even if product owners choose not to support a graph trace.",
+    "The digest endpoint describes itself as benchmarking and run-detail readback and returns graph facts separately, but this review found no explicit contract saying run_summary counts are unsupported for graph runs. The zero counts are a confirmed API limitation; product intent remains unknown.",
+    "The diagnostic probe is a one-step scripted-runner example, not a broad acceptance test. It proves the reported route responses and event counts for that run only.",
+    "No test was run in this review; the probe artifact and existing source/tests were inspected."
+  ]
+}

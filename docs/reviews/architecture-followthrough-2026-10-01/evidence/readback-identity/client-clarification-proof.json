@@ -1,0 +1,17 @@
+{
+  "actualBundledClient": true,
+  "results": [
+    {
+      "step": "a/b",
+      "task": "c",
+      "url": "http://127.0.0.1:53475/api/runs/895381ca-49b4-4bf9-8c7c-e5b7d33f46da/tasks/c/clarifications/pending?step_id=a%2Fb",
+      "body": null
+    },
+    {
+      "step": "a",
+      "task": "b/c",
+      "url": "http://127.0.0.1:53475/api/runs/895381ca-49b4-4bf9-8c7c-e5b7d33f46da/tasks/b%2Fc/clarifications/pending?step_id=a",
+      "body": null
+    }
+  ]
+}

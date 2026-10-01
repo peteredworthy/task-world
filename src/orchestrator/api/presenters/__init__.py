@@ -50,8 +50,6 @@ from orchestrator.api.presenters.node_evidence import (
 from orchestrator.api.presenters.runs import (
     RunMetricSummary,
     compute_run_metrics,
-    compute_run_totals_from_attempts,
-    run_to_trace_response,
     token_usage_to_schema,
 )
 
@@ -65,7 +63,6 @@ __all__ = [
     "graph_step_summaries",
     "build_run_evidence_digest_response",
     "compute_run_metrics",
-    "compute_run_totals_from_attempts",
     "compute_cost_rollup",
     "CostRollupCardinalityError",
     "present_graph_decisions",
@@ -99,6 +96,5 @@ __all__ = [
     "present_graph_file_state_report",
     "present_graph_node_detail",
     "present_graph_node_detail_from_summary",
-    "run_to_trace_response",
     "token_usage_to_schema",
 ]

@@ -62,7 +62,7 @@ export function TaskRangeSelectorBar({ run, onSelectionChange }: TaskRangeSelect
     () =>
       (run?.steps ?? []).flatMap((step, si) =>
         step.tasks.map((task, ti) => ({
-          id: task.task_region_id ?? `${task.step_id ?? step.id}/${task.id}`,
+          id: task.task_region_id ?? JSON.stringify([task.step_id ?? step.id, task.id]),
           shortLabel: `S${si + 1}.${ti + 1}`,
           stepLabel: `Step ${si + 1}`,
           stepTitle: step.title || step.config_id || `Step ${si + 1}`,

@@ -1,0 +1,110 @@
+"""Readback/owner extension probe. Disposable DB/Git, production API and store."""
+import asyncio
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+from httpx import ASGITransport, AsyncClient
+from orchestrator.api import create_app
+from orchestrator.config import GlobalConfig, PathsConfig, RoutineConfig, StepConfig, TaskConfig
+from orchestrator.db import init_db
+from orchestrator.graph import FakeClock, SequentialIdGenerator
+from orchestrator.graph_runtime import GraphController, GraphEventStore, seed_run
+from tests.integration.test_graph_default_carrier import _create_graph_run, _driver, _init_repo, _single_step_routine
+
+async def main():
+    evidence = {'model_transport_used':False,'live_database_used':False}
+    with TemporaryDirectory(prefix='independent-readback-identity-') as temp:
+        root=Path(temp); (root/'repos').mkdir(); repo=root/'repos'/'repo'; _init_repo(repo)
+        app=create_app(db_path=str(root/'proof.db'),auth_disabled=True,global_config=GlobalConfig(paths=PathsConfig(repos_dir=str(root/'repos'),worktrees_dir=str(root/'worktrees'))),artifact_project_root=root/'artifacts',spawn_agents=False)
+        await init_db(app.state.engine); sessions=app.state.session_factory
+        try:
+            async with AsyncClient(transport=ASGITransport(app=app),base_url='http://independent') as client:
+                async def get(path):
+                    response=await client.get(path)
+                    assert response.status_code==200,response.text
+                    return response.json()
+                run_id='independent-readback'
+                await _create_graph_run(sessions,_single_step_routine(),run_id=run_id,repo=repo)
+                order=[]
+                outcome=await _driver(sessions,repo=repo,dispatch_order=order,record_usage=True).run(run_id)
+                assert outcome.completed
+                trace=await get(f'/api/runs/{run_id}/trace'); assert len(trace['executions'])==2
+                evidence['actual_driver']={'completed':outcome.completed,'order':order,'trace':trace}
+                async with sessions() as session:events=await GraphEventStore(session).read_run(run_id)
+                baseline=next(e for e in events if e.event_type=='runner_baseline_recorded' and e.payload['node_id'].startswith('worker'))
+                lease=next(e for e in events if e.event_type=='lease_granted' and e.payload['lease_id']==baseline.payload['lease_id'])
+                usage=next(e for e in events if e.event_type=='node_usage_recorded' and e.payload['node_id']==baseline.payload['node_id'])
+                def cloned(event,updates):return event.model_copy(update={'event_id':f'validator-{uuid4()}','payload':{**event.payload,**updates}})
+                async def append(items):
+                    expanded=[]
+                    for item in items:
+                        if item.event_type=='runner_baseline_recorded':
+                            expanded.append(cloned(lease, {'lease_id':item.payload['lease_id'],'execution_id':item.payload['execution_id'],'generation':item.payload['lease_generation']}))
+                        expanded.append(item)
+                    async with sessions() as session:
+                        store=GraphEventStore(session)
+                        await store.append_events(run_id,await store.current_position(run_id),expanded)
+                        await session.commit()
+                def receipt(name,generation):return cloned(baseline,{'execution_id':name,'lease_id':f'validator-lease-{generation}','lease_generation':generation})
+                u0=cloned(usage,{'execution_id':'validator-multi','usage_index':0,'usage_count':2,'usage_key':'validator-multi:0','model':'model-a','gen_ai_usage_input_tokens':7,'gen_ai_usage_output_tokens':3,'latency_ms':741,'num_actions':7,'cost_usd':0.0,'rate_missing':False})
+                u1=cloned(usage,{'execution_id':'validator-multi','usage_index':1,'usage_count':2,'usage_key':'validator-multi:1','model':'model-b','gen_ai_usage_input_tokens':11,'gen_ai_usage_output_tokens':2,'latency_ms':741,'num_actions':0,'cost_usd':0.0,'rate_missing':False})
+                upart=cloned(usage,{'execution_id':'validator-partial','usage_index':1,'usage_count':2,'usage_key':'validator-partial:1','model':'model-c','gen_ai_usage_input_tokens':19,'gen_ai_usage_output_tokens':4,'latency_ms':900,'num_actions':0,'cost_usd':0.0,'rate_missing':True})
+                await append([receipt('validator-no-usage',2),receipt('validator-multi',3),u0,u1,cloned(u0,{}),receipt('validator-partial',4),upart])
+                pages=[await get(f'/api/runs/{run_id}/trace?limit=2')]
+                await append([receipt('validator-between-pages',5)])
+                while pages[-1]['has_more']:pages.append(await get(f"/api/runs/{run_id}/trace?limit=2&before={pages[-1]['next_before']}"))
+                entries=[e for page in pages for e in page['executions']]
+                assert len(entries)==5 and len({e['execution_id'] for e in entries})==5
+                by_id={e['execution_id']:e for e in entries}; assert by_id['validator-no-usage']['usage'] is None
+                m=by_id['validator-multi']['usage']
+                assert (m['input_tokens'],m['output_tokens'],m['duration_ms'],m['num_actions'],m['recorded_models'],m['cost_usd'],m['complete'])==(18,5,741,7,2,0.0,True),m
+                p=by_id['validator-partial']['usage']; assert p['complete'] is False and p['cost_usd'] is None and p['input_tokens']==19,p
+                assert 'validator-between-pages' not in by_id
+                evidence['canonical_history_extension']={'kind':'real store/reducer appends, not retry execution','pages':pages,'assertions':'same-node executions distinct; duplicate usage counted once; latency/actions counted once; zero cost preserved; partial missing-rate unavailable; absent usage null; inter-page append does not shift older pages'}
+                routine=RoutineConfig(id='owner-proof',name='Owner proof',steps=[StepConfig(id=s,title='Original '+s,tasks=[TaskConfig(id=t,title='Original '+t)]) for s,t in [('a/b','c'),('a','b/c')]])
+                identities=[]
+                for number in (1,2):
+                    saved=root/f'routine-{number}.json'; saved.write_text(routine.model_dump_json()); parsed=RoutineConfig.model_validate_json(saved.read_text())
+                    response=await client.post('/api/runs',json={'routine_embedded':parsed.model_dump(mode='json'),'repo_name':'repo','branch':'main'}); assert response.status_code==201,response.text
+                    owner_run=response.json()['id']; clock,ids=FakeClock(),SequentialIdGenerator()
+                    seed=await seed_run(sessions,parsed,run_id=owner_run,clock=clock,id_gen=ids)
+                    controller=GraphController(sessions,clock,ids,auto_dispatch=False)
+                    accepted=await controller.handle_command(owner_run,seed.projection_position,'accept_run')
+                    started=await controller.handle_command(owner_run,accepted.projection_position,'start')
+                    paused=await controller.handle_command(owner_run,started.projection_position,'pause',{'trigger':'manual_pause'})
+                    paused=await controller.handle_command(owner_run,paused.projection_position,'pause',{'trigger':'manual_pause'})
+                    before=await get(f'/api/runs/{owner_run}'); assert before['status']=='paused',before['status']
+                    resuming=await controller.handle_command(owner_run,paused.projection_position,'resume')
+                    await controller.handle_command(owner_run,resuming.projection_position,'resume')
+                    after=await get(f'/api/runs/{owner_run}'); assert after['status']=='active',after['status']
+                    rows=[{'step_id':t['step_id'],'task_id':t['id'],'region':t['task_region_id'],'title':t['title']} for s in after['steps'] for t in s['tasks']]
+                    identities.append({'run_id':owner_run,'paused_status':before['status'],'resumed_status':after['status'],'tasks':rows})
+                    for step in routine.steps:
+                        step.title='Renamed '+step.id
+                        for task in step.tasks:task.title='Renamed '+task.id
+                assert [(r['step_id'],r['task_id'],r['region']) for r in identities[0]['tasks']]==[(r['step_id'],r['task_id'],r['region']) for r in identities[1]['tasks']]
+                assert identities[0]['tasks'][0]['title']!=identities[1]['tasks'][0]['title']
+                evidence['saved_label_identity']=identities
+                duplicate_results=[]
+                for which in ('step','task'):
+                    data=routine.model_dump(mode='json')
+                    if which=='step':data['steps'].append(data['steps'][0].copy())
+                    else:data['steps'][0]['tasks'].append(data['steps'][0]['tasks'][0].copy())
+                    response=await client.post('/api/runs',json={'routine_embedded':data,'repo_name':'repo','branch':'main'}); assert response.status_code==422,response.text
+                    duplicate_results.append({'duplicate':which,'status':response.status_code,'detail':response.json()})
+                evidence['duplicate_owner_api']=duplicate_results
+                adversarial=RoutineConfig(id='adversarial',name='Adversarial',steps=[StepConfig(id=s,title=s,tasks=[TaskConfig(id=t,title=t)]) for s,t in [('a/b','c'),('a','b/c'),('01-a','b-c-01')]])
+                response=await client.post('/api/runs',json={'routine_embedded':adversarial.model_dump(mode='json'),'repo_name':'repo','branch':'main'})
+                collision={'create_status':response.status_code,'create_body':response.json()}
+                if response.status_code==201:
+                    try:
+                        seeded=await seed_run(sessions,adversarial,run_id=response.json()['id'],clock=FakeClock(),id_gen=SequentialIdGenerator())
+                        collision['seed_rejections']=[e.payload for e in seeded.events if e.event_type=='command_rejected']
+                    except Exception as exc:collision['seed_error']={'type':type(exc).__name__,'message':str(exc)}
+                evidence['adversarial_generated_id_collision']=collision
+        finally:await app.state.engine.dispose()
+    Path('/private/tmp/readback-identity-independent-proof.json').write_text(json.dumps(evidence,indent=2)+'\n')
+    print(json.dumps({'result':'PASS','collision':evidence['adversarial_generated_id_collision']}))
+
+if __name__=='__main__':asyncio.run(main())

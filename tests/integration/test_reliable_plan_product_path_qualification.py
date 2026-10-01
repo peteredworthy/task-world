@@ -60,7 +60,7 @@ from orchestrator.graph_runtime import (
     run_reliable_plan_joined_cases,
     verified_reliable_plan_seed_config,
 )
-from orchestrator.runners import AgentRunner, CodexServerAgent
+from orchestrator.runners import AgentRunner, CodexServerAgent, seed_default_agents
 from orchestrator.runners.types import (
     AgentMetadataCallback,
     AgentRunnerInfo,
@@ -337,6 +337,8 @@ async def test_codex_product_seam_composes_mixed_owned_outputs_and_unblocks_veri
     engine = create_engine(tmp_path / "mixed-output-product-seam.db")
     sessions = create_session_factory(engine)
     await init_db(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     clock = FakeClock()
     ids = SequentialIdGenerator()
     controller = GraphController(sessions, clock, ids, auto_dispatch=False)
@@ -593,6 +595,8 @@ async def test_codex_submit_repair_exhaustion_recovers_then_terminalizes(
     engine = create_engine(tmp_path / "codex-submit-repair-exhaustion.db")
     sessions = create_session_factory(engine)
     await init_db(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     clock = FakeClock()
     ids = SequentialIdGenerator()
     controller = GraphController(sessions, clock, ids, auto_dispatch=False)
@@ -781,6 +785,8 @@ async def test_production_reliable_plan_controller_path_gates_first_effectful_le
         engine = create_engine(tmp_path / f"reliable-plan-{arm_id}.db")
         sessions = create_session_factory(engine)
         await init_db(engine)
+        async with sessions() as agent_session:
+            await seed_default_agents(agent_session)
         clock = FakeClock()
         controller = GraphController(sessions, clock, SequentialIdGenerator(), auto_dispatch=False)
         run_id = f"reliable-plan-{arm_id}"
@@ -1495,6 +1501,8 @@ async def test_real_appeal_dispatch_context_and_callback_accept_recovery_plan(
     engine = create_engine(tmp_path / "appeal-product-path.db")
     sessions = create_session_factory(engine)
     await init_db(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     clock = FakeClock()
     ids = SequentialIdGenerator()
     controller = GraphController(sessions, clock, ids, auto_dispatch=False)
@@ -1641,6 +1649,8 @@ async def test_reconstructed_controller_honors_durable_three_attempt_retry_budge
     engine = create_engine(tmp_path / f"durable-retry-reconstruction-{suffix}.db")
     sessions = create_session_factory(engine)
     await init_db(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     clock = FakeClock()
     ids = SequentialIdGenerator()
     run_id = f"durable-retry-reconstruction-{suffix}"
@@ -1803,6 +1813,8 @@ async def test_oversized_semantic_persistence_exhaustion_is_publicly_observable(
     app = create_app(db_path=str(db_path), routine_dirs=[])
     await init_db(app.state.engine)
     sessions = app.state.session_factory
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     run_id = "fr7-oversized-semantic-exhaustion"
     worktree = tmp_path / "fr7-worktree"
     _init_git_repo(worktree)

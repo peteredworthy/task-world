@@ -1,0 +1,68 @@
+{
+  "claim": "A currently produced node_created field, implementation_notes, is accepted by the payload model and emitted by reliable-plan compilation but is omitted by projection retention. The canonical event remains intact in SQLite, while the fresh-session projected node and rendered worker prompt lose the notes.",
+  "status": "observed reproducible discrepancy",
+  "live_path": "reliable-plan decision answer -> compile_batch_decision effectful-batch worker payload -> NodeCreatedPayload/EventEnvelope validation -> GraphEventStore.append_events canonical SQLite event -> projection-filtered reducer -> node_payload_view -> render_graph_node_prompt",
+  "source": [
+    {
+      "file": "src/orchestrator/graph/macros.py",
+      "line": 1807,
+      "symbol": "_create_effectful_batch",
+      "fact": "Copies a non-empty decision implementation_notes value into the worker payload."
+    },
+    {
+      "file": "src/orchestrator/graph/models.py",
+      "line": 2061,
+      "symbol": "NodeCreatedPayload.implementation_notes",
+      "fact": "Declares the field as an accepted optional payload field."
+    },
+    {
+      "file": "src/orchestrator/graph/payload_registry.py",
+      "line": 288,
+      "symbol": "EVENT_PAYLOAD_SPECS['node_created']",
+      "fact": "Projection retention lists many node fields but excludes implementation_notes."
+    },
+    {
+      "file": "src/orchestrator/graph_runtime/store.py",
+      "line": 2561,
+      "symbol": "GraphEventStore.append_events",
+      "fact": "Stores the canonical serialized event and reduces a projection-filtered event."
+    },
+    {
+      "file": "src/orchestrator/graph_runtime/store.py",
+      "line": 4199,
+      "symbol": "_projection_event",
+      "fact": "Selects only the event type's projection-retained payload fields for reduction/replay."
+    },
+    {
+      "file": "src/orchestrator/graph/projection_queries.py",
+      "line": 810,
+      "symbol": "node_payload_view",
+      "fact": "Returns the node's projected dispatch payload used for runtime consumption."
+    },
+    {
+      "file": "src/orchestrator/graph_runtime/prompts.py",
+      "line": 943,
+      "symbol": "_worker_contract_packet",
+      "fact": "Adds implementation_notes to the packet only when present in the assembled node payload."
+    },
+    {
+      "file": "docs/reviews/architecture-deep-analysis-2026-10-01/evidence/implementation_notes_probe.py",
+      "line": 1,
+      "symbol": "main",
+      "fact": "Runs the compiler producer and a real in-memory SQLite store/readback/control probe."
+    }
+  ],
+  "independent_sites": [
+    "Payload model declaration",
+    "Reliable-plan macro producer",
+    "Per-event projection-retention allowlist",
+    "Reducer/event normalization boundary",
+    "Runtime read-model query",
+    "Prompt packet consumer"
+  ],
+  "behavioral_consequence": "The reliable-plan compiler emits the exact supplied notes. With direct in-memory projection they remain in node_payload_view and the rendered prompt. After GraphEventStore.append_events and a fresh-session load_projection_with_tail, the canonical full event still contains the notes and the projected worker node still exists, but the projected node payload has no implementation_notes value and the rendered prompt omits the text.",
+  "test_evidence": "The reproduction script uses compile_batch_decision with the checked-in decision_successor_events fixture, then appends a separately canonical EventEnvelope to a disposable async SQLite database through GraphEventStore. Result is saved in implementation-notes-probe-result.json. It asserts by output comparison that the source/in-memory prompt contains 'Use the existing parser.' and the fresh-session prompt does not. This does not claim GraphController accepted the separately tried one-op proposal.",
+  "counterevidence": "The projected node itself is present; this is a field-retention loss, not a missing-node fixture. The full canonical event read from SQLite retains the text. Other omission cases are mostly intentional compact read choices. A live registry scan finds 24 event types with 114 event-type/field occurrences absent from projection, and zero required non-root model fields omitted. These counts alone do not establish defects.",
+  "resolution_gap": "The validator prevents retention of fields that a payload model cannot serialize, but does not require newly added optional model fields to be considered for projection retention. Commit 2ba1513f198aec549cf0a04f1bfeb83fb7060cc0 added implementation_notes to NodeCreatedPayload and worker prompt consumption; its payload-registry edit updated other node_created retention fields but omitted implementation_notes. By contrast, commit 3ac034a7b added objective/scope/bound_requirement_ids/acceptance/invariants/prohibited_actions alongside node_created projection retention. A plausible falsification probe would show an accepted reliable-plan worker with implementation_notes assembled from a fresh-session projection and its exact text visible in the production rendered prompt; the saved probe currently shows the opposite.",
+  "validation_scope": "Final stored results regenerated and independently rerun in attached analysis worktree. Initial agent main-checkout capture superseded."
+}

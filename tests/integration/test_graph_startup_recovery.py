@@ -19,6 +19,7 @@ from fastapi import FastAPI
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from orchestrator.graph import task_region_id
 from orchestrator.api import (
     GraphArchivalMaintenanceCursor,
     advance_graph_archival_maintenance_once,
@@ -276,7 +277,7 @@ async def test_resume_blocks_dead_lease_until_recovery_is_differentiated(
         )
     )
 
-    assert project_task_states(events) == {"step-1/task-1": "pending"}
+    assert project_task_states(events) == {task_region_id("step-1", "task-1"): "pending"}
     assert project_run_state(events) == "active"
     assert outcome2.completed is False
     assert await _graph_status(session_factory, run_id) == "stopping"

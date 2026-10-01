@@ -4,27 +4,12 @@ import pytest
 from pydantic import ValidationError
 
 from orchestrator.api import (
-    ActionLogSchema,
     CreateRunRequest,
-    TurnMetricsSchema,
+    token_usage_to_schema,
     get_agent_runner_display_name,
     get_agent_runner_icon,
-    run_to_trace_response,
 )
 from orchestrator.config import AgentRunnerType
-from orchestrator.config.enums import RunStatus, TaskStatus
-from orchestrator.state.models import (
-    ActionEntryKind,
-    ActionLog,
-    ActionLogEntry,
-    Attempt,
-    AttemptMetrics,
-    ModelTokenUsage,
-    Run,
-    StepState,
-    TaskState,
-    TurnMetrics,
-)
 
 VALID_EMBEDDED_ROUTINE = {
     "id": "embedded-test",
@@ -148,118 +133,23 @@ def test_get_agent_runner_icon_none() -> None:
     assert get_agent_runner_icon(None) == "none"
 
 
-def test_action_log_schemas_include_cache_creation_tokens() -> None:
-    metrics = TurnMetricsSchema(gen_ai_usage_cache_creation_input_tokens=11)
-    action_log = ActionLogSchema(gen_ai_usage_cache_creation_input_tokens=22)
+def test_recorded_usage_schema_includes_cache_creation_tokens() -> None:
+    from orchestrator.state import ModelTokenUsage
 
-    assert metrics.gen_ai_usage_cache_creation_input_tokens == 11
-    assert action_log.gen_ai_usage_cache_creation_input_tokens == 22
-
-
-def test_run_trace_response_includes_attempt_metadata_and_action_log() -> None:
-    attempt = Attempt(
-        id="attempt-1",
-        attempt_num=1,
-        builder_prompt="Build it",
-        verifier_prompt="Verify it",
-        verifier_comment="Looks good",
-        outcome="passed",
-        metrics=AttemptMetrics(
-            gen_ai_usage_input_tokens=100,
-            gen_ai_usage_output_tokens=20,
-            gen_ai_usage_cache_read_input_tokens=5,
-            duration_ms=1234,
-            num_actions=2,
-        ),
-        token_usage_by_model=[
-            ModelTokenUsage(
-                model="test-model",
-                gen_ai_usage_input_tokens=100,
-                gen_ai_usage_output_tokens=20,
-                gen_ai_usage_cache_read_input_tokens=5,
-                gen_ai_usage_cache_creation_input_tokens=7,
-                cost_usd=0.0001,
-            )
-        ],
-        action_log=ActionLog(
-            entries=[
-                ActionLogEntry(
-                    sequence_num=1,
-                    kind=ActionEntryKind.ASSISTANT_TEXT,
-                    text="done",
-                    metrics=TurnMetrics(
-                        gen_ai_usage_input_tokens=100,
-                        gen_ai_usage_output_tokens=20,
-                        gen_ai_usage_cache_read_input_tokens=5,
-                        gen_ai_usage_cache_creation_input_tokens=7,
-                        cost_usd=0.01,
-                    ),
-                )
-            ],
-            agent_model="test-model",
-            total_turns=1,
-            gen_ai_usage_input_tokens=100,
-            gen_ai_usage_output_tokens=20,
-            gen_ai_usage_cache_read_input_tokens=5,
-            gen_ai_usage_cache_creation_input_tokens=7,
-        ),
+    usage = token_usage_to_schema(
+        ModelTokenUsage(
+            model="recorded",
+            gen_ai_usage_input_tokens=22,
+            gen_ai_usage_cache_creation_input_tokens=22,
+        )
     )
-    task = TaskState(
-        id="task-1",
-        config_id="T-01",
-        title="Task One",
-        status=TaskStatus.COMPLETED,
-        attempts=[attempt],
-        current_attempt=1,
-        max_attempts=3,
-    )
-    run = Run(
-        id="run-1",
-        repo_name="repo",
-        status=RunStatus.COMPLETED,
-        steps=[
-            StepState(
-                id="step-1",
-                config_id="S-01",
-                title="Step One",
-                completed=True,
-                tasks=[task],
-            )
-        ],
-        total_tokens_read=100,
-        total_tokens_write=20,
-        total_tokens_cache=5,
-        total_duration_ms=1234,
-        total_num_actions=2,
-        token_usage_by_model=[
-            ModelTokenUsage(
-                model="test-model",
-                gen_ai_usage_input_tokens=100,
-                gen_ai_usage_output_tokens=20,
-                gen_ai_usage_cache_read_input_tokens=5,
-                gen_ai_usage_cache_creation_input_tokens=7,
-                cost_usd=0.0001,
-            )
-        ],
-    )
+    assert usage.gen_ai_usage_cache_creation_input_tokens == 22
 
-    trace = run_to_trace_response(run)
 
-    assert trace.run_id == "run-1"
-    assert trace.token_usage_by_model[0].gen_ai_usage_cache_creation_input_tokens == 7
-    assert len(trace.attempts) == 1
-    trace_attempt = trace.attempts[0]
-    assert trace_attempt.step_id == "step-1"
-    assert trace_attempt.task_id == "task-1"
-    assert [phase.phase for phase in trace_attempt.phases] == ["builder", "verifier"]
-    assert trace_attempt.phases[0].message_count == 1
-    assert trace_attempt.phases[0].action_sequence_start == 1
-    assert trace_attempt.phases[1].note == "Looks good"
-    assert trace_attempt.attempt.metrics["num_actions"] == 2
-    assert (
-        trace_attempt.attempt.token_usage_by_model[0].gen_ai_usage_cache_creation_input_tokens == 7
-    )
-    assert trace_attempt.action_log is not None
-    assert trace_attempt.action_log.gen_ai_usage_cache_creation_input_tokens == 7
-    assert trace_attempt.action_log.entries[0].metrics is not None
-    assert trace_attempt.action_log.entries[0].metrics.gen_ai_usage_cache_creation_input_tokens == 7
+def test_run_trace_response_exposes_graph_history_availability() -> None:
+    from orchestrator.api import RunTraceResponse
+
+    response = RunTraceResponse(run_id="run", availability="unavailable", graph_position=0)
+    assert response.executions == []
+    assert response.has_more is False
+    assert "attempts" not in response.model_dump()

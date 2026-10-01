@@ -12,10 +12,8 @@ runtime work because the pure compiler does not inspect files; fan-out therefore
 compiles to one reader template plus a distinct synthesis/join template node
 that runtime expansion can multiply before the worker consumes joined inputs.
 
-Graph node metadata may name configured builder/verifier agents, but graph
-prompt assembly does not load database Agent records or apply their system
-prompts. The graph runtime's phase prompts remain authoritative; applying Agent
-system prompts requires an explicit product contract change.
+Graph node metadata persists stable Agent IDs. Dispatch loads the current Agent
+configuration by ID, preserving bindings across display-name changes.
 """
 
 from __future__ import annotations
@@ -27,6 +25,7 @@ import re
 from typing import Any, cast
 
 from orchestrator.config.models import (
+    resolve_agent_id,
     AutoVerifyItemConfig,
     RoutineConfig,
     SemanticArtifactSchemaConfig,
@@ -36,6 +35,8 @@ from orchestrator.config.models import (
 from orchestrator.config.enums import StepType
 from orchestrator.config.template_vars import resolve_plain_variables
 from orchestrator.graph.command_types import Clock, IdGenerator
+from orchestrator.graph.clock import FakeClock, SequentialIdGenerator
+from orchestrator.graph.task_identity import step_graph_node_id, task_region_id
 from orchestrator.graph.contracts import (
     DEFAULT_NODE_CONTRACTS,
     validate_edge_payload,
@@ -91,7 +92,7 @@ def compile_routine(
     positions. The effectful store assigns durable run-local positions when the
     events are seeded.
     """
-    validate_graph_routine(routine)
+    _validate_routine_supported_semantics(routine)
     builder = _Compiler(routine, clock, id_gen, run_id, source_path, source_ref, run_config)
     events = builder.compile()
     _validate_compiled_graph_structure(events)
@@ -99,6 +100,11 @@ def compile_routine(
 
 
 def validate_graph_routine(routine: RoutineConfig) -> None:
+    """Validate the same generated topology that seeding will accept."""
+    compile_routine(routine, FakeClock(), SequentialIdGenerator(), run_id="routine-validation")
+
+
+def _validate_routine_supported_semantics(routine: RoutineConfig) -> None:
     """Reject routine semantics that graph compilation cannot preserve."""
     for step in routine.steps:
         prefix = f"steps[{step.id}]"
@@ -158,6 +164,11 @@ class _Compiler:
         self._reliable_plan_carrier = self._validated_reliable_plan_carrier()
         self._events: list[EventEnvelope] = []
         self._stem_counts = _task_stem_counts(self._routine)
+        self._task_owners = {
+            _task_region_id(step, task): (step.id, task.id, task.title)
+            for step in self._routine.steps
+            for task in step.tasks
+        }
         self._has_planner_step = any(step.kind == "planner" for step in self._routine.steps)
         self._dynamic_feature_inputs = _dynamic_feature_inputs(self._routine, self._run_config)
         self._cache_authority_policy = _cache_authority_policy(self._routine)
@@ -434,11 +445,7 @@ class _Compiler:
         if step.gate is None:
             return None
 
-        base_gate_id = f"gate-{_slug(step.id)}"
-        duplicate_step_ids = (
-            sum(1 for candidate in self._routine.steps if candidate.id == step.id) > 1
-        )
-        gate_id = f"{base_gate_id}-{step_index + 1:02d}" if duplicate_step_ids else base_gate_id
+        gate_id = step_graph_node_id("gate", step.id)
         first_task_region = (
             _task_region_id(step, step.tasks[0]) if step.tasks else f"step:{step.id}"
         )
@@ -481,10 +488,13 @@ class _Compiler:
         return gate_id
 
     def _create_planner_head(self, step: StepConfig, step_index: int) -> str:
-        planner_id = f"planner-{_slug(step.id)}"
+        planner_id = step_graph_node_id("planner", step.id)
         payload: dict[str, Any] = {
             "node_id": planner_id,
             "kind": "planner",
+            "builder_agent": resolve_agent_id(
+                "planner", step_agent=step.builder_agent, routine_agent=self._routine.builder_agent
+            ),
             "state": "planned",
             "role": "planner",
             "generation_index": 0,
@@ -742,9 +752,9 @@ class _Compiler:
                 "work_mode": task.work_mode,
                 "complexity": task.complexity.value,
                 "profile": task.profile.value if task.profile is not None else None,
-                "builder_agent": task.builder_agent
-                or step.builder_agent
-                or self._routine.builder_agent,
+                "builder_agent": resolve_agent_id(
+                    "builder", task.builder_agent, step.builder_agent, self._routine.builder_agent
+                ),
                 "available_tools": task.available_tools or step.available_tools,
                 "mcp_servers": [
                     server.model_dump(mode="json")
@@ -817,6 +827,13 @@ class _Compiler:
             {
                 "node_id": reader_id,
                 "kind": "planner",
+                "builder_agent": resolve_agent_id(
+                    "planner",
+                    task.builder_agent,
+                    self._routine.steps[step_index].builder_agent,
+                    self._routine.builder_agent,
+                ),
+                "profile": task.profile.value if task.profile is not None else None,
                 "state": "planned",
                 "role": "fan_out_reader",
                 "task_region_id": task_region_id,
@@ -866,6 +883,13 @@ class _Compiler:
             {
                 "node_id": join_id,
                 "kind": "planner",
+                "builder_agent": resolve_agent_id(
+                    "planner",
+                    task.builder_agent,
+                    self._routine.steps[step_index].builder_agent,
+                    self._routine.builder_agent,
+                ),
+                "profile": task.profile.value if task.profile is not None else None,
                 "state": "planned",
                 "role": "fan_out_join",
                 "task_region_id": task_region_id,
@@ -985,9 +1009,13 @@ class _Compiler:
                 "base_snapshot_selection": "candidate_under_test",
                 "execution_id": f"exec-{verifier_id}-1",
                 "max_attempts": task.retry.max_attempts,
-                "verifier_agent": task.verifier_agent
-                or step.verifier_agent
-                or self._routine.verifier_agent,
+                "verifier_agent": resolve_agent_id(
+                    "verifier",
+                    task.verifier_agent,
+                    step.verifier_agent,
+                    self._routine.verifier_agent,
+                ),
+                "profile": task.profile.value if task.profile is not None else None,
                 "rubric": [item.model_dump(mode="json") for item in task.verifier.rubric],
                 "submission_template": task.verifier.submission_template.model_dump(mode="json"),
                 "authority": {
@@ -1180,6 +1208,10 @@ class _Compiler:
     def _node(self, payload: dict[str, Any]) -> None:
         payload.setdefault("run_id", self._run_id)
         payload.setdefault("cache_authority_hash", self._cache_authority_hash)
+        region_id = payload.get("task_region_id")
+        owner = self._task_owners.get(region_id) if isinstance(region_id, str) else None
+        if owner is not None:
+            payload.update(step_id=owner[0], task_id=owner[1], title=owner[2])
         if payload.get("kind") in {"worker", "verifier", "check", "planner", "join"}:
             payload.setdefault("base_snapshot_selection", "run_baseline")
         self._event(
@@ -1315,7 +1347,7 @@ def _resolve_routine_inputs(
 
 
 def _task_region_id(step: StepConfig, task: TaskConfig) -> str:
-    return f"{step.id}/{task.id}"
+    return task_region_id(step.id, task.id)
 
 
 def _task_stem(step: StepConfig, task: TaskConfig) -> str:
@@ -1443,11 +1475,18 @@ def _selector_for_edge_port(port: str) -> dict[str, Any] | None:
 
 
 def _validate_compiled_graph_structure(events: list[EventEnvelope]) -> None:
-    nodes = {
-        str(event.payload["node_id"]): event.payload
-        for event in events
-        if event.event_type == "node_created"
-    }
+    nodes: dict[str, dict[str, Any]] = {}
+    for event in events:
+        if event.event_type != "node_created":
+            continue
+        node_id = str(event.payload["node_id"])
+        previous = nodes.get(node_id)
+        if previous is not None:
+            owners = [
+                (node.get("step_id"), node.get("task_id")) for node in (previous, event.payload)
+            ]
+            raise ValueError(f"duplicate graph node {node_id!r} generated for owners {owners!r}")
+        nodes[node_id] = event.payload
     identities: dict[str, tuple[str, str | None]] = {}
     for node_id, payload in nodes.items():
         error = validate_node_payload(payload)

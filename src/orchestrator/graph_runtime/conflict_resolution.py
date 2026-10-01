@@ -24,14 +24,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from orchestrator.config.enums import AgentRunnerType, SELECTABLE_AGENT_RUNNER_TYPES
 from orchestrator.db import GraphConflictResolutionJobModel, RunModel
 from orchestrator.git import get_conflict_blocks, get_conflict_files
+from orchestrator.graph_runtime.errors import ProcessQuiescenceError
 from orchestrator.graph_runtime.lifecycle_view import read_graph_lifecycle_view
 from orchestrator.graph_runtime.process_ownership import (
     ExecutionCancellation,
     RunnerProcessIdentity,
     RunnerOwnedProcessRegistry,
     read_runner_process_identity,
-    runner_process_identity_is_alive,
-    signal_exact_runner_process,
+    stop_exact_runner_process,
 )
 from orchestrator.runners import AgentRunner, ExecutionContext, create_agent_runner
 
@@ -187,16 +187,14 @@ class GraphConflictResolutionJobs:
                     if isinstance(raw_identity, dict)
                     else None
                 )
-                if identity is not None and runner_process_identity_is_alive(identity):
-                    await asyncio.to_thread(signal_exact_runner_process, identity, force=True)
-                    for _ in range(50):
-                        if not runner_process_identity_is_alive(identity):
-                            break
-                        await asyncio.sleep(0.1)
-                if identity is not None and runner_process_identity_is_alive(identity):
-                    row.status = "recovery_needed"
-                    row.error = "The prior runner process could not be stopped; the worktree remains reserved"
-                elif identity is None and row.runner_runtime_mode == "host_process":
+                if identity is not None:
+                    try:
+                        await stop_exact_runner_process(identity)
+                    except ProcessQuiescenceError as exc:
+                        row.status = "recovery_needed"
+                        row.error = f"{exc}; the worktree remains reserved"
+                        continue
+                if identity is None and row.runner_runtime_mode == "host_process":
                     row.status = "recovery_needed"
                     row.error = "The prior runner did not report an exact process identity; the worktree remains reserved"
                 else:

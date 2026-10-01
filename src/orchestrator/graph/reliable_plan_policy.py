@@ -32,9 +32,15 @@ from orchestrator.graph.projection_queries import (
 from orchestrator.graph.projections import GraphProjection
 from orchestrator.graph.semantic_applicability import (
     accepted_declared_batch_ids,
+    accepted_implementation_plan_records,
+    implementation_plan_authority_errors,
     classify_write_worker_semantics,
 )
-from orchestrator.graph.semantic_artifacts import accepted_semantic_declaration
+from orchestrator.graph.semantic_artifacts import (
+    accepted_semantic_declaration,
+    semantic_artifact_content,
+    validate_semantic_artifact_content,
+)
 
 
 def validate_semantic_stage_invariants(
@@ -47,6 +53,11 @@ def validate_semantic_stage_invariants(
     """Enforce reliable-plan semantics on staged nodes, not merely prompts."""
     created = _created_nodes_by_id(ops)
     edge_ops = [op for op in ops if op.get("op") == "create_edge"]
+    authority_errors = implementation_plan_authority_errors(projection)
+    if authority_errors:
+        return "selected implementation plan authority is invalid: " + next(
+            iter(authority_errors.values())
+        )
     declared_batches = accepted_declared_batch_ids(projection)
     known_payloads = {
         node_id: payload
@@ -1442,18 +1453,25 @@ def _plan_amendment_error(projection: GraphProjection, record_id: Any, batch_id:
     record = records.get(record_id)
     if not isinstance(record, SemanticArtifactRecord):
         return "accepted_plan_amendment_record_id must resolve to a semantic artifact"
+    content = semantic_artifact_content(record)
     if (
         record.value.authority_status != "accepted"
         or record.value.semantic_role != "plan_amendment"
-        or record.value.content is None
+        or content is None
+        or validate_semantic_artifact_content(record, semantic_schema_declarations_view(projection))
+        is not None
     ):
         return "plan amendment must be an accepted typed plan_amendment artifact"
     if node_kinds_view(projection).get(record.producer_node_id) != "planner" or (
         node_roles_view(projection).get(record.producer_node_id) not in {"planner", "gap_planner"}
     ):
         return "plan amendment must be produced by an authorized planner"
-    amended_plan_id = record.value.content.get("amends_plan_record_id")
-    amended_plan = records.get(amended_plan_id) if isinstance(amended_plan_id, str) else None
+    amended_plan_id = content.get("amends_plan_record_id")
+    amended_plan = (
+        accepted_implementation_plan_records(projection).get(amended_plan_id)
+        if isinstance(amended_plan_id, str)
+        else None
+    )
     if not isinstance(amended_plan, SemanticArtifactRecord) or (
         amended_plan.value.authority_status != "accepted"
     ):
@@ -1474,7 +1492,7 @@ def _plan_amendment_error(projection: GraphProjection, record_id: Any, batch_id:
         or amended_plan_id not in verification.evaluated_record_ids
     ):
         return "plan amendment must cite the exact passing verification of its source plan"
-    raw_batches = record.value.content.get("batch_ids")
+    raw_batches = content.get("batch_ids")
     if (
         not isinstance(raw_batches, Sequence)
         or isinstance(raw_batches, (str, bytes))

@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
+import { selectGraphTask } from '../lib/taskIdentity';
 import { api, getConfig, isExpectedGraphPositionMismatch, isRetryableGraphReadError, validateRoutine } from '../api/client';
 import type {
   CreateRunRequest,
@@ -61,6 +62,7 @@ export function useRun(runId: string | undefined) {
   useEffect(() => {
     if (status && TERMINAL_STATUSES.has(status)) {
       void qc.invalidateQueries({ queryKey: ['graphEvents', runId] });
+      void qc.invalidateQueries({ queryKey: ['run-trace', runId] });
       void qc.invalidateQueries({ queryKey: ['runEvidenceDigest', runId] });
       void qc.invalidateQueries({ queryKey: ['graphProjection', runId] });
     }
@@ -458,6 +460,9 @@ export function useTask(runId: string, taskId: string | undefined, stepId?: stri
     queryKey: ['task', runId, stepId, taskId],
     queryFn: async (): Promise<import('../types').TaskDetailResponse> => {
       const run = await api.getRun(runId);
+      const owner = selectGraphTask(run.steps, taskId, stepId);
+      const task = owner.task;
+      const taskRegionId = owner.taskRegionId;
       let candidates: Array<Record<string, unknown>> = [];
       let nodes: NodeDetailResponse[] = [];
       let partial = false;
@@ -469,7 +474,7 @@ export function useTask(runId: string, taskId: string | undefined, stepId?: stri
           const seenCursors = new Set<number>();
           while (true) {
             for (const node of page.nodes) if (typeof node.node_id === 'string' && typeof node.task_region_id === 'string'
-              && (stepId ? node.task_region_id === `${stepId}/${taskId}` : node.task_region_id.endsWith('/' + taskId))) selected.set(node.node_id, node);
+              && node.task_region_id === taskRegionId) selected.set(node.node_id, node);
             if (page.next_cursor === null) { partial = page.partial; break; }
             if (seenCursors.has(page.next_cursor)) throw new Error('Graph pagination did not advance. Retry task detail.');
             seenCursors.add(page.next_cursor);
@@ -483,13 +488,9 @@ export function useTask(runId: string, taskId: string | undefined, stepId?: stri
           if (!isExpectedGraphPositionMismatch(error) || readAttempt === 2) throw error;
         }
       }
-      const owners = new Set(candidates.map(node => String(node.task_region_id)));
-      if (owners.size > 1) throw new Error('Task identity is ambiguous. Select its step.');
-      const taskRegionId = [...owners][0] ?? (stepId ? `${stepId}/${taskId}` : taskId!);
-      const task = run.steps.flatMap(step => step.tasks).find(item => item.task_region_id === taskRegionId);
       const embeddedSteps = run.routine_embedded?.steps;
       const routineSteps = Array.isArray(embeddedSteps) ? embeddedSteps : [];
-      const embeddedStep = routineSteps.find((value: unknown) => value !== null && typeof value === 'object' && 'id' in value && value.id === (stepId ?? taskRegionId.split('/')[0]));
+      const embeddedStep = routineSteps.find((value: unknown) => value !== null && typeof value === 'object' && 'id' in value && value.id === owner.stepId);
       const embeddedTasks: unknown = embeddedStep && typeof embeddedStep === 'object' && 'tasks' in embeddedStep ? embeddedStep.tasks : undefined;
       const embeddedTask = Array.isArray(embeddedTasks) ? embeddedTasks.find((value: unknown) => value !== null && typeof value === 'object' && 'id' in value && value.id === taskId) : undefined;
       const requirements: unknown = embeddedTask && typeof embeddedTask === 'object' && 'requirements' in embeddedTask ? embeddedTask.requirements : undefined;
@@ -528,12 +529,15 @@ export function useActivity(runId: string | undefined, runStatus?: string) {
   });
 }
 
-export function useRunTrace(runId: string | undefined) {
-  return useQuery({
+export function useRunTrace(runId: string | undefined, runStatus?: string) {
+  return useInfiniteQuery({
     queryKey: ['run-trace', runId],
-    queryFn: () => api.getRunTrace(runId!),
+    queryFn: ({ pageParam }) => api.getRunTrace(runId!, { before: pageParam, limit: 50 }),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: page => page.has_more ? page.next_before ?? undefined : undefined,
     enabled: !!runId,
-    staleTime: 30000,
+    staleTime: 5000,
+    refetchInterval: runStatus && TERMINAL_STATUSES.has(runStatus) ? false : 10000,
   });
 }
 
@@ -738,15 +742,6 @@ export function useCompleteVerification() {
       qc.invalidateQueries({ queryKey: ['task', runId, taskId] });
       qc.invalidateQueries({ queryKey: ['run', runId] });
     },
-  });
-}
-
-export function useAttemptLogs(runId: string, taskId: string, attemptNum: number | undefined) {
-  return useQuery({
-    queryKey: ['attempt-logs', runId, taskId, attemptNum],
-    queryFn: () => api.getAttemptLogs(runId, taskId, attemptNum!),
-    enabled: attemptNum !== undefined,
-    staleTime: 30000, // Logs don't change once attempt is complete
   });
 }
 

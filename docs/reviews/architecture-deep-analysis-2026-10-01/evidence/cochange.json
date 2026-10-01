@@ -1,0 +1,992 @@
+{
+  "git_log_arguments": [
+    "--format=%H",
+    "--no-merges",
+    "--since=2026-09-15 00:00",
+    "--until=2026-09-30 23:59"
+  ],
+  "mapping": "First component after src/orchestrator/ (including standalone root files); all ui/src/ -> ui. Only those source roots included; no extra generated-file exclusion inside them.",
+  "commit_count": 141,
+  "source_commits": 110,
+  "multiple_source_area_commits": 52,
+  "pair_counts": {
+    "graph_runtime + workflow": 28,
+    "api + workflow": 22,
+    "api + graph_runtime": 19,
+    "graph + graph_runtime": 18,
+    "runners + workflow": 16,
+    "graph + workflow": 16,
+    "graph_runtime + runners": 13,
+    "graph + runners": 12,
+    "api + cli": 11,
+    "api + runners": 10,
+    "api + db": 9,
+    "db + workflow": 9,
+    "api + ui": 9,
+    "ui + workflow": 9,
+    "api + graph": 9,
+    "graph_runtime + ui": 8,
+    "cli + graph_runtime": 7,
+    "cli + workflow": 7,
+    "db + graph_runtime": 7,
+    "cli + db": 6,
+    "graph + ui": 6,
+    "runners + ui": 6,
+    "cli + graph": 6,
+    "api + config": 5,
+    "db + ui": 5,
+    "db + runners": 5,
+    "cli + config": 4,
+    "config + graph_runtime": 4,
+    "config + workflow": 4,
+    "db + graph": 4,
+    "git + graph": 4,
+    "git + graph_runtime": 4,
+    "git + workflow": 4,
+    "cli + runners": 4,
+    "api + envfiles": 3,
+    "db + envfiles": 3,
+    "envfiles + graph_runtime": 3,
+    "envfiles + runners": 3,
+    "envfiles + ui": 3,
+    "envfiles + workflow": 3,
+    "api + git": 3,
+    "cli + git": 3,
+    "cli + ui": 3,
+    "config + graph": 3,
+    "config + runners": 3,
+    "config + db": 2,
+    "envfiles + graph": 2,
+    "git + ui": 2,
+    "git + runners": 2,
+    "state + workflow": 1,
+    "app.py + executor.py": 1,
+    "app.py + runners": 1,
+    "executor.py + runners": 1,
+    "config + git": 1,
+    "config + ui": 1
+  },
+  "commits": [
+    {
+      "sha": "f86279751f862dece78d26a4b99095e4dca4d061",
+      "source_areas": []
+    },
+    {
+      "sha": "f96eb366b64142c2a405893c26cdae1e0e330848",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "c47a905b0eb1bf761556ddc7a018efa2a4877cd1",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "063186465420fe8193ad36fe67961a7af5eb1db3",
+      "source_areas": []
+    },
+    {
+      "sha": "e5948a6f37044c880fd62670df6f3923d0b476d4",
+      "source_areas": []
+    },
+    {
+      "sha": "70d61b3fccab46d61ed7bcd12acea722e06a3a64",
+      "source_areas": [
+        "cli",
+        "db"
+      ]
+    },
+    {
+      "sha": "a72488be4b478087796b545054fba65ff12cbe14",
+      "source_areas": []
+    },
+    {
+      "sha": "d819438d35db85d02ec4aa1eded56d483bd132ed",
+      "source_areas": [
+        "db"
+      ]
+    },
+    {
+      "sha": "9ee119e6d74e22d9234839ec7c363f2cba315cbb",
+      "source_areas": [
+        "db"
+      ]
+    },
+    {
+      "sha": "7cb5c92a8f0adead92f2aa714b2480b7f4df126e",
+      "source_areas": [
+        "db"
+      ]
+    },
+    {
+      "sha": "7e8f9e827e150e313739df5c0e1cc0f8eaa7ffd7",
+      "source_areas": [
+        "db"
+      ]
+    },
+    {
+      "sha": "dfa9b151a580e0d26f051fea752c662c3b3a502d",
+      "source_areas": [
+        "api",
+        "cli",
+        "config",
+        "db"
+      ]
+    },
+    {
+      "sha": "5e1b165c976da7106d7a369015c0bca3de92820a",
+      "source_areas": [
+        "graph_runtime",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "bb61300d4ce8c2b52f73e96568f4ace03a58657a",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "f64f642a96735d0ab45242d059ab7cd1ae8b64cd",
+      "source_areas": []
+    },
+    {
+      "sha": "3a1f14b8f8c72b5c215f939ef33bc631581c1c77",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "1077bba4482236a6a0b1398f0ad254a16aac6efd",
+      "source_areas": [
+        "api",
+        "cli",
+        "config"
+      ]
+    },
+    {
+      "sha": "4a789f8b3ea37bfe114610962908a35ad475642e",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "d3e9b914a081e500615e0510eb975f983237d449",
+      "source_areas": [
+        "state",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "f26b8d73dc5ccfa95998a72d066bef888f717203",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "da7c40151c0252c7c09be91b54f9052def260f6c",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "19330a80660c938638ea5f9ea025a806c6aa3544",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "72f558f7aa641001dc7c439582b5ec107e14e6ac",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "d475e928e37cdc35af8958d306838d26658ecb4a",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "9543e22a51a792710620b2983d948512c770ea15",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "b259cfeb2cd8deed570d74a8a04146d8d78c34fb",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "7cf1f17a558290140fbb3404885d9ee89a4d1214",
+      "source_areas": [
+        "graph_runtime",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "04dd2523454c213401cc8cce6dbd38f77daff24e",
+      "source_areas": [
+        "api",
+        "graph_runtime",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "aebd214c61468e58e851323143d4a7521c6f0c58",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "a5225003f2cf9db3c01e2bf159f781f31faa3f7e",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "b8a3199e214e435f5dd9edd15e637ad806f98fdd",
+      "source_areas": [
+        "api",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "29d910a8e7f93b6864c71c326f461ff17cb11bfe",
+      "source_areas": [
+        "api",
+        "graph_runtime",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "2bb0c420b5f6ce4e0f2b3489bf665627c0951f8e",
+      "source_areas": [
+        "db",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "37c83d4aea7bec14b153ca44a626cfb7a37997fb",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "4dad5aa6cbecbffe3a012a0f1f21bc2c531f0d05",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "98ff13f498ac76f7307f7501892093cf9f3524d6",
+      "source_areas": [
+        "graph_runtime",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "c19d1aa140cfa2435c3ab8e58030d41f1400407a",
+      "source_areas": [
+        "config",
+        "graph_runtime",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "96ef4a36b1022ba5ecef0b525ffe72f911905eb4",
+      "source_areas": [
+        "api",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "27b0ca3dcf891251a019c39f9332cce920cb0e1e",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "dd4b50c408e38ea0817ff63623097e159d866884",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "8c598c775baf93559f90e4faca44bbcfb1b4d914",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "2ece5bdada676f5808757658de5483e2f177aac3",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "f40edf347fc559a3f9decfd4264b536252a30d3b",
+      "source_areas": [
+        "graph_runtime"
+      ]
+    },
+    {
+      "sha": "09c393895c1c2b651f1c6c6f9d39609f95af8aaf",
+      "source_areas": [
+        "api",
+        "ui",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "cb901e7ba5d2e8bfa1f6d4b87c6a8d1e344104f3",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "6f3805bd71b1d5905e69a5a9e6d77bc85a19883a",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "20ac6fabd320d6e7601dd9b1d75a262e3631ab33",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "2a712a77d7748ebf3a64e9003e790c6a2b980782",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "3288c4926510444299f85b7e37ea30cabbc71c09",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "b3c451d890d9ec7425197fb310e47ccb2f2dbed4",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "6d558c42edc50358c6d9f760ada749d9a43748e4",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "d6c4fea0ddf1cd31350c85c7cd3f3f256722fd2c",
+      "source_areas": [
+        "api",
+        "graph_runtime",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "3dfc8a1bd49c55d7f0fb26548e474c6579ef3c76",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "2f2798ffb9590ded6866a28b0fb0e257b0cbbd44",
+      "source_areas": [
+        "db",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "9a4f8a507df0d714c00b140c6c115660d5cbdfab",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "4ae0623e884f2046a1bea43d93ca0f08828f12b5",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "ab8804be19c7d360b6dcb5bfcf3df7f6159377e8",
+      "source_areas": [
+        "api",
+        "cli",
+        "db"
+      ]
+    },
+    {
+      "sha": "94f5c17c7dc73d79af1e4ffe90fa1517da0793dc",
+      "source_areas": []
+    },
+    {
+      "sha": "5b34022ebd765a1ae00168c79a7425dd2742b999",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "7b205e77c96ffde33a2b521618044314271fd39b",
+      "source_areas": [
+        "api",
+        "cli",
+        "db",
+        "graph_runtime",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "ccf8ffb9bcbf002f486237beaeb99c2d862f5837",
+      "source_areas": [
+        "runners",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "a40befc4875f09f71e574a07dcc5043ab23c14b7",
+      "source_areas": [
+        "api",
+        "runners"
+      ]
+    },
+    {
+      "sha": "f1d421eb7db18ca9e9b630ab2c89c27122b9c818",
+      "source_areas": [
+        "runners"
+      ]
+    },
+    {
+      "sha": "d90264c703062f9552df06259c6cf3171fe756c7",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "83f49990078149cebe76bf7a71101971990bfaa0",
+      "source_areas": [
+        "api",
+        "graph_runtime"
+      ]
+    },
+    {
+      "sha": "b41c33da5a7147f71b9896811d3f2282c9798b6f",
+      "source_areas": [
+        "api",
+        "db",
+        "graph_runtime",
+        "ui",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "61e5ad3e9d9a879215b4b1c3205eddd32f0ed7cf",
+      "source_areas": []
+    },
+    {
+      "sha": "2cd0a76618c6feb9b3c004f64dbf91b568c6f39f",
+      "source_areas": [
+        "app.py",
+        "executor.py",
+        "runners"
+      ]
+    },
+    {
+      "sha": "2f9b4997c41af2006599671fedd2f7761840ae49",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "a6dfd1c0b58b4daa1657bd6a81d6d7aeecc065ec",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "3f597c1ee1cfc4587da739d1d0b641088afbf6d8",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "da15c10252b067de75d3e04f5697e9d7e98595f9",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "25560074d33bf454d39e044db2b093cf8a9c0ddd",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "79308362a3a0df5161897961c8c06fc721a26545",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "74dc0218f6d1cd46152bb7dae7bfcaafafe25289",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "f84c2940fce813faf20497de109d3aa1d0b97d59",
+      "source_areas": [
+        "api",
+        "runners"
+      ]
+    },
+    {
+      "sha": "d99352adc8b97d0f701e455372da314020ce09c4",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "873b59e3e86913f92250bd1327f5f74e54b15919",
+      "source_areas": [
+        "api",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "93f990116893f44fa5f49b75e3205bd331409d39",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "b8e19c87b3ed4c972aa849147377ae77be178e92",
+      "source_areas": [
+        "api",
+        "cli"
+      ]
+    },
+    {
+      "sha": "504382a15e1f7edc91190dbec2b7720d82b423ec",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "65c1d4e4b3164a25978a069f1da19f7539e353ce",
+      "source_areas": [
+        "cli"
+      ]
+    },
+    {
+      "sha": "db434a42c4cd8153617f40070a33f9e840266ae2",
+      "source_areas": []
+    },
+    {
+      "sha": "686153fdf6eeee69fcc25dafde27824f7d5fd676",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "cd9a2c6e75b3e281255800dbfb6892828472ef50",
+      "source_areas": [
+        "api",
+        "graph_runtime",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "91f391cdc1f44b3a0597da3848fdb12df2f748dc",
+      "source_areas": [
+        "api",
+        "cli",
+        "graph_runtime",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "042a4a3b29e841d98320166f4c1bc335499ce468",
+      "source_areas": [
+        "api",
+        "graph",
+        "graph_runtime",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "eb2500d3bac2138e8d6195271909d16a981649af",
+      "source_areas": [
+        "runners",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "79d086e2e214f14f8ad9e3f30d9d4a8beb2d3366",
+      "source_areas": []
+    },
+    {
+      "sha": "a4134972b250f4513b83ebcde49ecebd36daded0",
+      "source_areas": []
+    },
+    {
+      "sha": "c17761f9f082a7c859e126c40c1e1fbaf1cd9715",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "f3207f546f743a918a1d662732b288760e09f41a",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "615a20837aedef8b27d01cd0ae172a2e18ee7948",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "a1defcf0c32c57644c26f46bf2e2cd6c58d33eae",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "735c608c1857d740b7982a2457e4f37382b05b53",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "f6f3c8b30eb160e19916ae5edaea0ac8de790770",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "bb6f36ff6a1095f05167af7de0603f0529fee93a",
+      "source_areas": [
+        "runners",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "1bb842f4665d140cd2c7ee25c3013e2c25abcf76",
+      "source_areas": []
+    },
+    {
+      "sha": "c900aba652d9a02a83aaa89b519ccf3f850dc84c",
+      "source_areas": [
+        "workflow"
+      ]
+    },
+    {
+      "sha": "4df6842b09502ebb1d4ac6b131251e19432b4e10",
+      "source_areas": [
+        "graph",
+        "graph_runtime"
+      ]
+    },
+    {
+      "sha": "a01e3254665b3ec5d06facac09f638d74c5a3fae",
+      "source_areas": [
+        "graph",
+        "graph_runtime",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "a94803a9121110f35234c9240a08b9ed78e0eba9",
+      "source_areas": [
+        "api",
+        "db",
+        "envfiles",
+        "graph",
+        "graph_runtime",
+        "runners",
+        "ui",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "6036199916962852b10f3505fa8f20dfa94ac86d",
+      "source_areas": [
+        "api",
+        "db",
+        "envfiles",
+        "graph_runtime",
+        "runners",
+        "ui",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "cb1a5d0cecb02bc1db08dee8ade9eab5334c8232",
+      "source_areas": []
+    },
+    {
+      "sha": "5e154eb8587fbac896adad7c694e24e846da3da0",
+      "source_areas": []
+    },
+    {
+      "sha": "d553d785fa33bf5619775cbfa1a44ce7bf5796c9",
+      "source_areas": []
+    },
+    {
+      "sha": "f3511c4452ec51e568bcc2644b3e7ca54cb99f47",
+      "source_areas": []
+    },
+    {
+      "sha": "5e2d7442bdbf9e9e4c4e2fbe6ae03534c6afa10b",
+      "source_areas": []
+    },
+    {
+      "sha": "64522834a6b5fc6951fc5a93d52c125750f19f4f",
+      "source_areas": []
+    },
+    {
+      "sha": "61cf60fd1b2f943585caeb57b90606798d9de781",
+      "source_areas": []
+    },
+    {
+      "sha": "5d654e8759df11f9a0218a18b31724b33ded5020",
+      "source_areas": []
+    },
+    {
+      "sha": "49744ee55a542994a94d7e49f0937c2eeda58b5f",
+      "source_areas": []
+    },
+    {
+      "sha": "a9b36622dada64735930ce566f2fee2027d1e2fb",
+      "source_areas": []
+    },
+    {
+      "sha": "c0bd9128f2a5fa55e7876bc9b41e07e9bddfbd5c",
+      "source_areas": []
+    },
+    {
+      "sha": "5793d1e0ea2b7149a73afa05aaaf2ccddf0d2b6d",
+      "source_areas": []
+    },
+    {
+      "sha": "301facb97eb663524553b42ddef58c7e8f560a15",
+      "source_areas": []
+    },
+    {
+      "sha": "3456c21077a629f96e3ecb09b670cfddd2a8555d",
+      "source_areas": []
+    },
+    {
+      "sha": "37b672d027bd8b223df1581b3283e6b1939ea440",
+      "source_areas": []
+    },
+    {
+      "sha": "373b60fbfcca104187b3007bfaaca411a67af79a",
+      "source_areas": []
+    },
+    {
+      "sha": "8ac2070b01448aa1c75d1b6b21927ded0501f1c0",
+      "source_areas": []
+    },
+    {
+      "sha": "47edf177585831b33903e387b5c7b7cb4618e2f1",
+      "source_areas": []
+    },
+    {
+      "sha": "3162a488d89b8a9ef2972dcb7981b08a22156500",
+      "source_areas": [
+        "api",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "a5f1430b92138938ea28802e6df4a4cf144b4b0b",
+      "source_areas": [
+        "api",
+        "db",
+        "envfiles",
+        "graph",
+        "graph_runtime",
+        "runners",
+        "ui",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "f864886336c448c8f6f631497fc1d14b8194a5ea",
+      "source_areas": [
+        "api",
+        "cli",
+        "git",
+        "graph",
+        "graph_runtime",
+        "ui",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "d89e7809afe9c8bcd57b77b94eeb40a2c208f561",
+      "source_areas": [
+        "api",
+        "cli",
+        "db",
+        "graph",
+        "graph_runtime",
+        "runners",
+        "ui",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "ce6b8d10cd4ba08abb675f2a051f628f79e50d2f",
+      "source_areas": [
+        "git",
+        "graph",
+        "graph_runtime",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "5f0206ac0e8cec6ad281aaa8a478ea5723701f68",
+      "source_areas": []
+    },
+    {
+      "sha": "b41090f3a830ebbb6bc524c988f7e46dfaaca306",
+      "source_areas": [
+        "api",
+        "graph_runtime"
+      ]
+    },
+    {
+      "sha": "2ea1551184ad4c93e2cf979bf25be444e7eba8d8",
+      "source_areas": [
+        "graph",
+        "graph_runtime",
+        "runners",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "69858f92dbf769d27abcb9c2af9978cdd2fd4c6a",
+      "source_areas": [
+        "api",
+        "cli",
+        "git",
+        "graph",
+        "graph_runtime",
+        "runners",
+        "ui",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "fc9c40bdec9f05d485663bca311333da980ea6a5",
+      "source_areas": [
+        "api",
+        "cli",
+        "config",
+        "git",
+        "graph",
+        "graph_runtime",
+        "runners",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "f52f5ea4b3fbc8e65567701bdf401f8905afa643",
+      "source_areas": [
+        "graph",
+        "graph_runtime",
+        "runners",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "9d01a1c704a35c0bbe2b966340999857cba48b17",
+      "source_areas": [
+        "graph",
+        "graph_runtime",
+        "runners",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "0423a9e469f9f94b27c1ef07c582242aab975dcb",
+      "source_areas": [
+        "graph",
+        "graph_runtime",
+        "runners",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "44bfa997d5abeba2756bcc6b8975450cfb930e84",
+      "source_areas": [
+        "graph",
+        "graph_runtime",
+        "runners",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "8997b38c946f14d119351ca033d24df8d1abfb68",
+      "source_areas": [
+        "api",
+        "config",
+        "graph",
+        "graph_runtime",
+        "runners",
+        "ui",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "e433cfb406d2e34649fe3314b24318850efa7e84",
+      "source_areas": [
+        "api",
+        "cli",
+        "config",
+        "db",
+        "graph",
+        "graph_runtime",
+        "runners",
+        "workflow"
+      ]
+    },
+    {
+      "sha": "7825e79d625e42e5868c21a0545f0b9e78d5619d",
+      "source_areas": []
+    },
+    {
+      "sha": "f3d38466d99ff562fe51e18d8bce0af87b5e5478",
+      "source_areas": [
+        "cli",
+        "graph"
+      ]
+    },
+    {
+      "sha": "79eb9bd131b0fa40032faa46908a76953e864398",
+      "source_areas": [
+        "api"
+      ]
+    },
+    {
+      "sha": "2a72777fa5c0a97a1aa5aa2a6af0dcd117454897",
+      "source_areas": [
+        "graph",
+        "graph_runtime"
+      ]
+    }
+  ]
+}

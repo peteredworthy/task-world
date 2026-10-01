@@ -63,6 +63,37 @@ def validate_semantic_artifact_content(
     return _json_schema_error(content, declaration.value.json_schema, path="$")
 
 
+def semantic_artifact_content(artifact: SemanticArtifactRecord) -> Mapping[str, Any] | None:
+    """Read the accepted content carrier, including controller-validated bytes.
+
+    Authority and declaration checks belong to the caller. Reference evidence
+    is part of the canonical record, so this pure query never reopens a file.
+    """
+    if artifact.value.content is not None:
+        return artifact.value.content
+    validation = artifact.value.artifact_validation
+    return validation.validated_json if validation is not None else None
+
+
+def declared_plan_batch_ids(artifact: SemanticArtifactRecord) -> list[str]:
+    """Interpret the ordered batch identities supported by plan construction."""
+    content = semantic_artifact_content(artifact)
+    raw_batches = content.get("batches") if content is not None else None
+    if not isinstance(raw_batches, Sequence) or isinstance(raw_batches, (str, bytes)):
+        raise ValueError("accepted reliable plan does not declare ordered batches")
+    output: list[str] = []
+    for raw_batch in cast(Sequence[Any], raw_batches):
+        identity: object = raw_batch
+        if isinstance(raw_batch, Mapping):
+            batch = cast(Mapping[str, Any], raw_batch)
+            identity = batch.get("key", batch.get("batch_id", batch.get("id")))
+        if not isinstance(identity, str) or not identity:
+            raise ValueError("accepted reliable plan contains an invalid batch identity")
+        if identity not in output:
+            output.append(identity)
+    return output
+
+
 def semantic_declaration_conflict(
     declaration: SemanticSchemaDeclarationRecord,
     accepted: dict[tuple[str, int], SemanticSchemaDeclarationRecord],

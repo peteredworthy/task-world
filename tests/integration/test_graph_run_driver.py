@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from orchestrator.graph import task_region_id
 from orchestrator.artifacts import ArtifactStore, FilesystemArtifactStore
 from orchestrator.config.enums import AgentRunnerType, RunStatus
 from orchestrator.config.models import RoutineConfig
@@ -1055,7 +1056,7 @@ async def test_driver_runs_single_worker_verifier_to_accepted(
 
     events = await _events(session_factory, run_id)
     assert dispatch_order == ["worker", "verifier"]
-    assert project_task_states(events) == {"step-1/task-1": "accepted"}
+    assert project_task_states(events) == {task_region_id("step-1", "task-1"): "accepted"}
     assert project_run_state(events) == "completed"
     assert outcome.completed is True
     assert await _graph_status(session_factory, run_id) == "completed"
@@ -1638,7 +1639,7 @@ async def test_driver_dispatches_final_check_after_verifier_acceptance(
         artifact_store=FilesystemArtifactStore(tmp_path / "artifacts"),
     )
     dispatcher = OutboxDispatcher(session_factory, executor, clock)
-    driver = GraphRunDriver.__new__(GraphRunDriver)
+    driver = GraphRunDriver(session_factory, _create_service, clock=clock, id_gen=ids)
 
     async def read_projection(target_run_id: str):
         return project_graph_projection_snapshot(await _events(session_factory, target_run_id))

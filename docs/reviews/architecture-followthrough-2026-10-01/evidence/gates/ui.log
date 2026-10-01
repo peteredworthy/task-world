@@ -1,0 +1,25 @@
+npm --prefix ui run lint
+
+> ui@0.0.0 lint
+> eslint .
+
+npm --prefix ui run typecheck
+
+> ui@0.0.0 typecheck
+> tsc -b
+
+npm --prefix ui test
+
+> ui@0.0.0 test
+> vitest run
+
+
+ RUN  v4.1.5 /Users/peter/.codex/worktrees/architecture-recovery-followthrough/task-world/ui
+
+(node:93220) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ Test Files  67 passed (67)
+      Tests  513 passed (513)
+   Start at  14:00:54
+   Duration  12.81s (transform 3.56s, setup 3.30s, import 9.72s, tests 41.86s, environment 30.26s)

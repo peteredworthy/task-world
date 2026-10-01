@@ -14,6 +14,7 @@ from orchestrator.api.schemas.runs import (
     RunEvidenceDigestResponse,
     RunEvidenceDigestRunSummary,
     RunEvidenceDigestScheduler,
+    StepSummary,
 )
 from orchestrator.graph import (
     EventEnvelope,
@@ -43,14 +44,6 @@ def _dedupe(values: Iterable[str]) -> list[str]:
         seen.add(value)
         ordered.append(value)
     return ordered
-
-
-def _task_status_counts(run: Run) -> dict[str, int]:
-    counts: dict[str, int] = {}
-    for step in run.steps:
-        for task in step.tasks:
-            counts[task.status.value] = counts.get(task.status.value, 0) + 1
-    return counts
 
 
 def _graph_event_count(events: list[EventEnvelope]) -> int:
@@ -338,6 +331,7 @@ def build_run_evidence_digest_response(
     events: list[EventEnvelope],
     *,
     pending_actions: list[dict[str, Any]] | None = None,
+    graph_steps: list[StepSummary] | None = None,
     max_nodes: int = 3,
     include_node_evidence: bool = True,
     generated_at: datetime | None = None,
@@ -462,13 +456,24 @@ def build_run_evidence_digest_response(
         if isinstance(action_type, str) and action_type in {"approval", "clarification"}:
             blockers.append(f"pending_action:{action_type}")
 
+    task_status_counts: dict[str, int] = {}
+    for step in graph_steps or []:
+        for task in step.tasks:
+            task_status_counts[task.status] = task_status_counts.get(task.status, 0) + 1
     summary = RunEvidenceDigestRunSummary(
         routine_id=run.routine_id,
         repo_name=run.repo_name,
-        current_step_index=run.current_step_index,
-        step_count=len(run.steps),
-        task_count=sum(len(step.tasks) for step in run.steps),
-        task_status_counts=_task_status_counts(run),
+        structure_available=graph_steps is not None,
+        current_step_index=next(
+            (i for i, step in enumerate(graph_steps) if not step.completed), len(graph_steps)
+        )
+        if graph_steps is not None
+        else None,
+        step_count=len(graph_steps) if graph_steps is not None else None,
+        task_count=sum(len(step.tasks) for step in graph_steps)
+        if graph_steps is not None
+        else None,
+        task_status_counts=task_status_counts if graph_steps is not None else None,
         pause_reason=pause_reason,
         last_error=last_error,
     )

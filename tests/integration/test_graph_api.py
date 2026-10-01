@@ -47,6 +47,7 @@ from orchestrator.graph import (
     PatchCommandContext,
     output_record_payloads_view,
     leases_view,
+    task_region_id,
 )
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.db.access.mutations import save_run
@@ -170,7 +171,9 @@ def _verifier_node_created(node_id: str) -> EventEnvelope:
             "kind": "verifier",
             "role": "verifier",
             "state": "completed",
-            "task_region_id": "step-1/task-1",
+            "task_region_id": task_region_id("step-1", "task-1"),
+            "step_id": "step-1",
+            "task_id": "task-1",
         },
     )
 
@@ -1216,7 +1219,9 @@ async def test_graph_health_reduces_current_typed_events_to_compact_operator_fac
                 "kind": "verifier",
                 "role": "verifier",
                 "state": "planned",
-                "task_region_id": "step-1/task-1",
+                "task_region_id": task_region_id("step-1", "task-1"),
+                "step_id": "step-1",
+                "task_id": "task-1",
             },
         ),
         _verifier_node_created("verifier-pass"),
@@ -1227,7 +1232,9 @@ async def test_graph_health_reduces_current_typed_events_to_compact_operator_fac
                 "kind": "review",
                 "role": "invariant",
                 "state": "blocked",
-                "task_region_id": "step-1/task-1",
+                "task_region_id": task_region_id("step-1", "task-1"),
+                "step_id": "step-1",
+                "task_id": "task-1",
             },
         ),
         _event(
@@ -1238,7 +1245,9 @@ async def test_graph_health_reduces_current_typed_events_to_compact_operator_fac
                 "role": "approval",
                 "state": "blocked",
                 "gate_type": "human_approval",
-                "task_region_id": "step-1/task-1",
+                "task_region_id": task_region_id("step-1", "task-1"),
+                "step_id": "step-1",
+                "task_id": "task-1",
             },
         ),
         _event(
@@ -1277,7 +1286,7 @@ async def test_graph_health_reduces_current_typed_events_to_compact_operator_fac
             {
                 "verifier_node_id": "verifier-pass",
                 "candidate_id": "candidate-1",
-                "task_region_id": "step-1/task-1",
+                "task_region_id": task_region_id("step-1", "task-1"),
                 "record_id": "verification-pass",
                 "value": {
                     "outcome": "passed",
@@ -1300,7 +1309,7 @@ async def test_graph_health_reduces_current_typed_events_to_compact_operator_fac
             {
                 "verifier_node_id": "verifier-expired",
                 "candidate_id": "candidate-1",
-                "task_region_id": "step-1/task-1",
+                "task_region_id": task_region_id("step-1", "task-1"),
                 "record_id": "verification-failed",
                 "value": {
                     "outcome": "failed",
@@ -1406,7 +1415,7 @@ async def test_graph_health_compacts_over_budget_candidate_identities(
                     {
                         "verifier_node_id": "verifier-1",
                         "candidate_id": candidate_id,
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
                         "record_id": "verification-1",
                     },
                 ),
@@ -1490,7 +1499,7 @@ async def test_graph_summary_event_preserves_compact_candidate_identity_metadata
                     {
                         "verifier_node_id": "verifier-1",
                         "candidate_id": candidate_id,
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
                         "record_id": "verification-1",
                     },
                 ),
@@ -1545,7 +1554,7 @@ async def test_graph_summary_event_keeps_persisted_depth_bounded_payload_opaque(
                     {
                         "verifier_node_id": "verifier-opaque",
                         "candidate_id": "candidate-opaque",
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
                         "record_id": "verification-opaque",
                         "evidence": [nested_evidence],
                     },
@@ -1601,7 +1610,7 @@ async def test_graph_health_keeps_hashed_and_literal_candidate_identities_distin
                     {
                         "verifier_node_id": "verifier-1",
                         "candidate_id": long_candidate_id,
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
                         "record_id": "verification-long",
                     },
                 ),
@@ -1616,7 +1625,7 @@ async def test_graph_health_keeps_hashed_and_literal_candidate_identities_distin
                     {
                         "verifier_node_id": "verifier-1",
                         "candidate_id": compact_candidate_id,
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
                         "record_id": "verification-literal",
                     },
                 ),
@@ -1677,7 +1686,7 @@ async def test_graph_health_rejects_complete_legacy_summary_with_raw_over_budget
                     {
                         "verifier_node_id": "verifier-1",
                         "candidate_id": candidate_id,
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
                         "record_id": "verification-1",
                     },
                 ),
@@ -1693,7 +1702,7 @@ async def test_graph_health_rejects_complete_legacy_summary_with_raw_over_budget
                 payload={
                     "verifier_node_id": "verifier-1",
                     "candidate_id": candidate_id,
-                    "task_region_id": "step-1/task-1",
+                    "task_region_id": task_region_id("step-1", "task-1"),
                     "record_id": "verification-1",
                 }
             )
@@ -4102,7 +4111,7 @@ async def test_supported_topology_preserves_owner_and_node_read_rejects_stale_po
     topology = await client.get(f"/api/runs/{run_id}/graph/topology")
     assert topology.status_code == 200
     worker = next(node for node in topology.json()["nodes"] if node["kind"] == "worker")
-    assert worker["task_region_id"] == "step-1/task-1"
+    assert worker["task_region_id"] == task_region_id("step-1", "task-1")
     stale = await client.get(
         f"/api/runs/{run_id}/graph/nodes/{worker['node_id']}?expected_position=0"
     )
@@ -4134,7 +4143,9 @@ async def test_current_grade_does_not_carry_forward_from_a_failed_previous_attem
                         "node_id": "worker",
                         "kind": "worker",
                         "state": "completed",
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
+                        "step_id": "step-1",
+                        "task_id": "task-1",
                         "attempt_number": 2,
                     },
                 ),
@@ -4146,7 +4157,7 @@ async def test_current_grade_does_not_carry_forward_from_a_failed_previous_attem
                         "producer_node_id": "worker",
                         "port": "candidate",
                         "schema": "ImplementationCandidate",
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
                         "attempt_number": 2,
                         "value": {"summary": "retained candidate"},
                     },
@@ -4157,7 +4168,9 @@ async def test_current_grade_does_not_carry_forward_from_a_failed_previous_attem
                         "node_id": "verifier",
                         "kind": "verifier",
                         "state": "completed",
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
+                        "step_id": "step-1",
+                        "task_id": "task-1",
                         "attempt_number": 2,
                     },
                 ),
@@ -4232,7 +4245,7 @@ async def test_dynamic_progress_preserves_retry_policy_and_compound_clarificatio
                             "kind": "worker",
                             "role": "builder",
                             "state": "running",
-                            "task_region_id": f"{step_id}/task-1",
+                            "task_region_id": task_region_id(step_id, "task-1"),
                             "attempt_number": 2,
                             "max_attempts": 5,
                             "step_id": step_id,
@@ -4259,7 +4272,7 @@ async def test_dynamic_progress_preserves_retry_policy_and_compound_clarificatio
                         "kind": "worker",
                         "role": "builder",
                         "state": "running",
-                        "task_region_id": "step-1/exhausted",
+                        "task_region_id": task_region_id("step-1", "exhausted"),
                         "attempt_number": 2,
                         "max_attempts": 3,
                         "step_id": "step-1",
@@ -4303,18 +4316,19 @@ async def test_dynamic_progress_preserves_retry_policy_and_compound_clarificatio
     assert response.status_code == 200
     steps = {step["config_id"]: step for step in response.json()["steps"]}
     tasks = {task["task_region_id"]: task for step in steps.values() for task in step["tasks"]}
-    assert tasks["generated-a/task-1"]["max_attempts"] == 5
-    assert tasks["generated-a/task-1"]["current_attempt"] == 2
-    assert tasks["step-1/exhausted"]["max_attempts"] == 3
-    assert tasks["step-1/exhausted"]["current_attempt"] == 3
-    assert tasks["step-1/exhausted"]["status"] == "failed"
-    assert tasks["step-1/exhausted"]["graph_disposition"] == "retry_exhausted"
-    for region in ["step-1/task-1", "generated-a/task-1", "generated-b/task-1"]:
+    assert tasks[task_region_id("generated-a", "task-1")]["max_attempts"] == 5
+    assert tasks[task_region_id("generated-a", "task-1")]["current_attempt"] == 2
+    assert tasks[task_region_id("step-1", "exhausted")]["max_attempts"] == 3
+    assert tasks[task_region_id("step-1", "exhausted")]["current_attempt"] == 3
+    assert tasks[task_region_id("step-1", "exhausted")]["status"] == "failed"
+    assert tasks[task_region_id("step-1", "exhausted")]["graph_disposition"] == "retry_exhausted"
+    for step_id in ["step-1", "generated-a", "generated-b"]:
+        region = task_region_id(step_id, "task-1")
         assert tasks[region]["pending_clarification_count"] == 1
         assert tasks[region]["pending_action_type"] == "clarification"
-        assert tasks[region]["step_id"] == region.split("/")[0]
+        assert tasks[region]["step_id"] == step_id
     assert steps["step-1"]["pending_action_count"] == 1
-    assert steps["plan"]["pending_action_count"] == 2
+    assert steps["graph-generated"]["pending_action_count"] == 2
 
     async with app.state.session_factory() as session:
         store = GraphEventStore(session)
@@ -4332,13 +4346,8 @@ async def test_dynamic_progress_preserves_retry_policy_and_compound_clarificatio
         await session.commit()
     unavailable = await client.get(f"/api/runs/{run_id}")
     assert unavailable.status_code == 200
-    unavailable_tasks = {
-        task["task_region_id"]: task
-        for step in unavailable.json()["steps"]
-        for task in step["tasks"]
-    }
-    assert unavailable_tasks["generated-a/task-1"]["graph_progress_available"] is False
-    assert unavailable_tasks["generated-a/task-1"]["max_attempts"] is None
+    assert unavailable.json()["graph_step_summary_available"] is False
+    assert unavailable.json()["steps"] == []
     async with app.state.session_factory() as session:
         store = GraphEventStore(session)
         await store.rebuild_read_models(run_id)
@@ -4372,7 +4381,9 @@ async def _assert_typed_agent_death_exhaustion_survives_api_rebuild(
                         "kind": "worker",
                         "role": "builder",
                         "state": "running",
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
+                        "step_id": "step-1",
+                        "task_id": "task-1",
                         "attempt_number": 3,
                         "max_attempts": 3,
                     },
@@ -4438,7 +4449,9 @@ async def _assert_exhausted_history_cannot_override_current_region_work(
                     "kind": "worker",
                     "role": "builder",
                     "state": "running",
-                    "task_region_id": "step-1/task-1",
+                    "task_region_id": task_region_id("step-1", "task-1"),
+                    "step_id": "step-1",
+                    "task_id": "task-1",
                     "attempt_number": 3,
                     "max_attempts": 3,
                 },
@@ -4462,7 +4475,9 @@ async def _assert_exhausted_history_cannot_override_current_region_work(
                         "kind": "worker",
                         "role": "builder",
                         "state": replacement,
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
+                        "step_id": "step-1",
+                        "task_id": "task-1",
                         "attempt_number": 4,
                         "max_attempts": 5,
                     },
@@ -4612,7 +4627,9 @@ async def test_explicit_other_failure_trigger_cannot_be_overridden_by_display_wo
                         "kind": "worker",
                         "role": "builder",
                         "state": "running",
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
+                        "step_id": "step-1",
+                        "task_id": "task-1",
                         "attempt_number": 1,
                         "max_attempts": 3,
                     },
@@ -4656,7 +4673,9 @@ async def test_ready_revision_worker_preserves_current_verifier_blockers(
                         "node_id": "worker",
                         "kind": "worker",
                         "state": "completed",
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
+                        "step_id": "step-1",
+                        "task_id": "task-1",
                         "attempt_number": 2,
                     },
                 ),
@@ -4668,7 +4687,7 @@ async def test_ready_revision_worker_preserves_current_verifier_blockers(
                         "producer_node_id": "worker",
                         "port": "candidate",
                         "schema": "ImplementationCandidate",
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
                         "attempt_number": 2,
                         "value": {"summary": "retained candidate"},
                     },
@@ -4679,7 +4698,9 @@ async def test_ready_revision_worker_preserves_current_verifier_blockers(
                         "node_id": "verifier",
                         "kind": "verifier",
                         "state": "completed",
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
+                        "step_id": "step-1",
+                        "task_id": "task-1",
                         "attempt_number": 2,
                     },
                 ),
@@ -4705,7 +4726,7 @@ async def test_ready_revision_worker_preserves_current_verifier_blockers(
                     {
                         "verifier_node_id": "verifier",
                         "candidate_id": "candidate",
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
                         "record_id": "report",
                         "value": {
                             "outcome": "failed",
@@ -4726,7 +4747,9 @@ async def test_ready_revision_worker_preserves_current_verifier_blockers(
                         "node_id": "retry-worker",
                         "kind": "worker",
                         "state": "ready",
-                        "task_region_id": "step-1/task-1",
+                        "task_region_id": task_region_id("step-1", "task-1"),
+                        "step_id": "step-1",
+                        "task_id": "task-1",
                         "attempt_number": 3,
                         "max_attempts": 5,
                     },

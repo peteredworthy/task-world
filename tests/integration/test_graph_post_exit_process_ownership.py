@@ -26,6 +26,7 @@ from orchestrator.graph_runtime import (
     GraphController,
     GraphDispatchContext,
     GraphDispatchExecutor,
+    ProcessQuiescenceError,
     RunnerOwnedProcessRegistry,
     StaticGraphAgentFactory,
     assemble_graph_dispatch_context,
@@ -39,6 +40,7 @@ from orchestrator.graph_runtime.process_ownership import (
     signal_exact_runner_process,
 )
 from orchestrator.runners import CLIAgent, SubmissionAcknowledgement
+from orchestrator.workflow import GraphRunnerRuntimeObserved
 
 pytestmark = pytest.mark.slow
 
@@ -359,6 +361,49 @@ async def test_recovery_proceeds_once_runner_process_is_gone(
 
 
 @pytest.mark.graph_qualification
+async def test_recovery_refuses_incomplete_historical_root_identity(
+    tmp_path: Path,
+) -> None:
+    engine, executor, context, *_ = await _run_post_exit_probe(tmp_path, detached_writer=False)
+    root = await asyncio.create_subprocess_exec(sys.executable, "-c", "import time; time.sleep(60)")
+    identity = read_runner_process_identity(root.pid)
+    assert identity is not None
+    try:
+        await executor._record_runner_runtime_observation(
+            context,
+            runner_type="cli_subprocess",
+            identity=identity,
+            state="exact_identity_available",
+            reason="Historical incomplete identity fixture",
+        )
+        async with create_session_factory(engine)() as session:
+            row = await session.scalar(
+                select(EventV2Model).where(
+                    EventV2Model.aggregate_id == context.run_id,
+                    EventV2Model.event_type == "graph_runner_runtime_observed",
+                )
+            )
+            assert row is not None
+            raw = json.loads(row.payload)
+            # Represent an older accepted event in disposable storage. Modern
+            # producers correctly reject this incomplete identity.
+            raw.update(state="started", process_create_time=None, command_sha256=None)
+            row.payload = json.dumps(raw)
+            await session.commit()
+        normalized = GraphRunnerRuntimeObserved.model_validate(raw)
+        assert normalized.state == "invalid_metadata"
+        assert normalized.pid is None
+        with pytest.raises(ProcessQuiescenceError, match="incomplete.*identity"):
+            await executor._ensure_previous_writer_gone(context.run_id, context.execution_id)
+        assert observe_runner_process(identity) is RunnerProcessState.ALIVE
+    finally:
+        if root.returncode is None:
+            root.kill()
+        await root.wait()
+        await engine.dispose()
+
+
+@pytest.mark.graph_qualification
 async def test_recovery_stops_a_reported_process_that_outlived_the_server(
     tmp_path: Path,
 ) -> None:
@@ -411,8 +456,8 @@ async def test_recovery_stops_a_reported_process_that_outlived_the_server(
             reason="live root identity captured before restart recovery",
         )
         await executor._ensure_previous_writer_gone(context.run_id, context.execution_id)
-        await asyncio.wait_for(root.wait(), timeout=5)
         assert observe_runner_process(root_identity) is RunnerProcessState.GONE
+        assert observe_runner_process(child_identity) is RunnerProcessState.ALIVE
     finally:
         for identity in (root_identity, child_identity):
             if (

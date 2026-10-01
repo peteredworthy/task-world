@@ -65,7 +65,7 @@ async def get_current_user() -> str:
 
 
 @router.get(
-    "/{run_id}/tasks/{task_id}/clarifications/pending",
+    "/{run_id}/tasks/{task_id:path}/clarifications/pending",
     response_model=ClarificationRequestResponse | None,
 )
 async def get_pending_clarification(
@@ -85,7 +85,7 @@ async def get_pending_clarification(
 
 
 @router.get(
-    "/{run_id}/tasks/{task_id}/clarifications",
+    "/{run_id}/tasks/{task_id:path}/clarifications",
     response_model=ClarificationHistoryResponse,
 )
 async def get_clarification_history(
@@ -119,7 +119,7 @@ async def get_clarification_history(
 
 
 @router.post(
-    "/{run_id}/tasks/{task_id}/clarifications/{request_id}/respond",
+    "/{run_id}/tasks/{task_id:path}/clarifications/{request_id}/respond",
     response_model=TransitionResponse,
 )
 async def respond_to_clarification(

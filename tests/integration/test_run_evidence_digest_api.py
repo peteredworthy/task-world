@@ -453,7 +453,16 @@ async def test_evidence_digest_uses_current_snapshot_and_bounded_node_windows(
         "limit" in statement or "group by" in statement or "count(" in statement
         for statement in statements
     ), statements
-    assert not any("graph_projection_snapshots" in statement for statement in all_statements)
+    # Task structure now shares the detail endpoint's bounded maintained
+    # snapshot. Full execution checkpoints and event replay remain forbidden.
+    assert not any("graph_projection_checkpoints" in statement for statement in all_statements)
+    snapshot_reads = [
+        statement for statement in all_statements if "from graph_projection_snapshots" in statement
+    ]
+    assert snapshot_reads
+    assert all(
+        "where graph_projection_snapshots.run_id =" in statement for statement in snapshot_reads
+    )
 
 
 async def test_evidence_digest_skips_utf8_over_cap_evidence_body(

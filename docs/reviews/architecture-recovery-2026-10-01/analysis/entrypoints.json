@@ -1,0 +1,1547 @@
+{
+  "method": "Fresh create_app(:memory:) with explicit config and disposable artifact root; no lifespan, DB connection, server or model. Registration proves exposure, not execution.",
+  "routes": [
+    {
+      "path": "/api/openapi.json",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "kind": "Route",
+      "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
+      "dependencies": []
+    },
+    {
+      "path": "/api/docs",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "kind": "Route",
+      "endpoint": "fastapi.applications.FastAPI.setup.<locals>.swagger_ui_html",
+      "dependencies": []
+    },
+    {
+      "path": "/docs/oauth2-redirect",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "kind": "Route",
+      "endpoint": "fastapi.applications.FastAPI.setup.<locals>.swagger_ui_redirect",
+      "dependencies": []
+    },
+    {
+      "path": "/api/redoc",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "kind": "Route",
+      "endpoint": "fastapi.applications.FastAPI.setup.<locals>.redoc_html",
+      "dependencies": []
+    },
+    {
+      "path": "/api/agents",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.agents.list_agents",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.routers.agents._get_service"
+      ]
+    },
+    {
+      "path": "/api/agents",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.agents.create_agent",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.routers.agents._get_service"
+      ]
+    },
+    {
+      "path": "/api/agents/{agent_id}",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.agents.get_agent",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.routers.agents._get_service"
+      ]
+    },
+    {
+      "path": "/api/agents/{agent_id}",
+      "methods": [
+        "PUT"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.agents.update_agent",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.routers.agents._get_service"
+      ]
+    },
+    {
+      "path": "/api/agents/{agent_id}",
+      "methods": [
+        "DELETE"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.agents.delete_agent",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.routers.agents._get_service"
+      ]
+    },
+    {
+      "path": "/api/agents/{agent_id}/reset-prompt",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.agents.reset_prompt",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.routers.agents._get_service"
+      ]
+    },
+    {
+      "path": "/api/agent-runners/lmstudio-codex/{path:path}",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runners.lmstudio_codex_compat_proxy",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth"
+      ]
+    },
+    {
+      "path": "/api/agent-runners",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runners.list_agent_runners",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_tool_detector"
+      ]
+    },
+    {
+      "path": "/api/agent-runners/local-models",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runners.discover_local_models",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth"
+      ]
+    },
+    {
+      "path": "/api/agent-runners/{runner_type}/model-profile-defaults",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runners.get_agent_runner_model_profile_defaults",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/agent-runners/{runner_type}/model-profile-defaults",
+      "methods": [
+        "PUT"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runners.set_agent_runner_model_profile_defaults",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/tasks/{task_id}/clarifications/pending",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.clarifications.get_pending_clarification",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/tasks/{task_id}/clarifications",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.clarifications.get_clarification_history",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/tasks/{task_id}/clarifications/{request_id}/respond",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.clarifications.respond_to_clarification",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.routers.clarifications.get_current_user"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/pending-actions",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.clarifications.get_pending_actions",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/config",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.config.get_config",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_global_config"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/env-files",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.envfiles.list_env_files",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_envfile_store"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/env-files/snapshots",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.envfiles.list_snapshots",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_envfile_store"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/env-files/revert",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.envfiles.revert_env_files",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_envfile_store"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/env-files/copy-back",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.envfiles.copy_back_env_files",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_envfile_store"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/env-files/default-target",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.envfiles.get_default_copy_back_target",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_envfile_store"
+      ]
+    },
+    {
+      "path": "/api/model-profiles",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.model_profiles.list_model_profiles",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth"
+      ]
+    },
+    {
+      "path": "/api/repos",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.repos.list_repositories",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_repos_path"
+      ]
+    },
+    {
+      "path": "/api/repos",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.repos.add_repository",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_git_cloner",
+        "orchestrator.api.deps.get_repos_path"
+      ]
+    },
+    {
+      "path": "/api/repos/{name}",
+      "methods": [
+        "DELETE"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.repos.remove_repository",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_repos_path"
+      ]
+    },
+    {
+      "path": "/api/repos/{name}",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.repos.get_repository",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_repos_path"
+      ]
+    },
+    {
+      "path": "/api/repos/{name}/branches",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.repos.list_repository_branches",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_repos_path"
+      ]
+    },
+    {
+      "path": "/api/repos/{name}/branches/count",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.repos.count_repository_branches",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_repos_path"
+      ]
+    },
+    {
+      "path": "/api/repos/{name}/stats",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.repos.get_repository_stats",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_repos_path",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/repos/{name}/routines",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.repos.list_repository_routines",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_repos_path"
+      ]
+    },
+    {
+      "path": "/api/repos/{name}/routines/{routine_id}",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.repos.get_repository_routine",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_repos_path"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/review/diff",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.review.get_diff",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/review/diff/files",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.review.get_diff_files",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/review/commits",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.review.get_commits",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/review/prune/preview",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.review.prune_preview",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/review/prune/apply",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.review.prune_apply",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_emitter",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/review/revert-file",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.review.revert_file_endpoint",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/review/test",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.review.start_test_run",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_emitter",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_session_factory",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_test_runner",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/review/test/{test_run_id}",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.review.get_test_run",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_test_runner",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/review/conflicts",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.review.get_conflicts",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/review/conflicts/agent-resolve",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.review.agent_resolve_conflicts",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_session_factory"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/review/conflicts/agent-resolve",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.review.get_latest_agent_resolve_conflicts_job",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_session_factory"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/review/conflicts/agent-resolve/{job_id}",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.review.get_agent_resolve_conflicts_job",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_session_factory"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/review/conflicts/{file_path:path}/resolve",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.review.resolve_conflict_endpoint",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_emitter",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_session_factory",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/review/merge-readiness",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.review.get_merge_readiness",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_session_factory",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_test_runner",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/review/revert-back-merge",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.review.revert_back_merge_endpoint",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_emitter",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_session_factory",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/routines",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.routines.list_routines",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_routine_dirs",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/routines/validate",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.routines.validate_routine",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth"
+      ]
+    },
+    {
+      "path": "/api/routines/{routine_id}",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.routines.get_routine",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_routine_dirs",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/routines/{routine_id}/archive",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.routines.archive_routine",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_routine_dirs",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/routines/{routine_id}/unarchive",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.routines.unarchive_routine",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_routine_dirs",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/artifacts/{sha256_hex}",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.graph.get_run_artifact",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_store_resolver",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/graph",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.graph.get_graph_projection",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/graph/health",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.graph.get_graph_health",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/graph/crash-barrier",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.graph.get_graph_crash_barrier_status",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_crash_barrier_status_reader",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/graph/runtime-health",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.graph.get_graph_runtime_health",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_session_factory",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/graph/runtime-health/resolve-validation-environment-blockage",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.graph.resolve_validation_environment_blockage",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_session_factory"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/graph/topology",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.graph.get_graph_topology",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/graph/patches",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.graph.get_graph_patch_attempts",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/graph/patch",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.graph.submit_operator_graph_patch",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_session_factory"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/graph/final-blockers",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.graph.get_graph_final_blockers",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_session_factory"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/graph/regions",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.graph.get_graph_regions",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/graph/events",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.graph.get_graph_events",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/graph/scheduler",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.graph.get_graph_scheduler_view",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/graph/decisions",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.graph.get_graph_decision_view",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/graph/decisions",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.graph.record_graph_decision",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_session_factory"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/graph/file-state",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.graph.get_graph_file_state_report",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/graph/nodes/{node_id}",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.graph.get_graph_node_detail",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/runs/cost-rollup",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.cost_rollup.get_cost_rollup",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/runs/reliable-plan-qualification",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runs.create_reliable_plan_qualification",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_reliable_plan_qualifier",
+        "orchestrator.api.deps.get_session"
+      ]
+    },
+    {
+      "path": "/api/runs",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runs.create_run",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_codex_models_fn",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_graph_run_lifecycle_service",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_routine_dirs",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runs.list_runs",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_graph_run_lifecycle_service",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/trace",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runs.get_run_trace",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runs.get_run",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_graph_run_lifecycle_service",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/evidence-digest",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runs.get_run_evidence_digest",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_graph_run_lifecycle_service",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/start",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runs.start_run",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_graph_run_lifecycle_service",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/cancel",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runs.cancel_run",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_graph_run_lifecycle_service",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/pause",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runs.pause_run",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_graph_run_lifecycle_service",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/resume",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runs.resume_run",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_graph_run_lifecycle_service",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_session_factory",
+        "orchestrator.api.deps.get_signal_transport"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}",
+      "methods": [
+        "DELETE"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runs.delete_run",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_maintenance_mode",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/activity",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runs.get_activity",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/activity/stream",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runs.stream_activity",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_session_factory",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/branch-status",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runs.get_branch_status_endpoint",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_artifact_garbage_collector",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_env_lifecycle",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_lock_manager",
+        "orchestrator.api.deps.get_run_repository",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_workflow_service"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/back-merge",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runs.back_merge_endpoint",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_graph_run_lifecycle_service",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_session_factory",
+        "orchestrator.api.deps.get_signal_transport"
+      ]
+    },
+    {
+      "path": "/api/runs/{run_id}/merge-back",
+      "methods": [
+        "POST"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.routers.runs.merge_back_endpoint",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_auth.<locals>._require_auth",
+        "orchestrator.api.deps.get_connection_manager",
+        "orchestrator.api.deps.get_event_emitter",
+        "orchestrator.api.deps.get_event_store_v2",
+        "orchestrator.api.deps.get_global_config",
+        "orchestrator.api.deps.get_graph_run_lifecycle_service",
+        "orchestrator.api.deps.get_graph_store",
+        "orchestrator.api.deps.get_session",
+        "orchestrator.api.deps.get_session_factory",
+        "orchestrator.api.deps.get_signal_transport",
+        "orchestrator.api.deps.get_test_runner"
+      ]
+    },
+    {
+      "path": "/mcp-graph",
+      "methods": [],
+      "kind": "Mount",
+      "endpoint": null,
+      "dependencies": []
+    },
+    {
+      "path": "/health",
+      "methods": [
+        "GET"
+      ],
+      "kind": "APIRoute",
+      "endpoint": "orchestrator.api.app.create_app.<locals>.health",
+      "dependencies": []
+    },
+    {
+      "path": "/ws/runs/{run_id}",
+      "methods": [],
+      "kind": "APIWebSocketRoute",
+      "endpoint": "orchestrator.api.app.create_app.<locals>.websocket_endpoint",
+      "dependencies": [
+        "orchestrator.api.auth.get_require_ws_auth.<locals>._require_ws_auth"
+      ]
+    }
+  ],
+  "cli": [
+    {
+      "name": "orchestrator",
+      "callback": "orchestrator.cli.main.cli"
+    },
+    {
+      "name": "orchestrator serve",
+      "callback": "orchestrator.cli.main.serve"
+    },
+    {
+      "name": "orchestrator server-status",
+      "callback": "orchestrator.cli.main.server_status"
+    },
+    {
+      "name": "orchestrator crash-barrier-status",
+      "callback": "orchestrator.cli.main.crash_barrier_status"
+    },
+    {
+      "name": "orchestrator crash-barrier-crash",
+      "callback": "orchestrator.cli.main.crash_barrier_crash"
+    },
+    {
+      "name": "orchestrator runs",
+      "callback": "orchestrator.cli.runs.runs"
+    },
+    {
+      "name": "orchestrator runs approve",
+      "callback": "orchestrator.cli.approve.approve_command"
+    },
+    {
+      "name": "orchestrator runs list",
+      "callback": "orchestrator.cli.runs.list_runs"
+    },
+    {
+      "name": "orchestrator runs create",
+      "callback": "orchestrator.cli.runs.create_run"
+    },
+    {
+      "name": "orchestrator runs start",
+      "callback": "orchestrator.cli.runs.start_run"
+    },
+    {
+      "name": "orchestrator runs watch",
+      "callback": "orchestrator.cli.runs.watch_run"
+    },
+    {
+      "name": "orchestrator runs pause",
+      "callback": "orchestrator.cli.runs.pause_run"
+    },
+    {
+      "name": "orchestrator runs resume",
+      "callback": "orchestrator.cli.runs.resume_run"
+    },
+    {
+      "name": "orchestrator runs cancel",
+      "callback": "orchestrator.cli.runs.cancel_run"
+    },
+    {
+      "name": "orchestrator runs status",
+      "callback": "orchestrator.cli.runs.status_run"
+    },
+    {
+      "name": "orchestrator runs branch-status",
+      "callback": "orchestrator.cli.runs.branch_status"
+    },
+    {
+      "name": "orchestrator runs back-merge",
+      "callback": "orchestrator.cli.runs.back_merge_cmd"
+    },
+    {
+      "name": "orchestrator runs merge-back",
+      "callback": "orchestrator.cli.runs.merge_back_cmd"
+    },
+    {
+      "name": "orchestrator routines",
+      "callback": "orchestrator.cli.routines.routines"
+    },
+    {
+      "name": "orchestrator routines list",
+      "callback": "orchestrator.cli.routines.list_routines"
+    },
+    {
+      "name": "orchestrator routines validate",
+      "callback": "orchestrator.cli.routines.validate_routine"
+    },
+    {
+      "name": "orchestrator routines show",
+      "callback": "orchestrator.cli.routines.show_routine"
+    },
+    {
+      "name": "orchestrator agents",
+      "callback": "orchestrator.cli.agents.agents"
+    },
+    {
+      "name": "orchestrator agents detect",
+      "callback": "orchestrator.cli.agents.detect_agents"
+    },
+    {
+      "name": "orchestrator agents list",
+      "callback": "orchestrator.cli.agents.list_agents"
+    },
+    {
+      "name": "orchestrator repos",
+      "callback": "orchestrator.cli.repos.repos"
+    },
+    {
+      "name": "orchestrator repos list",
+      "callback": "orchestrator.cli.repos.list_repos_cmd"
+    },
+    {
+      "name": "orchestrator repos show",
+      "callback": "orchestrator.cli.repos.show_repo"
+    },
+    {
+      "name": "orchestrator repos branches",
+      "callback": "orchestrator.cli.repos.list_branches_cmd"
+    },
+    {
+      "name": "orchestrator db",
+      "callback": "orchestrator.cli.db.db"
+    },
+    {
+      "name": "orchestrator db create-backup",
+      "callback": "orchestrator.cli.db.create_backup_cmd"
+    },
+    {
+      "name": "orchestrator db restore-backup",
+      "callback": "orchestrator.cli.db.restore_backup_cmd"
+    },
+    {
+      "name": "orchestrator db rebuild-projections",
+      "callback": "orchestrator.cli.db.rebuild_projections_cmd"
+    }
+  ],
+  "error_handlers": [
+    "fastapi.exceptions.RequestValidationError",
+    "fastapi.exceptions.WebSocketRequestValidationError",
+    "orchestrator.api.auth.AuthError",
+    "orchestrator.config.routines.errors.RoutineNotFoundError",
+    "orchestrator.config.routines.errors.RoutineValidationError",
+    "orchestrator.envfiles.errors.SnapshotNotFoundError",
+    "orchestrator.git.errors.BranchNotFoundError",
+    "orchestrator.git.errors.DirtyWorkingTreeError",
+    "orchestrator.git.errors.MergeConflictError",
+    "orchestrator.git.repos.RepoNotFoundError",
+    "orchestrator.graph_runtime.store.GraphReadModelUnavailable",
+    "orchestrator.runners.errors.AgentCancelledError",
+    "orchestrator.runners.errors.AgentExecutionError",
+    "orchestrator.runners.errors.AgentNotAvailableError",
+    "orchestrator.state.errors.ChecklistItemNotFoundError",
+    "orchestrator.state.errors.MissingRequiredInputError",
+    "orchestrator.state.errors.RunNotFoundError",
+    "orchestrator.state.errors.StepNotFoundError",
+    "orchestrator.state.errors.TaskNotFoundError",
+    "orchestrator.workflow.clarifications.ClarificationConflictError",
+    "orchestrator.workflow.clarifications.ClarificationValidationError",
+    "orchestrator.workflow.errors.GateBlockedError",
+    "orchestrator.workflow.errors.InvalidTransitionError",
+    "orchestrator.workflow.errors.RetiredAgentRunnerError",
+    "orchestrator.workflow.locks.TaskLockedError",
+    "starlette.exceptions.HTTPException"
+  ],
+  "orphan_error_is_registered": false,
+  "qualification_modules_loaded": [],
+  "route_counts": {
+    "Route": 4,
+    "APIRoute": 86,
+    "Mount": 1,
+    "APIWebSocketRoute": 1
+  }
+}

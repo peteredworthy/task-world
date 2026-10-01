@@ -42,6 +42,7 @@ from orchestrator.graph import (
     reduce_event,
     validate_edge_payload,
     validate_node_payload,
+    task_region_id,
 )
 from tests.unit.graph_test_utils import apply_command, command_context
 
@@ -310,6 +311,51 @@ def test_step_verifier_agent_is_inherited_by_compiled_verifier() -> None:
     )
 
 
+@pytest.mark.parametrize("level", ["task", "step", "routine", "default"])
+def test_compiled_phase_bindings_use_id_cascade_and_preserve_task_profile(level: str) -> None:
+    routine = RoutineConfig.model_validate(
+        {
+            "id": "bindings",
+            "name": "Bindings",
+            "steps": [
+                {
+                    "id": "S-01",
+                    "title": "Step",
+                    "tasks": [
+                        {
+                            "id": "T-01",
+                            "title": "Task",
+                            "profile": "designer",
+                            "verifier": {"rubric": [{"id": "R1", "text": "Review task"}]},
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    step = routine.steps[0]
+    task = step.tasks[0]
+    if level != "default":
+        routine.builder_agent = "routine-builder-id"
+        routine.verifier_agent = "routine-verifier-id"
+    if level in {"task", "step"}:
+        step.builder_agent = "step-builder-id"
+        step.verifier_agent = "step-verifier-id"
+    if level == "task":
+        task.builder_agent = "task-builder-id"
+        task.verifier_agent = "task-verifier-id"
+    events = _compile(routine)
+    worker = _node_event(events, "worker-s-01-t-01").payload
+    verifier = _node_event(events, "verifier-s-01-t-01").payload
+    assert worker["builder_agent"] == (
+        "default-builder" if level == "default" else f"{level}-builder-id"
+    )
+    assert verifier["verifier_agent"] == (
+        "default-verifier" if level == "default" else f"{level}-verifier-id"
+    )
+    assert worker["profile"] == verifier["profile"] == "designer"
+
+
 def test_routine_snapshot_content_hash_is_deterministic_and_changes_with_content() -> None:
     first = _node_event(_compile(_minimal_routine()), "routine-snapshot").payload["snapshot"]
     second = _node_event(_compile(_minimal_routine()), "routine-snapshot").payload["snapshot"]
@@ -345,8 +391,8 @@ def test_step_maps_to_grouping_metadata_and_sequential_task_region_edges() -> No
 
     assert "step-S-01" not in node_kinds
     assert "step-S-02" not in node_kinds
-    assert task_regions["worker-s-01-t-01"] == "S-01/T-01"
-    assert task_regions["worker-s-02-t-02"] == "S-02/T-02"
+    assert task_regions["worker-s-01-t-01"] == task_region_id("S-01", "T-01")
+    assert task_regions["worker-s-02-t-02"] == task_region_id("S-02", "T-02")
     assert any(
         edge.from_node_id == "worker-s-01-t-01"
         and edge.to_node_id == "worker-s-02-t-02"
@@ -361,7 +407,7 @@ def test_task_maps_to_task_region_projection_and_worker_node() -> None:
     projection = _project(events)
 
     assert node_kinds_view(projection)["worker-s-01-t-01"] == "worker"
-    assert node_task_regions_view(projection)["worker-s-01-t-01"] == "S-01/T-01"
+    assert node_task_regions_view(projection)["worker-s-01-t-01"] == task_region_id("S-01", "T-01")
     assert node_attempts_view(projection)["worker-s-01-t-01"] == 1
     assert projection.nodes["worker-s-01-t-01"].runtime.candidate_id == "candidate-s-01-t-01-1"
 
@@ -703,9 +749,11 @@ def test_human_approval_gate_maps_to_gate_node_only_when_configured() -> None:
     projection = _project(events)
 
     assert node_kinds_view(projection)["gate-s-01"] == "gate"
-    assert tuple(sorted(projection.governance.configured_gates_by_task.get("S-01/T-01", ()))) == (
-        "gate-s-01",
-    )
+    assert tuple(
+        sorted(
+            projection.governance.configured_gates_by_task.get(task_region_id("S-01", "T-01"), ())
+        )
+    ) == ("gate-s-01",)
     gate_edges = [
         edge for edge in edges_view(projection).values() if edge.from_node_id == "gate-s-01"
     ]

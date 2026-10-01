@@ -33,6 +33,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from orchestrator.graph import task_region_id
 from orchestrator.api import create_app
 from orchestrator.config import AgentRunnerType, RunStatus, RoutineConfig
 from orchestrator.db import init_db
@@ -564,8 +565,8 @@ async def test_fr01_fr18_two_task_bootstrap_completes(
 
     # FR-01/FR-18: both regions accepted (completion requires both)
     region_states = {r["task_region_id"]: r["state"] for r in regions["regions"]}
-    assert region_states.get("s-01/t-01") == "accepted", region_states
-    assert region_states.get("s-01/t-02") == "accepted", region_states
+    assert region_states.get(task_region_id("s-01", "t-01")) == "accepted", region_states
+    assert region_states.get(task_region_id("s-01", "t-02")) == "accepted", region_states
 
     # FR-13 criterion d: no final blockers after completion
     assert blockers["blockers"] == [], blockers["blockers"]
@@ -665,10 +666,10 @@ async def test_fr13_partial_region_blockers_and_invalid_patch_in_blocked_state(
 
     # FR-13 criterion b: T-01 is accepted, T-02 is pending
     region_states = {r["task_region_id"]: r["state"] for r in regions["regions"]}
-    assert region_states.get("s-01/t-01") == "accepted", (
+    assert region_states.get(task_region_id("s-01", "t-01")) == "accepted", (
         f"expected T-01 accepted, got {region_states}"
     )
-    assert region_states.get("s-01/t-02") != "accepted", (
+    assert region_states.get(task_region_id("s-01", "t-02")) != "accepted", (
         f"expected T-02 not accepted, got {region_states}"
     )
 
@@ -707,7 +708,7 @@ async def test_fr13_partial_region_blockers_and_invalid_patch_in_blocked_state(
                         "kind": "worker",
                         "role": "builder",
                         "state": "planned",
-                        "task_region_id": "s-01/t-02",
+                        "task_region_id": task_region_id("s-01", "t-02"),
                     },
                 }
             ],

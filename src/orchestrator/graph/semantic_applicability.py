@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from typing import Any, Literal, cast
 
 from orchestrator.graph.models import (
@@ -12,9 +12,11 @@ from orchestrator.graph.models import (
     RequirementRecord,
     SemanticArtifactRecord,
     VerificationReportRecord,
+    record_selector_matches,
 )
 from orchestrator.graph.reliable_plan_evaluation import ReliablePlanAssignmentCarrier
 from orchestrator.graph.projection_queries import (
+    edges_view,
     failed_verification_results_by_record_id_view,
     input_bindings_view,
     leases_view,
@@ -25,7 +27,12 @@ from orchestrator.graph.projection_queries import (
     verifier_verdicts_view,
 )
 from orchestrator.graph.projections import GraphProjection
-from orchestrator.graph.semantic_artifacts import accepted_semantic_declaration
+from orchestrator.graph.semantic_artifacts import (
+    accepted_semantic_declaration,
+    declared_plan_batch_ids,
+    validate_semantic_artifact_content,
+)
+from orchestrator.graph.decision_contracts import DECISION_PLAN_SCHEMA_ID
 
 
 WriteWorkerSemanticApplicability = Literal[
@@ -141,25 +148,154 @@ def correction_superseded_task_region_id(
     return failed_region_id
 
 
-def accepted_declared_batch_ids(projection: GraphProjection) -> set[str]:
-    """Return batch identities from accepted typed semantic artifacts."""
-    batch_ids: set[str] = set()
-    for record in output_record_payloads_view(projection).values():
+def _resolve_implementation_plan_authority(
+    projection: GraphProjection,
+) -> tuple[dict[str, SemanticArtifactRecord], dict[str, str]]:
+    """Resolve plan authority from declarations and exact independent selection.
+
+    A pending or failed plan verification still declares the write contract;
+    passing verification is separately required to execute an effectful batch.
+    Historical macro reports may select their exact candidate without a binding.
+    An existing binding always wins, and decision-v1 never uses that fallback.
+    Multiple selected plan lineages are retained; no record-order winner is inferred.
+    """
+    records = output_record_payloads_view(projection)
+    declarations = semantic_schema_declarations_view(projection)
+    bindings = input_bindings_view(projection)
+    edges = edges_view(projection)
+    eligible: dict[str, SemanticArtifactRecord] = {}
+    for record_id, record in records.items():
         if not isinstance(record, SemanticArtifactRecord):
             continue
-        if record.value.authority_status != "accepted" or record.value.content is None:
+        if (
+            record.value.authority_status != "accepted"
+            or record.value.semantic_role != "implementation_plan"
+            or (
+                declaration := accepted_semantic_declaration(
+                    declarations, record.value.schema_id, record.value.schema_version
+                )
+            )
+            is None
+            or declaration.value.semantic_role != "implementation_plan"
+        ):
             continue
-        raw_batches = record.value.content.get("batches")
-        if not isinstance(raw_batches, Sequence) or isinstance(raw_batches, (str, bytes)):
+        eligible[record_id] = record
+
+    selected: dict[str, SemanticArtifactRecord] = {}
+    for verifier_id, ports in bindings.items():
+        binding = ports.get("semantic_artifact")
+        verifier = node_payload_view(projection, verifier_id) or {}
+        if binding is None or len(binding.record_ids) != 1:
             continue
-        for raw_batch in cast(Sequence[Any], raw_batches):
-            if isinstance(raw_batch, str):
-                batch_ids.add(raw_batch)
-            elif isinstance(raw_batch, Mapping):
-                typed_batch = cast(Mapping[str, Any], raw_batch)
-                batch_id = typed_batch.get("batch_id", typed_batch.get("id"))
-                if isinstance(batch_id, str):
-                    batch_ids.add(batch_id)
+        record = eligible.get(binding.record_ids[0])
+        edge = edges.get(binding.edge_id) if binding.edge_id is not None else None
+        if (
+            record is None
+            or edge is None
+            or edge.dependency_type != "input_binding"
+            or not edge.required
+            or edge.from_node_id != record.producer_node_id
+            or edge.from_port != record.port
+            or edge.to_node_id != verifier_id
+            or edge.to_port != "semantic_artifact"
+            or not record_selector_matches(
+                {"record_type": "semantic_artifact", **edge.accepted_record_selector}
+                if edge.accepted_record_selector is not None
+                else None,
+                record.model_dump(mode="json"),
+            )
+            or not _plan_verifier_selects_schema(verifier_id, verifier, record)
+        ):
+            continue
+        selected[record.record_id] = record
+
+    historical: dict[str, set[str]] = {}
+    for report in records.values():
+        if not isinstance(report, VerificationReportRecord):
+            continue
+        record = eligible.get(report.candidate_id)
+        if record is None or record.value.schema_id == DECISION_PLAN_SCHEMA_ID:
+            continue
+        if bindings.get(report.producer_node_id, {}).get("semantic_artifact") is not None:
+            continue
+        verifier = node_payload_view(projection, report.producer_node_id) or {}
+        if record.record_id in report.evaluated_record_ids and _plan_verifier_selects_schema(
+            report.producer_node_id, verifier, record
+        ):
+            historical.setdefault(report.producer_node_id, set()).add(record.record_id)
+    for record_ids in historical.values():
+        if len(record_ids) == 1:
+            record_id = next(iter(record_ids))
+            selected[record_id] = eligible[record_id]
+    valid: dict[str, SemanticArtifactRecord] = {}
+    errors: dict[str, str] = {}
+    for record_id, record in selected.items():
+        error = validate_semantic_artifact_content(record, declarations)
+        if error is None and not _plan_lineage_is_declared(record, eligible):
+            error = "selected plan has invalid exact source-plan lineage"
+        if error is None:
+            valid[record_id] = record
+        else:
+            errors[record_id] = error
+    return valid, errors
+
+
+def accepted_implementation_plan_records(
+    projection: GraphProjection,
+) -> dict[str, SemanticArtifactRecord]:
+    """Return valid, explicitly selected implementation-plan records."""
+    return _resolve_implementation_plan_authority(projection)[0]
+
+
+def implementation_plan_authority_errors(projection: GraphProjection) -> dict[str, str]:
+    """Retain selected-but-invalid authority instead of treating it as no plan."""
+    return _resolve_implementation_plan_authority(projection)[1]
+
+
+def _plan_verifier_selects_schema(
+    verifier_id: str, verifier: Mapping[str, Any], record: SemanticArtifactRecord
+) -> bool:
+    return (
+        verifier.get("kind") == "verifier"
+        and verifier.get("semantic_stage") == "plan_verification"
+        and verifier_id != record.producer_node_id
+        and verifier.get("semantic_schema_id", record.value.schema_id) == record.value.schema_id
+        and verifier.get("semantic_schema_version", record.value.schema_version)
+        == record.value.schema_version
+    )
+
+
+def _plan_lineage_is_declared(
+    record: SemanticArtifactRecord, eligible: Mapping[str, SemanticArtifactRecord]
+) -> bool:
+    seen: set[str] = set()
+    while True:
+        if record.record_id in seen:
+            return False
+        seen.add(record.record_id)
+        previous_id = record.value.supersedes_record_id
+        if previous_id is None:
+            return True
+        previous = eligible.get(previous_id)
+        if (
+            previous is None
+            or previous_id not in record.value.source_record_ids
+            or previous.value.schema_id != record.value.schema_id
+        ):
+            return False
+        record = previous
+
+
+def accepted_declared_batch_ids(projection: GraphProjection) -> set[str]:
+    """Return the run contract from explicitly selected implementation plans."""
+    batch_ids: set[str] = set()
+    for record in accepted_implementation_plan_records(projection).values():
+        try:
+            batch_ids.update(declared_plan_batch_ids(record))
+        except ValueError:
+            # An accepted schema may permit non-batch semantic content. It does
+            # not confer a batch contract unless construction can interpret it.
+            continue
     return batch_ids
 
 
@@ -201,7 +337,7 @@ def classify_write_worker_semantics(
         nodes=nodes or {},
     ):
         return "declared_batch_correction"
-    if accepted_declared_batch_ids(projection):
+    if accepted_declared_batch_ids(projection) or implementation_plan_authority_errors(projection):
         return "invalid_declared_batch_write"
     return "general_write"
 

@@ -176,7 +176,7 @@ export function TaskFilesPanel({ runId, run }: TaskFilesPanelProps) {
           <div className="flex flex-col gap-2">
             {allTasks.map((task) => (
               <TaskCard
-                key={task.task_region_id ?? `${task.step_id}/${task.id}`}
+                key={task.task_region_id ?? JSON.stringify([task.step_id, task.id])}
                 runId={runId}
                 task={task}
                 onViewDiff={handleViewDiff}

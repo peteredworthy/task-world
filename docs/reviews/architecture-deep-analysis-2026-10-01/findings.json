@@ -1,0 +1,102 @@
+{
+  "scope": "Current managed worktree including previously validated uncommitted follow-through; read-only architecture analysis",
+  "base_commit": "4dc9a8e241c5d3001e23210d4079ffa34fdd65bc",
+  "source_identity": "evidence/source-manifest.json",
+  "findings": [
+    {
+      "id": "D01",
+      "name": "Artifact content can become undeclared graph authority",
+      "category": ["Decision Scatter", "Rule Copies", "Hidden Contract Load"],
+      "scope": "STABILITY BLOCKER",
+      "confidence": "HIGH",
+      "status": ["OBSERVED", "CONTRADICTED"],
+      "reachability": "LIVE; reference case exercises supported controller callback path",
+      "concept": "Authoritative implementation plan and declared batches",
+      "symptom": "Unrelated artifact content blocks an independent worker; equivalent inline/referenced plan content gives different policy outcomes.",
+      "mechanism": "Two policy readers independently scan all accepted inline semantic artifacts for a batches key, without authoritative plan selection or role/schema/binding scope; they also disagree on the id alias.",
+      "sources": [
+        {"path": "src/orchestrator/graph/semantic_applicability.py", "symbol": "accepted_declared_batch_ids", "line": 144},
+        {"path": "src/orchestrator/graph/commands/final_gate_policy.py", "symbol": "semantic_final_gate_blockers", "line": 27},
+        {"path": "src/orchestrator/graph/semantic_artifacts.py", "symbol": "validate_semantic_artifact_content", "line": 31},
+        {"path": "src/orchestrator/graph_runtime/controller.py", "symbol": "GraphController._validate_semantic_artifact_references", "line": 540}
+      ],
+      "evidence": ["evidence/semantic-policy-results.json", "evidence/semantic_policy_probe.py", "evidence/semantic-challenge.md"],
+      "limits": "Optional typed output added to compiled fixture before seeding. No HTTP/model execution claim. Final-gate blocker difference is proven; successful completion bypass is not.",
+      "competing_paths": "Two live batch scans and two supported content carriers; no ghost path.",
+      "resolution_gap": ["CONCEPT GAP", "OWNERSHIP GAP"],
+      "minimal_human_question": "Does one verified plan govern the whole run, or does each planning stage follow the verified plan bound to it?",
+      "automatable": "PARTIAL"
+    },
+    {
+      "id": "D02",
+      "name": "Accepted schema and persisted execution contract can diverge",
+      "category": ["Hydration Boundary Confusion", "Hidden Contract Load", "Test Architecture Mismatch"],
+      "scope": "STABILITY BLOCKER",
+      "confidence": "HIGH",
+      "status": ["OBSERVED", "CONTRADICTED"],
+      "reachability": "LIVE storage normalization and worker prompt consumption; producer reachability traced separately",
+      "concept": "Execution-bearing node instruction fields",
+      "symptom": "implementation_notes survives the full event but disappears from the retained projection and worker prompt.",
+      "mechanism": "The typed payload model, per-mode retention allowlist, and eventual consumer form independent field contracts. Registry checks catch stale retained names but not missing new fields.",
+      "sources": [
+        {"path": "src/orchestrator/graph/models.py", "symbol": "NodeCreatedPayload.implementation_notes", "line": 2061},
+        {"path": "src/orchestrator/graph/payload_registry.py", "symbol": "EVENT_PAYLOAD_SPECS"},
+        {"path": "src/orchestrator/graph_runtime/store.py", "symbol": "_projection_event"},
+        {"path": "src/orchestrator/graph_runtime/prompts.py", "symbol": "_worker_contract_packet", "line": 918}
+      ],
+      "evidence": ["evidence/event-contracts.json", "evidence/event-contracts.md"],
+      "limits": "Other excluded fields may be intentional; omission count is an inventory, not a defect count. Persisted record proof and producer/consumer reachability must be distinguished from full controller macro acceptance.",
+      "competing_paths": "Full-event reduction and retained stored reduction; mode-specific readbacks are intentional.",
+      "resolution_gap": ["NONE / MECHANICAL for implementation_notes", "CONTRACT GAP for other omitted fields"],
+      "minimal_human_question": null,
+      "automatable": "YES for demonstrated field and explicit disposition completeness; PARTIAL for semantic audit"
+    },
+    {
+      "id": "D03",
+      "name": "Failure meaning depends on which layer catches it",
+      "category": ["Hidden State Machines", "Contradictory Needs Hidden Behind Shared Code"],
+      "scope": "STABILITY BLOCKER",
+      "confidence": "HIGH observation; MEDIUM preferred recovery policy",
+      "status": ["OBSERVED", "DERIVED"],
+      "reachability": "LIVE GraphRunDriver and production outbox; Agent service invoked directly, HTTP route inspected",
+      "concept": "Dispatch failure versus observed runner death",
+      "symptom": "Missing Agent gives three failed deliveries, no runner start, retryable runtime-death classification, and loss of the original cause from inspected public last_error.",
+      "mechanism": "Context assembly is outside typed dispatch catches. Generic outbox failure is later interpreted as a missing execution owner by driver recovery.",
+      "sources": [
+        {"path": "src/orchestrator/graph_runtime/dispatch.py", "symbol": "GraphDispatchExecutor.dispatch", "line": 2643},
+        {"path": "src/orchestrator/graph_runtime/outbox.py", "symbol": "OutboxDispatcher.dispatch_pending", "line": 227},
+        {"path": "src/orchestrator/workflow/graph_driver.py", "symbol": "GraphRunDriver._recover_orphaned_active_leases", "line": 1450},
+        {"path": "src/orchestrator/runners/profiles/service.py", "symbol": "AgentService.delete_agent", "line": 180}
+      ],
+      "evidence": ["evidence/lifecycle-dispatch-probe-results.json", "evidence/probe_dispatch_disposition.py", "evidence/lifecycle-owners.md"],
+      "limits": "Control case raises a distinct AgentConfigError in a concrete factory. No universal equivalence of assembly errors is claimed. Missing-Agent example uses current post-F02 code. Zero runtime_retry_scheduled events; do not multiply retry budgets.",
+      "competing_paths": "Delivery retries, execution recovery, typed invalid-contract outcome; each has legitimate separate responsibilities.",
+      "resolution_gap": ["LIFECYCLE GAP", "BEHAVIOR GAP"],
+      "minimal_human_question": "When a run's selected Agent is deleted, should the run pause for a replacement, or should deletion be refused while the run still needs it?",
+      "automatable": "PARTIAL"
+    },
+    {
+      "id": "D04",
+      "name": "Graph position is not the complete concurrency boundary",
+      "category": ["Load-Bearing Accidents", "Hidden Contract Load", "Architectural Lineage"],
+      "scope": "LATENT RISK",
+      "confidence": "HIGH",
+      "status": ["OBSERVED current guards and historical repair", "DERIVED future extension risk"],
+      "reachability": "LIVE; named historical race is repaired",
+      "concept": "Continuation authority spanning graph and signal/effect history",
+      "symptom": "A new stop can invalidate continuation authority without advancing graph position; graph-head checks alone cannot detect it.",
+      "mechanism": "Pure command planning depends on independently changing intent/effect facts that must be rechecked under the writer transaction, beyond expected graph position.",
+      "sources": [
+        {"path": "src/orchestrator/graph_runtime/controller.py", "symbol": "GraphController._handle_command", "line": 420},
+        {"path": "src/orchestrator/graph/commands/lifecycle.py", "symbol": "_apply_lifecycle_command"},
+        {"commit": "4df6842b09502ebb1d4ac6b131251e19432b4e10", "change": "Pending-stop read and transactional recheck extended to automatic continuation"}
+      ],
+      "evidence": ["evidence/change-lineage.json", "evidence/lifecycle-owners.md"],
+      "limits": "Two current interleaving tests pass. This is not a newly reproduced current race or a recommendation to merge intentional lifecycle/resource state machines.",
+      "competing_paths": "Graph events, signal obligations, outbox effects and accepted-tree commit receipts are live and distinct.",
+      "resolution_gap": ["INVARIANT GAP for future commands", "OWNERSHIP GAP for cross-stream facts"],
+      "minimal_human_question": null,
+      "automatable": "PARTIAL"
+    }
+  ]
+}

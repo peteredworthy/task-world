@@ -7,9 +7,9 @@ import posixpath
 import re
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any, Literal, cast
+from typing import Annotated, Any, Literal, cast
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
 
 from orchestrator.config.enums import (
     Complexity,
@@ -25,6 +25,58 @@ from orchestrator.config.path_validation import canonical_authority_pattern
 logger = logging.getLogger(__name__)
 
 AgentInteractionContract = Literal["decision-v1"]
+
+
+def _validate_owner_id(value: str) -> str:
+    """Keep declared identities opaque, persistent, and safe at URL/path boundaries."""
+    if "{{" in value or "}}" in value:
+        raise ValueError("owner IDs must be persistent literal keys, not input templates")
+    if (
+        not value.strip()
+        or value != value.strip()
+        or any(ord(character) < 32 or ord(character) == 127 for character in value)
+        or "\\" in value
+        or any(part in {"", ".", ".."} for part in value.split("/"))
+    ):
+        raise ValueError("owner IDs must be nonempty and contain no control or traversal segments")
+    return value
+
+
+RoutineOwnerId = Annotated[
+    str, Field(min_length=1, max_length=256), AfterValidator(_validate_owner_id)
+]
+
+# Agent names are editable labels; these IDs are the durable factory bindings.
+DEFAULT_PLANNER_AGENT_ID = "default-planner"
+DEFAULT_BUILDER_AGENT_ID = "default-builder"
+DEFAULT_VERIFIER_AGENT_ID = "default-verifier"
+AgentId = Annotated[
+    str,
+    Field(
+        min_length=1,
+        max_length=128,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        description="Stable Agent ID from /api/agents; never the display name.",
+    ),
+]
+
+
+def resolve_agent_id(
+    phase: Literal["builder", "verifier", "planner"],
+    task_agent: str | None = None,
+    step_agent: str | None = None,
+    routine_agent: str | None = None,
+) -> str:
+    """Resolve explicit Agent IDs from task, step, routine, then factory role."""
+    for configured in (task_agent, step_agent, routine_agent):
+        if configured is not None:
+            return configured
+    if phase == "verifier":
+        return DEFAULT_VERIFIER_AGENT_ID
+    if phase == "planner":
+        return DEFAULT_PLANNER_AGENT_ID
+    return DEFAULT_BUILDER_AGENT_ID
+
 
 SubmissionRejectionCategory = Literal[
     "submission_format_rejected",
@@ -270,14 +322,14 @@ ContextFromConfig = ContextSource
 class TaskConfig(BaseModel):
     """A task within a step."""
 
-    id: str
+    id: RoutineOwnerId
     title: str
     task_context: str = ""
     work_mode: Literal["implementation", "oversight"] = "implementation"
     complexity: Complexity = Complexity.STANDARD
     profile: ModelProfile | None = None
-    builder_agent: str | None = None
-    verifier_agent: str | None = None
+    builder_agent: AgentId | None = None
+    verifier_agent: AgentId | None = None
     available_tools: list[str] | None = None
     mcp_servers: list["MCPServerConfig"] | None = None
     model_overrides: dict[str, dict[str, str]] | None = None
@@ -476,13 +528,13 @@ class StepCondition(BaseModel):
 class StepConfig(BaseModel):
     """A step within a routine."""
 
-    id: str
+    id: RoutineOwnerId
     kind: Literal["planner"] | None = None
     file: str | None = None
     title: str | None = None
     step_context: str | None = None
-    builder_agent: str | None = None
-    verifier_agent: str | None = None
+    builder_agent: AgentId | None = None
+    verifier_agent: AgentId | None = None
     gate: GateConfig | None = None
     tasks: list[TaskConfig] = Field(default_factory=lambda: [])
     transitions: StepTransitions | None = None
@@ -493,6 +545,13 @@ class StepConfig(BaseModel):
     mcp_servers: list[MCPServerConfig] | None = None
     step_auto_verify: list[AutoVerifyItemConfig] = Field(default_factory=lambda: [])
     condition: StepCondition | None = None
+
+    @field_validator("tasks")
+    @classmethod
+    def unique_task_ids(cls, tasks: list[TaskConfig]) -> list[TaskConfig]:
+        if len({task.id for task in tasks}) != len(tasks):
+            raise ValueError("task IDs must be unique within a step")
+        return tasks
 
     @model_validator(mode="before")
     @classmethod
@@ -695,8 +754,8 @@ class RoutineConfig(BaseModel):
     description: str | None = None
     inputs: list[RoutineInputConfig] = Field(default_factory=lambda: [])
     steps: list[StepConfig]
-    builder_agent: str | None = None
-    verifier_agent: str | None = None
+    builder_agent: AgentId | None = None
+    verifier_agent: AgentId | None = None
     execution_mode: ExecutionMode | None = None
     agent_interaction_contract: AgentInteractionContract | None = None
     env_files: list[EnvFileConfig] = Field(default_factory=lambda: [])
@@ -707,6 +766,13 @@ class RoutineConfig(BaseModel):
     semantic_artifact_schemas: list[SemanticArtifactSchemaConfig] = Field(
         default_factory=_empty_semantic_artifact_schemas
     )
+
+    @field_validator("steps")
+    @classmethod
+    def unique_step_ids(cls, steps: list[StepConfig]) -> list[StepConfig]:
+        if len({step.id for step in steps}) != len(steps):
+            raise ValueError("step IDs must be unique within a routine")
+        return steps
 
     @field_validator("execution_mode", mode="before")
     @classmethod

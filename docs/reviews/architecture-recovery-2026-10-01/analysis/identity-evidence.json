@@ -1,0 +1,215 @@
+{
+  "scope": "Bounded identity and hydration contract recovery for run/routine/step/task, graph node/execution/attempt/output, and Agent name/id.",
+  "method": {
+    "source_index": "analysis/structural-index.json and analysis/ui-structural-index.json were consulted before source slices; exact current symbols and paths were then checked against source.",
+    "read_only": true,
+    "tests_run": false,
+    "unavailable_requested_paths": [
+      "src/orchestrator/api/presenters/graph_progress.py is absent; current task progress type and reader are in graph_runtime/lifecycle_service.py.",
+      "src/orchestrator/graph_runtime/task_work.py is absent; current task-work ownership is exposed through the indexed task-work ownership module."
+    ]
+  },
+  "contracts": [
+    {
+      "identity": "Run",
+      "identifier": "run_id / RunModel.id",
+      "type": "string primary key; API path identity",
+      "source": [
+        {"file": "src/orchestrator/db/orm/models.py", "line": 32, "symbol": "RunModel", "reachability": "live persistence"},
+        {"file": "src/orchestrator/api/schemas/runs.py", "line": 166, "symbol": "RunResponse", "reachability": "live API response"}
+      ],
+      "stability": "stable for the persisted run; routine snapshot metadata is retained on the run",
+      "mutability": "run state changes; id is the primary key",
+      "uniqueness": "database primary key",
+      "conversion": "RunResponse.id is the run ID used by UI hooks and graph APIs.",
+      "api_persistence_map": "GET /api/runs/{run_id} returns the persisted run identity and routine_id/routine_sha/routine_embedded metadata. RunModel stores routine reference, SHA/source and embedded JSON snapshot in separate fields."
+    },
+    {
+      "identity": "Routine, step, configured task, and task region",
+      "identifier": "routine.id; step.id; task.id; task_region_id = step.id + '/' + task.id",
+      "type": "string config identifiers; compound string region identity",
+      "source": [
+        {"file": "src/orchestrator/config/models.py", "line": 270, "symbol": "TaskConfig"},
+        {"file": "src/orchestrator/config/models.py", "line": 476, "symbol": "StepConfig"},
+        {"file": "src/orchestrator/config/models.py", "line": 690, "symbol": "RoutineConfig"},
+        {"file": "src/orchestrator/api/presenters/graph_steps.py", "line": 69, "symbol": "graph_step_summaries", "reachability": "live run response hydration"}
+      ],
+      "stability": "config identifiers are carried in the run's embedded routine snapshot; task_region_id scopes task state by step within a run",
+      "mutability": "routine files/config can change between run creations; each run retains its own routine snapshot/reference metadata",
+      "uniqueness": "step/task IDs are strings; inspected Pydantic models do not declare cross-step uniqueness. Composite step/task identity disambiguates equal task IDs.",
+      "conversion": "canonical rows retain TaskSummary.id = task.id and step_id = step.id while also setting task_region_id. Dynamic rows derive step and task by splitting the graph region string.",
+      "api_persistence_map": "Run presenter joins graph task_states/task_progress by task_region_id. UI task details match topology nodes by `${stepId}/${taskId}`; when step is omitted, it rejects results spanning more than one task_region_id as ambiguous. Clarification GET/respond routes accept optional step_id and pass the compound identity through graph query helpers.",
+      "evidence": [
+        {"file": "src/orchestrator/api/presenters/graph_steps.py", "line": 88, "symbol": "routine task row lookup"},
+        {"file": "src/orchestrator/api/presenters/graph_steps.py", "line": 152, "symbol": "dynamic task region projection"},
+        {"file": "ui/src/hooks/useApi.ts", "line": 456, "symbol": "useTask"},
+        {"file": "src/orchestrator/api/routers/clarifications.py", "line": 67, "symbol": "get_pending_clarification"},
+        {"file": "src/orchestrator/graph/projection_queries.py", "line": 78, "symbol": "clarifications_for_task"}
+      ]
+    },
+    {
+      "identity": "Graph node, execution, attempt, and accepted output record",
+      "identifier": "node_id; execution_id; lease_id; phase-local attempt_number/attempt_num; accepted output record_id",
+      "type": "separate string identifiers for node, execution, lease and record; attempt number is integer metadata",
+      "source": [
+        {"file": "src/orchestrator/graph/compiler.py", "line": 724, "symbol": "_create_worker node payload"},
+        {"file": "src/orchestrator/api/schemas/graph.py", "line": 67, "symbol": "GraphTopologyNodeResponse"},
+        {"file": "src/orchestrator/api/schemas/graph.py", "line": 128, "symbol": "LeaseViewEntryResponse"},
+        {"file": "src/orchestrator/graph/models.py", "line": 616, "symbol": "OutputRecord"},
+        {"file": "src/orchestrator/graph_runtime/lifecycle_service.py", "line": 166, "symbol": "GraphTaskProgressValue"}
+      ],
+      "stability": "node and accepted record identities are durable graph-event identities; execution identity and lease identity distinguish runtime ownership; attempt_number is phase-local lifecycle metadata, not a globally ordered counter across worker and verifier nodes",
+      "mutability": "graph events append lifecycle/evidence; IDs identify accepted entities and are not rewritten by run presentation",
+      "uniqueness": "graph projection indexes node IDs within a run and canonical records by record_id; execution_id is distinct from node_id. This review did not independently establish a global namespace guarantee across runs.",
+      "conversion": "compiler emits separate node_id, task_region_id, task_id, attempt_number and execution_id fields. Task progress summarizes executions into attempt outcomes; accepted output records keep their own record_id and producer relationships. Canonical record and producer own grade/evidence identity; do not derive them from attempt_number or node identity.",
+      "api_persistence_map": "Graph topology and full-node detail routes expose node and bound record identifiers; progress is a bounded projection keyed by task_region_id. The UI links task-region identity to node details, then renders accepted records by record_id.",
+      "evidence": [
+        {"file": "src/orchestrator/graph/compiler.py", "line": 726, "symbol": "worker node identity fields"},
+        {"file": "src/orchestrator/graph/compiler.py", "line": 986, "symbol": "verifier execution identity"},
+        {"file": "src/orchestrator/graph_runtime/lifecycle_service.py", "line": 472, "symbol": "task_progress"},
+        {"file": "ui/src/components/detail/GraphTaskDetails.tsx", "line": 6, "symbol": "GraphNodeDetails record rendering"}
+      ]
+    },
+    {
+      "identity": "Agent database identity and routine reference",
+      "identifier": "AgentConfigModel.id (stable key) and AgentConfigModel.name (mutable unique natural key); routine builder_agent/verifier_agent fields contain names",
+      "type": "UUID-like string primary key generated by uuid4; human-readable string name; routine references are plain strings",
+      "source": [
+        {"file": "src/orchestrator/runners/profiles/models.py", "line": 12, "symbol": "AgentConfigModel"},
+        {"file": "src/orchestrator/runners/profiles/schemas.py", "line": 11, "symbol": "AgentSchema"},
+        {"file": "src/orchestrator/config/models.py", "line": 270, "symbol": "TaskConfig agent references"},
+        {"file": "src/orchestrator/config/models.py", "line": 476, "symbol": "StepConfig agent references"},
+        {"file": "src/orchestrator/config/models.py", "line": 690, "symbol": "RoutineConfig agent references"}
+      ],
+      "stability": "id is stable across edits; name is mutable by PUT and globally unique in agent_configs; names in git-versioned routine YAML and retained run snapshots are not FK-bound to the database row",
+      "mutability": "PUT /api/agents/{agent_id} changes name in place by immutable id, with database uniqueness conflict handling; no source search/update of routine references occurs in that service",
+      "uniqueness": "id primary key; name unique; routine string reference existence is not tied by FK to agent id",
+      "conversion": "routine task/step/routine string fields are cascaded by compiler into graph node payload builder_agent/verifier_agent names. Dispatch selects the name by node kind, then queries AgentConfigModel by name. Missing name returns None and logs warning; prompt composition only prefixes the agent prompt when nonempty, so execution can proceed without that configured system prompt. The Agent row's model_profile remains on the CRUD record but is not serialized by this compiler path; graph node profile comes from TaskConfig.profile.",
+      "api_persistence_map": "Agent CRUD routes are keyed by agent_id and return both id and name. Routine YAML is git-versioned and run-embedded; compiled graph event payload captures the selected name; dispatch later resolves the current DB row by name. No stable agent id is serialized into routine or graph node payload by these paths. The production runner-profile utility takes the compiled task profile and runner defaults; no production call site for that utility was found in the inspected source, so actual end-to-end model choice is not established here.",
+      "evidence": [
+        {"file": "src/orchestrator/api/routers/agents.py", "line": 58, "symbol": "update_agent route"},
+        {"file": "src/orchestrator/runners/profiles/service.py", "line": 144, "symbol": "AgentService.update_agent"},
+        {"file": "src/orchestrator/graph/compiler.py", "line": 745, "symbol": "worker agent name cascade"},
+        {"file": "src/orchestrator/graph/compiler.py", "line": 988, "symbol": "verifier agent name cascade"},
+        {"file": "src/orchestrator/graph_runtime/dispatch.py", "line": 1063, "symbol": "build_graph_dispatch_context agent hydration"},
+        {"file": "src/orchestrator/runners/profiles/resolution.py", "line": 58, "symbol": "get_agent_system_prompt"},
+        {"file": "src/orchestrator/graph_runtime/dispatch.py", "line": 3960, "symbol": "optional system prompt composition"}
+      ]
+    }
+  ],
+  "independent_rules_and_differences": [
+    {
+      "concern": "Agent selection and hydration",
+      "rules": [
+        {"owner": "src/orchestrator/runners/profiles/resolution.py:26 resolve_agent_name", "rule": "task name, then step name, then routine name, then seeded Builder/Verifier default; this helper returns a name and does not look up by stable id."},
+        {"owner": "src/orchestrator/graph/compiler.py:745 and :988", "rule": "graph compile independently applies task > step > routine names and writes the selected name onto worker/verifier node payloads; planner/worker/verifier defaults are applied later in dispatch."},
+        {"owner": "src/orchestrator/graph_runtime/dispatch.py:1133 _graph_agent_name", "rule": "node-kind field selection plus role default (Planner for planner, Builder for worker-like nodes, Verifier for verifier); database hydration is a separate name lookup."}
+      ],
+      "difference": "The compiled graph path stores the selected string in graph history, then hydrates prompt from the current mutable name row at dispatch time. The reusable legacy resolution helper also resolves names, but it is not an id-based binding. Unknown name is tolerated as a missing optional prompt in graph dispatch rather than rejected at the API boundary."
+    },
+    {
+      "concern": "Task and clarification identity",
+      "rules": [
+        {"owner": "src/orchestrator/api/presenters/graph_steps.py:88", "rule": "routine graph state hydration uses compound region_id = step.id/task.id, while API-facing TaskSummary.id remains task.id."},
+        {"owner": "src/orchestrator/graph/projection_queries.py:78", "rule": "clarification query filters by task id, refuses omitted step_id when matching history has multiple step owners, and filters by step_id when supplied."},
+        {"owner": "src/orchestrator/graph_runtime/clarifications.py:124", "rule": "clarification admission validates task, step, node, execution lease and attempt against canonical graph ownership."},
+        {"owner": "ui/src/hooks/useApi.ts:456", "rule": "useTask keys its query by run, step and task; full topology pagination selects the compound region; ambiguous owner sets throw."}
+      ],
+      "difference": "Human-facing task_id remains a short config identifier, while ownership/read identity is run-scoped task_region_id. Clarifications preserve the short identifier in URL/API but now carry optional step_id to disambiguate."
+    }
+  ],
+  "historical_reconciliation": {
+    "sept29_finding": "UI-IDENTITY-03 alleged limited aliasing among task_id, task_region_id, node_id and execution_id, including bare-task clarification lookup ambiguity and run-detail navigation aliasing.",
+    "current_status": "The reported critical collision path is materially repaired in current source. Clarification queries accept step_id and explicitly reject ambiguous unscoped histories; response routes pass step_id; generated task summaries retain task_region_id; useTask queries topology by step/task and throws when the owner is ambiguous. Dynamic-run fixtures contain same task id T-01 in generated-a and generated-b, and current UI tests exercise distinct URLs/card identity and graph activity/node selection across same-name tasks. Do not repeat the old alias finding as an active blanket defect.",
+    "evidence": [
+      {"file": "ui/src/components/dashboard/__tests__/RunCard.dynamicIdentity.test.tsx", "line": 18, "symbol": "same-name generated task URL and reorder coverage"},
+      {"file": "ui/src/components/detail/__tests__/ActivityFeed.dynamicIdentity.test.tsx", "line": 16, "symbol": "generated node activity bound to distinct logical owners"},
+      {"file": "docs/reviews/architecture-recovery-implementation/astra-final-review-v15.md", "line": 1, "symbol": "fresh final review; R01 reports UI-IDENTITY-03 complete"}
+    ],
+    "limitations": "No tests were run during this evidence pass. The v15 report's retained production API/React probes are historical review evidence; this pass independently checked source and checked-in test assertions, but did not replay those probes."
+  },
+  "test_evidence": [
+    {
+      "file": "tests/unit/test_agent_service.py",
+      "cases": ["TestUpdateAgent.test_update_name", "TestUpdateAgent.test_partial_update_leaves_other_fields_unchanged", "TestUpdateAgent.test_duplicate_name_raises_conflict"],
+      "supports": "CRUD allows rename by stable ID and handles unique-name conflict.",
+      "does_not_support": "No observed assertion follows a rename through a routine reference, existing run snapshot, compiler payload, or dispatch hydration; no test proves rename compatibility or intentional break behavior."
+    },
+    {
+      "file": "tests/unit/test_agent_resolution.py",
+      "cases": ["TestResolveAgentName", "TestGetAgentSystemPrompt.test_returns_none_for_unknown_agent"],
+      "supports": "Name cascade and missing-name lookup behavior are explicitly tested.",
+      "does_not_support": "No test binds agent identity by id or tests a persisted routine reference across rename."
+    },
+    {
+      "file": "tests/integration/test_graph_agent_prompt_dispatch.py",
+      "cases": ["graph agent prompt dispatch integration cases"],
+      "supports": "Graph dispatch hydrates configured agent prompts under covered current-name cases.",
+      "does_not_support": "Inspected test scope does not establish rename between routine/run compilation and dispatch."
+    },
+    {
+      "file": "ui/src/components/dashboard/__tests__/RunCard.dynamicIdentity.test.tsx",
+      "cases": ["opens generated owner using task_id plus step_id", "retains same-name task element identity on reorder"],
+      "supports": "UI clarification navigation remains step-scoped when generated tasks reuse a short task ID.",
+      "does_not_support": "Does not establish backend uniqueness rules; fixtures model the same-ID case."
+    }
+  ],
+  "current_concerns": [
+    {
+      "id": "IDENTITY-AGENT-RENAME-01",
+      "scope": "Agent CRUD API + git-versioned routine references + compiled graph dispatch",
+      "status": "CURRENT CONTRACT GAP; user-visible consequence is source-derived, not reproduced in this pass",
+      "confidence": "HIGH for mutable-name/no-reference-rewrite/no-id-hydration; MEDIUM-HIGH for user impact because a cross-boundary rename case is not covered by tests",
+      "evidence": "PUT updates AgentConfigModel.name in place by agent_id. Routine references are strings. Compiler records selected names. Dispatch queries by the recorded name; unknown name returns None and only suppresses optional prompt prefix, so an old routine/run binding can silently lose its configured system prompt after rename.",
+      "question": "When an agent is renamed, should existing routines and already-created runs keep using its prompt and model choice?",
+      "reproduction": {
+        "script": "analysis/probe_agent_binding.py",
+        "result": "analysis/agent-binding-probe.json",
+        "observed": "actual POST and PUT /api/agents calls against a temporary-root FastAPI app and real on-disk SQLite retained the same id and designer Agent row profile; real compile_routine emitted builder_agent=DesignAgent and task profile=architect. Before rename, lookup by DesignAgent returned the configured exact prompt. After rename, lookup by captured DesignAgent returned null (with warning); lookup by RenamedDesignAgent returned the same exact prompt. Compiled task profile and resolve_model_for_profile helper result remained architect/runner-model-for-architect before and after. This helper call is isolated from end-to-end runner dispatch because no production caller was found."
+      }
+    },
+    {
+      "id": "IDENTITY-TASK-REGION-02",
+      "scope": "Routine validation, graph compilation/seeding, task progress presentation and UI task detail selection",
+      "status": "REPRODUCED CURRENT AMBIGUITY; config/compile/controller acceptance observed",
+      "confidence": "HIGH for the collision and seed acceptance; HIGH that region-keyed projections/UI cannot distinguish the two owners once collapsed",
+      "evidence": [
+        {"file": "src/orchestrator/config/models.py", "line": 273, "symbol": "TaskConfig.id", "note": "plain string field; no local delimiter or uniqueness validator"},
+        {"file": "src/orchestrator/config/models.py", "line": 479, "symbol": "StepConfig.id", "note": "plain string field; no local delimiter or uniqueness validator"},
+        {"file": "src/orchestrator/graph/compiler.py", "line": 1317, "symbol": "_task_region_id", "note": "constructs f'{step.id}/{task.id}' without escaping or length-prefixing"},
+        {"file": "src/orchestrator/graph/compiler.py", "line": 724, "symbol": "_node", "note": "distinct worker node IDs retain separate task_id and step_id but share the colliding task_region_id"},
+        {"file": "src/orchestrator/api/presenters/graph_steps.py", "line": 88, "symbol": "graph_step_summaries", "note": "task states/progress are looked up by the composite string"},
+        {"file": "ui/src/hooks/useApi.ts", "line": 456, "symbol": "useTask", "note": "topology candidates selected by `${stepId}/${taskId}`; ambiguity check compares selected region strings after selection"},
+        {"file": "ui/src/components/dashboard/RunBoard.tsx", "line": 165, "symbol": "task React key", "note": "task_region_id is preferred as the row key"}
+      ],
+      "reproduction": {
+        "script": "analysis/probe_agent_binding.py",
+        "result": "analysis/agent-binding-probe.json",
+        "cases": [
+          "step='a/b', task='c' and step='a', task='b/c' both compiled with distinct node_id values and identical task_region_id='a/b/c'; GraphController seed accepted the routine at projection position 11.",
+          "two tasks with id='dup' in one step='s' both compiled with distinct node_id values and identical task_region_id='s/dup'; GraphController seed accepted the routine at projection position 10."
+        ],
+        "limit": "The probe establishes RoutineConfig validation, compile_routine, and GraphController seeding acceptance and the region collision. It does not exercise an HTTP run-create route or inspect materialized progress for both colliding owners."
+      },
+      "question": "Should step/task identifiers reject slashes and duplicates within a step, or should task_region_id use an encoding that cannot collide?"
+    },
+    {
+      "id": "PROFILE-GRAPH-RUNNER-03",
+      "scope": "Agent model-profile CRUD, runner model-profile default API, and ordinary graph runner creation",
+      "status": "DERIVED SOURCE GAP; not reproduced with runner creation/model transport",
+      "confidence": "HIGH for current source call graph; runtime consequence is derived because no production call to the profile resolver was found",
+      "evidence": [
+        {"file": "src/orchestrator/runners/profiles/models.py", "line": 20, "symbol": "AgentConfigModel.model_profile", "note": "named Agent stores a cognitive model profile"},
+        {"file": "src/orchestrator/api/routers/runners.py", "line": 218, "symbol": "get_agent_runner_model_profile_defaults", "note": "runner profile defaults are a live API and DB setting"},
+        {"file": "src/orchestrator/runners/detection/profile_resolution.py", "line": 6, "symbol": "resolve_model_for_profile", "note": "fallback utility is exported but `rg` found no production caller"},
+        {"file": "src/orchestrator/graph/compiler.py", "line": 745, "symbol": "worker node profile/name payload", "note": "compiler writes task profile and agent name as separate fields"},
+        {"file": "src/orchestrator/graph_runtime/dispatch.py", "line": 1510, "symbol": "StaticGraphAgentFactory.create_runner", "note": "ordinary graph runner copies runner config and passes it through; model changes only when validated reliable-plan assignment exists"},
+        {"file": "src/orchestrator/graph_runtime/dispatch.py", "line": 1523, "symbol": "_validated_reliable_plan_assignment", "note": "sealed reliable-plan assignments validate profile/model carrier and are an intentional live override"}
+      ],
+      "derived_behavior": "Ordinary graph runner creation does not resolve either AgentConfigModel.model_profile or TaskConfig.profile into runner_config.model through the public resolve_model_for_profile helper. The TaskConfig profile is present on compiled worker payload when configured; Agent model_profile remains CRUD/API state. The reliable-plan branch is separate, validates its stamped role/model/profile carrier, and deliberately sets the runner model.",
+      "limitation": "This is source-level reachability evidence only. The rename probe called resolve_model_for_profile directly to document helper semantics, but did not claim that ordinary graph execution selects that result. No paid model call or configured runner instantiation was performed.",
+      "question": "For ordinary graph runs, should runner model selection honor the named Agent's model_profile or TaskConfig.profile, and which should win when they differ?"
+    }
+  ],
+  "no_other_current_concern": "The September blanket alias concern is not carried forward: ordinary distinct task IDs across steps are disambiguated by current task-region and step-aware clarification handling. A separate malformed/ambiguous config case remains reproducible because slash-delimited region construction is not injective and same-step task-ID duplicates are accepted."
+}

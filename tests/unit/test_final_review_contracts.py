@@ -218,6 +218,14 @@ COMMAND_EXAMPLES: dict[str, dict[str, Any]] = {
         "execution_id": "exec-1",
     },
     "agent_died": {"lease_id": "lease-1"},
+    "dispatch_failed": {
+        "node_id": "worker-1",
+        "lease_id": "lease-1",
+        "execution_id": "exec-1",
+        "lease_generation": 1,
+        "reason": "Agent not found: deleted-builder",
+        "error_class": "agent_binding_missing",
+    },
     "raise_appeal": {"node_id": "verifier-1", "appeal_type": "invalid_test"},
     "record_decision": {
         "decision_type": "approval",
@@ -418,6 +426,7 @@ IDENTITY_FIELDS: dict[str, tuple[str, ...]] = {
     ),
     "acknowledge_start": ("node_id", "lease_id", "execution_id"),
     "agent_died": ("lease_id", "execution_id"),
+    "dispatch_failed": ("node_id", "lease_id", "execution_id"),
     "raise_appeal": (
         "node_id",
         "appeal_node_id",

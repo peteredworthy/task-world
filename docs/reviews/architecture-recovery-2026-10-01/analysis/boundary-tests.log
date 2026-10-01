@@ -1,0 +1,76 @@
+
+[boundary-check] 0.335s | files_checked=238 ast_parsed=3
+...................F                                                     [100%]
+=================================== FAILURES ===================================
+___ test_cli_subprocess_reaches_configured_mcp_scope_and_joins_owned_process ___
+
+tmp_path = PosixPath('/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/pytest-of-peter/pytest-7054/test_cli_subprocess_reaches_co0')
+
+    @pytest.mark.graph_qualification
+    @pytest.mark.asyncio
+    async def test_cli_subprocess_reaches_configured_mcp_scope_and_joins_owned_process(
+        tmp_path: Path,
+    ) -> None:
+        """Configured CLI execution reaches TCP MCP and returns only after root exit."""
+        registry = GraphMcpExecutionRegistry()
+
+        async def accept_patch(payload: dict[str, Any]) -> str:
+            return "accepted"
+
+        mcp = build_graph_mcp_server(accept_patch, None, allowed_tools=["submit_graph_patch"])
+        registry.register("transport-probe", mcp.sse_app(mount_path="/"))
+        probe = tmp_path / "probe.py"
+        probe.write_text(
+            "import asyncio, json, re, sys\n"
+            "from mcp import ClientSession\n"
+            "from mcp.client.sse import sse_client\n"
+            "print('PROBE_STARTED',flush=True)\n"
+            "prompt=sys.stdin.read()\n"
+            "print('PROMPT_RECEIVED',flush=True)\n"
+            "url=re.search(r'http://127[.]0[.]0[.]1:[0-9]+/mcp-graph/transport-probe/sse',prompt)[0]\n"
+            "async def main():\n"
+            " async with sse_client(url) as streams:\n"
+            "  async with ClientSession(*streams) as session:\n"
+            "   await session.initialize()\n"
+            "   print('INITIALIZED',flush=True)\n"
+            "   names=[tool.name for tool in (await session.list_tools()).tools]\n"
+            "   assert names==['submit_graph_patch'], names\n"
+            "   print('TOOLS_LISTED',flush=True)\n"
+            "   rejected=await session.call_tool('graph_grade',{})\n"
+            "   assert rejected.isError\n"
+            "   print('SCOPED_MCP_REACHED '+url,flush=True)\n"
+            "async def bounded():\n"
+            " async with asyncio.timeout(10):\n"
+            "  await main()\n"
+            "asyncio.run(bounded())\n",
+            encoding="utf-8",
+        )
+
+        async def checklist(req_id: str, status: Any, note: str | None) -> None:
+            pass
+
+        async def submit() -> None:
+            pass
+
+>       async with _listening_graph_mcp(registry) as base_url:
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration/test_graph_decision_runtime.py:4265:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+../../.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+registry = <orchestrator.graph_runtime.graph_mcp_registry.GraphMcpExecutionRegistry object at 0x10ee66720>
+
+    @asynccontextmanager
+    async def _listening_graph_mcp(registry: GraphMcpExecutionRegistry) -> AsyncIterator[str]:
+        listener = socket.socket()
+>       listener.bind(("127.0.0.1", 0))
+E       PermissionError: [Errno 1] Operation not permitted
+
+tests/integration/test_graph_decision_runtime.py:1896: PermissionError
+=========================== short test summary info ============================
+FAILED tests/integration/test_graph_decision_runtime.py::test_cli_subprocess_reaches_configured_mcp_scope_and_joins_owned_process
+1 failed, 19 passed in 2.69s

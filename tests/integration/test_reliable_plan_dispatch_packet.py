@@ -11,7 +11,12 @@ import yaml
 
 from orchestrator.artifacts import FilesystemArtifactStore
 from orchestrator.config import AgentRunnerType, RoutineConfig
-from orchestrator.db import create_engine, create_session_factory, init_db
+from orchestrator.db import (
+    AgentRunnerModelProfileDefaultModel,
+    create_engine,
+    create_session_factory,
+    init_db,
+)
 from orchestrator.graph import FakeClock, ReliablePlanEvaluationConfig, SequentialIdGenerator
 from orchestrator.graph_runtime import (
     GraphController,
@@ -161,6 +166,16 @@ async def test_routine_seed_outbox_dispatch_sends_reliable_macros_to_codex(
                 "reliable_plan_model_assignments": evaluation.luna_arm.model_dump(mode="json"),
             },
         )
+        async with session_factory() as session:
+            session.add(
+                AgentRunnerModelProfileDefaultModel(
+                    id="profile-default",
+                    runner_type="codex_server",
+                    profile="architect",
+                    model="mutable-settings-must-not-win",
+                )
+            )
+            await session.commit()
         controller = GraphController(session_factory, clock, ids, auto_dispatch=False)
         accepted = await controller.handle_command(
             run_id,

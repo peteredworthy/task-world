@@ -23,6 +23,7 @@ Design documentation lives in `docs/intent/`. Implementation follows the phased 
 - `graph_runtime/worktree_preparation.py` owns graph start/resume worktree seeding and stale-base refusal before lifecycle acceptance.
 - `graph_runtime/lifecycle_service.py` owns graph lifecycle signal requests and run readback for API, CLI, and driver callers.
 - Graph run creation emits no legacy step/task events or rows. The run API derives `steps[].tasks[]` from the embedded routine and bounded graph snapshot in `api/presenters/graph_steps.py`.
+- Graph history uses `graph_runtime/execution_history.py` for bounded canonical runner receipts. Detail and digest share graph step summaries; activity labels use explicit ownership in `api/presenters/graph_readback.py`. Missing or truncated summaries remain unavailable; never restore legacy attempt hydration.
 
 ## Quick Navigation
 
@@ -152,7 +153,11 @@ Four profiles (`ModelProfile` enum in `src/orchestrator/config/enums.py`):
 2. Runner built-in default model (from `agent_runner_config`)
 3. `None` (no model override)
 
-Resolution logic lives in `src/orchestrator/runners/profile_resolution.py`.
+The effective profile is the task specification's `profile`, or the bound Agent's
+`model_profile` when the task omits it. Production dispatch reads these defaults
+for the operator-selected runner and falls back to that runner's configured model.
+Sealed reliable-plan assignments remain authoritative. Resolution logic lives in
+`src/orchestrator/runners/detection/profile_resolution.py` and is used by graph dispatch.
 
 ### Agents
 
@@ -160,11 +165,11 @@ An **Agent** (distinct from an Agent Runner) is a named configuration combining 
 
 **Factory defaults** (seeded automatically on first startup):
 
-| Name | Profile | Role |
-|---|---|---|
-| `Planner` | `architect` | Breaks goals into actionable steps |
-| `Builder` | `coder` | Implements requirements from the checklist |
-| `Verifier` | `coder` | Grades completed work objectively |
+| Stable ID | Initial display name | Profile | Role |
+|---|---|---|---|
+| `default-planner` | `Planner` | `architect` | Breaks goals into actionable steps |
+| `default-builder` | `Builder` | `coder` | Implements requirements from the checklist |
+| `default-verifier` | `Verifier` | `coder` | Grades completed work objectively |
 
 **CRUD API** (prefix `/api/agents`):
 
@@ -188,29 +193,35 @@ step-level builder_agent / verifier_agent
     ↓
 routine-level builder_agent / verifier_agent
     ↓
-system default ("Builder" / "Verifier")
+system default ID ("default-builder" / "default-verifier")
 ```
 
-Resolution logic: `src/orchestrator/agents/resolution.py`.
+ID inheritance uses `resolve_agent_id` exported from `orchestrator.config`;
+`src/orchestrator/runners/profiles/resolution.py` resolves prompt and effective profile. Compiled nodes
+persist IDs, and dispatch loads the current prompt/profile by ID. Renaming preserves
+bindings. Missing referenced IDs raise `AgentNotFoundError`; no name lookup or silent
+prompt fallback is supported. Factory Agents are seeded on app startup and graph creation.
 
 **Routine YAML schema** — agent overrides are optional at every level:
 
 ```yaml
 # Routine level
-builder_agent: "CustomBuilder"     # optional — overrides system default for all tasks
-verifier_agent: "CustomVerifier"   # optional
+builder_agent: "default-builder"   # Agent ID — overrides system default for all tasks
+verifier_agent: "default-verifier" # Agent ID, never display name
 
 steps:
   - title: "Step 1"
-    builder_agent: "StepBuilder"   # optional — overrides routine-level for this step
+    builder_agent: "15b9d515-ce85-4c1e-8b75-c133c8fbf571" # ID from /api/agents
     verifier_agent: null
     tasks:
       - title: "Task A"
-        builder_agent: "TaskBuilder"  # optional — overrides step-level for this task
+        builder_agent: "fdbf22f7-4b1b-4ba9-9d22-aaf1b35d3129" # task override ID
         verifier_agent: null
 ```
 
-All three levels (`RoutineConfig`, `StepConfig`, `TaskConfig`) support `builder_agent` and `verifier_agent` string fields (agent name, not ID). Omit or set `null` to inherit from the level above.
+All three levels (`RoutineConfig`, `StepConfig`, `TaskConfig`) support `builder_agent`
+and `verifier_agent` stable ID fields. Copy the ID from `/api/agents` or the Agents
+settings page. Omit or set `null` to inherit from the level above.
 
 ## UI/UX Constraints
 
@@ -261,7 +272,7 @@ database deletion/recreation.
 
 **Event sourcing for recovery.** SQL events are canonical for normal writes. JSONL is a secondary sink and an empty-DB bootstrap source; reconstruct from history on startup.
 
-**Graph projections are grouped and deeply immutable.** Schema-25 `GraphProjection`
+**Graph projections are grouped and deeply immutable.** Schema-26 `GraphProjection`
 uses frozen Pydantic groups, `FrozenMap` dynamic indexes, recursively frozen JSON,
 and tuples for ordered values. Reducers must never mutate a reachable value:
 create replacement models with `model_copy(update={...})` and persistent maps with
@@ -494,5 +505,13 @@ In-memory state (sets, dicts, locks) must not be shared between the HTTP request
 `start`, `pause`, `resume`, and `cancel` transitions must be enacted by enqueuing a signal via `SignalQueue` / `EventSignalTransport`. `WorkflowService` must not directly mutate run status for lifecycle transitions. The signal consumer is the sole writer of lifecycle state in the DB. CLI `runs start` also enqueues a graph start signal; the REST API is the contract the UI binds to (202 = accepted, not applied).
 
 ## Routine Authoring
+
+Step and task `id` values are persistent keys; `title` is the editable label.
+Step IDs are unique within a routine and task IDs within a step. Task-region IDs
+come from `graph/task_identity.py`: a stable UUID over the lossless owner tuple,
+scoped by the containing run. Never split or concatenate IDs to infer ownership.
+Graph nodes and bounded progress carry explicit `step_id` and `task_id`; dynamic
+patch admission preserves existing region owners and assigns explicit owners to
+new regions. Clarification task paths accept escaped slashes.
 
 When writing or reviewing routine YAML files, keep `step_context` short (one or two sentences). It is duplicated into every task prompt in the step, so verbosity multiplies quickly. See **[docs/step-context-guide.md](docs/step-context-guide.md)** for guidance and good/bad examples.

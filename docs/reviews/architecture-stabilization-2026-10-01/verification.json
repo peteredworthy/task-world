@@ -1,0 +1,71 @@
+{
+  "verified_at": "2026-10-01T20:58:09.591666+00:00",
+  "worktree": "/Users/peter/.codex/worktrees/architecture-recovery-followthrough/task-world",
+  "requirements": {
+    "S1": "validated",
+    "S2": "validated",
+    "S3": "validated",
+    "S4": "validated",
+    "S5": "validated"
+  },
+  "default_suite": {
+    "passed": 6491,
+    "skipped": 4,
+    "log": "gates/default.log"
+  },
+  "graph_qualification": {
+    "collection_audit": "passed",
+    "collected": 190,
+    "serial_timing_passed": 8,
+    "parallel_passed": 182,
+    "log": "gates/qualification.log"
+  },
+  "ui": {
+    "command": "make test-ui",
+    "lint": "passed",
+    "typecheck": "passed",
+    "tests_passed": 513,
+    "files_passed": 67,
+    "evidence": "Observed command completion in this task; UI unchanged during stabilization."
+  },
+  "static": {
+    "ruff_check": "passed",
+    "ruff_format_check": "776 files formatted",
+    "pyright": "0 errors, 0 warnings, 0 informations",
+    "diff_check": "passed",
+    "projection_boundary": "passed",
+    "lifecycle_boundary": "passed",
+    "transition_ownership": "passed",
+    "module_imports": "passed",
+    "signal_routing": "passed",
+    "changed_python_files_checked": 98
+  },
+  "source": {
+    "manifest": "source-hashes.json",
+    "hashed_changed_files": 121,
+    "stabilization_production_modules": 17,
+    "post_gate_hash_drift": [],
+    "validation_scope_note": "Default suite passed before the final scenario-8 qualification-harness correction. The affected complete qualifier and actual issuance/consumption API cases passed in the final full qualification run; final static checks cover that correction. The commit-hook UI harness now isolates inherited Git environment; its real foreign-repository regression and affected suites pass (11 tests in 3 files). Full commit-hook and merge results are recorded in the delivery response."
+  },
+  "independent_validation": "validation-contracts.md",
+  "limits": [
+    "Deterministic scripted infrastructure; no paid model reliability claim.",
+    "No live database changes or migration code.",
+    "Dispatch cause SQL returns bounded output; constant query work is not claimed."
+  ],
+  "commit_hook_repair": {
+    "failure": "UI proof subprocess inherited Git repository/index settings from git commit.",
+    "behavior": "Child-only GIT_* filtering preserves parent environment and foreign repository configuration/index while completing actual graph/API execution.",
+    "red": "Real disposable foreign repository reproduced git add exit status 128 before filtering.",
+    "focused_green": {
+      "tests": 11,
+      "files": 3,
+      "typecheck": "passed",
+      "targeted_eslint": "passed"
+    },
+    "additional_evidence_fixes": [
+      "Explicit path/sha256 checksum metadata passes secret scanning without exclusions.",
+      "Historical notes probe uses public node_payload_view; projection boundary and probe pass."
+    ]
+  }
+}

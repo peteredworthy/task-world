@@ -124,7 +124,6 @@ policy, while new root facts must be typed and policy-authorized.
 ```
 task-world/
 ├── src/orchestrator/          # Python backend modules
-│   ├── errors.py              # Root-level domain exceptions
 │   ├── time_utils.py          # Time utilities (injectable clocks for testing)
 │   │
 │   ├── api/                   # All external interfaces
@@ -149,7 +148,7 @@ task-world/
 │   │   │   ├── envfiles.py
 │   │   │   ├── review.py      # Review & merge workbench, including graph conflict jobs
 │   │   │   └── graph.py       # Graph projections and authorized artifact reads
-│   │   ├── presenters/         # API-owned bounded response presenters, including graph_steps.py
+│   │   ├── presenters/         # API-owned bounded response presenters, including graph_steps.py and graph_readback.py
 │   │   │   ├── graph.py, health_patch.py, evidence_digest.py, node_evidence.py
 │   │   └── schemas/           # Pydantic request/response models
 │   │       ├── runs.py, tasks.py, steps.py, routines.py
@@ -241,6 +240,7 @@ task-world/
 │   │   │   └── patches.py      # Patch application, authority, rejection, and event helpers
 │   │   │   └── schedule.py      # Seeding, scheduling, recovery, and repair command handlers
 │   │   ├── compiler.py        # Routine-to-graph compiler
+│   │   ├── task_identity.py   # Stable opaque task-region IDs from lossless declared owner tuples
 │   │   ├── contracts.py       # Typed node/port contract registry
 │   │   ├── decision_contracts.py # Authored decision answer models and immutable schema identity
 │   │   ├── decision_support.py # Shared typed decision authority, evidence binding, and receipt mechanics
@@ -276,6 +276,7 @@ task-world/
 │   │   ├── lifecycle_acceptance.py # Identified graph signal obligations and applied/blocked receipts
 │   │   ├── lifecycle_view.py # Graph product status from canonical facts and receipts
 │   │   ├── lifecycle_service.py # Graph lifecycle signal requests and run readback
+│   │   ├── execution_history.py # Bounded canonical runner execution receipts and pagination
 │   │   ├── prompts.py         # Bounded prompt packets and explicit artifact excerpts
 │   │   ├── rejection_evidence.py # Private bounded rejected-plan capture and isolated replay
 │   │   ├── outbox.py          # Durable side-effect outbox mapping/dispatcher
@@ -367,7 +368,7 @@ task-world/
 │   │   │   ├── detail/        # Run detail, task cards, inspector, logs
 │   │   │   │   ├── AttemptContent.tsx          # Shared attempt grades, prompts, feedback, and body content
 │   │   │   │   ├── FanOutContent.tsx            # Shared fan-out progress, child headers, and metadata
-│   │   │   │   ├── traceAccounting.ts           # Pure trace token accounting and prepared trace rows
+│   │   │   │   ├── RunTraceExplorer.tsx         # Paged graph runner history and current node evidence
 │   │   │   ├── guidance/      # Agent guidance panel
 │   │   │   ├── routines/      # Routine cards
 │   │   │   ├── run/           # Run control (resume dialog)
@@ -567,6 +568,21 @@ current ORM schema has no `steps`, `tasks`, or `attempts` tables.
 serves the existing `run.steps[].tasks[]` response shape from the embedded
 routine and current bounded graph task/node snapshot. Graph status, pause
 reason, and available actions continue to come from the lifecycle view.
+Run detail and the evidence digest share that bounded step/task summary; missing,
+stale or truncated summary owners expose unavailable counts rather than zero.
+`api/presenters/graph_readback.py` enriches activity/SSE and history from explicit
+step/task ownership and the embedded routine. Ambiguous task-only labels remain
+unavailable. `graph_runtime/execution_history.py` reads paged runner baselines
+and each selected execution's latest boundary fact using scalar event fields;
+it never loads boundary manifests or replays a checkpoint. History displays
+worker/verifier/planner executions and keeps finalized execution distinct from
+accepted task state. The History tab polls while the run is nonterminal and
+loads older executions explicitly. Current node evidence is opened separately;
+retained graph history does not claim historical prompts or tool logs. Usage is
+aggregated from canonical execution-bound usage facts, with missing facts and
+missing rates explicit.
+Run metrics use maintained usage and aggregate timing/action facts. Missing
+per-model usage or rates yields unavailable cost, never a guessed model price.
 The guarded one-time `scripts/cleanup_legacy_run_data.py` command backs up an
 old SQLite database before deleting retired run records and dropping those
 tables. It never removes run git branches or worktrees.
@@ -583,7 +599,37 @@ commit. Each obligation uses the enqueued signal position as its stable identity
 duplicate delivery with matching payload returns the same obligation, while a
 conflicting payload is rejected. A pending stop signal or accepted stop
 obligation fences new graph admission. The scheduler and baseline capture
-recheck the stop fence within their graph event write transaction.
+recheck the stop fence within their graph event write transaction. Automatic
+clarification continuation has the same stop fence; a graph position check
+alone does not cover a newly enqueued or accepted lifecycle obligation.
+
+The controller plans against immutable graph state before acquiring SQLite's
+writer lock, then validates the following authority inside `BEGIN IMMEDIATE`:
+
+| Command boundary | Authority owner | Required check before append |
+| --- | --- | --- |
+| All graph commands | `GraphEventStore` canonical graph stream | Expected graph position still matches. |
+| `schedule_tick`, `record_runner_baseline` | `lifecycle_acceptance.has_pending_graph_stop` | Re-read queued and accepted unresolved stop intent; reject new admission when present. |
+| Identified automatic `resume` | Lifecycle obligations and clarification identity | Re-read the stop fence even when graph position is unchanged; exact pause/answer identity remains required by the pure command. |
+| `complete` | Transactional graph outbox | Re-read required effects; pending or failed effects block completion. |
+| Callback and execution-bound commands, including `dispatch_failed` | Canonical lease and execution identity | Match the exact lease, generation and execution; stale delivery cannot act for a replacement owner. `dispatch_failed` additionally refuses a started execution. |
+
+Graph events and outbox rows commit together. Physical runner/Git effects happen
+after that transaction and provide their own completion receipts. When adding a
+command that depends on facts outside the graph stream, identify its fact owner
+and its commit-time check here; unchanged graph position is insufficient proof
+that those facts remain valid. The unchanged-head stop races are exercised in
+`test_clarification_continuation_acceptance.py`; the unchanged-head required-effect
+race is exercised in `test_graph_controller_transactions.py`.
+
+Deterministic configuration failures before runner start use `dispatch_failed`,
+bound to the exact node, lease, generation and execution. It refuses an already
+started execution, revokes the lease and records a non-retryable dispatch failure
+with the original cause. Missing Agent bindings and invalid runner contracts do
+not emit `agent_died`. Transient database/I/O delivery failures retain outbox
+retries; executions that have started retain the existing recovery protocol.
+Lifecycle readback exposes the current dispatch cause without changing graph
+lifecycle authority or selecting a replacement Agent.
 
 Signals for retired legacy runs are acknowledged without applying a legacy
 lifecycle transition. Pending graph signals are redelivered on startup.
@@ -723,7 +769,7 @@ stale, reused, uninspectable, or mismatched identities.
 
 ### Immutable Graph Projection
 
-`GraphProjection` is a schema-25, grouped, deeply immutable read model. Its
+`GraphProjection` is a schema-26, grouped, deeply immutable read model. Its
 root groups and every reachable projection model are frozen; dynamic indexes use
 `FrozenMap`, ordered collections use tuples, and reducers make persistent
 updates with `model_copy`/`map_set` rather than mutation. `RecordStore.by_id`
@@ -736,6 +782,14 @@ Only `projection_models.py`, `projection_collections.py`,
 physical grouped storage. Modules outside the graph package import query
 functions and types from `orchestrator.graph`, never a graph submodule. Query functions own storage
 access and return immutable values or fresh public copies.
+
+`payload_registry.py` explicitly keeps or discards every serialized event field
+in each of the projection, light, summary and node-detail read modes. The two
+sets must be disjoint and exhaustive; adding an optional event field without a
+read-contract decision fails registry validation. Worker `implementation_notes`
+are retained for execution and node detail, while light and summary reads omit
+them. The checkpoint source fingerprint includes this registry, so a retention
+change invalidates old disposable checkpoints and rebuilds from canonical events.
 
 Checkpoints are disposable accelerators. Complete runtime state lives in the
 dedicated `graph_projection_checkpoints` owner with position, projection schema
@@ -792,6 +846,18 @@ current grades and outcomes additionally require the matching work incarnation.
 Independent verifier local attempt numbers and node names are not authority.
 Historical reports remain in full-node details; unavailable serving owners are
 rebuilt by maintenance, never repaired by API reads.
+
+Implementation-plan authority comes from an accepted exact schema declaration
+and the plan record selected by an independent plan-verification input binding.
+Historical generic plans retain their existing exact report-based selection;
+decision-v1 requires the binding. An unrelated artifact containing `batches`,
+or an unselected same-role artifact, cannot change write admission or final-gate
+obligations. Pending and failed plan verification still constrain work; effectful
+construction separately requires a passing report. Bound consumers use their
+exact plan and report, including correction lineage. Shared pure queries read
+inline content or controller-validated referenced content and interpret the
+supported batch identities consistently. Selected but invalid authority blocks
+admission instead of silently becoming an absent plan.
 
 Reliable-plan dogfood uses the public `usage_metrics_view` carrier query and
 the `ReliablePlanEvaluationConfig`, qualification, result, comparison artifact,
@@ -1109,12 +1175,21 @@ The retired `RunWorkflow` and `AgentRunnerExecutor` were removed.
 | GET | `/api/agent-runners/local-models` | Discover models from a local OpenAI-compatible LLM server |
 | GET | `/api/agent-runners/{type}/model-profile-defaults` | Get Agent Runner Model Defaults for a runner type |
 | PUT | `/api/agent-runners/{type}/model-profile-defaults` | Set Agent Runner Model Defaults for a runner type |
-| GET | `/api/agents` | List all agent configs (name + system_prompt + model_profile) |
+| GET | `/api/agents` | List Agent IDs, editable names, system prompts and model profiles |
 | POST | `/api/agents` | Create an agent config |
 | GET | `/api/agents/{id}` | Get agent config by ID |
 | PUT | `/api/agents/{id}` | Update agent config |
 | DELETE | `/api/agents/{id}` | Delete agent config |
 | POST | `/api/agents/{id}/reset-prompt` | Reset system_prompt to default_prompt |
+
+Routine, step and task `builder_agent` / `verifier_agent` fields bind stable Agent
+IDs, which the compiler persists in executable nodes. Display-name changes do not
+change bindings. Missing referenced IDs fail explicitly during dispatch. Defaults
+are `default-planner`, `default-builder`, and `default-verifier`; app startup and
+standalone graph creation seed these identities without resetting renamed Agents.
+Ordinary dispatch uses task `profile` before Agent `model_profile`, resolves the
+selected runner's saved profile defaults, then falls back to the runner model.
+Sealed reliable-plan assignments bypass this mutable settings resolution.
 
 ### Routines
 
@@ -1151,7 +1226,7 @@ The retired `RunWorkflow` and `AgentRunnerExecutor` were removed.
 | POST | `/api/runs/{id}/resume` | Resume run |
 | POST | `/api/runs/{id}/cancel` | Cancel run |
 | GET | `/api/runs/{id}/evidence-digest?max_nodes=3&include_node_evidence=true` | Bounded run digest from normalized graph read models; it never decodes a projection checkpoint or replays history. `graph_facts_status=partial` identifies facts unavailable from the compact model; per-node `evidence_status=partial` means the fixed evidence window omitted additional facts. |
-| GET | `/api/runs/{id}/trace` | Run trace data with attempts, phases, action logs, and token usage |
+| GET | `/api/runs/{id}/trace` | Bounded graph runner execution history (`limit` 1–100, exclusive `before` cursor); explicit availability, latest boundary facts, and owner labels |
 | GET | `/api/runs/{id}/activity` | Activity log (paginated, compact `payload_mode=summary` by default; use `payload_mode=full` for transcript payloads) |
 | GET | `/api/runs/{id}/activity/stream` | Activity SSE stream (compact `payload_mode=summary` by default; use `payload_mode=full` for transcript payloads) |
 | GET | `/api/runs/{id}/guidance` | Aggregate guidance for agents |

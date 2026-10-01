@@ -1,0 +1,225 @@
+Agent 'Builder' referenced in config does not exist in the database.
+Agent 'Verifier' referenced in config does not exist in the database.
+{
+  "method": "Compare live read APIs after a real graph run with scripted local runners.\n\nFixture helpers build a disposable Git repo and inject CompletingAgent; production\ncompiler/controller/dispatcher/finalizer and real SQLite/ASGI remain in the path.\nThis diagnoses current behavior; it is not an acceptance test for the discrepancy.\n",
+  "model_transport_used": false,
+  "dispatch_order": [
+    "worker",
+    "verifier"
+  ],
+  "graph_outcome_completed": true,
+  "event_counts": {
+    "node_created": 5,
+    "output_record_accepted": 6,
+    "edge_created": 6,
+    "input_bound": 6,
+    "run_lifecycle_changed": 3,
+    "node_ready": 2,
+    "node_state_changed": 8,
+    "node_deferred": 1,
+    "lease_granted": 2,
+    "agent_dispatch_requested": 2,
+    "runner_baseline_recorded": 2,
+    "heartbeat_recorded": 2,
+    "lease_renewed": 2,
+    "runner_submission_staged": 2,
+    "runner_close_requested": 2,
+    "runner_completion_witnessed": 2,
+    "runner_execution_finalized": 2,
+    "callback_accepted": 2,
+    "file_state_accepted": 2,
+    "lease_released": 2,
+    "cleanup_requested": 4,
+    "cleanup_applied": 4,
+    "verification_passed": 1
+  },
+  "detail": {
+    "status": "completed",
+    "step_count": 1,
+    "task_count": 1,
+    "steps": [
+      {
+        "pending_action_count": 0,
+        "id": "step-1",
+        "config_id": "step-1",
+        "title": "Step 1",
+        "completed": true,
+        "tasks": [
+          {
+            "step_id": "step-1",
+            "task_region_id": "step-1/task-1",
+            "graph_state": "accepted",
+            "graph_progress_available": true,
+            "graph_disposition": null,
+            "graph_blockers": [],
+            "graph_node_states": {
+              "verifier-step-1-task-1": "completed",
+              "worker-step-1-task-1": "completed"
+            },
+            "available_actions": [],
+            "id": "task-1",
+            "config_id": "task-1",
+            "title": "Task 1",
+            "status": "completed",
+            "current_attempt": 1,
+            "max_attempts": 3,
+            "grade_summary": [
+              {
+                "grade": "A",
+                "priority": "critical"
+              }
+            ],
+            "attempts_summary": [
+              {
+                "attempt_num": 1,
+                "outcome": "passed"
+              }
+            ],
+            "pending_action_type": null,
+            "pending_clarification_count": 0,
+            "parent_task_id": null
+          }
+        ],
+        "has_approval_gate": false,
+        "approval_status": null,
+        "skipped": false,
+        "skip_reason": null,
+        "condition": null
+      }
+    ]
+  },
+  "trace": {
+    "run_id": "architecture-readback",
+    "total_tokens_read": 0,
+    "total_tokens_write": 0,
+    "total_tokens_cache": 0,
+    "total_duration_ms": 0,
+    "total_num_actions": 0,
+    "token_usage_by_model": [],
+    "attempts": []
+  },
+  "digest": {
+    "run_id": "architecture-readback",
+    "status": "completed",
+    "execution_mode": "graph",
+    "is_graph_backed": true,
+    "graph_position": 70,
+    "graph_state": "completed",
+    "agent_runner_type": "codex_server",
+    "runner_capability_status": "supported",
+    "pending_control_signals": [],
+    "pending_control_signals_truncated": false,
+    "effort_accounting": {
+      "run_id": "architecture-readback",
+      "runner_execution_count": 2,
+      "recovery_request_count": 0,
+      "decision_rejection_count": 0,
+      "semantic_correction_rejection_count": 0,
+      "environment_blockage_rejection_count": 0,
+      "format_rejection_count": 0,
+      "rejection_category_unknown_count": 0,
+      "clarification_request_count": 0,
+      "usage_read_model_available": true,
+      "usage_event_count": 0,
+      "usage_execution_count": 0,
+      "runner_executions_without_usage_fact": 2,
+      "total_reported_tokens": 0,
+      "priced_usage_event_count": 0,
+      "unpriced_usage_event_count": 0,
+      "reported_cost_usd": 0.0,
+      "repeated_failures": [],
+      "run_allowance_configured": false,
+      "remaining_run_allowance": null,
+      "runner_start_limit": null
+    },
+    "graph_facts_status": "partial",
+    "generated_at": "2026-10-01T13:42:26.243807Z",
+    "run_summary": {
+      "routine_id": "single-step",
+      "repo_name": "probe-repo",
+      "current_step_index": 0,
+      "step_count": 0,
+      "task_count": 0,
+      "task_status_counts": {},
+      "pause_reason": null,
+      "last_error": null
+    },
+    "blockers": [],
+    "scheduler": {
+      "graph_event_count": 70,
+      "ready_count": 0,
+      "blocked_count": 0,
+      "waiting_resource_count": 0,
+      "waiting_gate_count": 0,
+      "active_lease_count": 0,
+      "suspended_lease_count": 0
+    },
+    "representative_nodes": [
+      {
+        "node_id": "requirement-step-1-task-1-req-1",
+        "state": "completed",
+        "role": "requirement",
+        "title": "requirement-step-1-task-1-req-1",
+        "evidence_summary": "state=completed; lease=no-active; outputs=1; file_state=0; state_changes=0",
+        "evidence_status": "complete",
+        "blockers": []
+      },
+      {
+        "node_id": "root",
+        "state": "completed",
+        "role": "run_root",
+        "title": "root",
+        "evidence_summary": "state=completed; lease=no-active; outputs=1; file_state=0; state_changes=0",
+        "evidence_status": "complete",
+        "blockers": []
+      },
+      {
+        "node_id": "routine-snapshot",
+        "state": "completed",
+        "role": "routine_snapshot",
+        "title": "routine-snapshot",
+        "evidence_summary": "state=completed; lease=no-active; outputs=1; file_state=0; state_changes=0",
+        "evidence_status": "complete",
+        "blockers": []
+      }
+    ],
+    "metrics": {
+      "total_tokens_read": 0,
+      "total_tokens_write": 0,
+      "total_tokens_cache": 0,
+      "total_duration_ms": 0,
+      "total_num_actions": 0,
+      "estimated_cost_usd": null,
+      "token_usage_by_model_count": 0
+    }
+  },
+  "activity_titles": [
+    {
+      "event_type": "agent_output",
+      "task_id": "task-1",
+      "task_title": null,
+      "step_title": null
+    },
+    {
+      "event_type": "agent_output",
+      "task_id": "verifier-step-1-task-1",
+      "task_title": null,
+      "step_title": null
+    },
+    {
+      "event_type": "run_worktree_commit_requested",
+      "task_id": "__run_finalization__",
+      "task_title": null,
+      "step_title": null
+    },
+    {
+      "event_type": "run_worktree_commit_completed",
+      "task_id": "__run_finalization__",
+      "task_title": null,
+      "step_title": null
+    }
+  ],
+  "graph_task_states": {
+    "step-1/task-1": "accepted"
+  }
+}

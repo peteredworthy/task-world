@@ -195,7 +195,7 @@ from orchestrator.runners.profiles import (
     CreateAgentRequest,
     UpdateAgentRequest,
 )
-from orchestrator.runners.profiles.resolution import get_agent_system_prompt, resolve_agent_name
+from orchestrator.runners.profiles.resolution import ResolvedAgentBinding, resolve_agent_binding
 from orchestrator.runners.profiles.service import seed_default_agents
 
 # Cost rates
@@ -463,8 +463,8 @@ __all__ = [
     "AgentService",
     "CreateAgentRequest",
     "UpdateAgentRequest",
-    "get_agent_system_prompt",
-    "resolve_agent_name",
+    "ResolvedAgentBinding",
+    "resolve_agent_binding",
     "seed_default_agents",
     # Costs
     "ModelCostResolution",

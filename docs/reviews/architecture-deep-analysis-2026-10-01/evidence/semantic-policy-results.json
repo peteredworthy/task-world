@@ -1,0 +1,134 @@
+{
+  "boundary": "real GraphController callback and patch commands; fresh SQLite projection read; real artifact store",
+  "limits": "Optional output added to compiled fixture before seeding. No HTTP, managed runner, paid model, or end-to-end completion claim.",
+  "cases": [
+    {
+      "case": "plan-inline",
+      "semantic_role": "implementation_plan",
+      "schema_id": "implementation-plan",
+      "carrier": "inline",
+      "batch_key": "batch_id",
+      "callback_accepted": true,
+      "controller_validated_reference": false,
+      "declared_batch_ids": [
+        "batch-1"
+      ],
+      "classification_before": "general_write",
+      "classification_after": "invalid_declared_batch_write",
+      "unrelated_patch_events": [
+        {
+          "type": "graph_patch_rejected",
+          "reason": "implementation against a declared batch plan must use effectful_batch semantics"
+        }
+      ],
+      "final_gate_blocker_kinds": [
+        "pending_node",
+        "task_not_accepted",
+        "final_gate_batch_contract_mismatch"
+      ]
+    },
+    {
+      "case": "plan-reference",
+      "semantic_role": "implementation_plan",
+      "schema_id": "implementation-plan",
+      "carrier": "reference",
+      "batch_key": "batch_id",
+      "callback_accepted": true,
+      "controller_validated_reference": true,
+      "declared_batch_ids": [],
+      "classification_before": "general_write",
+      "classification_after": "general_write",
+      "unrelated_patch_events": [
+        {
+          "type": "graph_patch_accepted",
+          "reason": null
+        },
+        {
+          "type": "node_created",
+          "reason": null
+        }
+      ],
+      "final_gate_blocker_kinds": [
+        "pending_node",
+        "pending_node",
+        "task_not_accepted"
+      ]
+    },
+    {
+      "case": "unrelated-artifact",
+      "semantic_role": "benchmark_observations",
+      "schema_id": "benchmark-observations",
+      "carrier": "inline",
+      "batch_key": "batch_id",
+      "callback_accepted": true,
+      "controller_validated_reference": false,
+      "declared_batch_ids": [
+        "batch-1"
+      ],
+      "classification_before": "general_write",
+      "classification_after": "invalid_declared_batch_write",
+      "unrelated_patch_events": [
+        {
+          "type": "graph_patch_rejected",
+          "reason": "implementation against a declared batch plan must use effectful_batch semantics"
+        }
+      ],
+      "final_gate_blocker_kinds": [
+        "pending_node",
+        "task_not_accepted",
+        "final_gate_batch_contract_mismatch"
+      ]
+    },
+    {
+      "case": "unrelated-control",
+      "semantic_role": "benchmark_observations",
+      "schema_id": "benchmark-observations",
+      "carrier": "no-batches",
+      "batch_key": "batch_id",
+      "callback_accepted": true,
+      "controller_validated_reference": false,
+      "declared_batch_ids": [],
+      "classification_before": "general_write",
+      "classification_after": "general_write",
+      "unrelated_patch_events": [
+        {
+          "type": "graph_patch_accepted",
+          "reason": null
+        },
+        {
+          "type": "node_created",
+          "reason": null
+        }
+      ],
+      "final_gate_blocker_kinds": [
+        "pending_node",
+        "pending_node",
+        "task_not_accepted"
+      ]
+    },
+    {
+      "case": "id-alias",
+      "semantic_role": "implementation_plan",
+      "schema_id": "implementation-plan",
+      "carrier": "inline",
+      "batch_key": "id",
+      "callback_accepted": true,
+      "controller_validated_reference": false,
+      "declared_batch_ids": [
+        "batch-1"
+      ],
+      "classification_before": "general_write",
+      "classification_after": "invalid_declared_batch_write",
+      "unrelated_patch_events": [
+        {
+          "type": "graph_patch_rejected",
+          "reason": "implementation against a declared batch plan must use effectful_batch semantics"
+        }
+      ],
+      "final_gate_blocker_kinds": [
+        "pending_node",
+        "task_not_accepted"
+      ]
+    }
+  ]
+}

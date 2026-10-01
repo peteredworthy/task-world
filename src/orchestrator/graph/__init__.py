@@ -2,6 +2,8 @@
 
 from typing import TYPE_CHECKING
 
+from orchestrator.graph.task_identity import step_graph_node_id, task_region_id
+
 from orchestrator.graph.clock import FakeClock, SequentialIdGenerator
 from orchestrator.graph.command_types import Clock, IdGenerator
 from orchestrator.graph._error_rendering import safe_validation_diagnostics, safe_validation_path
@@ -52,6 +54,7 @@ from orchestrator.graph.commands import (
     decide_graph_continuation_request,
     decide_graph_lifecycle,
 )
+from orchestrator.graph.commands.final_gate_policy import semantic_final_gate_blockers
 from orchestrator.graph.command_models import (
     AcknowledgeStartCommand,
     AgentDiedCommand,
@@ -687,6 +690,9 @@ from orchestrator.graph.retry_policy import (
 from orchestrator.graph.store import DuplicateEventError, InMemoryEventStore
 
 __all__ = [
+    "semantic_final_gate_blockers",
+    "task_region_id",
+    "step_graph_node_id",
     "ClarificationValue",
     "clarification_decisions_for_task",
     "ClarificationIdentityAmbiguousError",

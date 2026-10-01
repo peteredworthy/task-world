@@ -1,0 +1,30 @@
+{
+  "source_modules_verified": 765,
+  "changed_production_sources_since_index": [],
+  "checks": [
+    {
+      "name": "semantic policy controller probe",
+      "cases": 5,
+      "result": "exit 0; independent rerun callback/admission, root final-gate blocker observations",
+      "result_file": "semantic-policy-results.json"
+    },
+    {
+      "name": "dispatch disposition driver probe",
+      "cases": 2,
+      "result": "exit 0; root rerun matches persisted fields after normalizing fresh Agent UUID and timing",
+      "result_file": "lifecycle-dispatch-probe-results.json"
+    },
+    {
+      "name": "implementation notes persisted projection and prompt",
+      "cases": 1,
+      "result": "exit 0; root and independent reviewer reruns in attached worktree",
+      "result_file": "implementation-notes-probe-result.json"
+    },
+    {
+      "name": "stop between continuation inspection and append",
+      "cases": 2,
+      "result": "2 passed in 1.17s; current race protection"
+    }
+  ],
+  "cleanup": "Six duplicate analysis files remain in main checkout after automatic approval review denied deletion. Copies retained here; user cleanup approval requested."
+}

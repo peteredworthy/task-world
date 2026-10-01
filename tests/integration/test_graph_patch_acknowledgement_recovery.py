@@ -38,6 +38,7 @@ from orchestrator.graph_runtime import (
     StaleProjectionError,
 )
 from orchestrator.runners import (
+    seed_default_agents,
     AgentRunnerInfo,
     CodexServerAgent,
     RunnerRuntimeObservationCapability,
@@ -217,6 +218,8 @@ async def test_reliable_plan_rejection_limit_survives_executor_reconstruction(
     engine = create_engine(tmp_path / "proposal-limit.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     clock = FakeClock()
     ids = _Ids("proposal-limit")
     controller = GraphController(sessions, clock, ids, auto_dispatch=False)
@@ -427,6 +430,8 @@ async def test_managed_capped_planner_cancels_active_transport_and_terminalizes_
     engine = create_engine(tmp_path / "managed-proposal-limit.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     clock = FakeClock()
     ids = _Ids("managed-limit")
     artifact_store = FilesystemArtifactStore(tmp_path / "managed-limit-artifacts")
@@ -519,6 +524,8 @@ async def test_managed_capped_planner_rejects_before_dispatch_without_starting_t
     engine = create_engine(tmp_path / "managed-proposal-pre-dispatch.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     clock = FakeClock()
     ids = _Ids("managed-pre-dispatch")
     controller = GraphController(sessions, clock, ids, auto_dispatch=False)
@@ -612,6 +619,8 @@ async def test_valid_check_admission_crosses_mcp_controller_and_store(
     engine = create_engine(tmp_path / "check-admission.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     clock = FakeClock()
     ids = _Ids("check-admission")
     controller = GraphController(sessions, clock, ids, auto_dispatch=False)
@@ -706,6 +715,8 @@ async def test_macro_mcp_callback_accepts_omitted_ops_through_controller(tmp_pat
     engine = create_engine(tmp_path / "macro-mcp.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     clock = FakeClock()
     ids = _Ids("macro-mcp")
     controller = GraphController(sessions, clock, ids, auto_dispatch=False)
@@ -925,6 +936,8 @@ async def test_successor_macro_creates_next_horizon_through_mcp_controller_and_s
     engine = create_engine(tmp_path / "successor-mcp.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     clock = FakeClock()
     ids = _Ids("successor-mcp")
     controller = GraphController(sessions, clock, ids, auto_dispatch=False)
@@ -1204,6 +1217,8 @@ async def _exercise_patch_retry(tmp_path: Path, interruption_phase: str) -> None
     engine = create_engine(tmp_path / f"patch-{interruption_phase}.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     clock = FakeClock()
     first_ids = _Ids("first")
     interruption = _CommitInterruption(interruption_phase)

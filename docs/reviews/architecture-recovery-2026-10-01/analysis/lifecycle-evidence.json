@@ -1,0 +1,487 @@
+{
+  "scope": "Bounded static evidence from cached AST index followed by targeted source and test inspection. No production edits, database reads, live mutations, or test execution.",
+  "index": "docs/reviews/architecture-recovery-2026-10-01/analysis/structural-index.json",
+  "records": [
+    {
+      "id": "LIFE-OWNER-01",
+      "concept": "Applied graph lifecycle state, request acceptance, and public lifecycle readback have intentionally distinct owners.",
+      "status": "OBSERVED",
+      "scope": "Production lifecycle path",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "file": "src/orchestrator/graph/commands/lifecycle.py",
+          "line": 294,
+          "symbol": "decide_graph_lifecycle",
+          "claim": "Pure canonical transition decision; lifecycle transitions are declared at lines 39-58."
+        },
+        {
+          "file": "src/orchestrator/graph_runtime/controller.py",
+          "line": 161,
+          "symbol": "GraphController.handle_command / _handle_command",
+          "claim": "Loads authoritative projection, plans commands, appends graph events, outbox rows, then commits event transaction (append at 483; commit at 505)."
+        },
+        {
+          "file": "src/orchestrator/graph_runtime/lifecycle_service.py",
+          "line": 278,
+          "symbol": "GraphRunLifecycleService.start_run / pause_run / resume_run",
+          "claim": "Validates product action, enqueues signal, commits request/outbox; does not apply canonical lifecycle transition."
+        },
+        {
+          "file": "src/orchestrator/graph_runtime/lifecycle_acceptance.py",
+          "line": 82,
+          "symbol": "GraphLifecycleSignalAcceptor.accept",
+          "claim": "Converts signal plus processed acknowledgement into durable accepted obligation; caller commits both together."
+        },
+        {
+          "file": "src/orchestrator/workflow/signals/consumer.py",
+          "line": 1027,
+          "symbol": "_apply_graph_obligation / _dispatch_event_signal",
+          "claim": "Consumer applies accepted obligation through graph handling then records applied/blocked resolution in a later transaction."
+        },
+        {
+          "file": "src/orchestrator/graph_runtime/lifecycle_view.py",
+          "line": 121,
+          "symbol": "read_graph_lifecycle_view",
+          "claim": "Derives product status/actions from canonical graph state plus pending lifecycle obligations and finalization receipts."
+        }
+      ],
+      "entry_to_owner_path": [
+        "REST /api/runs start, pause, resume or CLI start -> GraphRunLifecycleService -> signal_enqueued + outbox commit -> SignalConsumer -> GraphLifecycleSignalAcceptor -> graph command/controller -> canonical events/projection -> read_graph_lifecycle_view -> API/CLI readback"
+      ],
+      "alternate_paths_and_reachability": [
+        {
+          "path": "Startup recovery in src/orchestrator/api/app.py:158-242",
+          "reachability": "LIVE; selects active/stopping/finalizing graph histories for re-arm and enqueues identified shutdown resume."
+        },
+        {
+          "path": "Workflow graph driver in src/orchestrator/workflow/graph_driver.py:121-364",
+          "reachability": "LIVE; performs quiescence before durable cancel/pause transitions; not a competing state writer."
+        },
+        {
+          "path": "Legacy WorkflowService lifecycle",
+          "reachability": "Excluded from graph lifecycle path by existing lifecycle boundary checker/tests; no claim that whole module is dead."
+        }
+      ],
+      "states_and_transitions": "Kernel owns draft->queued->active and pause/resume/cancel/complete/fail edges. Signal status (pending/applied/blocked) and public composites (stopping/finalizing/blocked) are separate derived layers.",
+      "caller_count": "At least 4 distinct production entry/composition sites are visible in cached index/source: API runs router, CLI runs, API startup recovery, and SignalConsumer; the graph driver also consumes lifecycle service for shutdown handling. A whole-program exact count is not claimed.",
+      "regression_mechanism": "Graph command policy and controller transaction tests; obligation accept/ack commit-or-rollback integration test; product readback integration tests; permanent graph lifecycle boundary test/hook.",
+      "minimum_concrete_resolution_question": "No policy choice needed for these layers; is the durable signal-acceptance/application split and read-only public projection the intended owner map to preserve?",
+      "prior_finding_disposition": "Sept 29 LIFE-01/02/03/04/05 and CONTRACT-01/02/03/04 are individually dispositioned below; this owner map is new classification, not evidence that adjacent paths were inspected."
+    },
+    {
+      "id": "LIFE-D11-01",
+      "concept": "Completed-run decision admission now has a local terminal-state guard.",
+      "status": "CONTRADICTED",
+      "scope": "Graph decision command admission",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "file": "src/orchestrator/graph/commands/callbacks.py",
+          "line": 2137,
+          "symbol": "_apply_record_decision",
+          "claim": "Rejects record_decision when run_state is cancelled, failed, or completed."
+        },
+        {
+          "file": "src/orchestrator/graph/commands/lifecycle.py",
+          "line": 294,
+          "symbol": "decide_graph_lifecycle",
+          "claim": "Completion transition remains independently guarded by required effects, open attempts, and final invariant blockers."
+        }
+      ],
+      "entry_to_owner_path": [
+        "record_decision command -> _apply_record_decision -> terminal run check -> command_rejected"
+      ],
+      "alternate_paths_and_reachability": [
+        {
+          "path": "Callback command families",
+          "reachability": "Distinct late non-mutating callback admission remains separately defined; no evidence here that the decision guard blocks those callbacks."
+        }
+      ],
+      "states_and_transitions": "completed now rejected alongside cancelled/failed for record_decision; ordinary late callback policy is separate.",
+      "caller_count": "One canonical command handler; command registry exports handle_record_decision.",
+      "regression_mechanism": "Focused graph command policy and acceptance tests exist; did not execute tests per evidence-only scope.",
+      "minimum_concrete_resolution_question": "None; the prior concern is fixed in current source. Preserve a direct regression assertion for completed-state rejection.",
+      "prior_finding_disposition": "Sept 29 LIFE-01 is superseded by current code: prior concern said the local D11 guard was omitted; current _apply_record_decision explicitly checks completed."
+    },
+    {
+      "id": "LIFE-D7-01",
+      "concept": "Resume confirmation for unanswered clarifications is implemented; pause input remains free-form and pause classification is derived.",
+      "status": "PARTIALLY_RESOLVED",
+      "scope": "REST resume/pause contract and lifecycle readback",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "file": "src/orchestrator/graph_runtime/lifecycle_service.py",
+          "line": 328,
+          "symbol": "GraphRunLifecycleService.resume_run",
+          "claim": "Rejects resume with GraphResumeConfirmationRequiredError while unanswered clarifications exist unless confirm_skip_clarifications is true; confirmed skips and resume signal are committed."
+        },
+        {
+          "file": "src/orchestrator/api/routers/runs.py",
+          "line": 1079,
+          "symbol": "resume_run",
+          "claim": "Returns HTTP 409 with confirmation_required and warning; forwards explicit confirmation."
+        },
+        {
+          "file": "src/orchestrator/graph_runtime/lifecycle_view.py",
+          "line": 355,
+          "symbol": "read_graph_lifecycle_view",
+          "claim": "Exposes derived PauseKind and warnings for unchanged blocked pause/system fault."
+        },
+        {
+          "file": "src/orchestrator/api/schemas/runs.py",
+          "line": 357,
+          "symbol": "PauseRunRequest",
+          "claim": "Incoming pause reason remains arbitrary bounded string; service accepts the same free-form string. PauseKind is typed only on readback schema."
+        },
+        {
+          "file": "src/orchestrator/config/pause.py",
+          "line": 5,
+          "symbol": "PauseKind / pause_kind_for_reason",
+          "claim": "One shared classifier maps known strings to the five typed pause kinds; unknown reason becomes system_fault."
+        }
+      ],
+      "entry_to_owner_path": [
+        "REST resume -> schema confirm flag -> GraphRunLifecycleService -> identified skip events + resume signal -> SignalConsumer; REST pause -> free-form reason -> signal -> kernel lifecycle event -> shared classifier/readback."
+      ],
+      "alternate_paths_and_reachability": [
+        {
+          "path": "CLI resume",
+          "reachability": "Live route calls REST and therefore shares the API contract."
+        },
+        {
+          "path": "Automatic shutdown resume",
+          "reachability": "Separate identified system_shutdown path; does not silently skip pending clarification because identity read rejects pending clarifications."
+        }
+      ],
+      "states_and_transitions": "Paused public state carries reason, derived kind, and warnings; operator resume from paused or failed is routed to resuming, with failed requiring request identity. Clarification skip requires explicit confirmation.",
+      "caller_count": "PauseKind classifier is directly shared at lifecycle emission/readback. Two REST schema boundaries observed for pause reason and resume confirmation; CLI delegates to REST.",
+      "regression_mechanism": "API schema validation and graph_lifecycle_product_readback tests; checked test names only, no test execution.",
+      "minimum_concrete_resolution_question": "Should pause producers be restricted to enumerated trigger values at the API boundary, or are free-form diagnostics intentionally accepted and collapsed to system_fault?",
+      "prior_finding_disposition": "Sept 29 LIFE-02 is partly superseded: clarification warning/confirmation now exists. Typed inbound pause_kind remains incomplete if D7 intended to constrain pause triggers; no evidence of an explicit decision requiring an inbound field."
+    },
+    {
+      "id": "CONTRACT-03-01",
+      "concept": "Cross-restart cleanup can signal an exact reported root but return before confirming root exit; descendant processes are explicitly outside the current Codex transport contract.",
+      "status": "OBSERVED",
+      "scope": "Cross-restart runner/worktree ownership",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "file": "src/orchestrator/graph_runtime/process_ownership.py",
+          "line": 120,
+          "symbol": "RunnerOwnedProcessRegistry",
+          "claim": "Owns local runner tasks; quiesce cancels and joins wrapper plus runner cancel task before releasing local ownership."
+        },
+        {
+          "file": "src/orchestrator/graph_runtime/dispatch.py",
+          "line": 2553,
+          "symbol": "_ensure_previous_writer_gone",
+          "claim": "Waits for local owner, asks registry to quiesce, then checks only latest reported PID/create-time/command hash and kills that exact identity if alive."
+        },
+        {
+          "file": "src/orchestrator/graph_runtime/dispatch.py",
+          "line": 4086,
+          "symbol": "_execute_runner_with_health / on_agent_metadata",
+          "claim": "Records the exact process PID reported by runner metadata; source comment defines runner alive as execute() call and says PID is restart cleanup evidence."
+        },
+        {
+          "file": "tests/integration/test_graph_post_exit_process_ownership.py",
+          "line": 1,
+          "symbol": "module contract",
+          "claim": "Test module explicitly says nothing else about the process tree is tracked; detached writer fixture is stopped in test cleanup."
+        },
+        {
+          "file": "src/orchestrator/runners/agents/codex/agent.py",
+          "line": 457,
+          "symbol": "RealStdioTransport.close",
+          "claim": "Current Codex transport performs terminate/wait, then kill/wait, and drains cancellation until the owned root is joined; its doc explicitly excludes descendants."
+        },
+        {
+          "file": "tests/integration/test_codex_owned_process.py",
+          "line": 43,
+          "symbol": "_prove_join and test_codex_transport_cancelled_close_drains_the_exact_owned_root",
+          "claim": "New real-subprocess tests assert the Codex owned root is gone after normal and cancellation paths."
+        },
+        {
+          "file": "src/orchestrator/graph_runtime/process_ownership.py",
+          "line": 101,
+          "symbol": "signal_exact_runner_process",
+          "claim": "Signals an exact PID/start-time/command identity but is synchronous and does not wait for exit."
+        },
+        {
+          "file": "src/orchestrator/graph_runtime/dispatch.py",
+          "line": 2605,
+          "symbol": "GraphDispatchExecutor._ensure_previous_writer_gone",
+          "claim": "Cross-runtime recovery force-signals a still-live reported root and returns without a post-signal identity check or process wait."
+        },
+        {
+          "file": "tests/integration/test_graph_post_exit_process_ownership.py",
+          "line": 362,
+          "symbol": "test_recovery_stops_a_reported_process_that_outlived_the_server",
+          "claim": "After ensure_previous_writer_gone the test separately awaits root.wait(), so it does not prove that the helper itself waited for root exit."
+        }
+      ],
+      "entry_to_owner_path": [
+        "Codex execute finally -> RealStdioTransport.close -> await owned root exit (normal in-process cleanup).",
+        "After orchestrator process restart -> GraphDispatchExecutor._ensure_previous_writer_gone -> exact identity check -> synchronous SIGKILL helper -> returns without joining that root (recovery path)."
+      ],
+      "alternate_paths_and_reachability": [
+        {
+          "path": "Codex in-process execute completion/cancellation",
+          "reachability": "LIVE; current Codex transport joins its owned root before execute returns; descendant processes are explicitly outside this contract."
+        },
+        {
+          "path": "Cross-runtime recovery of any runner-reported PID",
+          "reachability": "LIVE; helper can observe and kill a lingering exact root but does not confirm post-kill exit before caller proceeds."
+        },
+        {
+          "path": "Detached descendants",
+          "reachability": "Explicitly unsupported by RealStdioTransport.close documentation and old post-exit test module; treat as contract boundary, not evidence of a Codex owned-root failure."
+        }
+      ],
+      "states_and_transitions": "Codex transport handles owned root through terminate -> wait (1s) -> kill -> wait (5s), or raises if still live. Restart recovery observes exact identity then sends force kill without observing/joining the resulting exit.",
+      "caller_count": "Registry injected into dispatcher/runtime; exact process identity helpers are used by dispatch and conflict_resolution. No global consumer count asserted.",
+      "regression_mechanism": "New Codex owned-process real-subprocess tests prove transport close joins root. The restart test only proves eventual exit after a separate await. Missing proof: force a delayed-termination reported process and assert _ensure_previous_writer_gone does not return before exact root is gone.",
+      "minimum_concrete_resolution_question": "Should restart recovery join the exact reported root after force-kill, with bounded failure if it remains alive, before worktree ownership transfers?",
+      "prior_finding_disposition": "Sept 29 CONTRACT-03 needs refinement: Codex root close is repaired and now proven; detached descendants are explicitly out of scope. A separate current defect remains in cross-restart fallback: it sends force kill but does not wait for reported root exit."
+    },
+    {
+      "id": "LIFE-04-01",
+      "concept": "A historical compatibility row marker still changes failed graph run readback text.",
+      "status": "OBSERVED",
+      "scope": "Failed graph lifecycle API readback for historical rows",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "file": "src/orchestrator/graph_runtime/lifecycle_view.py",
+          "line": 144,
+          "symbol": "read_graph_lifecycle_view",
+          "claim": "Reads RunModel.status/pause_reason when history is empty or graph state failed."
+        },
+        {
+          "file": "src/orchestrator/graph_runtime/lifecycle_view.py",
+          "line": 166,
+          "symbol": "historical_reopen_marker",
+          "claim": "Tests legacy pause_reason == graph_operator_reopen; line 326 changes visible last_error for failed status."
+        }
+      ],
+      "entry_to_owner_path": [
+        "GET run/read lifecycle view -> canonical graph state failed -> compatibility RunModel.pause_reason read -> visible_error override in public GraphRunLifecycleView."
+      ],
+      "alternate_paths_and_reachability": [
+        {
+          "path": "Current operator resume",
+          "reachability": "New request is identified through signal payload; row marker remains only a historical readback compatibility path."
+        }
+      ],
+      "states_and_transitions": "No lifecycle transition is advanced by the row; it only rewrites explanatory last_error for failed state.",
+      "caller_count": "read_graph_lifecycle_view has API, CLI and service callers; exact aggregate call count not asserted.",
+      "regression_mechanism": "Product readback integration tests include old-row/reopen behavior and lifecycle-boundary checker forbids restoring legacy writer behavior.",
+      "minimum_concrete_resolution_question": "Is compatibility for historical graph_operator_reopen rows still required, or may this read-only explanation be removed after the retention/backfill window closes?",
+      "prior_finding_disposition": "Sept 29 LIFE-04 is confirmed unchanged in this target slice."
+    }
+  ],
+  "prior_finding_dispositions": {
+    "LIFE-01": "Superseded by current completed-run guard in graph/commands/callbacks.py:2137.",
+    "LIFE-02": "Partly superseded: unanswered clarification confirmation is implemented; free-form pause trigger remains and requires policy decision if typed inbound values are desired.",
+    "LIFE-03": "UNVERIFIED in this bounded file slice. Requires checking history bootstrap/importer and cleanup ledger; no database read performed.",
+    "LIFE-04": "Confirmed: lifecycle_view still consults historical graph_operator_reopen row marker for failed-run last_error text.",
+    "LIFE-05": "UNVERIFIED: legacy prompt example is outside requested lifecycle implementation paths and was not searched in this pass.",
+    "CONTRACT-01": "UNVERIFIED here: API schema and runtime runner-start limit declarations were outside focused target scope.",
+    "CONTRACT-02": "UNVERIFIED here: execution-attempt model validation/checkpoint invariant was outside focused target scope.",
+    "CONTRACT-03": "Confirmed with sharper bound: local wrapper/cancel joins and exact reported root process are enforced; detached descendant quiescence is outside contract and test module says process tree is not tracked.",
+    "CONTRACT-04": "UNVERIFIED here: runner submission acceptance path was outside focused target scope."
+  },
+  "strongest_current_items": [
+    "LIFE-OWNER-01",
+    "CONTRACT-03-01",
+    "LIFE-D7-01",
+    "LIFE-04-01"
+  ],
+  "limitations": [
+    "Source inspection and cached AST evidence only; test names/source were inspected but no tests executed.",
+    "No database contents, live server state, model execution, or git operations were inspected.",
+    "No claim of dead code is derived from import reachability alone."
+  ],
+  "terminal_state_set_comparison": [
+    {
+      "concept": "Run lifecycle terminal set",
+      "status": "ALIGNED_RULE_COPIES",
+      "evidence": [
+        {
+          "file": "src/orchestrator/graph/commands/lifecycle.py",
+          "line": 58,
+          "symbol": "TERMINAL_RUN_STATES",
+          "values": [
+            "cancelled",
+            "completed",
+            "failed"
+          ],
+          "purpose": "Kernel transition classification."
+        },
+        {
+          "file": "src/orchestrator/graph_runtime/recovery.py",
+          "line": 27,
+          "symbol": "_TERMINAL_RUN_STATES",
+          "values": [
+            "cancelled",
+            "completed",
+            "failed"
+          ],
+          "purpose": "Prevent terminal-history recovery from treating runs as liveness/scheduling work; only safe cleanup remains."
+        },
+        {
+          "file": "src/orchestrator/graph_runtime/store.py",
+          "line": 4365,
+          "symbol": "_is_terminal_run_state",
+          "values": [
+            "completed",
+            "failed",
+            "cancelled"
+          ],
+          "purpose": "Persist and validate disposable checkpoint terminal metadata."
+        }
+      ],
+      "classification": "Same run-state membership and current values; different consumers, no current semantic divergence. They are textual copies and can drift, but state evidence does not establish an active conflict."
+    },
+    {
+      "concept": "Callback run rejection set",
+      "status": "DELIBERATELY_DIFFERENT",
+      "evidence": [
+        {
+          "file": "src/orchestrator/graph/callbacks.py",
+          "line": 63,
+          "symbol": "_TERMINAL_RUN_STATES",
+          "values": [
+            "cancelled",
+            "failed"
+          ],
+          "purpose": "Reject callbacks on cancelled/failed runs."
+        },
+        {
+          "file": "src/orchestrator/graph/commands/callbacks.py",
+          "line": 2137,
+          "symbol": "_apply_record_decision",
+          "values": [
+            "cancelled",
+            "failed",
+            "completed"
+          ],
+          "purpose": "Reject decision mutation on all terminal runs."
+        }
+      ],
+      "classification": "Completed is deliberately omitted for callback admission under the recorded D2 contract that late non-mutating callback evidence can be accepted on completed runs. This predicate must be read with request.is_mutating guards and is not a same-purpose copy."
+    },
+    {
+      "concept": "Node terminal membership",
+      "status": "ALIGNED_RULE_COPIES",
+      "evidence": [
+        {
+          "file": "src/orchestrator/graph/projections.py",
+          "line": 416,
+          "symbol": "TERMINAL_GRAPH_NODE_STATES",
+          "values": [
+            "completed",
+            "failed",
+            "cancelled",
+            "retired"
+          ],
+          "purpose": "Shared node terminal membership for nonterminal detail query."
+        },
+        {
+          "file": "src/orchestrator/graph/callbacks.py",
+          "line": 62,
+          "symbol": "_TERMINAL_NODE_STATES",
+          "values": [
+            "completed",
+            "failed",
+            "cancelled",
+            "retired"
+          ],
+          "purpose": "Reject mutating callbacks against terminal nodes."
+        },
+        {
+          "file": "src/orchestrator/graph/commands/schedule.py",
+          "line": 1720,
+          "symbol": "_downstream_retirable_node_ids terminal_states",
+          "values": [
+            "completed",
+            "failed",
+            "cancelled",
+            "retired"
+          ],
+          "purpose": "Stop graph traversal at already-terminal descendants."
+        },
+        {
+          "file": "src/orchestrator/graph_runtime/prompts.py",
+          "line": 1396,
+          "symbol": "classified-gap terminal_states",
+          "values": [
+            "completed",
+            "failed",
+            "cancelled",
+            "retired"
+          ],
+          "purpose": "Omit terminal successor/check nodes from prompt obligations."
+        },
+        {
+          "file": "src/orchestrator/graph/projections.py",
+          "line": 4066,
+          "symbol": "_impossible_input_blockers terminal_states",
+          "values": [
+            "completed",
+            "failed",
+            "cancelled",
+            "retired"
+          ],
+          "purpose": "Ignore blockers for terminal target nodes."
+        },
+        {
+          "file": "src/orchestrator/graph/projections.py",
+          "line": 4098,
+          "symbol": "_dead_required_input_blockers target_terminal_states",
+          "values": [
+            "completed",
+            "failed",
+            "cancelled",
+            "retired"
+          ],
+          "purpose": "Do not classify an already-terminal target as still blocked."
+        }
+      ],
+      "classification": "No current value divergence among full node-terminal sets. Their operation-specific use is meaningful, though repeated literals can drift; TERMINAL_GRAPH_NODE_STATES is not reused by most listed producers."
+    },
+    {
+      "concept": "Dead source subset",
+      "status": "DELIBERATELY_DIFFERENT",
+      "evidence": [
+        {
+          "file": "src/orchestrator/graph/projections.py",
+          "line": 4097,
+          "symbol": "_dead_required_input_blockers dead_source_states",
+          "values": [
+            "failed",
+            "cancelled",
+            "retired"
+          ],
+          "purpose": "Treat source as incapable of future output; completed sources may already have produced valid output and are not dead."
+        },
+        {
+          "file": "src/orchestrator/graph/projections.py",
+          "line": 4098,
+          "symbol": "target_terminal_states",
+          "values": [
+            "completed",
+            "failed",
+            "cancelled",
+            "retired"
+          ],
+          "purpose": "Exclude terminal targets from unresolved blocker report."
+        }
+      ],
+      "classification": "The strict subset is semantic, not a divergent copy."
+    }
+  ]
+}

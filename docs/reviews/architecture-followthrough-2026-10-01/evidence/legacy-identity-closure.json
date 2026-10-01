@@ -1,0 +1,10 @@
+{
+  "stored_state": "started",
+  "stored_pid_present": true,
+  "stored_create_time": null,
+  "normalized_state": "invalid_metadata",
+  "normalized_root_error": "legacy started observation lacked a complete valid exact process identity",
+  "recovery_returned": false,
+  "recovery_error": "execution exec-25 reported an incomplete runner process identity",
+  "reported_root_immediate_state": "alive"
+}

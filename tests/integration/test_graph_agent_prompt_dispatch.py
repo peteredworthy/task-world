@@ -17,7 +17,7 @@ from orchestrator.graph_runtime import (
 from orchestrator.runners import AgentConfigModel
 
 
-async def test_graph_worker_dispatch_uses_named_agent_prompt(tmp_path: Path) -> None:
+async def test_graph_worker_dispatch_uses_agent_id_prompt(tmp_path: Path) -> None:
     engine = create_engine(tmp_path / "graph-agent-prompt.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
@@ -40,7 +40,7 @@ async def test_graph_worker_dispatch_uses_named_agent_prompt(tmp_path: Path) -> 
         {
             "id": "graph-agent-prompt",
             "name": "Graph Agent prompt",
-            "builder_agent": "CustomBuilder",
+            "builder_agent": "custom-builder",
             "steps": [
                 {
                     "id": "step-1",

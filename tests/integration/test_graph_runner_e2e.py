@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from orchestrator.graph import task_region_id
 from orchestrator.artifacts import FilesystemArtifactStore, StoredArtifactRef
 from orchestrator.config.enums import AgentRunnerType
 from orchestrator.config.models import RoutineConfig
@@ -1027,7 +1028,7 @@ async def test_graph_runner_builder_verifier_pass_accepts_task(
     await _schedule_dispatch_and_wait(controller, dispatcher, executor, run_id)
 
     events = await _read_events(session_factory, run_id)
-    assert project_task_states(events) == {"step-1/task-1": "accepted"}
+    assert project_task_states(events) == {task_region_id("step-1", "task-1"): "accepted"}
     residue_report = project_residue_report(events)
     assert residue_report["real-run-residue.txt"][0]["classification"] == "unknown_untracked"
     execution_ids = {
@@ -1283,7 +1284,7 @@ async def test_graph_runner_verifier_fail_needs_revision(
 
     events = await _read_events(session_factory, run_id)
     assert project_task_states(events) == {
-        "step-1/task-1": "needs_revision",
+        task_region_id("step-1", "task-1"): "needs_revision",
         "recovery-step-1-task-1": "pending",
     }
 
@@ -1379,7 +1380,7 @@ async def test_graph_runner_restart_quiesces_live_builder_before_recovery(
         )
 
         events = await _read_events(session_factory, run_id)
-        assert project_task_states(events) == {"step-1/task-1": "accepted"}
+        assert project_task_states(events) == {task_region_id("step-1", "task-1"): "accepted"}
     finally:
         agent.finish_cancellation.set()
         if not owner_task.done():
@@ -1460,7 +1461,7 @@ async def test_graph_runner_restart_marks_missing_builder_dead_and_redispatches(
         )
 
         events = await _read_events(session_factory, run_id)
-        assert project_task_states(events) == {"step-1/task-1": "accepted"}
+        assert project_task_states(events) == {task_region_id("step-1", "task-1"): "accepted"}
         assert not any(event.event_type == "agent_died" for event in events)
     finally:
         await executor.wait_for_all()
@@ -1602,7 +1603,7 @@ async def test_runner_refusal_quiesces_mutating_owner_before_recovery(
             restarted_controller, restarted_dispatcher, restarted_executor, run_id
         )
         assert project_task_states(await _read_events(session_factory, run_id)) == {
-            "step-1/task-1": "accepted"
+            task_region_id("step-1", "task-1"): "accepted"
         }
     finally:
         agent.finish_cancellation.set()
@@ -2947,7 +2948,7 @@ async def test_graph_runner_restart_recovers_orphaned_staged_submission_before_u
             restarted_controller, restarted_dispatcher, restarted_executor, run_id
         )
         assert project_task_states(await _read_events(session_factory, run_id)) == {
-            "step-1/task-1": "accepted"
+            task_region_id("step-1", "task-1"): "accepted"
         }
     finally:
         await executor.wait_for_all()

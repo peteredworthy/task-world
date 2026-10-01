@@ -63,6 +63,8 @@ function makeRun(): RunResponse {
           {
             id: 'task-runtime-1',
             config_id: 'task-1',
+            step_id: 'step-runtime-1',
+            task_region_id: 'f2087e6d-103d-5a56-bb27-1f9f3dbd1bfd',
             title: 'Emit output',
             status: 'building',
             current_attempt: 1,
@@ -571,8 +573,8 @@ describe('GraphPanel activity', () => {
         <ActivityFeed
           events={[makeActivityEvent()]}
           run={run}
-          graphTaskStates={{ 'step-runtime-1/task-runtime-1': 'in_progress' }}
-          graphTaskNodeIds={{ 'step-runtime-1/task-runtime-1': 'worker-1' }}
+          graphTaskStates={{ [run.steps[0].tasks[0].task_region_id!]: 'in_progress' }}
+          graphTaskNodeIds={{ [run.steps[0].tasks[0].task_region_id!]: 'worker-1' }}
           onOpenGraphNode={(nodeId) => opened.push(nodeId)}
         />
       </QueryClientProvider>,
@@ -589,7 +591,8 @@ describe('GraphPanel activity', () => {
     first.config_id = 'S-01';
     first.tasks[0].id = 'T-01';
     first.tasks[0].config_id = 'T-01';
-    const second = { ...first, id: 'S-02', config_id: 'S-02', title: 'Step 2', tasks: [{ ...first.tasks[0], title: 'Second task' }] };
+    first.tasks[0].step_id = first.id;
+    const second = { ...first, id: 'S-02', config_id: 'S-02', title: 'Step 2', tasks: [{ ...first.tasks[0], step_id: 'S-02', task_region_id: '5a6ddfa9-c453-58f7-846a-e845c23d3aee', title: 'Second task' }] };
     run.steps = [first, second];
     const events = [
       { ...makeActivityEvent(), id: 201, payload: { task_id: 'T-01', node_id: 'worker-1', lines: ['first-worker-output'] } },
@@ -597,8 +600,11 @@ describe('GraphPanel activity', () => {
       { ...makeActivityEvent(), id: 203, payload: { task_id: 'T-01', node_id: 'worker-2', lines: ['second-worker-output'] } },
       { ...makeActivityEvent(), id: 204, payload: { task_id: 'T-01', lines: ['historical-ambiguous-output'] } },
     ];
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(<QueryClientProvider client={client}><ActivityFeed run={run} events={events} graphNodeTaskOwners={{ 'worker-1': 'S-01/T-01', 'verifier-1': 'S-01/T-01', 'worker-2': 'S-02/T-01' }} expandCompletedSteps /></QueryClientProvider>);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    for (const step of run.steps) {
+      client.setQueryData(['task', run.id, step.id, 'T-01'], { id: 'T-01', graph_detail: null });
+    }
+    render(<QueryClientProvider client={client}><ActivityFeed run={run} events={events} graphNodeTaskOwners={{ 'worker-1': first.tasks[0].task_region_id!, 'verifier-1': first.tasks[0].task_region_id!, 'worker-2': second.tasks[0].task_region_id! }} expandCompletedSteps /></QueryClientProvider>);
     const buttons = screen.getAllByRole('button', { name: /Toggle details for task/ });
     fireEvent.click(buttons[0]);
     const firstCard = buttons[0].parentElement!.parentElement!;
@@ -618,6 +624,8 @@ describe('GraphPanel activity', () => {
     const first = run.steps[0];
     first.id = 'S-01';
     first.tasks[0].id = 'runtime-a';
+    first.tasks[0].step_id = undefined;
+    first.tasks[0].task_region_id = undefined;
     first.tasks[0].config_id = 'T-01';
     const second = { ...first, id: 'S-02', title: 'Second step', tasks: [{ ...first.tasks[0], id: 'runtime-b', title: 'Second historical task' }] };
     run.steps = [first, second];

@@ -1,0 +1,51 @@
+import asyncio
+import copy
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import yaml
+from httpx import ASGITransport, AsyncClient
+from orchestrator.api import create_app
+from orchestrator.config import GlobalConfig
+from orchestrator.db import init_db
+from orchestrator.graph import FakeClock, SequentialIdGenerator, build_projection
+from tests.unit.graph_test_utils import apply_command, event, patch_command_context
+
+bad_values=[12,False,[],{},['owner'],'','{{owner}}','owner}}','a/../b']
+records=[]
+for existing_region in (False,True):
+    for field in ('step_id','task_id'):
+        for bad in bad_values:
+            events=[event('node_created',{'node_id':'planner','kind':'planner'})]
+            if existing_region:
+                events.append(event('node_created',{'node_id':'original','kind':'verifier','task_region_id':'region','step_id':'step','task_id':'task'},position=1))
+            node={'node_id':'new-verifier','kind':'verifier','role':'verifier','task_region_id':'region','step_id':'step','task_id':'task',field:bad}
+            output=apply_command(build_projection(events),events,'submit_patch',{'patch_id':'malformed-owner','base_graph_position':len(events)-1,'ops':[{'op':'create_node','node':node}]},patch_command_context(events,proposed_by_node_id='planner',actor_role='planner'),FakeClock(),SequentialIdGenerator())
+            assert output[0].event_type=='graph_patch_rejected',output
+            assert not any(item.event_type=='node_created' for item in output),output
+            records.append({'boundary':'dynamic_admission','existing_region':existing_region,'field':field,'supplied':bad,'result':output[0].event_type,'reason':str(output[0].payload.get('reason'))[:250]})
+
+async def check_api():
+    with TemporaryDirectory(prefix='final-owner-boundary-') as raw:
+        root=Path(raw)
+        app=create_app(db_path=str(root/'proof.db'),auth_disabled=True,global_config=GlobalConfig(),artifact_project_root=root,spawn_agents=False)
+        await init_db(app.state.engine)
+        try:
+            async with AsyncClient(transport=ASGITransport(app=app),base_url='http://owner-proof') as client:
+                base={'id':'routine','name':'Routine','steps':[{'id':'step','title':'Step','tasks':[{'id':'task','title':'Task'}]}]}
+                for field in ('step','task'):
+                    for bad in bad_values:
+                        routine=copy.deepcopy(base)
+                        target=routine['steps'][0] if field=='step' else routine['steps'][0]['tasks'][0]
+                        target['id']=bad
+                        created=await client.post('/api/runs',json={'routine_embedded':routine,'repo_name':'irrelevant-validation-first','branch':'main','config':{'owner':'replacement'}})
+                        assert created.status_code==422,created.text
+                        validated=await client.post('/api/routines/validate',json={'yaml_content':yaml.safe_dump({'routine':routine})})
+                        assert validated.status_code==200 and validated.json()['valid'] is False,validated.text
+                        records.append({'boundary':'public_validation','field':field,'supplied':bad,'create_status':created.status_code,'validate_status':validated.status_code,'valid':validated.json()['valid'],'errors':validated.json()['errors']})
+        finally:await app.state.engine.dispose()
+
+asyncio.run(check_api())
+receipt={'result':'PASS','dynamic_cases':36,'public_cases':18,'no_uncontrolled_exception':True,'model_transport_used':False,'live_database_used':False,'cases':records}
+Path('/private/tmp/f03-final-owner-boundary-proof.json').write_text(json.dumps(receipt,indent=2)+'\n')
+print(json.dumps({key:value for key,value in receipt.items() if key!='cases'}))

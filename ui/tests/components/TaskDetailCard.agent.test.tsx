@@ -1,458 +1,99 @@
-import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TaskDetailCard } from '../../src/components/detail/TaskDetailCard';
-import type { GradeSummaryItem, AttemptOutcome, ActivityEvent, TaskDetail } from '../../src/types';
-import * as apiHooks from '../../src/hooks/useApi';
+import type { NodeDetailResponse } from '../../src/types';
+import { readGraphProof, type GraphReadbackProof } from '../graphReadbackProof';
 
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-});
+let proof: GraphReadbackProof;
+beforeAll(async () => { proof = await readGraphProof(); }, 30000);
+afterEach(cleanup);
 
-function makeAttemptOutcome(attempt_num: number, outcome: string | null = null): AttemptOutcome {
-  return { attempt_num, outcome };
+function renderCard(node: NodeDetailResponse = proof.responses['/node']) {
+  const run = proof.responses['/detail'];
+  const step = run.steps[0];
+  const task = step.tasks[0];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(['graphNodeDetail', run.id, node.node_id, 'full'], node);
+  return render(<QueryClientProvider client={client}>
+    <TaskDetailCard taskId={task.id} stepId={step.id} taskTitle={task.title} stepTitle={step.title}
+      status={task.status} events={[]} gradeSummary={task.grade_summary} attemptsSummary={task.attempts_summary}
+      runId={run.id} graphNodeId={node.node_id} graphTaskState="completed" />
+  </QueryClientProvider>);
 }
 
-function renderCard(props: {
-  taskId?: string;
-  taskTitle?: string;
-  stepTitle?: string;
-  status?: string;
-  events?: ActivityEvent[];
-  gradeSummary?: GradeSummaryItem[];
-  attemptsSummary?: AttemptOutcome[];
-  runId?: string;
-}) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+async function expandTask() {
+  await userEvent.click(screen.getByRole('button', { name: /Toggle details for task/ }));
+}
+
+describe('TaskDetailCard - current graph execution evidence', () => {
+  it('shows the actual execution identity, role and state from the production graph API', async () => {
+    expect(proof.completed).toBe(true);
+    expect(proof.model_transport_used).toBe(false);
+    renderCard();
+    await expandTask();
+    const node = proof.responses['/node'];
+    expect(screen.getByText(`Execution: ${node.node_id} · ${node.role} · ${node.state}`)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Attempt #/ })).not.toBeInTheDocument();
   });
 
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <TaskDetailCard
-        taskId={props.taskId ?? 'task-1'}
-        taskTitle={props.taskTitle ?? 'Implement feature'}
-        stepTitle={props.stepTitle ?? 'Setup'}
-        status={props.status ?? 'pending'}
-        events={props.events ?? []}
-        gradeSummary={props.gradeSummary ?? []}
-        attemptsSummary={props.attemptsSummary ?? []}
-        runId={props.runId ?? 'run-1'}
-      />
-    </QueryClientProvider>
-  );
-}
-
-async function expandTaskAndAttempts() {
-  const toggleBtn = screen.getByRole('button', { name: /Toggle details for task/ });
-  await userEvent.click(toggleBtn);
-
-  // New UI: attempts are always listed and each attempt is its own accordion row.
-  // Backward-compatible fallback: if an Attempts section button exists, click it first.
-  const attemptsButton = screen.queryByRole('button', { name: /Attempts/i });
-  if (attemptsButton) {
-    await userEvent.click(attemptsButton);
-  }
-
-  const attemptOneButton = screen.getByRole('button', { name: /Attempt #1/i });
-  await userEvent.click(attemptOneButton);
-}
-
-describe('TaskDetailCard - Agent Display', () => {
-  describe('attempt agent info rendering', () => {
-    it('shows agent icon and type when attempt has agent_runner_type', async () => {
-      // Mock the useTask hook to return attempt data with agent info
-      const mockTaskDetail: TaskDetail = {
-        id: 'task-1',
-        run_id: 'run-1',
-        step_id: 'step-1',
-        config_id: 'tc1',
-        title: 'Implement feature',
-        status: 'building',
-        current_attempt: 1,
-        max_attempts: 3,
-        checklist: [],
-        attempts: [
-          {
-            id: 'att-1',
-            task_id: 'task-1',
-            attempt_num: 1,
-            started_at: new Date().toISOString(),
-            completed_at: null,
-            outcome: null,
-            agent_runner_type: 'openhands_local',
-            agent_model: null,
-            grade_snapshot: [],
-            builder_prompt: null,
-            verifier_prompt: null,
-            verifier_comment: null,
-            metrics: {},
-            auto_verify_results: null,
-            agent_settings: {},
-          },
-        ],
-      };
-
-      vi.spyOn(apiHooks, 'useTask').mockReturnValue({
-        data: mockTaskDetail,
-        isLoading: false,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
-
-      renderCard({ taskId: 'task-1' });
-
-      await expandTaskAndAttempts();
-
-      // Wait for the attempt to be displayed
-      await waitFor(() => {
-        expect(screen.getByText('Attempt #1')).toBeInTheDocument();
-      });
-
-      // Check for agent runner type display (formatted)
-      expect(screen.getByText('Openhands Local')).toBeInTheDocument();
-    });
-
-    it('shows agent model when present', async () => {
-      const mockTaskDetail: TaskDetail = {
-        id: 'task-1',
-        run_id: 'run-1',
-        step_id: 'step-1',
-        config_id: 'tc1',
-        title: 'Implement feature',
-        status: 'building',
-        current_attempt: 1,
-        max_attempts: 3,
-        checklist: [],
-        attempts: [
-          {
-            id: 'att-1',
-            task_id: 'task-1',
-            attempt_num: 1,
-            started_at: new Date().toISOString(),
-            completed_at: null,
-            outcome: null,
-            agent_runner_type: 'openhands_local',
-            agent_model: 'gpt-4o',
-            grade_snapshot: [],
-            builder_prompt: null,
-            verifier_prompt: null,
-            verifier_comment: null,
-            metrics: {},
-            auto_verify_results: null,
-            agent_settings: {},
-          },
-        ],
-      };
-
-      vi.spyOn(apiHooks, 'useTask').mockReturnValue({
-        data: mockTaskDetail,
-        isLoading: false,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
-
-      renderCard({ taskId: 'task-1' });
-
-      await expandTaskAndAttempts();
-
-      // Wait for the attempt with model to be displayed
-      await waitFor(() => {
-        expect(screen.getByText('gpt-4o')).toBeInTheDocument();
-      });
-    });
-
-    it('shows token count when available', async () => {
-      const mockTaskDetail: TaskDetail = {
-        id: 'task-1',
-        run_id: 'run-1',
-        step_id: 'step-1',
-        config_id: 'tc1',
-        title: 'Implement feature',
-        status: 'completed',
-        current_attempt: 1,
-        max_attempts: 3,
-        checklist: [],
-        attempts: [
-          {
-            id: 'att-1',
-            task_id: 'task-1',
-            attempt_num: 1,
-            started_at: new Date().toISOString(),
-            completed_at: new Date().toISOString(),
-            outcome: 'pass',
-            agent_runner_type: 'openhands_local',
-            agent_model: 'gpt-4o',
-            grade_snapshot: [],
-            builder_prompt: null,
-            verifier_prompt: null,
-            verifier_comment: null,
-            metrics: {
-              tokens_read: 1500,
-              tokens_write: 500,
-            },
-          },
-        ],
-      };
-
-      vi.spyOn(apiHooks, 'useTask').mockReturnValue({
-        data: mockTaskDetail,
-        isLoading: false,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
-
-      renderCard({ taskId: 'task-1' });
-
-      await expandTaskAndAttempts();
-
-      // Wait for token count to be displayed (shown in agent info line as total tokens)
-      await waitFor(() => {
-        // Total is 2000 tokens, formatted as "2.0k tokens"
-        expect(screen.getByText(/2\.0k tokens/i)).toBeInTheDocument();
-      });
-    });
-
-    it('handles null agent_runner_type gracefully', async () => {
-      const mockTaskDetail: TaskDetail = {
-        id: 'task-1',
-        run_id: 'run-1',
-        step_id: 'step-1',
-        config_id: 'tc1',
-        title: 'Implement feature',
-        status: 'pending',
-        current_attempt: 1,
-        max_attempts: 3,
-        checklist: [],
-        attempts: [
-          {
-            id: 'att-1',
-            task_id: 'task-1',
-            attempt_num: 1,
-            started_at: new Date().toISOString(),
-            completed_at: null,
-            outcome: null,
-            agent_runner_type: null,
-            agent_model: null,
-            grade_snapshot: [],
-            builder_prompt: null,
-            verifier_prompt: null,
-            verifier_comment: null,
-            metrics: {},
-            auto_verify_results: null,
-            agent_settings: {},
-          },
-        ],
-      };
-
-      vi.spyOn(apiHooks, 'useTask').mockReturnValue({
-        data: mockTaskDetail,
-        isLoading: false,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
-
-      renderCard({ taskId: 'task-1' });
-
-      await expandTaskAndAttempts();
-
-      // Wait for the attempt to be displayed
-      await waitFor(() => {
-        expect(screen.getByText('Attempt #1')).toBeInTheDocument();
-      });
-
-      // Should not show agent info section when agent_runner_type is null
-      expect(screen.queryByText(/Openhands/i)).not.toBeInTheDocument();
-      expect(screen.queryByText(/CLI/i)).not.toBeInTheDocument();
-    });
-
-    it('shows different agent icons for different types', async () => {
-      const mockTaskDetail: TaskDetail = {
-        id: 'task-1',
-        run_id: 'run-1',
-        step_id: 'step-1',
-        config_id: 'tc1',
-        title: 'Implement feature',
-        status: 'completed',
-        current_attempt: 3,
-        max_attempts: 3,
-        checklist: [],
-        attempts: [
-          {
-            id: 'att-1',
-            task_id: 'task-1',
-            attempt_num: 1,
-            started_at: new Date().toISOString(),
-            completed_at: new Date().toISOString(),
-            outcome: 'revision',
-            agent_runner_type: 'cli_subprocess',
-            agent_model: null,
-            grade_snapshot: [],
-            builder_prompt: null,
-            verifier_prompt: null,
-            verifier_comment: null,
-            metrics: {},
-            auto_verify_results: null,
-            agent_settings: {},
-          },
-          {
-            id: 'att-2',
-            task_id: 'task-1',
-            attempt_num: 2,
-            started_at: new Date().toISOString(),
-            completed_at: new Date().toISOString(),
-            outcome: 'revision',
-            agent_runner_type: 'openhands_docker',
-            agent_model: null,
-            grade_snapshot: [],
-            builder_prompt: null,
-            verifier_prompt: null,
-            verifier_comment: null,
-            metrics: {},
-            auto_verify_results: null,
-            agent_settings: {},
-          },
-          {
-            id: 'att-3',
-            task_id: 'task-1',
-            attempt_num: 3,
-            started_at: new Date().toISOString(),
-            completed_at: new Date().toISOString(),
-            outcome: 'pass',
-            agent_runner_type: 'cli_subprocess',
-            agent_model: null,
-            grade_snapshot: [],
-            builder_prompt: null,
-            verifier_prompt: null,
-            verifier_comment: null,
-            metrics: {},
-            auto_verify_results: null,
-            agent_settings: {},
-          },
-        ],
-      };
-
-      vi.spyOn(apiHooks, 'useTask').mockReturnValue({
-        data: mockTaskDetail,
-        isLoading: false,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
-
-      renderCard({ taskId: 'task-1', attemptsSummary: [
-        makeAttemptOutcome(1, 'revision'),
-        makeAttemptOutcome(2, 'revision'),
-        makeAttemptOutcome(3, 'pass'),
-      ]});
-
-      await expandTaskAndAttempts();
-
-      // Wait for all attempts to be displayed
-      await waitFor(() => {
-        expect(screen.getAllByText('Cli Subprocess').length).toBeGreaterThanOrEqual(2);
-        expect(screen.getByText('Openhands Docker')).toBeInTheDocument();
-      });
-    });
+  it('shows recorded node tokens, actions and duration without relying on attempt metrics', async () => {
+    renderCard();
+    await expandTask();
+    const usage = proof.responses['/node'].usage_summary!;
+    expect(screen.getByRole('heading', { name: 'Recorded node usage' })).toBeInTheDocument();
+    expect(screen.getByText(`${usage.tokens} input and output tokens`)).toBeInTheDocument();
+    expect(screen.getByText(`${usage.actions} actions`)).toBeInTheDocument();
+    expect(screen.getByText(`${usage.duration_ms} ms`)).toBeInTheDocument();
   });
 
-  describe('agent label rendering', () => {
-    it('uses CLI command name when present', async () => {
-      const mockTaskDetail: TaskDetail = {
-        id: 'task-1',
-        run_id: 'run-1',
-        step_id: 'step-1',
-        config_id: 'tc1',
-        title: 'Implement feature',
-        status: 'building',
-        current_attempt: 1,
-        max_attempts: 3,
-        checklist: [],
-        attempts: [
-          {
-            id: 'att-1',
-            task_id: 'task-1',
-            attempt_num: 1,
-            started_at: new Date().toISOString(),
-            completed_at: null,
-            outcome: null,
-            agent_runner_type: 'cli_subprocess',
-            agent_model: null,
-            grade_snapshot: [],
-            builder_prompt: null,
-            verifier_prompt: null,
-            verifier_comment: null,
-            metrics: {},
-            auto_verify_results: null,
-            agent_settings: { command: 'codex' },
-          },
-        ],
-      };
+  it('retains actual accepted outputs, file evidence and input identities', async () => {
+    renderCard();
+    await expandTask();
+    const node = proof.responses['/node'];
+    expect(node.output_records.length).toBeGreaterThan(0);
+    expect(node.file_state_records.length).toBeGreaterThan(0);
+    for (const id of new Set(Object.values(node.input_ports).flat())) {
+      expect(screen.getAllByText(id).length).toBeGreaterThan(0);
+    }
+    for (const record of [...node.output_records, ...node.file_state_records]) {
+      expect(screen.getAllByText(JSON.stringify(record, null, 2), { exact: true, normalizer: value => value }).length).toBeGreaterThan(0);
+    }
+  });
 
-      vi.spyOn(apiHooks, 'useTask').mockReturnValue({
-        data: mockTaskDetail,
-        isLoading: false,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
+  it('discloses the limits of recorded prompt context when the user opens it', async () => {
+    renderCard();
+    await expandTask();
+    expect(screen.queryByText(/The exact historical prompt text was not retained/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'View prompt context' }));
+    expect(screen.getByText(/The exact historical prompt text was not retained/)).toBeInTheDocument();
+    expect(proof.responses['/node'].prompt_summary).not.toBeNull();
+    expect(screen.getByText(JSON.stringify(proof.responses['/node'].prompt_summary, null, 2), { exact: true, normalizer: value => value })).toBeInTheDocument();
+  });
 
-      renderCard({ taskId: 'task-1' });
+  it('marks bounded node evidence partial while retaining available execution facts', async () => {
+    renderCard({ ...proof.responses['/node'], truncated: true });
+    await expandTask();
+    expect(screen.getByRole('status')).toHaveTextContent('Execution evidence is partial');
+    expect(screen.getByRole('heading', { name: 'Recorded node usage' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Accepted outputs' })).toBeInTheDocument();
+  });
 
-      await expandTaskAndAttempts();
+  it('reports absent usage explicitly instead of inventing a model or zero metrics', async () => {
+    renderCard({ ...proof.responses['/node'], usage_summary: {} });
+    await expandTask();
+    expect(screen.getByText('No model usage has been recorded for this node.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Recorded node usage' })).not.toBeInTheDocument();
+    expect(screen.queryByText('0 input and output tokens')).not.toBeInTheDocument();
+  });
 
-      await waitFor(() => {
-        expect(screen.getByText('Agent Runner:')).toBeInTheDocument();
-        expect(screen.getByText('codex')).toBeInTheDocument();
-      });
-    });
-
-    it('falls back to formatted agent runner type when command is unavailable', async () => {
-      const mockTaskDetail: TaskDetail = {
-        id: 'task-1',
-        run_id: 'run-1',
-        step_id: 'step-1',
-        config_id: 'tc1',
-        title: 'Implement feature',
-        status: 'building',
-        current_attempt: 1,
-        max_attempts: 3,
-        checklist: [],
-        attempts: [
-          {
-            id: 'att-1',
-            task_id: 'task-1',
-            attempt_num: 1,
-            started_at: new Date().toISOString(),
-            completed_at: null,
-            outcome: null,
-            agent_runner_type: 'openhands_local',
-            agent_model: null,
-            grade_snapshot: [],
-            builder_prompt: null,
-            verifier_prompt: null,
-            verifier_comment: null,
-            metrics: {},
-            auto_verify_results: null,
-            agent_settings: {},
-          },
-        ],
-      };
-
-      vi.spyOn(apiHooks, 'useTask').mockReturnValue({
-        data: mockTaskDetail,
-        isLoading: false,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
-
-      renderCard({ taskId: 'task-1' });
-
-      await expandTaskAndAttempts();
-
-      await waitFor(() => {
-        expect(screen.getByText('Openhands Local')).toBeInTheDocument();
-      });
-    });
+  it('keeps missing prompt, output and file evidence explicitly unavailable', async () => {
+    renderCard({ ...proof.responses['/node'], prompt_summary: null, output_records: [], file_state_records: [] });
+    await expandTask();
+    expect(screen.getByText('No accepted outputs in this view.')).toBeInTheDocument();
+    expect(screen.getByText('File evidence is unavailable for this execution.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'View prompt context' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Prompt context unavailable.');
   });
 });

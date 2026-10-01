@@ -1,0 +1,127 @@
+{
+  "title": "Lifecycle/control ownership evidence",
+  "date": "2026-10-01",
+  "scope": "Read-only bounded source trace of graph lifecycle request, acceptance, application, dispatch, recovery, and finalization ownership.",
+  "claims": [
+    {
+      "id": "L1",
+      "status": "OBSERVED",
+      "claim": "Lifecycle API admission, durable signal acceptance, graph application, and public readback are distinct carriers and decisions.",
+      "evidence": ["src/orchestrator/graph_runtime/lifecycle_service.py:282-317,342-377", "src/orchestrator/graph_runtime/lifecycle_acceptance.py:82-141", "src/orchestrator/workflow/signals/consumer.py:1038-1103,1202-1212", "src/orchestrator/graph_runtime/lifecycle_view.py:63-118,121-361", "src/orchestrator/graph_runtime/controller.py:420-490"],
+      "live_entry_path": "Graph API -> GraphRunLifecycleService -> event signal -> SignalConsumer -> accepted obligation -> quiescence/preparation/graph command -> applied receipt -> read_graph_lifecycle_view.",
+      "consequence": "A successful request enqueue does not prove a graph transition or physical effect. Admission and later application re-evaluate policy at different canonical positions.",
+      "counterevidence": "The action view and kernel both consult decide_graph_lifecycle, but one gates enqueue and the other validates a later append after asynchronous work; this is not proof of duplicated ownership.",
+      "minimal_missing_invariant_or_question": "Should stale accepted lifecycle work become an explicit no-op or remain blocked? Ensure each accepted obligation reaches an exposed terminal disposition."
+    },
+    {
+      "id": "L2",
+      "status": "DERIVED",
+      "claim": "Generic selectable-runner admission leaves graph-specific runner/configuration as a later prerequisite.",
+      "evidence": ["src/orchestrator/graph_runtime/lifecycle_service.py:282-289,342-352", "src/orchestrator/workflow/signals/consumer.py:1245-1265,1267-1413", "src/orchestrator/workflow/graph_driver.py:579-612"],
+      "live_entry_path": "API request -> generic ensure_executable_agent_runner -> committed lifecycle signal/obligation -> consumer preparation/arming -> GraphRunDriver runner capability checks.",
+      "consequence": "Request can be accepted before a later graph-specific prerequisite fails; readback must surface blocked/applied status and error rather than imply immediate activation.",
+      "counterevidence": "The checks ask different questions (selectable vs graph-capable), and the durable obligation is designed to retain post-acceptance failure.",
+      "minimal_missing_invariant_or_question": "Should graph capability be synchronously rejected before accepting lifecycle work, or is accepted-then-blocked the intended product behavior?"
+    },
+    {
+      "id": "L3",
+      "status": "OBSERVED",
+      "claim": "Dispatch context assembly occurs before typed invalid-contract exception handling; a missing durable Agent binding can therefore enter generic outbox retries and later orphan recovery.",
+      "evidence": ["src/orchestrator/graph_runtime/dispatch.py:2643-2698", "src/orchestrator/graph_runtime/dispatch.py:1061-1087", "src/orchestrator/runners/profiles/resolution.py:18-28", "src/orchestrator/runners/profiles/service.py:134,161,183,190", "src/orchestrator/graph_runtime/dispatch.py:2754-2762,4779-4792", "src/orchestrator/graph_runtime/outbox.py:202-224,262-280,603-617", "src/orchestrator/workflow/graph_driver.py:1187-1209,1460-1585", "src/orchestrator/graph/commands/records.py:251-289,517-573"],
+      "live_entry_path": "agent_dispatch outbox -> dispatch -> context assembly/binding lookup -> uncaught AgentNotFoundError -> OutboxDispatcher retry up to default 3 -> failed row -> GraphRunDriver orphan recovery -> runtime-death recovery state; a typed post-assembly error instead emits invalid_plan_failure.",
+      "consequence": "Error classification and retry budget may depend on catch placement. A deterministic durable binding defect can use delivery attempts and orphan recovery before a typed failure is recorded.",
+      "counterevidence": "Outbox attempts and orphan recoveries are bounded and durable. Context assembly can also fail transiently, which supports retry at that boundary. Existing direct binding test does not prove public driver disposition.",
+      "minimal_missing_invariant_or_question": "Which errors are retryable infrastructure and which are terminal durable-contract errors, regardless of the phase that surfaces them?"
+    },
+    {
+      "id": "L4",
+      "status": "OBSERVED",
+      "claim": "Process-local driver/task admission and runner ownership are discharged through explicit quiescence checks, while accepted lifecycle obligations survive the process.",
+      "evidence": ["src/orchestrator/workflow/signals/consumer.py:1634-1670,1672-1726", "src/orchestrator/workflow/signals/consumer.py:308-341", "src/orchestrator/graph_runtime/lifecycle_acceptance.py:82-188", "src/orchestrator/api/app.py:185-251", "src/orchestrator/workflow/graph_driver.py:730-764"],
+      "live_entry_path": "Pause/cancel/shutdown -> local admission fence -> driver/runner/safe-effect drain -> no-owner/no-active-lease proof -> graph apply; startup replays durable obligations and separately re-arms canonical run states.",
+      "consequence": "An empty task map after restart cannot alone prove physical runner quiescence; durable lease and process evidence constrain re-admission.",
+      "counterevidence": "Locks, tasks, generations, and admission set are explicitly process-local and require reconstruction/reconciliation.",
+      "minimal_missing_invariant_or_question": "For each restart path, identify whether owner evidence is in-process, OS-process identity, or durable event state; never use local absence as physical-stop proof."
+    },
+    {
+      "id": "L5",
+      "status": "UNKNOWN",
+      "claim": "A module named execution_authority.py owns runtime authorization.",
+      "evidence": ["No execution_authority.py found under src/orchestrator", "src/orchestrator/graph_runtime/controller.py:194-235 uses execution_admission", "src/orchestrator/graph/projection_models.py:143-156 defines ExecutionAuthorityValue"],
+      "live_entry_path": "Agent callback -> GraphController.run_agent_mutation_with_admission -> kernel execution_admission.",
+      "consequence": "A source filename in the investigation request does not map to a current module; changing an imagined module would miss the active owner.",
+      "counterevidence": "Equivalent concepts exist in controller/kernel and projection model; absence of that filename does not mean absent authorization.",
+      "minimal_missing_invariant_or_question": "Confirm whether execution_authority.py refers to an intended architectural owner or the existing query boundary."
+    }
+  ],
+  "carriers": [
+    {"carrier": "Run lifecycle signal", "mutability": "append-only queued intent", "owner": "GraphRunLifecycleService + EventSignalTransport", "fact": "request enqueued", "restart": "durable"},
+    {"carrier": "Lifecycle obligation", "mutability": "append-only acceptance/resolution receipts; folded read model", "owner": "GraphLifecycleSignalAcceptor", "fact": "signal accepted and effect disposition", "restart": "durable, JSONL bootstrap supported"},
+    {"carrier": "Graph event aggregate/projection", "mutability": "append-only events; disposable projection/checkpoint", "owner": "GraphController + graph kernel", "fact": "applied graph lifecycle and execution state", "restart": "durable/rebuildable"},
+    {"carrier": "Outbox row", "mutability": "pending/dispatching/completed/failed, attempts, retry time/error", "owner": "OutboxDispatcher", "fact": "required side-effect delivery", "restart": "durable; dispatching resets to pending"},
+    {"carrier": "Consumer task/generation/fence/lock", "mutability": "mutable in-memory maps/sets/locks", "owner": "SignalConsumer", "fact": "current process driver admission and task ownership", "restart": "process-local"},
+    {"carrier": "Runner process identity", "mutability": "owned external process/lifecycle records", "owner": "process registry/quiescer", "fact": "physical runner execution and termination", "restart": "requires process identity reconciliation"},
+    {"carrier": "Finalization baseline/commit receipt", "mutability": "append-only canonical events", "owner": "GraphRunFinalizer", "fact": "accepted tree captured and finalized", "restart": "durable"}
+  ],
+  "probe_candidate": {
+    "status": "EXECUTED",
+    "objective": "Compare a durable missing-agent binding surfaced during context assembly with an exported AgentConfigError surfaced inside the typed dispatch catch.",
+    "setup": "Use real temporary SQLite and Git with public module exports for GraphRunDriver, AgentRunnerType, GraphEventStore, and AgentConfigError; injected clock/sleep and scripted no-model factory. The probe directly called AgentService.delete_agent for the assembly case. It did not issue an HTTP request. The public DELETE route source was inspected separately.",
+    "observe": ["outbox attempts/status/error", "output_record_accepted failure_class/error_class/retryable", "node/lease state", "runtime_orphan_recovery_count", "graph lifecycle state", "factory invocation count"],
+    "observed_contrast": {
+      "assembly_missing_agent": {
+        "wall_seconds": 0.948,
+        "driver_returned_before_15s_timeout": true,
+        "outbox_attempts": 3,
+        "agent_died_events": 1,
+        "runtime_retry_scheduled_events": 0,
+        "runtime_orphan_recovery_counts": {},
+        "node_state": "blocked",
+        "failure_class": "infrastructure_failure",
+        "error_class": "runtime_death_recovery_required",
+        "retryable": true,
+        "attempt_number": 1,
+        "max_attempts": 3,
+        "graph_run_state": "active",
+        "product_lifecycle_status": "stopping",
+        "legacy_run_status": "draft",
+        "factory_create_runner_calls": 0,
+        "actual_execute_starts": 0,
+        "outbox_last_error": "Agent not found: <deleted-agent-id>",
+        "failure_record_reason": "runtime_execution_missing_no_callback",
+        "driver_outcome_error": "graph quiescent with non-terminal node(s): verifier-step-1-task-1=planned: missing_required_input:candidate_under_test (candidate_under_test from worker-step-1-task-1=blocked)",
+        "public_lifecycle_last_error": null
+      },
+      "caught_agent_config_error": {
+        "wall_seconds": 0.566,
+        "driver_returned_before_15s_timeout": true,
+        "outbox_attempts": 1,
+        "agent_died_events": 1,
+        "runtime_retry_scheduled_events": 0,
+        "runtime_orphan_recovery_counts": {},
+        "node_state": "failed",
+        "failure_class": "invalid_plan_failure",
+        "error_class": "invalid_execution_contract",
+        "retryable": false,
+        "graph_run_state": "active",
+        "product_lifecycle_status": "stopping",
+        "legacy_run_status": "draft",
+        "factory_create_runner_calls": 1,
+        "actual_execute_starts": 0,
+        "failure_record_reason": "Agent runner 'scripted' configuration error: durable runner configuration invalid",
+        "driver_outcome_error": "graph has failed node(s): worker-step-1-task-1: Agent runner 'scripted' configuration error: durable runner configuration invalid",
+        "public_lifecycle_last_error": null
+      }
+    },
+    "public_agent_delete": "The probe called AgentService.delete_agent directly; HTTP was not exercised. Source shows DELETE /api/agents/{agent_id} calls this service and returns 204, and the service deletes/commits without a graph-reference check (src/orchestrator/api/routers/agents.py:73-82; src/orchestrator/runners/profiles/service.py:180-185).",
+    "why_bounded": "No model, live server, shared DB, or source/test edits; injected time avoids waiting for retry delays.",
+    "restart_variant": "Not run. The paired driver disposition probe completed in one process; restart behavior remains unverified by this probe."
+  },
+  "historical_fix": {"commit": "18683bcb1", "subject": "Integrate validated architecture recovery and legacy retirement", "date": "2026-10-01", "evidence": "src/orchestrator/workflow/signals/consumer.py:1287-1297 revalidates the exact identified shutdown pause before automatic resume; a second barrier is around line 1532.", "relevance": "A startup-selected continuation can become stale before signal acceptance, so the async boundary is intentionally revalidated."},
+  "relevant_tests": [
+    {"path": "tests/integration/test_graph_lifecycle_acceptance.py:28-117", "proves": "Ack and obligation commit/rollback together; acceptance and applied receipts are idempotent."},
+    {"path": "tests/integration/test_graph_lifecycle_acceptance.py:122-175", "proves": "Accepted blocked obligation survives empty-DB JSONL bootstrap and is rediscoverable for recovery."},
+    {"path": "tests/integration/test_graph_startup_recovery.py:76-129", "proves": "Startup re-arms canonical active graph state despite stale legacy status."},
+    {"path": "tests/integration/test_agent_identity_profile_dispatch.py:146", "proves": "Missing stable Agent ID raises explicitly at direct resolution boundary; does not prove public driver disposition."}
+  ]
+}

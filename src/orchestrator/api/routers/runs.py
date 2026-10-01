@@ -55,15 +55,16 @@ from orchestrator.api.schemas.runs import (
     RunActionAvailability,
     RunResponse,
     RunTraceResponse,
+    RunTraceExecution,
     get_agent_runner_display_name,
     get_agent_runner_icon,
 )
 from orchestrator.api.presenters import (
     compute_run_metrics,
     graph_step_summaries,
-    run_to_trace_response,
 )
 from orchestrator.api.presenters.runs import token_usage_to_schema
+from orchestrator.api.presenters.graph_readback import graph_run_labels
 from orchestrator.api.presenters.evidence_digest import build_run_evidence_digest_response
 from orchestrator.config.enums import (
     AgentRunnerType,
@@ -81,6 +82,7 @@ from orchestrator.graph import (
     ReliablePlanQualificationGrant,
     canonical_reliable_plan_scenario_manifest,
     reliable_plan_assignment_carrier,
+    task_region_id,
     validate_graph_routine,
 )
 from orchestrator.graph_runtime import (
@@ -91,6 +93,7 @@ from orchestrator.graph_runtime import (
     GraphTaskProgressValue,
     GraphRunLifecycleView,
     read_graph_lifecycle_view,
+    read_graph_execution_history,
     consume_reliable_plan_qualification,
     has_caller_supplied_reliable_plan_authorization,
     issue_reliable_plan_qualification,
@@ -426,6 +429,18 @@ def _run_to_response(
             # Degrade gracefully — gate info won't be available.
             pass
 
+    graph_step_summary_available = graph_step_summary_available and routine_config is not None
+    if routine_config is not None:
+        declared_regions = {
+            task_region_id(step.id, task.id) for step in routine_config.steps for task in step.tasks
+        }
+        dynamic_regions = set(graph_task_states or {}) - declared_regions
+        graph_step_summary_available = graph_step_summary_available and all(
+            (progress := (graph_task_progress or {}).get(region)) is not None
+            and progress.step_id is not None
+            and progress.task_id is not None
+            for region in dynamic_regions
+        )
     steps = (
         graph_step_summaries(
             routine_config,
@@ -873,11 +888,33 @@ async def list_runs(
 @router.get("/{run_id}/trace", response_model=RunTraceResponse)
 async def get_run_trace(
     run_id: str,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    limit: int = Query(default=50, ge=1, le=100),
+    before: int | None = Query(default=None, ge=1),
 ) -> RunTraceResponse:
-    """Get all task attempts and structured action logs for a run."""
-    run = await service.get_run(run_id)
-    return run_to_trace_response(run)
+    """Read a bounded page of canonical graph runner executions, newest first."""
+    run = await graph_service.get_run(run_id)
+    page = await read_graph_execution_history(session, run_id, limit=limit, before=before)
+    labels = graph_run_labels(run.routine_embedded)
+    unavailable = page.graph_position == 0 and run.status != RunStatus.DRAFT
+    executions: list[RunTraceExecution] = []
+    for entry in page.executions:
+        task_title, step_title = labels.titles(entry.model_dump())
+        executions.append(
+            RunTraceExecution(**entry.model_dump(), task_title=task_title, step_title=step_title)
+        )
+    return RunTraceResponse(
+        run_id=run_id,
+        availability="unavailable" if unavailable else "available",
+        unavailable_reason="Canonical graph execution history is unavailable for this run."
+        if unavailable
+        else None,
+        graph_position=page.graph_position,
+        executions=executions,
+        has_more=page.has_more,
+        next_before=page.next_before,
+    )
 
 
 @router.get("/{run_id}", response_model=RunResponse)
@@ -984,10 +1021,12 @@ async def get_run_evidence_digest(
         if selected_runner in supported_runners
         else "unsupported"
     )
+    detail = await _graph_run_to_response(run, graph_service, is_graph_backed=graph_position > 0)
     return build_run_evidence_digest_response(
         run,
         [],
         pending_actions=pending_actions,
+        graph_steps=detail.steps if detail.graph_step_summary_available else None,
         max_nodes=max_nodes,
         include_node_evidence=include_node_evidence,
         graph_event_count=graph_position,
@@ -1157,7 +1196,7 @@ async def delete_run(
 @router.get("/{run_id}/activity", response_model=ActivityResponse)
 async def get_activity(
     run_id: str,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     event_store: Annotated[SqliteEventStore, Depends(get_event_store_v2)],
     after: int | None = Query(default=None),
     limit: int = Query(default=DEFAULT_ACTIVITY_LIMIT, ge=1, le=MAX_ACTIVITY_LIMIT),
@@ -1173,17 +1212,7 @@ async def get_activity(
     # Validate run exists (raises RunNotFoundError → 404)
     run = await service.get_run(run_id)
 
-    # Build lookup maps: task_id → (task_title, step_title)
-    task_lookup: dict[str, tuple[str, str]] = {}
-    step_lookup: dict[str, str] = {}
-    for step in run.steps:
-        step_title = step.title or step.config_id
-        step_lookup[step.id] = step_title
-        step_lookup[step.config_id] = step_title
-        for task in step.tasks:
-            task_title = task.title or task.config_id
-            task_lookup[task.id] = (task_title, step_title)
-            task_lookup[task.config_id] = (task_title, step_title)
+    labels = graph_run_labels(run.routine_embedded)
 
     # Fetch limit+1 to determine has_more
     rows = await event_store.get_events_paginated(
@@ -1199,16 +1228,7 @@ async def get_activity(
     events: list[ActivityEvent] = []
     for row in rows:
         payload = activity_payload_for_mode(row["event_type"], row["payload"], payload_mode)
-        task_id = payload.get("task_id")
-        step_id = payload.get("step_id")
-
-        task_title: str | None = None
-        step_title: str | None = None
-
-        if task_id and task_id in task_lookup:
-            task_title, step_title = task_lookup[task_id]
-        elif step_id and step_id in step_lookup:
-            step_title = step_lookup[step_id]
+        task_title, step_title = labels.titles(payload)
 
         events.append(
             ActivityEvent(
@@ -1227,7 +1247,7 @@ async def get_activity(
 @router.get("/{run_id}/activity/stream")
 async def stream_activity(
     run_id: str,
-    service: Annotated[WorkflowService, Depends(get_workflow_service)],
+    service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
     session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
     since_id: int | None = Query(default=None, description="Resume from this event ID (exclusive)"),
     event_type: str | None = Query(default=None, description="Filter by event type"),
@@ -1254,17 +1274,7 @@ async def stream_activity(
 
     async def event_generator():
         """Generate SSE-formatted events."""
-        # Build lookup maps for enrichment
-        task_lookup: dict[str, tuple[str, str]] = {}
-        step_lookup: dict[str, str] = {}
-        for step in run.steps:
-            step_title = step.title or step.config_id
-            step_lookup[step.id] = step_title
-            step_lookup[step.config_id] = step_title
-            for task in step.tasks:
-                task_title = task.title or task.config_id
-                task_lookup[task.id] = (task_title, step_title)
-                task_lookup[task.config_id] = (task_title, step_title)
+        labels = graph_run_labels(run.routine_embedded)
 
         last_id = since_id
         poll_interval = 0.5  # Poll every 500ms for new events
@@ -1297,16 +1307,7 @@ async def stream_activity(
                         payload = activity_payload_for_mode(
                             row["event_type"], row["payload"], payload_mode
                         )
-                        task_id = payload.get("task_id")
-                        step_id = payload.get("step_id")
-
-                        task_title: str | None = None
-                        step_title: str | None = None
-
-                        if task_id and task_id in task_lookup:
-                            task_title, step_title = task_lookup[task_id]
-                        elif step_id and step_id in step_lookup:
-                            step_title = step_lookup[step_id]
+                        task_title, step_title = labels.titles(payload)
 
                         event = ActivityEvent(
                             id=row["id"],

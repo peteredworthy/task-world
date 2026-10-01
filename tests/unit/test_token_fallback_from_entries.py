@@ -10,7 +10,6 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
-from orchestrator.api import compute_run_totals_from_attempts
 from orchestrator.runners import extract_metrics_and_usage
 from orchestrator.state.models import (
     ActionEntryKind,
@@ -185,84 +184,59 @@ class TestExtractMetricsAndUsage:
         assert metrics.gen_ai_usage_output_tokens == 43_000
 
 
-# ---------------------------------------------------------------------------
-# compute_run_totals_from_attempts (presenter fallback)
-# ---------------------------------------------------------------------------
+def test_run_presenter_preserves_recorded_aggregates_without_legacy_attempt_hydration() -> None:
+    from orchestrator.api import compute_run_metrics
+    from orchestrator.state import Run
 
-
-def _make_run_with_action_log(action_log: ActionLog) -> Any:
-    """Build a minimal fake Run object with a single attempt."""
-    attempt = SimpleNamespace(
-        token_usage_by_model=[],
-        action_log=action_log,
-        metrics=SimpleNamespace(
-            duration_ms=0,
-            num_actions=0,
-            gen_ai_usage_input_tokens=0,
-            gen_ai_usage_output_tokens=0,
-            gen_ai_usage_cache_read_input_tokens=0,
-        ),
+    run = Run(
+        repo_name="repo",
+        total_duration_ms=741,
+        total_num_actions=7,
+        total_tokens_read=100,
+        total_tokens_write=50,
+        total_tokens_cache=10,
     )
-    task = SimpleNamespace(attempts=[attempt])
-    step = SimpleNamespace(tasks=[task])
-    return SimpleNamespace(steps=[step])
+    metrics = compute_run_metrics(run)
+    assert metrics.total_duration_ms == 741
+    assert metrics.total_num_actions == 7
+    assert metrics.total_tokens_read == 100
+    assert metrics.total_tokens_write == 50
+    assert metrics.total_tokens_cache == 10
+    assert metrics.estimated_cost_usd is None
+    assert metrics.cost_disclaimer == "Cost unavailable: no per-model usage was recorded."
 
 
-class TestComputeRunTotalsFromAttempts:
-    def test_uses_per_entry_metrics_when_aggregate_zero(self) -> None:
-        al = _make_action_log(
-            entries=[
-                _make_entry(gen_ai_usage_input_tokens=400, gen_ai_usage_output_tokens=100),
-                _make_tool_entry(),
-                _make_entry(
-                    gen_ai_usage_input_tokens=600, gen_ai_usage_output_tokens=200, cache_read=50
-                ),
+def test_run_presenter_does_not_guess_prices_for_missing_rates() -> None:
+    from orchestrator.api import compute_run_metrics
+    from orchestrator.state import ModelTokenUsage, Run
+
+    run = Run(
+        repo_name="repo",
+        token_usage_by_model=[
+            ModelTokenUsage(model="unknown", gen_ai_usage_input_tokens=100, rate_missing=True)
+        ],
+    )
+    metrics = compute_run_metrics(run)
+    assert metrics.total_tokens_read == 100
+    assert metrics.estimated_cost_usd is None
+    assert (
+        metrics.cost_disclaimer
+        == "Cost unavailable: pricing is missing for one or more recorded models."
+    )
+
+
+def test_recorded_zero_cost_is_preserved() -> None:
+    from orchestrator.api import compute_run_metrics
+    from orchestrator.state import ModelTokenUsage, Run
+
+    metrics = compute_run_metrics(
+        Run(
+            repo_name="repo",
+            token_usage_by_model=[
+                ModelTokenUsage(
+                    model="free", gen_ai_usage_input_tokens=100, cost_usd=0, rate_missing=False
+                )
             ],
-            total_input=0,
-            total_output=0,
         )
-        run = _make_run_with_action_log(al)
-        (
-            gen_ai_usage_input_tokens,
-            gen_ai_usage_output_tokens,
-            gen_ai_usage_cache_read_input_tokens,
-            _dur,
-            _actions,
-            usage,
-        ) = compute_run_totals_from_attempts(run)
-
-        assert gen_ai_usage_input_tokens == 1000
-        assert gen_ai_usage_output_tokens == 300
-        assert gen_ai_usage_cache_read_input_tokens == 50
-
-    def test_uses_aggregate_when_populated(self) -> None:
-        al = _make_action_log(
-            entries=[_make_entry(gen_ai_usage_input_tokens=999, gen_ai_usage_output_tokens=999)],
-            total_input=2000,
-            total_output=1000,
-            total_cache_read=200,
-        )
-        run = _make_run_with_action_log(al)
-        (
-            gen_ai_usage_input_tokens,
-            gen_ai_usage_output_tokens,
-            gen_ai_usage_cache_read_input_tokens,
-            _dur,
-            _actions,
-            _usage,
-        ) = compute_run_totals_from_attempts(run)
-
-        assert gen_ai_usage_input_tokens == 2000
-        assert gen_ai_usage_output_tokens == 1000
-        assert gen_ai_usage_cache_read_input_tokens == 200
-
-    def test_returns_zero_when_no_entries_and_aggregate_zero(self) -> None:
-        al = _make_action_log(entries=[], total_input=0, total_output=0)
-        run = _make_run_with_action_log(al)
-        tokens_read, tokens_write, tokens_cache, _dur, _actions, usage = (
-            compute_run_totals_from_attempts(run)
-        )
-
-        assert tokens_read == 0
-        assert tokens_write == 0
-        assert usage == []
+    )
+    assert metrics.estimated_cost_usd == 0

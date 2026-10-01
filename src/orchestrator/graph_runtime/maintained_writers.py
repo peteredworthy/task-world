@@ -425,6 +425,9 @@ def _node_detail_field_updates(
             prompt_summary={
                 **(summary.prompt_summary or {}),
                 "task_progress": {
+                    "step_id": payload.get("step_id"),
+                    "task_id": payload.get("task_id"),
+                    "title": payload.get("title"),
                     "attempt_number": payload.get("attempt_number"),
                     "ready_position": event.position if state == "ready" else None,
                     "max_attempts": payload.get("max_attempts"),

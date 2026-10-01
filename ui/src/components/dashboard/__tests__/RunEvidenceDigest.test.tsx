@@ -32,6 +32,7 @@ function makeDigest(overrides: Partial<RunEvidenceDigestResponse> = {}): RunEvid
     is_graph_backed: true,
     generated_at: '2026-01-01T00:00:00Z',
     run_summary: {
+      structure_available: true,
       routine_id: 'routine-1',
       repo_name: 'repo-1',
       current_step_index: 0,

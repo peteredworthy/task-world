@@ -1,0 +1,508 @@
+{
+  "result": "PASS",
+  "dynamic_cases": 36,
+  "public_cases": 18,
+  "no_uncontrolled_exception": true,
+  "model_transport_used": false,
+  "live_database_used": false,
+  "cases": [
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": false,
+      "field": "step_id",
+      "supplied": 12,
+      "result": "graph_patch_rejected",
+      "reason": "1 validation error for tuple[function-after[_validate_owner_id(), constrained-str], function-after[_validate_owner_id(), constrained-str]]\n0\n  Input should be a valid string [type=string_type, input_value=12, input_type=int]\n    For further informati"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": false,
+      "field": "step_id",
+      "supplied": false,
+      "result": "graph_patch_rejected",
+      "reason": "1 validation error for tuple[function-after[_validate_owner_id(), constrained-str], function-after[_validate_owner_id(), constrained-str]]\n0\n  Input should be a valid string [type=string_type, input_value=False, input_type=bool]\n    For further infor"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": false,
+      "field": "step_id",
+      "supplied": [],
+      "result": "graph_patch_rejected",
+      "reason": "1 validation error for tuple[function-after[_validate_owner_id(), constrained-str], function-after[_validate_owner_id(), constrained-str]]\n0\n  Input should be a valid string [type=string_type, input_value=[], input_type=list]\n    For further informat"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": false,
+      "field": "step_id",
+      "supplied": {},
+      "result": "graph_patch_rejected",
+      "reason": "1 validation error for tuple[function-after[_validate_owner_id(), constrained-str], function-after[_validate_owner_id(), constrained-str]]\n0\n  Input should be a valid string [type=string_type, input_value={}, input_type=dict]\n    For further informat"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": false,
+      "field": "step_id",
+      "supplied": [
+        "owner"
+      ],
+      "result": "graph_patch_rejected",
+      "reason": "1 validation error for tuple[function-after[_validate_owner_id(), constrained-str], function-after[_validate_owner_id(), constrained-str]]\n0\n  Input should be a valid string [type=string_type, input_value=['owner'], input_type=list]\n    For further i"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": false,
+      "field": "step_id",
+      "supplied": "",
+      "result": "graph_patch_rejected",
+      "reason": "1 validation error for tuple[function-after[_validate_owner_id(), constrained-str], function-after[_validate_owner_id(), constrained-str]]\n0\n  String should have at least 1 character [type=string_too_short, input_value='', input_type=str]\n    For fur"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": false,
+      "field": "step_id",
+      "supplied": "{{owner}}",
+      "result": "graph_patch_rejected",
+      "reason": "1 validation error for tuple[function-after[_validate_owner_id(), constrained-str], function-after[_validate_owner_id(), constrained-str]]\n0\n  Value error, owner IDs must be persistent literal keys, not input templates [type=value_error, input_value="
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": false,
+      "field": "step_id",
+      "supplied": "owner}}",
+      "result": "graph_patch_rejected",
+      "reason": "1 validation error for tuple[function-after[_validate_owner_id(), constrained-str], function-after[_validate_owner_id(), constrained-str]]\n0\n  Value error, owner IDs must be persistent literal keys, not input templates [type=value_error, input_value="
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": false,
+      "field": "step_id",
+      "supplied": "a/../b",
+      "result": "graph_patch_rejected",
+      "reason": "1 validation error for tuple[function-after[_validate_owner_id(), constrained-str], function-after[_validate_owner_id(), constrained-str]]\n0\n  Value error, owner IDs must be nonempty and contain no control or traversal segments [type=value_error, inp"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": false,
+      "field": "task_id",
+      "supplied": 12,
+      "result": "graph_patch_rejected",
+      "reason": "1 validation error for tuple[function-after[_validate_owner_id(), constrained-str], function-after[_validate_owner_id(), constrained-str]]\n1\n  Input should be a valid string [type=string_type, input_value=12, input_type=int]\n    For further informati"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": false,
+      "field": "task_id",
+      "supplied": false,
+      "result": "graph_patch_rejected",
+      "reason": "1 validation error for tuple[function-after[_validate_owner_id(), constrained-str], function-after[_validate_owner_id(), constrained-str]]\n1\n  Input should be a valid string [type=string_type, input_value=False, input_type=bool]\n    For further infor"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": false,
+      "field": "task_id",
+      "supplied": [],
+      "result": "graph_patch_rejected",
+      "reason": "1 validation error for tuple[function-after[_validate_owner_id(), constrained-str], function-after[_validate_owner_id(), constrained-str]]\n1\n  Input should be a valid string [type=string_type, input_value=[], input_type=list]\n    For further informat"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": false,
+      "field": "task_id",
+      "supplied": {},
+      "result": "graph_patch_rejected",
+      "reason": "1 validation error for tuple[function-after[_validate_owner_id(), constrained-str], function-after[_validate_owner_id(), constrained-str]]\n1\n  Input should be a valid string [type=string_type, input_value={}, input_type=dict]\n    For further informat"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": false,
+      "field": "task_id",
+      "supplied": [
+        "owner"
+      ],
+      "result": "graph_patch_rejected",
+      "reason": "1 validation error for tuple[function-after[_validate_owner_id(), constrained-str], function-after[_validate_owner_id(), constrained-str]]\n1\n  Input should be a valid string [type=string_type, input_value=['owner'], input_type=list]\n    For further i"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": false,
+      "field": "task_id",
+      "supplied": "",
+      "result": "graph_patch_rejected",
+      "reason": "1 validation error for tuple[function-after[_validate_owner_id(), constrained-str], function-after[_validate_owner_id(), constrained-str]]\n1\n  String should have at least 1 character [type=string_too_short, input_value='', input_type=str]\n    For fur"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": false,
+      "field": "task_id",
+      "supplied": "{{owner}}",
+      "result": "graph_patch_rejected",
+      "reason": "1 validation error for tuple[function-after[_validate_owner_id(), constrained-str], function-after[_validate_owner_id(), constrained-str]]\n1\n  Value error, owner IDs must be persistent literal keys, not input templates [type=value_error, input_value="
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": false,
+      "field": "task_id",
+      "supplied": "owner}}",
+      "result": "graph_patch_rejected",
+      "reason": "1 validation error for tuple[function-after[_validate_owner_id(), constrained-str], function-after[_validate_owner_id(), constrained-str]]\n1\n  Value error, owner IDs must be persistent literal keys, not input templates [type=value_error, input_value="
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": false,
+      "field": "task_id",
+      "supplied": "a/../b",
+      "result": "graph_patch_rejected",
+      "reason": "1 validation error for tuple[function-after[_validate_owner_id(), constrained-str], function-after[_validate_owner_id(), constrained-str]]\n1\n  Value error, owner IDs must be nonempty and contain no control or traversal segments [type=value_error, inp"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": true,
+      "field": "step_id",
+      "supplied": 12,
+      "result": "graph_patch_rejected",
+      "reason": "task region must preserve its explicit step_id/task_id owner"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": true,
+      "field": "step_id",
+      "supplied": false,
+      "result": "graph_patch_rejected",
+      "reason": "task region must preserve its explicit step_id/task_id owner"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": true,
+      "field": "step_id",
+      "supplied": [],
+      "result": "graph_patch_rejected",
+      "reason": "task region must preserve its explicit step_id/task_id owner"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": true,
+      "field": "step_id",
+      "supplied": {},
+      "result": "graph_patch_rejected",
+      "reason": "task region must preserve its explicit step_id/task_id owner"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": true,
+      "field": "step_id",
+      "supplied": [
+        "owner"
+      ],
+      "result": "graph_patch_rejected",
+      "reason": "task region must preserve its explicit step_id/task_id owner"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": true,
+      "field": "step_id",
+      "supplied": "",
+      "result": "graph_patch_rejected",
+      "reason": "task region must preserve its explicit step_id/task_id owner"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": true,
+      "field": "step_id",
+      "supplied": "{{owner}}",
+      "result": "graph_patch_rejected",
+      "reason": "task region must preserve its explicit step_id/task_id owner"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": true,
+      "field": "step_id",
+      "supplied": "owner}}",
+      "result": "graph_patch_rejected",
+      "reason": "task region must preserve its explicit step_id/task_id owner"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": true,
+      "field": "step_id",
+      "supplied": "a/../b",
+      "result": "graph_patch_rejected",
+      "reason": "task region must preserve its explicit step_id/task_id owner"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": true,
+      "field": "task_id",
+      "supplied": 12,
+      "result": "graph_patch_rejected",
+      "reason": "task region must preserve its explicit step_id/task_id owner"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": true,
+      "field": "task_id",
+      "supplied": false,
+      "result": "graph_patch_rejected",
+      "reason": "task region must preserve its explicit step_id/task_id owner"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": true,
+      "field": "task_id",
+      "supplied": [],
+      "result": "graph_patch_rejected",
+      "reason": "task region must preserve its explicit step_id/task_id owner"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": true,
+      "field": "task_id",
+      "supplied": {},
+      "result": "graph_patch_rejected",
+      "reason": "task region must preserve its explicit step_id/task_id owner"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": true,
+      "field": "task_id",
+      "supplied": [
+        "owner"
+      ],
+      "result": "graph_patch_rejected",
+      "reason": "task region must preserve its explicit step_id/task_id owner"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": true,
+      "field": "task_id",
+      "supplied": "",
+      "result": "graph_patch_rejected",
+      "reason": "task region must preserve its explicit step_id/task_id owner"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": true,
+      "field": "task_id",
+      "supplied": "{{owner}}",
+      "result": "graph_patch_rejected",
+      "reason": "task region must preserve its explicit step_id/task_id owner"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": true,
+      "field": "task_id",
+      "supplied": "owner}}",
+      "result": "graph_patch_rejected",
+      "reason": "task region must preserve its explicit step_id/task_id owner"
+    },
+    {
+      "boundary": "dynamic_admission",
+      "existing_region": true,
+      "field": "task_id",
+      "supplied": "a/../b",
+      "result": "graph_patch_rejected",
+      "reason": "task region must preserve its explicit step_id/task_id owner"
+    },
+    {
+      "boundary": "public_validation",
+      "field": "step",
+      "supplied": 12,
+      "create_status": 422,
+      "validate_status": 200,
+      "valid": false,
+      "errors": [
+        "('steps', 0, 'id'): Input should be a valid string"
+      ]
+    },
+    {
+      "boundary": "public_validation",
+      "field": "step",
+      "supplied": false,
+      "create_status": 422,
+      "validate_status": 200,
+      "valid": false,
+      "errors": [
+        "('steps', 0, 'id'): Input should be a valid string"
+      ]
+    },
+    {
+      "boundary": "public_validation",
+      "field": "step",
+      "supplied": [],
+      "create_status": 422,
+      "validate_status": 200,
+      "valid": false,
+      "errors": [
+        "('steps', 0, 'id'): Input should be a valid string"
+      ]
+    },
+    {
+      "boundary": "public_validation",
+      "field": "step",
+      "supplied": {},
+      "create_status": 422,
+      "validate_status": 200,
+      "valid": false,
+      "errors": [
+        "('steps', 0, 'id'): Input should be a valid string"
+      ]
+    },
+    {
+      "boundary": "public_validation",
+      "field": "step",
+      "supplied": [
+        "owner"
+      ],
+      "create_status": 422,
+      "validate_status": 200,
+      "valid": false,
+      "errors": [
+        "('steps', 0, 'id'): Input should be a valid string"
+      ]
+    },
+    {
+      "boundary": "public_validation",
+      "field": "step",
+      "supplied": "",
+      "create_status": 422,
+      "validate_status": 200,
+      "valid": false,
+      "errors": [
+        "('steps', 0, 'id'): String should have at least 1 character"
+      ]
+    },
+    {
+      "boundary": "public_validation",
+      "field": "step",
+      "supplied": "{{owner}}",
+      "create_status": 422,
+      "validate_status": 200,
+      "valid": false,
+      "errors": [
+        "('steps', 0, 'id'): Value error, owner IDs must be persistent literal keys, not input templates"
+      ]
+    },
+    {
+      "boundary": "public_validation",
+      "field": "step",
+      "supplied": "owner}}",
+      "create_status": 422,
+      "validate_status": 200,
+      "valid": false,
+      "errors": [
+        "('steps', 0, 'id'): Value error, owner IDs must be persistent literal keys, not input templates"
+      ]
+    },
+    {
+      "boundary": "public_validation",
+      "field": "step",
+      "supplied": "a/../b",
+      "create_status": 422,
+      "validate_status": 200,
+      "valid": false,
+      "errors": [
+        "('steps', 0, 'id'): Value error, owner IDs must be nonempty and contain no control or traversal segments"
+      ]
+    },
+    {
+      "boundary": "public_validation",
+      "field": "task",
+      "supplied": 12,
+      "create_status": 422,
+      "validate_status": 200,
+      "valid": false,
+      "errors": [
+        "('steps', 0, 'tasks', 0, 'id'): Input should be a valid string"
+      ]
+    },
+    {
+      "boundary": "public_validation",
+      "field": "task",
+      "supplied": false,
+      "create_status": 422,
+      "validate_status": 200,
+      "valid": false,
+      "errors": [
+        "('steps', 0, 'tasks', 0, 'id'): Input should be a valid string"
+      ]
+    },
+    {
+      "boundary": "public_validation",
+      "field": "task",
+      "supplied": [],
+      "create_status": 422,
+      "validate_status": 200,
+      "valid": false,
+      "errors": [
+        "('steps', 0, 'tasks', 0, 'id'): Input should be a valid string"
+      ]
+    },
+    {
+      "boundary": "public_validation",
+      "field": "task",
+      "supplied": {},
+      "create_status": 422,
+      "validate_status": 200,
+      "valid": false,
+      "errors": [
+        "('steps', 0, 'tasks', 0, 'id'): Input should be a valid string"
+      ]
+    },
+    {
+      "boundary": "public_validation",
+      "field": "task",
+      "supplied": [
+        "owner"
+      ],
+      "create_status": 422,
+      "validate_status": 200,
+      "valid": false,
+      "errors": [
+        "('steps', 0, 'tasks', 0, 'id'): Input should be a valid string"
+      ]
+    },
+    {
+      "boundary": "public_validation",
+      "field": "task",
+      "supplied": "",
+      "create_status": 422,
+      "validate_status": 200,
+      "valid": false,
+      "errors": [
+        "('steps', 0, 'tasks', 0, 'id'): String should have at least 1 character"
+      ]
+    },
+    {
+      "boundary": "public_validation",
+      "field": "task",
+      "supplied": "{{owner}}",
+      "create_status": 422,
+      "validate_status": 200,
+      "valid": false,
+      "errors": [
+        "('steps', 0, 'tasks', 0, 'id'): Value error, owner IDs must be persistent literal keys, not input templates"
+      ]
+    },
+    {
+      "boundary": "public_validation",
+      "field": "task",
+      "supplied": "owner}}",
+      "create_status": 422,
+      "validate_status": 200,
+      "valid": false,
+      "errors": [
+        "('steps', 0, 'tasks', 0, 'id'): Value error, owner IDs must be persistent literal keys, not input templates"
+      ]
+    },
+    {
+      "boundary": "public_validation",
+      "field": "task",
+      "supplied": "a/../b",
+      "create_status": 422,
+      "validate_status": 200,
+      "valid": false,
+      "errors": [
+        "('steps', 0, 'tasks', 0, 'id'): Value error, owner IDs must be nonempty and contain no control or traversal segments"
+      ]
+    }
+  ]
+}

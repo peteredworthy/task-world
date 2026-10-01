@@ -10,7 +10,7 @@ import shutil
 import sqlite3
 import subprocess
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, cast, Literal
 
 import pytest
 from sqlalchemy.exc import OperationalError
@@ -1224,6 +1224,19 @@ class RecordingExecutor(GraphDispatchExecutor):
         self.failures.append(reason)
 
     async def _invalid_execution_contract(self, context: GraphDispatchContext, reason: str) -> None:
+        self.failures.append(reason)
+
+    async def _dispatch_failed(
+        self,
+        run_id: str,
+        *,
+        node_id: str,
+        lease_id: str,
+        execution_id: str,
+        lease_generation: int,
+        reason: str,
+        error_class: Literal["agent_binding_missing", "invalid_execution_contract"],
+    ) -> None:
         self.failures.append(reason)
 
 

@@ -1,0 +1,47 @@
+{
+  "fresh_session_node_payload": null,
+  "fresh_session_prompt_contains_text": false,
+  "fresh_session_runtime_tail_length": 0,
+  "full_event_after_store_read": "Use the existing parser.",
+  "in_memory_node_payload": "Use the existing parser.",
+  "intended_text": "Use the existing parser.",
+  "minimal_controller_patch_result": [
+    {
+      "event_type": "graph_patch_rejected",
+      "payload": {
+        "actor_role": "planner",
+        "base_graph_position": 2,
+        "budget": null,
+        "count": null,
+        "diagnostics": {
+          "accepted_schemas": [],
+          "invariant": "semantic_stage_topology",
+          "missing_schemas": [
+            "orchestrator.reliable-plan.decision-plan@1"
+          ],
+          "node_ids": [
+            "worker-batch-decision-99ed2fe2d81ba5e-8f3f3629cb7f1f96"
+          ],
+          "patch_id": "decision-patch-99ed2fe2d81ba5ea8e5852bf",
+          "ports": [],
+          "requested_schemas": [
+            "orchestrator.reliable-plan.decision-plan@1"
+          ]
+        },
+        "patch_id": "decision-patch-99ed2fe2d81ba5ea8e5852bf",
+        "proposed_by_node_id": "planner-plan",
+        "read_set_diff": null,
+        "reason": "effectful batch core requires its accepted plan artifact",
+        "rejection_evidence": null,
+        "rejection_reason": null
+      }
+    }
+  ],
+  "persisted_node_present": true,
+  "persisted_projection_text": null,
+  "position": 3,
+  "reliable_plan_compiler_emits_text": "Use the existing parser.",
+  "source_node_present": true,
+  "source_projection_text": "Use the existing parser.",
+  "source_prompt_contains_text": true
+}

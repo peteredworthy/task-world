@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import select
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,7 +19,12 @@ from orchestrator.runners.profiles.schemas import (
     CreateAgentRequest,
     UpdateAgentRequest,
 )
-from orchestrator.config.enums import ModelProfile
+from orchestrator.config import (
+    DEFAULT_BUILDER_AGENT_ID,
+    DEFAULT_PLANNER_AGENT_ID,
+    DEFAULT_VERIFIER_AGENT_ID,
+    ModelProfile,
+)
 
 _PLANNER_PROMPT = (
     "You are a Planner agent. Your role is to break down high-level goals into "
@@ -41,32 +47,40 @@ _VERIFIER_PROMPT = (
     "If critical requirements fail, mark the task for revision."
 )
 
-_DEFAULT_AGENTS: list[tuple[str, ModelProfile, str]] = [
-    ("Planner", ModelProfile.ARCHITECT, _PLANNER_PROMPT),
-    ("Builder", ModelProfile.CODER, _BUILDER_PROMPT),
-    ("Verifier", ModelProfile.CODER, _VERIFIER_PROMPT),
+_DEFAULT_AGENTS: list[tuple[str, str, ModelProfile, str]] = [
+    (DEFAULT_PLANNER_AGENT_ID, "Planner", ModelProfile.ARCHITECT, _PLANNER_PROMPT),
+    (DEFAULT_BUILDER_AGENT_ID, "Builder", ModelProfile.CODER, _BUILDER_PROMPT),
+    (DEFAULT_VERIFIER_AGENT_ID, "Verifier", ModelProfile.CODER, _VERIFIER_PROMPT),
 ]
 
 
 async def seed_default_agents(session: AsyncSession) -> None:
-    """Insert the three factory-default agents if they do not already exist."""
+    """Seed stable identities; renamed/default-name-reusing Agents remain intact."""
     now = datetime.now(timezone.utc)
-    for name, profile, prompt in _DEFAULT_AGENTS:
-        existing = await session.execute(
-            select(AgentConfigModel).where(AgentConfigModel.name == name)
-        )
-        if existing.scalar_one_or_none() is not None:
-            continue
-        model = AgentConfigModel(
-            id=str(uuid.uuid4()),
-            name=name,
-            system_prompt=prompt,
-            default_prompt=prompt,
-            model_profile=profile.value,
-            created_at=now,
-            updated_at=now,
-        )
-        session.add(model)
+    for agent_id, name, profile, prompt in _DEFAULT_AGENTS:
+        suffix = 0
+        while await session.get(AgentConfigModel, agent_id) is None:
+            display_name = (
+                name
+                if suffix == 0
+                else (f"{name} ({agent_id})" if suffix == 1 else f"{name} ({agent_id}-{suffix})")
+            )
+            # A concurrent bootstrap may claim the ID, or another Agent may
+            # own this label. Only the ID decides whether the default exists.
+            await session.execute(
+                insert(AgentConfigModel)
+                .values(
+                    id=agent_id,
+                    name=display_name,
+                    system_prompt=prompt,
+                    default_prompt=prompt,
+                    model_profile=profile.value,
+                    created_at=now,
+                    updated_at=now,
+                )
+                .on_conflict_do_nothing()
+            )
+            suffix += 1
     await session.commit()
 
 

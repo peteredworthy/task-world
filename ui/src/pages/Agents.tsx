@@ -85,6 +85,9 @@ export function Agents() {
           <p className="text-text-secondary text-sm mt-1">
             Manage agent configurations with custom system prompts and model profiles.
           </p>
+          <p className="text-text-muted text-xs mt-1">
+            Use the Agent ID in routine builder_agent and verifier_agent fields. Renaming an agent preserves these bindings.
+          </p>
         </div>
         <button
           onClick={() => { setCreating(true); setEditing(null); }}
@@ -164,7 +167,7 @@ export function Agents() {
       <ConfirmDialog
         open={pendingDelete !== null}
         title={`Delete agent "${pendingDelete?.name}"?`}
-        message="This will permanently remove the agent configuration. Any routines that reference this agent by name will fall back to the system default."
+        message="This will permanently remove the agent configuration. Tasks bound to this Agent ID will fail to start until their binding is updated."
         confirmLabel="Delete"
         onConfirm={handleDeleteConfirmed}
         onCancel={handleDeleteCancelled}
@@ -220,6 +223,9 @@ function AgentCard({ agent, onEdit, onDelete }: AgentCardProps) {
       </div>
 
       <p className="text-xs text-text-secondary line-clamp-3 font-mono mt-2">{promptPreview}</p>
+      <p className="text-xs text-text-muted mt-3 break-all">
+        Agent ID: <code className="select-all">{agent.id}</code>
+      </p>
     </div>
   );
 }
@@ -305,6 +311,9 @@ function AgentEditor({ initialValues, onSave, onCancel, onReset }: AgentEditorPr
             </option>
           ))}
         </select>
+        <p className="text-xs text-text-muted mt-1">
+          Used when the task does not specify a profile. The selected runner's model defaults determine the model.
+        </p>
       </div>
 
       {/* System Prompt */}

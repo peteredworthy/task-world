@@ -1,10 +1,10 @@
 """Graph-derived step and task summaries for the existing run API shape."""
 
-import re
 from typing import Any
 
 from orchestrator.api.schemas.runs import AttemptOutcome, GradeSummaryItem, StepSummary, TaskSummary
 from orchestrator.config import GateType, RoutineConfig
+from orchestrator.graph import step_graph_node_id, task_region_id
 from orchestrator.graph_runtime import GraphTaskProgressValue
 
 
@@ -61,11 +61,6 @@ def _task_progress_fields(
     }
 
 
-def _planner_node_id(step_id: str) -> str:
-    stem = re.sub(r"[^a-zA-Z0-9_.-]+", "-", step_id.strip()).strip("-._").lower()
-    return f"planner-{stem or 'item'}"
-
-
 def graph_step_summaries(
     routine: RoutineConfig | None,
     *,
@@ -85,7 +80,7 @@ def graph_step_summaries(
     for step in routine.steps:
         tasks: list[TaskSummary] = []
         for task in step.tasks:
-            region_id = f"{step.id}/{task.id}"
+            region_id = task_region_id(step.id, task.id)
             known_regions.add(region_id)
             tasks.append(
                 TaskSummary(
@@ -122,7 +117,7 @@ def graph_step_summaries(
                 )
             )
         planner_completed = step.kind == "planner" and node_states.get(
-            _planner_node_id(step.id)
+            step_graph_node_id("planner", step.id)
         ) in {"completed", "accepted"}
         completed = (
             run_status == "completed"
@@ -152,12 +147,13 @@ def graph_step_summaries(
     dynamic_regions = sorted(set(task_states) - known_regions)
     if dynamic_regions:
         by_step = {step.config_id: step for step in steps}
-        planner = next((step for step in routine.steps if step.kind == "planner"), None)
         for region_id in dynamic_regions:
-            step_id = region_id.split("/", 1)[0]
+            progress = task_progress.get(region_id)
+            if progress is None or progress.step_id is None or progress.task_id is None:
+                continue
+            step_id = progress.step_id
+            task_id = progress.task_id
             target = by_step.get(step_id)
-            if target is None and planner is not None:
-                target = by_step[planner.id]
             if target is None:
                 target = by_step.get("graph-generated")
                 if target is None:
@@ -170,7 +166,6 @@ def graph_step_summaries(
                     )
                     steps.append(target)
                     by_step[target.config_id] = target
-            task_id = region_id.rsplit("/", 1)[-1]
             if target.config_id != step_id:
                 target.pending_action_count = (target.pending_action_count or 0) + sum(
                     1
@@ -182,7 +177,7 @@ def graph_step_summaries(
                     id=task_id,
                     step_id=step_id,
                     config_id=task_id,
-                    title=task_id,
+                    title=progress.title if progress and progress.title else task_id,
                     **_task_progress_fields(
                         region_id,
                         step_id,

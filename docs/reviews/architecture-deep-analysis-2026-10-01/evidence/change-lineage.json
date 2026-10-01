@@ -1,0 +1,194 @@
+{
+  "scope": {
+    "worktree": "/Users/peter/.codex/worktrees/architecture-recovery-followthrough/task-world",
+    "base_commit": "4dc9a8e24",
+    "observation_date": "2026-10-01",
+    "method": [
+      "Focused read-only git log/show and source/test inspection",
+      "AST navigation index: /private/tmp/task-world-deep-index.json",
+      "No DB, model execution, or test runs"
+    ],
+    "working_tree_note": "The worktree contains uncommitted follow-through edits whose validation is recorded separately in architecture-followthrough-2026-10-01. This history subtask did not re-execute those gates."
+  },
+  "sequences": [
+    {
+      "id": "execution_authority_and_physical_runner_ownership",
+      "commits": [
+        {
+          "sha": "8997b38c946f14d119351ca033d24df8d1abfb68",
+          "date": "2026-09-22",
+          "subject": "refactor: simplify graph execution architecture"
+        },
+        {
+          "sha": "44bfa997d5abeba2756bcc6b8975450cfb930e84",
+          "date": "2026-09-22",
+          "subject": "Make graph execution state authoritative across runner lifecycle"
+        },
+        {
+          "sha": "0423a9e469f9f94b27c1ef07c582242aab975dcb",
+          "date": "2026-09-23",
+          "subject": "Close execution state authority gaps"
+        },
+        {
+          "sha": "9d01a1c704a35c0bbe2b966340999857cba48b17",
+          "date": "2026-09-23",
+          "subject": "Fix execution authority retries and admission; document process gap"
+        },
+        {
+          "sha": "f52f5ea4b3fbc8e65567701bdf401f8905afa643",
+          "date": "2026-09-23",
+          "subject": "Finish runner-owned execution authority"
+        },
+        {
+          "sha": "2ea1551184ad4c93e2cf979bf25be444e7eba8d8",
+          "date": "2026-09-25",
+          "subject": "Simplify runner liveness and restore Codex/CLI graph runners"
+        }
+      ],
+      "intended_invariant": "Graph attempt/lease facts authorize execution; replacement work waits until every prior physical writer is proven quiescent.",
+      "initial_locality_assumption": "Module extraction and durable graph authority did not themselves consolidate physical process authority, which still crossed commands, dispatch, runner adapters, process ownership, and recovery.",
+      "observed_diff_behavior": [
+        "44bfa997d added execution admission across actor, operation, execution, node, lease generation, attempt state, and injected time.",
+        "0423a9e46 added durable retry/admission, outbox, and process-ownership changes.",
+        "9d01a1c70 repaired retries/admission while explicitly documenting a remaining process gap.",
+        "f52f5ea4b added a 462-line process-authority regression integration file and adjusted crash/liveness tests.",
+        "2ea155118 removed host-process capability checks, mandatory metadata, process liveness monitoring, process-tree-quiesced cancellation callback, and fail-closed handling for absent/incomplete process identity; it also removed substantial process ownership tests."
+      ],
+      "regression_proved_by_diff": "Physical quiescence enforcement and tests asserting it were weakened.",
+      "runtime_escape_status": "Inferred; no detached-process reproduction was run in this evidence task.",
+      "test_gap": "The surviving post-exit acceptance test did not replace removed requirements for inspectable process identity and process-tree ownership. Exact escaped scenario is inferred.",
+      "current_owners": [
+        "src/orchestrator/graph/commands/boundary.py: execution_admission",
+        "src/orchestrator/graph_runtime/dispatch.py: dispatch and _ensure_previous_writer_gone",
+        "src/orchestrator/graph_runtime/process_ownership.py: process identity/termination",
+        "src/orchestrator/runners/**: adapter execution lifetime"
+      ],
+      "current_burden": "Preserve the explicitly agreed physical ownership guarantee across admission, dispatch and recovery. Current user scope is exact root-process observation; the historical stronger descendant guarantee is not proposed for reinstatement.",
+      "in_flight_context": "Prior uncommitted root-process follow-through has separate passing gate evidence; this historical analysis did not re-execute it."
+    },
+    {
+      "id": "reliable_plan_semantic_contract_and_correction_evidence",
+      "commits": [
+        {
+          "sha": "9774a84dff978714add4bb18f1ba6e76ff371d2a",
+          "date": "2026-09-03",
+          "subject": "Implement reliable graph execution safeguards"
+        },
+        {
+          "sha": "999bb360bbf5ae37d9d39abb1ff25dec05cad434",
+          "date": "2026-09-06",
+          "subject": "Repair graph submission gate recovery path"
+        },
+        {
+          "sha": "751d3a72491c439bf78768fc21571cdf4954cbbc",
+          "date": "2026-09-09",
+          "subject": "Restore reliable check admission and verifier delivery"
+        },
+        {
+          "sha": "2ba1513f198aec549cf0a04f1bfeb83fb7060cc0",
+          "date": "2026-09-12",
+          "subject": "Implement decision planning and harden recovery boundaries"
+        }
+      ],
+      "intended_invariant": "Discovery, verified plan, implementation batches, checks, candidate verification, and correction stay linked through typed accepted evidence; workers receive their exact authorized objective and evidence, and recovery preserves accepted snapshots.",
+      "initial_locality_assumption": "A worker/resource scheduling edge and generic worker packet were assumed to carry enough meaning; resource conflict serialized execution but did not express plan dependency, and gap binding did not guarantee substantive prompt hydration.",
+      "observed_diff_behavior": [
+        "9774a84df introduced semantic_applicability.py, worker/verifier contracts, submission-gate boundaries, and crash/acceptance checks; the incident artifact records the live run still failed these product semantics.",
+        "999bb360b added typed validation-environment blockage and exact snapshot continuation identity; verifier packet construction began requiring objective, stage, obligations, candidate IDs, rubric, and bound requirement records.",
+        "751d3a724 restored check admission/verifier delivery and added prompt and nested submission-gate counterexamples with candidate-specific failure evidence.",
+        "2ba1513f1 introduced typed decision schemas/compiler and bound decision families to dispatch/submission/recovery boundaries."
+      ],
+      "incident_observed": "The committed reliable-plan execution contract records discovery and implementation connected only by shared write resource, discovery granted whole-repo write authority, generic worker packets omitted typed objective/plan/requirements/checks, corrective workers were unlocked by evidence but did not receive substantive verifier/gap content, and verifier exposed hundreds of failures before correction retried on accumulated dirty state without trusted callback.",
+      "test_gap": "A live integrated product path exposed missing dependency, prompt hydration, stage authority, and bounded recovery contracts. Follow-up tests cover exact prompt packet content, verifier candidate/requirement binding, nested gate recovery, and candidate isolation.",
+      "current_owners": [
+        "src/orchestrator/graph/semantic_applicability.py",
+        "src/orchestrator/graph/patch_validator.py",
+        "src/orchestrator/graph/decisions.py",
+        "src/orchestrator/graph_runtime/prompts.py",
+        "src/orchestrator/graph_runtime/dispatch.py",
+        "src/orchestrator/graph_runtime/submission_gate.py"
+      ],
+      "current_burden": "Exact corrective-plan evidence is centralized in semantic_applicability.py, but stage and capability checks still cross semantic classification, patch validation/compiler, prompt construction, dispatch, and submission admission. The named incident behavior is historical; completeness across all stage/capability combinations remains an unproven current risk.",
+      "counterevidence": "The 963490812 to 2a72777fa sequence separately documented and closed a false qualification inside its own change set; it is not evidence of a lingering regression."
+    },
+    {
+      "id": "lifecycle_continuation_identity_and_delivery_races",
+      "commits": [
+        {
+          "sha": "a5f1430b92138938ea28802e6df4a4cf144b4b0b",
+          "date": "2026-09-25",
+          "subject": "Centralize lifecycle transition decisions"
+        },
+        {
+          "sha": "6036199916962852b10f3505fa8f20dfa94ac86d",
+          "date": "2026-09-26",
+          "subject": "Complete transition decision ownership"
+        },
+        {
+          "sha": "a94803a9121110f35234c9240a08b9ed78e0eba9",
+          "date": "2026-09-26",
+          "subject": "Complete transition decision ownership"
+        },
+        {
+          "sha": "4df6842b09502ebb1d4ac6b131251e19432b4e10",
+          "date": "2026-09-26",
+          "subject": "Fence automatic resume from pending stop"
+        },
+        {
+          "sha": "c900aba652d9a02a83aaa89b519ccf3f850dc84c",
+          "date": "2026-09-26",
+          "subject": "Use event positions for manual progression identity"
+        },
+        {
+          "sha": "bb6f36ff6a1095f05167af7de0603f0529fee93a",
+          "date": "2026-09-27",
+          "subject": "Close transition feedback races and ownership gaps"
+        }
+      ],
+      "intended_invariant": "A continuation discharges only its exact pause/progression; a newer stop or stale queued continuation cannot override canonical evidence.",
+      "initial_locality_assumption": "The pure lifecycle kernel centralized legal state edges, but not stable continuation identity or timing across evidence read, append, and later delivery.",
+      "observed_diff_behavior": [
+        "a5f1430b9 introduced decide_graph_lifecycle for state edges, roles, pending effects, open attempts, and final blockers.",
+        "a94803a91 added continuation identity and fresh delivery-time revalidation.",
+        "4df6842b0 added pending-stop rejection and pause/cancel-between-read-and-append counterexamples, including unchanged graph head.",
+        "c900aba65 replaced timestamp progression identity with accepted event position and tested same-time revisits with an older queued skip.",
+        "bb6f36ff6 added further feedback-race and ownership checks."
+      ],
+      "test_gap": "The follow-up counterexamples combine accepted external stop after evidence read with unchanged graph head, or repeated visits at identical time with an older continuation queued. Prior equivalent coverage absence is inferred; old revisions were not run.",
+      "regression_status": "Follow-up guards/tests are proved by diff; prior runtime bug is inferred from their purpose, not reproduced by this audit.",
+      "current_owners": [
+        "src/orchestrator/graph/commands/lifecycle.py",
+        "src/orchestrator/graph_runtime/lifecycle_acceptance.py",
+        "src/orchestrator/graph_runtime/lifecycle_view.py",
+        "src/orchestrator/graph_runtime/lifecycle_service.py",
+        "src/orchestrator/workflow/signals/consumer.py",
+        "src/orchestrator/workflow/engine/transitions.py"
+      ],
+      "current_burden": "Join policy, durable acceptance, public readback, and delivery using exact identities and race-focused product tests.",
+      "in_flight_context": "Prior uncommitted API/workflow follow-through has separate passing gate evidence; this historical analysis did not re-execute it."
+    }
+  ],
+  "cochange": {
+    "window": {
+      "from": "2026-09-15",
+      "through": "2026-09-30"
+    },
+    "selection": "All 141 non-merge commits selected by exact git arguments in cochange.json. Include src/orchestrator/** and ui/src/** only. First source path component is an area, including standalone root files; no separate generated-file filtering inside these roots.",
+    "source_commits": 110,
+    "multi_owner_source_commits": 52,
+    "multi_owner_fraction": 0.473,
+    "pair_commit_counts": {
+      "graph_runtime + workflow": 28,
+      "api + workflow": 22,
+      "api + graph_runtime": 19,
+      "graph + graph_runtime": 18,
+      "runners + workflow": 16,
+      "graph + workflow": 16,
+      "graph_runtime + runners": 13
+    },
+    "limit": "Owner-pair counts overlap; co-change describes change surface and does not establish causality.",
+    "reproduction": "cochange.json"
+  },
+  "strongest_pattern": "Guarantees span durable graph events, live process ownership, and asynchronous signal/API delivery. Local extraction and centralized pure policy did not automatically create a cross-owner acceptance proof; later simplification can remove enforcement at a seam.",
+  "counterevidence": "The decision-runtime false qualification was found and closed inside the qualification commit. Repeated follow-ups alone do not prove escaped regression or uniformly inadequate tests."
+}

@@ -9,6 +9,7 @@ from typing import Any
 from orchestrator.graph.command_types import Clock, IdGenerator
 from orchestrator.graph.command_models import (
     AgentDiedCommand,
+    DispatchFailedCommand,
     CommandInvocation,
     EvaluateFinalGateCommand,
     EvaluateJoinCommand,
@@ -26,6 +27,9 @@ from orchestrator.graph.models import (
 from orchestrator.graph.projection_models import GraphProjection
 from orchestrator.graph.projections import final_invariant_blockers_for_events
 from orchestrator.graph.projection_queries import (
+    execution_attempts_view,
+    node_states_view,
+    run_state,
     input_bindings_view,
     leases_view,
     node_attempts_view,
@@ -210,6 +214,73 @@ def handle_evaluate_final_gate(
         invocation.make_event,
         invocation.id_gen,
     )
+
+
+def handle_dispatch_failed(
+    invocation: CommandInvocation,
+    payload: DispatchFailedCommand,
+) -> list[EventEnvelope]:
+    """Settle a no-start contract failure without claiming runner death."""
+    projection = invocation.projection
+    make_event = invocation.make_event
+    lease = leases_view(projection).get(payload.lease_id)
+    reason = None
+    if run_state(projection) != "active":
+        reason = "run not active"
+    elif lease is None:
+        reason = "unknown lease"
+    elif lease.state != "active":
+        reason = "lease not active"
+    elif lease.node_id != payload.node_id:
+        reason = "node_incompatible"
+    elif lease.generation != payload.lease_generation:
+        reason = "generation_incompatible"
+    elif lease.execution_id != payload.execution_id:
+        reason = "execution_incompatible"
+    elif (
+        payload.execution_id in execution_attempts_view(projection)
+        or node_states_view(projection).get(payload.node_id) == "running"
+    ):
+        reason = "execution already started"
+    if reason is not None:
+        return [command_rejected(make_event, "dispatch_failed", reason)]
+    return [
+        make_event(
+            "lease_revoked",
+            typed_lease_event_payload(
+                "lease_revoked",
+                {
+                    "lease_id": payload.lease_id,
+                    "node_id": payload.node_id,
+                    "generation": payload.lease_generation,
+                    "reason": payload.reason,
+                },
+            ),
+        ),
+        make_event(
+            "output_record_accepted",
+            failure_record_payload(
+                node_id=payload.node_id,
+                phase="dispatch",
+                failure_class="invalid_plan_failure",
+                error_class=payload.error_class,
+                retryable=False,
+                lease_id=payload.lease_id,
+                execution_id=payload.execution_id,
+                generation=payload.lease_generation,
+                reason=payload.reason,
+            ),
+        ),
+        make_event(
+            "node_state_changed",
+            {
+                "node_id": payload.node_id,
+                "new_state": "failed",
+                "trigger": "dispatch_failed",
+                "reason": payload.reason,
+            },
+        ),
+    ]
 
 
 def apply_agent_died(
@@ -672,6 +743,7 @@ def handle_agent_died(
 
 __all__ = [
     "handle_agent_died",
+    "handle_dispatch_failed",
     "handle_evaluate_final_gate",
     "handle_evaluate_join",
 ]

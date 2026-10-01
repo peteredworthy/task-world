@@ -14,6 +14,7 @@ from typing import Literal, cast
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from orchestrator.config import PauseKind, pause_kind_for_reason
 from orchestrator.db import EventV2Model, RunModel
@@ -116,6 +117,46 @@ def graph_public_actions(
     if pending_activation:
         actions = [action for action in actions if action != "resume"]
     return tuple(actions)
+
+
+async def _current_dispatch_failure_reason(session: AsyncSession, run_id: str) -> str | None:
+    """Read one bounded causal record only while its failed node remains current."""
+    node_event = aliased(EventV2Model)
+    node_id = func.json_extract(EventV2Model.payload, "$.payload.payload.failed_node_id")
+    latest_node_position = (
+        select(func.max(node_event.position))
+        .where(
+            node_event.aggregate_id == graph_aggregate_id(run_id),
+            node_event.event_type == "node_state_changed",
+            func.json_extract(node_event.payload, "$.payload.node_id") == node_id,
+        )
+        .correlate(EventV2Model)
+        .scalar_subquery()
+    )
+    # A later ready/running/success/failure fact supersedes this disposition.
+    # Select SQL substr before decoding, preserving the bounded public read.
+    return await session.scalar(
+        select(
+            func.substr(func.json_extract(EventV2Model.payload, "$.payload.payload.reason"), 1, 512)
+        )
+        .join(
+            node_event,
+            (node_event.aggregate_id == EventV2Model.aggregate_id)
+            & (node_event.position == latest_node_position),
+        )
+        .where(
+            EventV2Model.aggregate_id == graph_aggregate_id(run_id),
+            EventV2Model.event_type == "output_record_accepted",
+            func.json_extract(EventV2Model.payload, "$.payload.record_type") == "failure_record",
+            func.json_extract(EventV2Model.payload, "$.payload.payload.phase") == "dispatch",
+            func.json_extract(EventV2Model.payload, "$.payload.payload.retryable") == 0,
+            func.json_extract(node_event.payload, "$.payload.trigger") == "dispatch_failed",
+            func.json_extract(node_event.payload, "$.payload.new_state") == "failed",
+            node_event.position == EventV2Model.position + 1,
+        )
+        .order_by(EventV2Model.position.desc())
+        .limit(1)
+    )
 
 
 async def read_graph_lifecycle_view(session: AsyncSession, run_id: str) -> GraphRunLifecycleView:
@@ -352,6 +393,12 @@ async def read_graph_lifecycle_view(session: AsyncSession, run_id: str) -> Graph
                 and accounting.runner_start_limit is not None
             ):
                 visible_error = f"graph_execution_budget_exhausted: runner starts {accounting.runner_execution_count}/{accounting.runner_start_limit}"
+    if (
+        health.summaries_complete
+        and status in {"active", "stopping", "blocked", "failed"}
+        and visible_error is None
+    ):
+        visible_error = await _current_dispatch_failure_reason(session, run_id)
     pause_kind = pause_kind_for_reason(pause_diagnostics[0]) if status == "paused" else None
     warnings = (
         ("Nothing has changed since this run blocked; resuming may block again.",)

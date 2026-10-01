@@ -441,10 +441,7 @@ async def test_graph_run_emits_agent_output_activity_events(
         ["worker line"],
         ["verifier line"],
     ]
-    assert {event["payload"]["task_id"] for event in events} == {
-        "task-1",
-        "step-1/task-1",
-    }
+    assert {event["payload"]["task_id"] for event in events} == {"task-1"}
     assert {event["payload"]["attempt_num"] for event in events} == {1}
 
 

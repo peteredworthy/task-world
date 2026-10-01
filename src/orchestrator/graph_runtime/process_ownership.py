@@ -65,12 +65,6 @@ def read_runner_process_identity(pid: int) -> RunnerProcessIdentity | None:
         return None
 
 
-def runner_process_identity_is_alive(identity: RunnerProcessIdentity) -> bool:
-    """Return whether the exact PID/create-time/command identity still exists."""
-    observed = read_runner_process_identity(identity.pid)
-    return observed == identity
-
-
 class RunnerProcessState(StrEnum):
     """Whether the exact process identity is alive, gone, or uninspectable."""
 
@@ -116,6 +110,41 @@ def signal_exact_runner_process(identity: RunnerProcessIdentity, *, force: bool)
         return True
     except (psutil.NoSuchProcess, psutil.ZombieProcess, ProcessLookupError):
         return False
+
+
+async def stop_exact_runner_process(
+    identity: RunnerProcessIdentity,
+    *,
+    timeout_seconds: float = 5.0,
+    observe: Callable[[RunnerProcessIdentity], RunnerProcessState] = observe_runner_process,
+) -> None:
+    """Stop the reported root and return only after its exact identity is gone.
+
+    Unknown observations are never exit evidence. They can occur briefly while
+    a killed process exits, so allow the bounded observation window to resolve
+    them. No descendants are discovered or signalled.
+    """
+    state = await asyncio.to_thread(observe, identity)
+    if state is RunnerProcessState.GONE:
+        return
+    if state is RunnerProcessState.ALIVE:
+        try:
+            await asyncio.to_thread(signal_exact_runner_process, identity, force=True)
+        except (psutil.AccessDenied, OSError) as exc:
+            raise ProcessQuiescenceError(
+                f"cannot stop exact runner process identity (pid={identity.pid})"
+            ) from exc
+    try:
+        async with asyncio.timeout(timeout_seconds):
+            while True:
+                state = await asyncio.to_thread(observe, identity)
+                if state is RunnerProcessState.GONE:
+                    return
+                await asyncio.sleep(0.01)
+    except TimeoutError as exc:
+        raise ProcessQuiescenceError(
+            f"runner process exit is unconfirmed (pid={identity.pid}, state={state.value})"
+        ) from exc
 
 
 @runtime_checkable

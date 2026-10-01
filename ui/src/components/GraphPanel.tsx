@@ -395,7 +395,8 @@ function TaskStatesSection({ projection, run }: { projection: GraphProjectionRes
     const tasks: Array<{ taskId: string; taskRegionId: string; title: string; taskState: string }> = [];
     for (const step of run.steps) {
       for (const task of step.tasks) {
-        const taskRegionId = task.task_region_id ?? `${task.step_id ?? step.id}/${task.id}`;
+        const taskRegionId = task.task_region_id;
+        if (!taskRegionId) continue;
         const taskState = projection.task_states[taskRegionId];
         if (taskState) {
           tasks.push({ taskId: task.id, taskRegionId, title: task.title || task.config_id, taskState });

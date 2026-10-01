@@ -51,6 +51,7 @@ from orchestrator.graph_runtime import (
 )
 from orchestrator.graph_runtime.process_ownership import read_runner_process_identity
 from orchestrator.runners import (
+    seed_default_agents,
     AgentExecutionError,
     AgentRunnerInfo,
     ExecutionResult,
@@ -661,6 +662,8 @@ async def _exercise_decision_v1_crash_matrix(
         # Startup creates missing tables but cannot rewrite a preexisting index.
         await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     clock = FakeClock()
     controller = GraphController(sessions, clock, SequentialIdGenerator(), auto_dispatch=False)
     run_id = f"decision-crash-{point}"
@@ -1011,6 +1014,8 @@ async def _exercise_cancellation_commit_race(tmp_path: Path, *, race_command: st
     engine = create_engine(tmp_path / "cancellation-commit-race.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     clock = FakeClock()
     run_id = f"cancel-races-{race_command}"
     cancellation_started = asyncio.Event()
@@ -1225,6 +1230,8 @@ async def test_paused_invalid_answer_via_managed_callback_spends_no_allowance(
     engine = create_engine(tmp_path / "paused-invalid-answer.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     controller = GraphController(
         sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
     )
@@ -1284,6 +1291,8 @@ async def test_returned_live_child_does_not_finalize_before_owned_exit(
     engine = create_engine(tmp_path / "returned-live-child.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     clock = FakeClock()
     controller = GraphController(sessions, clock, SequentialIdGenerator(), auto_dispatch=False)
     run_id = "returned-live-child"
@@ -1412,6 +1421,8 @@ async def test_concurrent_rejection_commands_cannot_exceed_attempt_allowance(
     engine = create_engine(tmp_path / "concurrent-rejection-limit.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     controller = GraphController(
         sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
     )
@@ -1480,6 +1491,8 @@ async def test_managed_submission_racing_final_rejection_is_serialized_in_sqlite
     engine = create_engine(tmp_path / "managed-stage-rejection-race.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     controller = GraphController(
         sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
     )
@@ -1551,6 +1564,8 @@ async def test_rejection_budget_survives_redelivery_restart_recovery_and_replays
     engine = create_engine(tmp_path / "decision-budget.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     controller = GraphController(
         sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
     )
@@ -1736,6 +1751,8 @@ async def test_conflicting_delivery_stops_runner_without_new_effects_and_survive
     engine = create_engine(tmp_path / "decision-delivery-conflict.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     controller = GraphController(
         sessions, FakeClock(), SequentialIdGenerator(), auto_dispatch=False
     )
@@ -1856,6 +1873,8 @@ async def _exercise_noncorrectable_decision_recovery(
     engine = create_engine(tmp_path / "environment-rejection.db")
     await init_db(engine)
     sessions = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     controller = GraphController(
         sessions,
         FakeClock(),

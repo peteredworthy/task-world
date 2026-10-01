@@ -53,6 +53,7 @@ from orchestrator.graph_runtime import (
     seed_run,
 )
 from orchestrator.runners import (
+    seed_default_agents,
     AgentRunner,
     AgentRunnerInfo,
     ExecutionResult,
@@ -886,6 +887,8 @@ async def test_dispatch_rejects_missing_or_mismatched_authority_before_runner(
     engine = create_engine(":memory:")
     await init_db(engine)
     session_factory = create_session_factory(engine)
+    async with session_factory() as agent_session:
+        await seed_default_agents(agent_session)
     digest = cache_authority_hash(CacheAuthorityPolicy())
 
     def resolve(value: str | None) -> str | None:
@@ -923,6 +926,8 @@ async def test_legacy_dispatch_uses_frozen_legacy_authority(tmp_path: Path) -> N
     engine = create_engine(":memory:")
     await init_db(engine)
     session_factory = create_session_factory(engine)
+    async with session_factory() as agent_session:
+        await seed_default_agents(agent_session)
     await _persist_events(
         session_factory,
         "run-dispatch",
@@ -1122,6 +1127,8 @@ async def _run_runtime_boundary_case(tmp_path: Path, *, fail: bool) -> list[Even
     engine = create_engine(":memory:")
     await init_db(engine)
     session_factory = create_session_factory(engine)
+    async with session_factory() as agent_session:
+        await seed_default_agents(agent_session)
     clock = FakeClock()
     ids = SequentialIdGenerator()
     run_id = "runtime-authority-failure" if fail else "runtime-authority-success"

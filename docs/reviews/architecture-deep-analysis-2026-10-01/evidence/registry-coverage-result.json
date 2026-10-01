@@ -1,0 +1,171 @@
+{
+  "event_types_with_projection_omissions": 24,
+  "measurement": "event-type/field occurrences; nested/root payload fields are expanded by payload_model_fields",
+  "omitted_field_occurrences": 114,
+  "omitted_fields_by_event_type": {
+    "appeal_opened": [
+      "run_id"
+    ],
+    "approval_decision_recorded": [
+      "run_id",
+      "scope"
+    ],
+    "authority_decision_recorded": [
+      "run_id",
+      "scope"
+    ],
+    "clarification_answered": [
+      "step_id"
+    ],
+    "cleanup_applied": [
+      "paths"
+    ],
+    "command_rejected": [
+      "actor_role",
+      "base_graph_position",
+      "blockers",
+      "budget",
+      "count",
+      "diagnostics",
+      "patch_id",
+      "proposed_by_node_id",
+      "read_set_diff",
+      "rejection_evidence",
+      "rejection_reason"
+    ],
+    "edge_created": [
+      "description",
+      "purpose",
+      "selection"
+    ],
+    "file_state_accepted": [
+      "acceptance_identity",
+      "cleanup_excluded_paths",
+      "cleanup_reason",
+      "compromised",
+      "compromised_paths",
+      "compromised_snapshot_deleted",
+      "created_at",
+      "graph_position",
+      "payload",
+      "position",
+      "producer_port",
+      "provenance",
+      "run_id",
+      "schema_version",
+      "superseded_pending"
+    ],
+    "file_state_rejected": [
+      "acceptance_identity",
+      "cleanup_excluded_paths",
+      "cleanup_reason",
+      "compromised",
+      "compromised_paths",
+      "compromised_snapshot_deleted",
+      "created_at",
+      "graph_position",
+      "payload",
+      "position",
+      "producer_port",
+      "provenance",
+      "run_id",
+      "schema_version",
+      "superseded_pending"
+    ],
+    "gatekeeper_cost_recorded": [
+      "cost_usd",
+      "gen_ai_usage_cache_creation_input_tokens",
+      "gen_ai_usage_cache_read_input_tokens",
+      "gen_ai_usage_input_tokens",
+      "gen_ai_usage_output_tokens",
+      "item_count",
+      "model_id",
+      "wall_time_ms"
+    ],
+    "graph_patch_accepted": [
+      "actor_role"
+    ],
+    "graph_patch_rejected": [
+      "actor_role",
+      "budget",
+      "count",
+      "diagnostics",
+      "read_set_diff",
+      "rejection_evidence",
+      "rejection_reason"
+    ],
+    "lease_renewed": [
+      "observed_at"
+    ],
+    "node_created": [
+      "artifact_reference_record",
+      "candidate_record",
+      "command",
+      "command_text",
+      "implementation_notes",
+      "requirement_record",
+      "routine_snapshot_record",
+      "run_context_record",
+      "session_intent"
+    ],
+    "node_state_changed": [
+      "blockers",
+      "completion_status",
+      "graph_verifier_grades",
+      "max_attempts",
+      "operations",
+      "prompt_summary",
+      "tokens_by_node",
+      "tokens_by_node_kind"
+    ],
+    "output_record_accepted": [
+      "acceptance_identity",
+      "cleanup_excluded_paths",
+      "cleanup_reason",
+      "compromised",
+      "compromised_paths",
+      "compromised_snapshot_deleted",
+      "created_at",
+      "git",
+      "graph_position",
+      "payload",
+      "position",
+      "producer_port",
+      "run_id",
+      "schema_version",
+      "superseded_pending"
+    ],
+    "oversight_decision_recorded": [
+      "run_id",
+      "scope"
+    ],
+    "plan_region_marked_suspect": [
+      "region_id"
+    ],
+    "requirement_revision_recorded": [
+      "run_id"
+    ],
+    "run_lifecycle_changed": [
+      "continuation_pause_obligation_id",
+      "continuation_request_id",
+      "error_detail",
+      "lifecycle_obligation_id",
+      "patch_id",
+      "pause_kind"
+    ],
+    "runner_submission_staged": [
+      "decision_answer_receipt_ref"
+    ],
+    "runtime_retry_scheduled": [
+      "retry_after_seconds"
+    ],
+    "session_state_changed": [
+      "lease_generation"
+    ],
+    "support_evidence_recorded": [
+      "run_id"
+    ]
+  },
+  "required_omissions_by_event_type": {},
+  "required_top_level_fields_omitted": 0
+}

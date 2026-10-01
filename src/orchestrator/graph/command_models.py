@@ -828,6 +828,17 @@ class AcknowledgeStartCommand(StrictCommandPayload):
     prompt_summary: dict[str, Any] | None = None
 
 
+class DispatchFailedCommand(StrictCommandPayload):
+    """A deterministic failure before an exact leased execution starts."""
+
+    node_id: CommandIdentifier
+    lease_id: CommandIdentifier
+    execution_id: CommandIdentifier
+    lease_generation: int = Field(ge=0)
+    reason: str = Field(min_length=1)
+    error_class: Literal["agent_binding_missing", "invalid_execution_contract"]
+
+
 class AgentDiedCommand(StrictCommandPayload):
     lease_id: CommandIdentifier
     execution_id: CommandIdentifier | None = None
@@ -1023,6 +1034,7 @@ __all__ = [
     "AcceptRunCommand",
     "AcknowledgeStartCommand",
     "AgentDiedCommand",
+    "DispatchFailedCommand",
     "ActorLabel",
     "ApplyCommandHandler",
     "CancelCommand",

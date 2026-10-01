@@ -11,6 +11,7 @@ from orchestrator.config.models import RoutineConfig
 from orchestrator.graph import EventEnvelope, compile_routine
 from orchestrator.graph import Clock, IdGenerator
 from orchestrator.graph_runtime.controller import GraphController
+from orchestrator.runners import seed_default_agents
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,10 @@ async def seed_run(
         source_ref=source_ref,
         run_config=run_config,
     )
+    # Standalone CLI/driver callers share the app's factory Agent bootstrap.
+    # This is creation-time setup; dispatch never repairs a missing binding.
+    async with session_factory() as session:
+        await seed_default_agents(session)
     result = await GraphController(
         session_factory,
         clock,

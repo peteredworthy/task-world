@@ -15,6 +15,11 @@ if TYPE_CHECKING:
 
 
 from orchestrator.graph_runtime.controller import GraphCommandResult, GraphController
+from orchestrator.graph_runtime.execution_history import (
+    GraphExecutionHistoryEntry,
+    GraphExecutionHistoryPage,
+    read_graph_execution_history,
+)
 from orchestrator.graph_runtime.worktree_preparation import (
     GraphWorktreePreparer,
     SeedAction,
@@ -272,6 +277,9 @@ from orchestrator.graph_runtime.runner_recovery import (
 )
 
 __all__ = [
+    "GraphExecutionHistoryEntry",
+    "GraphExecutionHistoryPage",
+    "read_graph_execution_history",
     "GraphWorktreePreparer",
     "SeedAction",
     "decide_seed_action",

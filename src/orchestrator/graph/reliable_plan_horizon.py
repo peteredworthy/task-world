@@ -246,6 +246,7 @@ def compile_reliable_plan_horizon_ops(
         scope,
         trusted_plan_record_id=trusted_plan_record_id,
         trusted_verification_record_id=trusted_plan_verification_record_id,
+        bound_node_id=proposed_by_node_id,
     )
     declared_batch_ids = primitives.declared_batch_ids_from_plan(plan_record)
     unknown_dependencies = sorted(set(dependencies) - set(declared_batch_ids))

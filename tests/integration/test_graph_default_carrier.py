@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import json
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from orchestrator.graph import task_region_id
 from orchestrator.api import create_app
 from orchestrator.config import AgentRunnerType, GlobalConfig, PathsConfig, RoutineConfig
 from orchestrator.config.enums import RunStatus
@@ -25,6 +27,7 @@ from orchestrator.graph_runtime.store import GraphEventStore
 from orchestrator.runners import (
     AgentRunner,
     OutputBatcher,
+    seed_default_agents,
     RunnerExecutionCloseCapability,
     RunnerExecutionCloseDelivery,
     RunnerExecutionCloseRequest,
@@ -36,6 +39,7 @@ from orchestrator.runners.types import (
     ChecklistUpdateCallback,
     EscalationCallback,
     ExecutionContext,
+    ExecutionMetrics,
     ExecutionResult,
     GradeCallback,
     LogLineCallback,
@@ -79,8 +83,15 @@ class AgentFactory:
 
 
 class CompletingAgent:
-    def __init__(self, *, grade: str | None = None, lines: list[str] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        grade: str | None = None,
+        lines: list[str] | None = None,
+        record_usage: bool = False,
+    ) -> None:
         self._grade = grade
+        self._record_usage = record_usage
         self._lines = lines or ["graph default carrier output"]
         self._close_request_id: str | None = None
 
@@ -135,6 +146,11 @@ class CompletingAgent:
             success=True,
             completion_cause="terminal_answer_completed",
             completion_close_request_id=self._close_request_id,
+            metrics=ExecutionMetrics(
+                gen_ai_usage_input_tokens=13, gen_ai_usage_output_tokens=5, num_actions=2
+            )
+            if self._record_usage
+            else ExecutionMetrics(),
         )
 
     async def cancel(self) -> None:
@@ -303,6 +319,7 @@ async def _create_graph_run(
     run.worktree_path = str(repo)
     run.agent_runner_type = AgentRunnerType.CODEX_SERVER
     async with session_factory() as session:
+        await seed_default_agents(session)
         await WorkflowService(session).create_run(run)
 
 
@@ -313,13 +330,14 @@ def _driver(
     dispatch_order: list[str],
     ids: SequentialIds | None = None,
     on_agent_output: Any = None,
+    record_usage: bool = False,
 ) -> GraphRunDriver:
     clock = FixedClock()
     ids = ids or SequentialIds()
     agents = {
         "planner": CompletingAgent(),
-        "worker": CompletingAgent(),
-        "verifier": CompletingAgent(grade="A"),
+        "worker": CompletingAgent(record_usage=record_usage),
+        "verifier": CompletingAgent(grade="A", record_usage=record_usage),
         "check": CompletingAgent(),
     }
 
@@ -487,7 +505,7 @@ async def test_common_routine_shapes_seed_and_complete_as_graph(
         assert outcome.completed is True
         assert await _run_status(session_factory, run_id) == RunStatus.COMPLETED
         assert project_run_state(events) == "completed"
-        assert project_task_states(events)["step-1/task-1"] == "accepted"
+        assert project_task_states(events)[task_region_id("step-1", "task-1")] == "accepted"
         assert "worker" in dispatch_order
         if routine.id == "auto-verify":
             assert any(
@@ -498,6 +516,7 @@ async def test_common_routine_shapes_seed_and_complete_as_graph(
         assert "verifier" in dispatch_order
 
 
+@pytest.mark.graph_qualification
 async def test_graph_run_observability_parity_through_run_apis(
     file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
@@ -525,6 +544,7 @@ async def test_graph_run_observability_parity_through_run_apis(
         repo=repo,
         dispatch_order=dispatch_order,
         on_agent_output=on_agent_output,
+        record_usage=True,
     ).run(run_id)
     assert outcome.completed is True
 
@@ -539,6 +559,9 @@ async def test_graph_run_observability_parity_through_run_apis(
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         run_response = await client.get(f"/api/runs/{run_id}")
         activity_response = await client.get(f"/api/runs/{run_id}/activity")
+        trace_response = await client.get(f"/api/runs/{run_id}/trace")
+        digest_response = await client.get(f"/api/runs/{run_id}/evidence-digest")
+        stream_response = await client.get(f"/api/runs/{run_id}/activity/stream?once=true")
         projection_response = await client.get(f"/api/runs/{run_id}/graph")
         events_response = await client.get(f"/api/runs/{run_id}/graph/events")
 
@@ -549,14 +572,62 @@ async def test_graph_run_observability_parity_through_run_apis(
         assert run_json["is_graph_backed"] is True
         assert run_json["steps"][0]["tasks"][0]["status"] == "completed"
 
+        assert trace_response.status_code == 200
+        trace = trace_response.json()
+        assert trace["availability"] == "available"
+        assert {execution["kind"] for execution in trace["executions"]} == {"worker", "verifier"}
+        assert len(trace["executions"]) == 2
+        assert all(
+            execution["latest_event_type"] == "runner_execution_finalized"
+            for execution in trace["executions"]
+        )
+        assert all(execution["task_title"] == "Task 1" for execution in trace["executions"])
+        assert all(execution["usage"]["input_tokens"] == 13 for execution in trace["executions"])
+        assert all(execution["usage"]["output_tokens"] == 5 for execution in trace["executions"])
+        assert all(execution["usage"]["complete"] for execution in trace["executions"])
+        assert all(execution["usage"]["cost_usd"] is None for execution in trace["executions"])
+        assert trace["has_more"] is False
+        assert trace["next_before"] is None
+        assert "attempts" not in trace
+        first = (await client.get(f"/api/runs/{run_id}/trace?limit=1")).json()
+        assert first["has_more"] is True
+        second = (
+            await client.get(f"/api/runs/{run_id}/trace?limit=1&before={first['next_before']}")
+        ).json()
+        assert second["has_more"] is False
+        assert first["executions"][0]["execution_id"] != second["executions"][0]["execution_id"]
+        assert digest_response.status_code == 200
+        summary = digest_response.json()["run_summary"]
+        assert summary["step_count"] == len(run_json["steps"]) == 1
+        assert summary["task_count"] == sum(len(step["tasks"]) for step in run_json["steps"]) == 1
+        assert summary["task_status_counts"] == {"completed": 1}
+        assert summary["structure_available"] is True
+        assert stream_response.status_code == 200
+        stream_events = [
+            json.loads(line[6:])
+            for line in stream_response.text.splitlines()
+            if line.startswith("data: ")
+        ]
+        stream_output = [event for event in stream_events if event["event_type"] == "agent_output"]
+        assert stream_output
+        assert all(event["task_title"] == "Task 1" for event in stream_output)
+        assert all(event["step_title"] == "Step 1" for event in stream_output)
         assert activity_response.status_code == 200
         activity_json = activity_response.json()
-        assert any(event["event_type"] == "agent_output" for event in activity_json["events"])
+        output_events = [
+            event for event in activity_json["events"] if event["event_type"] == "agent_output"
+        ]
+        assert output_events
+        assert all(event["task_title"] == "Task 1" for event in output_events)
+        assert all(event["step_title"] == "Step 1" for event in output_events)
 
         assert projection_response.status_code == 200
         projection = projection_response.json()
         assert projection["run_state"] == "completed"
-        assert projection["task_states"]["step-1/task-1"] == "accepted"
+        assert (
+            projection["task_states"][run_json["steps"][0]["tasks"][0]["task_region_id"]]
+            == "accepted"
+        )
         verifier_node = next(
             node_id for node_id in projection["node_states"] if node_id.startswith("verifier-")
         )

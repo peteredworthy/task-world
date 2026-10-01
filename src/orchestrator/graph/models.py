@@ -17,7 +17,13 @@ from pydantic import (
     model_validator,
     field_validator,
 )
-from orchestrator.config import FailureDiagnostic, SubmissionRejectionEvidence
+from orchestrator.config import (
+    AgentId,
+    FailureDiagnostic,
+    ModelProfile,
+    RoutineOwnerId,
+    SubmissionRejectionEvidence,
+)
 from orchestrator.graph.boundary_types import (
     BoundaryValidationError,
     boundary_manifest_hash,
@@ -665,8 +671,8 @@ class RoutineSnapshotValue(StrictNestedModel):
     source_ref: str | None = None
     step_count: StrictInt = Field(ge=0)
     task_count: StrictInt = Field(ge=0)
-    builder_agent: str | None = None
-    verifier_agent: str | None = None
+    builder_agent: AgentId | None = None
+    verifier_agent: AgentId | None = None
     agent_interaction_contract: Literal["decision-v1"] | None = None
     dynamic_feature: dict[str, Any] | None = None
     cache_authority_preimage: str | None = None
@@ -2085,7 +2091,7 @@ class NodeCreatedPayload(GraphEventPayloadBase):
     artifacts: list[Any] | None = None
     available_tools: list[Any] | None = None
     bound_requirement_ids: list[str] | None = None
-    builder_agent: str | None = None
+    builder_agent: AgentId | None = None
     candidate_record: dict[str, Any] | None = None
     check_index: StrictInt | None = None
     complexity: str | None = None
@@ -2098,7 +2104,7 @@ class NodeCreatedPayload(GraphEventPayloadBase):
     max_attempts: StrictInt | None = None
     mcp_servers: list[Any] | None = None
     objective: str | None = None
-    profile: str | None = None
+    profile: ModelProfile | None = None
     prohibited_actions: list[str] | None = None
     requirement_record: dict[str, Any] | None = None
     routine: dict[str, Any] | None = None
@@ -2107,15 +2113,15 @@ class NodeCreatedPayload(GraphEventPayloadBase):
     run_context_record: dict[str, Any] | None = None
     scope: str | None = None
     snapshot: dict[str, Any] | None = None
-    step_id: str | None = None
+    step_id: RoutineOwnerId | None = None
     step_index: StrictInt | None = None
     step_context: str | None = None
     submission_template: dict[str, Any] | None = None
     task_context: str | None = None
-    task_id: str | None = None
+    task_id: RoutineOwnerId | None = None
     task_index: StrictInt | None = None
     title: str | None = None
-    verifier_agent: str | None = None
+    verifier_agent: AgentId | None = None
     # Legacy builder-vs-oversight prompt selector, mirrored from
     # ``TaskConfig.work_mode`` by the compiler and consumed as
     # ``ExecutionContext.work_mode``. Not repository authority — see

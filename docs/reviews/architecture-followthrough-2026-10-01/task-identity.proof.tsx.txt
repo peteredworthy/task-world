@@ -1,0 +1,26 @@
+import { readFileSync } from 'node:fs';
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderHook, waitFor } from '@testing-library/react';
+import { expect, it } from 'vitest';
+import { useTask } from '../src/hooks/useApi';
+
+it('real useTask reads both slash-colliding owners from the real API', async () => {
+  const receipt = JSON.parse(readFileSync('/private/tmp/task-identity-api-proof.json', 'utf8'));
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+  const { result, unmount } = renderHook(() => [
+    useTask(receipt.run_id, 'c', 'a/b'), useTask(receipt.run_id, 'b/c', 'a'),
+  ], { wrapper });
+  await waitFor(() => expect(result.current.map(query => query.status)).toEqual(['success', 'success']));
+  const first = result.current[0].data!;
+  const second = result.current[1].data!;
+  expect(first.title).toBe('First');
+  expect(second.title).toBe('Second');
+  expect(first.graph_detail!.taskRegionId).not.toBe(second.graph_detail!.taskRegionId);
+  expect(first.graph_detail!.nodes).toHaveLength(1);
+  expect(second.graph_detail!.nodes).toHaveLength(1);
+  expect(first.graph_detail!.nodes[0].node_id).not.toBe(second.graph_detail!.nodes[0].node_id);
+  unmount();
+  queryClient.clear();
+});

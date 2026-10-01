@@ -692,19 +692,21 @@ async def test_create_run_embedded_missing_required_input(
     assert response.status_code == 422
 
 
-async def test_run_response_includes_cost_estimation(client: AsyncClient, repo_name: str) -> None:
-    """Test that cost estimation is populated when token data exists."""
+async def test_run_response_includes_recorded_model_cost(
+    client: AsyncClient, repo_name: str
+) -> None:
+    """Expose recorded graph cost without repricing tokens at read time."""
     data = await _create_run(client, repo_name)
     run_id = data["id"]
 
-    # Initially, no tokens, so no cost estimate
+    # Missing recorded model usage has an explicit unavailable explanation.
     response = await client.get(f"/api/runs/{run_id}")
     assert response.status_code == 200
     data = response.json()
     assert data["total_tokens_read"] == 0
     assert data["total_tokens_write"] == 0
     assert data["estimated_cost_usd"] is None
-    assert data["cost_disclaimer"] is None
+    assert data["cost_disclaimer"] == "Cost unavailable: no per-model usage was recorded."
 
     # Simulate task execution by persisting a canonical immutable usage fact.
     from orchestrator.db import RunRepository
@@ -722,6 +724,7 @@ async def test_run_response_includes_cost_estimation(client: AsyncClient, repo_n
                 gen_ai_usage_input_tokens=100000,
                 gen_ai_usage_output_tokens=50000,
                 gen_ai_usage_cache_read_input_tokens=10000,
+                cost_usd=1.25,
             )
         ]
         await save_run(repo.session, run)
@@ -732,15 +735,12 @@ async def test_run_response_includes_cost_estimation(client: AsyncClient, repo_n
     assert response.status_code == 200
     data = response.json()
 
-    # Should now have cost estimation
+    # The captured cost remains authoritative, independent of current rate tables.
     assert data["total_tokens_read"] == 100000
     assert data["total_tokens_write"] == 50000
     assert data["total_tokens_cache"] == 10000
-    assert data["estimated_cost_usd"] is not None
-    assert data["estimated_cost_usd"] > 0
-    assert data["cost_disclaimer"] is not None
-    assert "gpt-4o" in data["cost_disclaimer"]
-    assert "Estimate only" in data["cost_disclaimer"]
+    assert data["estimated_cost_usd"] == 1.25
+    assert data["cost_disclaimer"] == "Per-model cost captured at execution time."
 
 
 # --- token_usage_by_model API exposure tests (R6, R7, R8) ---

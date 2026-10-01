@@ -34,6 +34,12 @@ from orchestrator.config.global_config import (
 from orchestrator.config.json_schema import json_schema_declaration_error
 from orchestrator.config.path_validation import canonical_authority_pattern
 from orchestrator.config.models import (
+    AgentId,
+    RoutineOwnerId,
+    resolve_agent_id,
+    DEFAULT_BUILDER_AGENT_ID,
+    DEFAULT_PLANNER_AGENT_ID,
+    DEFAULT_VERIFIER_AGENT_ID,
     AgentInteractionContract,
     AutoVerifyConfig,
     AutoVerifyItemConfig,
@@ -73,6 +79,12 @@ from orchestrator.config.routines import (
 )
 
 __all__ = [
+    "RoutineOwnerId",
+    "AgentId",
+    "resolve_agent_id",
+    "DEFAULT_BUILDER_AGENT_ID",
+    "DEFAULT_PLANNER_AGENT_ID",
+    "DEFAULT_VERIFIER_AGENT_ID",
     "RunnerStartLimit",
     "PauseKind",
     "pause_kind_for_reason",

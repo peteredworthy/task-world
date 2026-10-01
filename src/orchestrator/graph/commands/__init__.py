@@ -10,6 +10,7 @@ from orchestrator.graph.command_models import (
     AcceptRunCommand,
     AcknowledgeStartCommand,
     AgentDiedCommand,
+    DispatchFailedCommand,
     CancelCommand,
     CommandInvocation,
     CommandSpec,
@@ -101,6 +102,7 @@ from orchestrator.graph.commands.patches import (
 )
 from orchestrator.graph.commands.records import (
     handle_agent_died,
+    handle_dispatch_failed,
     handle_evaluate_final_gate,
     handle_evaluate_join,
 )
@@ -167,6 +169,7 @@ COMMAND_SPECS: dict[str, CommandSpec] = {
     "submit_patch": CommandSpec(SubmitPatchCommand, handle_submit_patch),
     "acknowledge_start": CommandSpec(AcknowledgeStartCommand, handle_acknowledge_start),
     "agent_died": CommandSpec(AgentDiedCommand, handle_agent_died),
+    "dispatch_failed": CommandSpec(DispatchFailedCommand, handle_dispatch_failed),
     "raise_appeal": CommandSpec(RaiseAppealCommand, handle_raise_appeal),
     "record_decision": CommandSpec(RecordDecisionCommand, handle_record_decision),
     "record_gatekeeper_verdicts": CommandSpec(

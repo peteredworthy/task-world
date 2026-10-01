@@ -1,0 +1,377 @@
+{
+  "artifact": "October 1 architecture recovery: contract and test evidence",
+  "method": "Evidence-only read of indexed current source and selected tests. Runtime tests were not run. Historical September 29 report and implementation/astra-final-review-v15.md were treated as leads; current files/index were authoritative.",
+  "resolved_names": {
+    "requested_graph_runtime_submission": "No graph_runtime/submission.py or reliable_submission.py exists. The indexed/current split is decision_submission.py and general_submission.py, with orchestration/adapter code in dispatch.py; reliable-plan submit/qualification behavior is distributed through those and reliable_plan_qualification.py / joined_reliable_plan_driver.py.",
+    "requested_state_events_event_log": "No state/events.py or state/event_log.py exists. Event payload types are in workflow/events/types.py; event persistence is db/access/event_store_v2.py; journal logging is workflow/events/logger.py and related workflow event modules. State package currently contains models/factory/errors/utilities, not canonical event storage.",
+    "requested_db_events_repositories": "No db/events.py exists. Canonical event storage is db/access/event_store_v2.py; indexed repositories are db/access/repositories.py."
+  },
+  "test_evidence": [
+    {
+      "test": "tests/unit/test_general_submission_coordinator.py::test_conflicting_general_resubmit_is_rejected_instead_of_cached_ack",
+      "classification": [
+        "BEHAVIORAL",
+        "UNIT",
+        "IMPLEMENTATION-COUPLED"
+      ],
+      "evidence": "Uses real coordinator/domain objects with explicit scripted collaborators and checks a changed resubmission is rejected rather than receiving a stale cached acknowledgement. Protects the coordinator policy and its receipt lookup ordering; does not prove API/runner wire format or durable graph command acceptance."
+    },
+    {
+      "test": "tests/unit/test_general_submission_coordinator.py::test_identical_general_resubmit_reads_frozen_receipt_without_recapturing_workspace",
+      "classification": [
+        "BEHAVIORAL",
+        "UNIT",
+        "IMPLEMENTATION-COUPLED"
+      ],
+      "evidence": "Checks idempotent replay returns frozen receipt and avoids recapturing mutable workspace state. Strong contract evidence for retry semantics; is close to coordinator implementation and does not traverse a runner transport."
+    },
+    {
+      "test": "tests/unit/test_general_submission_coordinator.py::test_post_stage_session_cannot_invoke_graph_patch_callback",
+      "classification": [
+        "BEHAVIORAL",
+        "UNIT"
+      ],
+      "evidence": "Counterexample asserts staged submission session cannot cross into graph-patch authority. Proves the coordinator session boundary with real objects; not end-to-end MCP delivery."
+    },
+    {
+      "test": "tests/unit/test_graph_runner_boundary_commands.py::test_execution_admission_matrix_uses_attempt_lease_actor_and_deadline",
+      "classification": [
+        "BEHAVIORAL",
+        "UNIT",
+        "IMPLEMENTATION-COUPLED"
+      ],
+      "evidence": "Exercises the real pure admission decision over immutable graph projections and actor/lease/deadline cases. Proves command-side authorization matrix; no runner transport or DB commit."
+    },
+    {
+      "test": "tests/integration/test_graph_cross_protocol_invariants.py::test_staged_output_cannot_finalize_without_completion_witness",
+      "classification": [
+        "BEHAVIORAL",
+        "INTEGRATION"
+      ],
+      "evidence": "Traverses driver and durable graph state and proves staged output alone cannot finalize without the completion witness. Protects cross-component invariant; does not involve paid model behavior."
+    },
+    {
+      "test": "tests/integration/test_graph_post_exit_process_ownership.py::test_recovery_proceeds_once_runner_process_is_gone",
+      "classification": [
+        "BEHAVIORAL",
+        "INTEGRATION",
+        "IMPLEMENTATION-COUPLED"
+      ],
+      "evidence": "Uses a real host process lifecycle and graph recovery boundary to check recovery after runner process disappearance. Evidence is for observed/reported runner ownership and recovery ordering; it does not prove a detached descendant cannot outlive the reported root."
+    },
+    {
+      "test": "tests/integration/test_graph_post_exit_process_ownership.py::test_recovery_stops_a_reported_process_that_outlived_the_server",
+      "classification": [
+        "BEHAVIORAL CHARACTERIZATION",
+        "INTEGRATION",
+        "IMPLEMENTATION-COUPLED"
+      ],
+      "evidence": "Uses subprocess and durable recovery setup to characterize cleanup of the reported host process. Private recovery method involvement narrows the claim; it does not prove accepted successor execution while an unreported detached descendant is still writing."
+    },
+    {
+      "test": "tests/integration/test_graph_default_carrier.py::test_common_routine_shapes_seed_and_complete_as_graph",
+      "classification": [
+        "BEHAVIORAL",
+        "INTEGRATION"
+      ],
+      "evidence": "Creates common routine shapes and verifies graph-mode seed/completion using real persistence and driver paths. Proves current default carrier product behavior for covered shapes, not all legacy/API clients."
+    },
+    {
+      "test": "tests/integration/test_reliable_plan_product_path_qualification.py::test_real_appeal_dispatch_context_and_callback_accept_recovery_plan",
+      "classification": [
+        "BEHAVIORAL",
+        "INTEGRATION"
+      ],
+      "evidence": "Builds actual dispatch context and exercises submission callback through production graph/controller path with scripted transport/runner. Proves deterministic durable acceptance for the case; scripted transport does not prove model reliability."
+    },
+    {
+      "test": "tests/integration/test_reliable_plan_product_path_qualification.py::test_codex_product_seam_composes_mixed_owned_outputs_and_unblocks_verifier",
+      "classification": [
+        "BEHAVIORAL",
+        "INTEGRATION",
+        "IMPLEMENTATION-COUPLED"
+      ],
+      "evidence": "Joins Codex adapter ingress, output ownership/composition, graph staging, and verifier readiness with injected deterministic JSON-RPC messages. Meaningful product-path proof for this scripted case; not model reliability, arbitrary Codex transport behavior, or all runner types."
+    },
+    {
+      "test": "tests/integration/test_architecture_recovery_identity.py::test_duplicate_step_local_tasks_ask_answer_and_replay_independently",
+      "classification": [
+        "BEHAVIORAL",
+        "INTEGRATION"
+      ],
+      "evidence": "Uses duplicate local identities across ask/answer/replay to assert independent outcomes through durable lifecycle path. Protects identity semantics across protocols; scope is the concrete identity scenario."
+    },
+    {
+      "test": "tests/integration/test_event_log_durability.py::test_crash_retry_drill_keeps_accepted_events_unique_across_transaction_boundaries",
+      "classification": [
+        "BEHAVIORAL",
+        "INTEGRATION",
+        "IMPLEMENTATION-COUPLED"
+      ],
+      "evidence": "Uses real SQLite event store and transaction boundaries to assert accepted event uniqueness across retry/crash-style boundaries. Protects event durability/idempotency; does not cover every external writer or runner execution."
+    },
+    {
+      "test": "tests/unit/test_make_graph_runner.py::test_graph_runner_constructs_real_driver_with_configured_url",
+      "classification": [
+        "BEHAVIORAL",
+        "UNIT",
+        "IMPLEMENTATION-COUPLED"
+      ],
+      "evidence": "Uses real in-memory SQLite and constructs a real GraphRunDriver through an injected driver_factory. Checks configured/default base_url forwarding while the actual driver rejects an absent run. Valid construction/wiring evidence; it does not establish TCP reachability. A separate real CLI subprocess test covers that boundary."
+    },
+    {
+      "test": "tests/integration/test_graph_mcp_second_runner_smoke.py::test_real_graph_mcp_server_is_reachable_through_the_real_dispatcher",
+      "classification": [
+        "BEHAVIORAL",
+        "INTEGRATION"
+      ],
+      "evidence": "Uses the real GraphMcpExecutionRegistry, GraphMcpDispatcher, MCP server and ASGI transport to verify SSE and messages routes for a registered token and 404 for an unknown token. Proves route dispatch/transport composition under ASGI; by itself it does not prove nondefault TCP reachability from a runner process."
+    },
+    {
+      "test": "tests/integration/test_graph_decision_runtime.py::test_cli_subprocess_reaches_configured_mcp_scope_and_joins_owned_process",
+      "classification": [
+        "BEHAVIORAL",
+        "INTEGRATION",
+        "E2E"
+      ],
+      "evidence": "Binds Graph MCP to an ephemeral nondefault localhost TCP port, passes that configured URL to a real CLI subprocess runner, performs MCP initialize/list_tools/call_tool over SSE, verifies the scoped tool set, and verifies owned process exit. This closes the CLI nondefault URL/reachability concern for the covered execution path; it does not establish Docker-container reachability."
+    }
+  ],
+  "classification_notes": {
+    "integration_and_e2e": "Selected tests include integration tests with real SQLite, graph driver, and/or subprocesses. None of the sampled evidence is paid-model E2E; no E2E/model-reliability claim is made.",
+    "tautological": "No sampled current test was judged wholly tautological. The real-driver base_url wiring case does not prove TCP reachability; a separate subprocess/TCP integration case does."
+  },
+  "competing_io_contracts": {
+    "submission": {
+      "live_path": "GraphDispatchExecutor registers decision/general callbacks; decision submissions route through decision_submission.py; general/advisory submissions through general_submission.py and ExecutionSubmissionCoordinator. dispatch.py is the composition root that supplies explicit typed collaborators to the runtime adapter.",
+      "evidence": [
+        {
+          "file": "src/orchestrator/graph_runtime/dispatch.py",
+          "line": 1710,
+          "symbol": "_DecisionSubmissionRuntimeAdapter.__init__",
+          "note": "Current constructor is keyword-only and receives explicit typed collaborators (lock, Mapping baselines, controller, artifact store, session factory, crash barrier, acknowledgement/payload resolvers, worktree boundary, gate callbacks, command handler, position reader). It has no executor: Any and no _executor proxy."
+        },
+        {
+          "file": "src/orchestrator/graph_runtime/dispatch.py",
+          "line": 3181,
+          "symbol": "GraphDispatchExecutor._execute_agent decision orchestrator assembly",
+          "note": "Composition root wires self-owned collaborators into the typed adapter. Reading executor fields here is explicit dependency assembly, not a consumer reaching through an adapter into private executor state."
+        },
+        {
+          "file": "src/orchestrator/graph_runtime/decision_submission.py",
+          "line": 160,
+          "symbol": "DecisionSubmissionRuntime protocol",
+          "note": "Service-facing port explicitly declares collaborators and callable operations consumed by DecisionSubmissionOrchestrator."
+        },
+        {
+          "file": "src/orchestrator/graph_runtime/dispatch.py",
+          "line": 1899,
+          "symbol": "_GeneralSubmissionRuntimeAdapter",
+          "note": "General submission counterpart also uses explicit dependency injection; its existence does not imply the decision adapter retains its former Any/private proxy."
+        }
+      ],
+      "hidden_contract": "The dispatch composition root owns assembly while decision_submission.py consumes a typed runtime protocol. Decision/general paths remain distinct but collaborator ownership is visible at the adapter boundary; dispatch is not proxying arbitrary private executor state.",
+      "prior_disposition": "STRUCT-02 OBSERVED / CONTRACT GAP on 2026-09-29; implementation/astra-final-review-v15 records R07 fixed.",
+      "current_resolution": "FIXED in current source. Exact constructor and callsite disprove the prior finding; do not carry forward the stale private-proxy claim.",
+      "gap_or_question": "No residual ownership gap established here. Preserve the typed collaborator boundary in future edits."
+    },
+    "runner_selection_and_construction": {
+      "live_path": "GET /api/agent-runners and CLI enumerate via ToolDetector.detect_all(); executor runner construction uses GraphAgentFactory / create_agent_runner and factory registry populated by import discovery.",
+      "evidence": [
+        {
+          "file": "src/orchestrator/runners/agent_detector.py",
+          "line": 185,
+          "symbol": "ToolDetector",
+          "note": "Concrete availability detector class; detect_all is its async instance method."
+        },
+        {
+          "file": "src/orchestrator/runners/agent_factory.py",
+          "line": 48,
+          "symbol": "register",
+          "note": "Live factory registry registration used for construction/capability metadata."
+        },
+        {
+          "file": "src/orchestrator/runners/interface.py",
+          "line": 21,
+          "symbol": "AgentRunner protocol",
+          "note": "Runner contract is execute/cancel and optional quota capability; execute is lifecycle owner for dispatch."
+        },
+        {
+          "file": "src/orchestrator/api/routers/runners.py",
+          "line": 186,
+          "symbol": "list_agent_runners",
+          "note": "API delegates discovery to ToolDetector instance."
+        },
+        {
+          "file": "src/orchestrator/cli/agents.py",
+          "line": 25,
+          "symbol": "agents command",
+          "note": "CLI also directly constructs ToolDetector and calls detect_all."
+        }
+      ],
+      "hidden_contract": "Discovery and creation are intentionally separate: ToolDetector answers availability; factory registry creates. Search/current implementation confirms the old suspicious module-level AgentDetector registry/detect_all does not exist now; the current file docstring explicitly assigns construction registration to agent_factory.py.",
+      "prior_disposition": "STRUCT-03 ORPHANED / NONE-MECHANICAL on 2026-09-29.",
+      "current_resolution": "Resolved by removal/clarification in current source; no live competing detector registry identified.",
+      "gap_or_question": "Keep API and CLI discovery routed through ToolDetector and runner construction through factory registration. External plugin consumers were not inventoried."
+    },
+    "event_store_vs_repository": {
+      "live_path": "WorkflowEvent models are defined in workflow/events/types.py; PersistentEventEmitter (workflow/events/logger.py) delegates durable append to SqliteEventStore; SqliteEventStore writes EventV2Model through SQLAlchemy ORM and queues secondary JsonlOutboxObserver delivery. bootstrap_from_jsonl is an intentional direct-SQL recovery writer into events_v2 only when that table is empty, then rebuilds projections. RunRepository reads RunModel/legacy operational rows and converts them to domain Run; graph-derived step/task detail is read through graph read models.",
+      "evidence": [
+        {
+          "file": "src/orchestrator/workflow/events/types.py",
+          "line": 16,
+          "symbol": "WorkflowEvent",
+          "note": "Canonical workflow event base model; concrete event classes are defined in this module."
+        },
+        {
+          "file": "src/orchestrator/workflow/events/logger.py",
+          "line": 10,
+          "symbol": "PersistentEventEmitter",
+          "note": "This is not a journal sink: emit delegates to injected event_store.append() then notifies listeners."
+        },
+        {
+          "file": "src/orchestrator/db/access/event_store_v2.py",
+          "line": 66,
+          "symbol": "SqliteEventStore",
+          "note": "Canonical events_v2 store. Append queries version then creates EventV2Model instances, session.add_all and flush; post-commit outbox observers are queued separately."
+        },
+        {
+          "file": "src/orchestrator/db/access/jsonl_outbox.py",
+          "line": 1,
+          "symbol": "JSONL outbox observer",
+          "note": "This is the file-backed secondary observer/journal delivery layer, not workflow/events/logger.py."
+        },
+        {
+          "file": "src/orchestrator/db/access/repositories.py",
+          "line": 128,
+          "symbol": "run_model_to_domain",
+          "note": "RunModel read conversion sets steps=[] with comment that graph step/task state comes from event projection, demonstrating repository Run detail is intentionally incomplete for graph-backed runs."
+        },
+        {
+          "file": "src/orchestrator/db/access/repositories.py",
+          "line": 269,
+          "symbol": "RunRepository",
+          "note": "Read/query repository for RunModel; includes coordination lock acquisition/update touch. Entity mutations are in db/access/mutations.py, not this repository module."
+        }
+      ],
+      "hidden_contract": "Canonical normal graph event persistence is SqliteEventStore. JSONL delivery is secondary during normal writes, but JSONL is also the documented empty-database bootstrap source and bootstrap_from_jsonl directly inserts those events into events_v2 before rebuilding projections. RunRepository conversion intentionally omits graph step/task rows; consumers requiring graph tasks must join the graph read model.",
+      "prior_disposition": "No specific historical finding mapped to this split in the bounded sample. Current independent October probe exposes a graph readback mismatch in trace and summary consumers.",
+      "current_resolution": "EventStore is canonical for normal append; the direct-SQL JSONL bootstrap path is an intentional, guarded recovery/bootstrap ingress, not a concurrent writer. Legacy ORM mutation helpers are scoped compatibility utilities. Separately, RunRepository.get returns Run.steps=[]; /trace and digest summary currently consume that list while detail/graph report accepted graph step/task.",
+      "gap_or_question": "Preserve the empty-events_v2 guard plus event ordering/version/idempotency and projection rebuild semantics for JSONL bootstrap. Separately, should /trace and evidence-digest summary use a graph-aware bounded projection for graph-backed runs? Probe diagnoses but is not acceptance proof."
+    }
+  },
+  "direct_sql_audit": [
+    {
+      "site": "src/orchestrator/graph_runtime/dispatch.py:4215",
+      "purpose": "Executes SQL text BEGIN IMMEDIATE for an explicit SQLite write-transaction boundary used by existing dispatch persistence logic.",
+      "domain_write_competition": "No: transaction control only; following data writes use ORM/event store paths."
+    },
+    {
+      "site": "src/orchestrator/graph_runtime/controller.py:213,425",
+      "purpose": "Executes SQL text BEGIN IMMEDIATE to acquire SQLite write intent before controller read-check-write sections.",
+      "domain_write_competition": "No: transaction control, not an alternate graph event writer."
+    },
+    {
+      "site": "src/orchestrator/db/bootstrap.py:135-245",
+      "purpose": "bootstrap_from_jsonl reads the journal into temporary staging tables, calculates position/version, and intentionally performs INSERT OR IGNORE into events_v2 at line 234, then rebuilds projections. It returns without action when events_v2 is nonempty.",
+      "domain_write_competition": "Yes, this is a second, direct-SQL ingress into the canonical event table, but it is constrained to empty-DB bootstrap/recovery from the JSONL journal. It must preserve idempotency, ordering, version, and projection rebuild contracts; it is not a concurrent normal event writer."
+    },
+    {
+      "site": "src/orchestrator/db/access/event_store_v2.py:108-248",
+      "purpose": "SQLAlchemy select/add_all ORM operations for canonical event append, uniqueness/retry handling, and bounded reads.",
+      "domain_write_competition": "Canonical ORM event writer itself; repository reads do not compete."
+    },
+    {
+      "site": "src/orchestrator/db/access/repositories.py:282-300; src/orchestrator/db/access/mutations.py:25-133",
+      "purpose": "RunRepository performs ORM read queries and a no-op updated_at update plus row lock for coordination. Separate legacy mutation helpers use ORM merge/add/delete/flush for RunModel and clarification compatibility data.",
+      "domain_write_competition": "RunRepository does not write domain state. The separate legacy mutations module is explicitly scoped to compatibility/migration utilities; its contract says runtime workflow paths should use events_v2 command handlers and projectors. No competing raw-SQL graph-domain write established there."
+    },
+    {
+      "site": "src/orchestrator/graph_runtime/dispatch.py:3909,4116",
+      "purpose": "Calls runner.execute() coroutine as the execution boundary.",
+      "domain_write_competition": "False positive: method name execute is agent-runner protocol invocation, not SQL."
+    }
+  ],
+  "historical_finding_recheck": [
+    {
+      "id": "STRUCT-02",
+      "status": "FIXED",
+      "note": "Current _DecisionSubmissionRuntimeAdapter constructor is keyword-only with explicit typed collaborators; decision_submission.py declares the matching runtime Protocol; GraphDispatchExecutor assembles those dependencies at the composition root. No executor: Any proxy or adapter _executor private reach-through remains."
+    },
+    {
+      "id": "STRUCT-03",
+      "status": "RESOLVED",
+      "note": "No module-level detector registry remains; current ToolDetector class and agent_factory responsibilities are explicit, with API/CLI live callers identified."
+    },
+    {
+      "id": "STRUCT-07",
+      "status": "FIXED FOR CLI NONDEFAULT TCP PATH; DOCKER REMAINS EXPLICITLY UNPROVEN",
+      "note": "test_cli_subprocess_reaches_configured_mcp_scope_and_joins_owned_process binds an ephemeral nondefault TCP port and has a real CLI subprocess perform MCP SSE initialize/list/call, verify tool scope, and exit. test_real_graph_mcp_server_is_reachable_through_the_real_dispatcher separately covers registered-token route composition. The old base_url forwarding unit test remains narrow evidence only; the broader Docker-container case is explicitly not claimed."
+    },
+    {
+      "id": "CONTRACT-04",
+      "status": "PARTIALLY MITIGATED; JOINED EVIDENCE EXISTS FOR SELECTED CASES",
+      "note": "Older Codex callback-capture test remains ingress-only; graph command unit tests remain command-only. Current reliable_plan_product_path_qualification includes a production dispatch context/callback joined with graph acceptance and a Codex product seam scripted case. This meaningfully narrows the gap for covered reliable-plan cases, but does not establish a paired exact-payload accept/reject proof for every active adapter and every graph command branch. No scripted/model result implies model reliability."
+    }
+  ],
+  "priority_concerns": [
+    "Protected IO contract: normal event append goes through SqliteEventStore; bootstrap_from_jsonl is a guarded direct-SQL event-table writer used only when events_v2 is empty and followed by projection rebuild. Keep this recovery exception distinct from normal writes.",
+    "Current narrow readback mismatch is observed by independent disposable real-DB/ASGI probe and source chain: run detail/graph see completed graph step/task while trace and digest summary are empty because RunRepository.run_model_to_domain deliberately returns steps=[]. Confirm expected contract and route implementation owner before treating as defect; probe is diagnostic, not acceptance evidence.",
+    "STRUCT-02 is fixed in current source: typed explicit adapter constructor and composition-root wiring.",
+    "STRUCT-07 is fixed for the CLI nondefault TCP MCP path by real subprocess acceptance coverage; Docker container path remains explicitly unproven. CONTRACT-04 has joined scripted adapter-to-durable-acceptance examples, bounded to represented cases."
+  ],
+  "readback_probe_evidence": {
+    "artifact": "docs/reviews/architecture-recovery-2026-10-01/analysis/probe_readback.py and readback-probe.json",
+    "classification": [
+      "INTEGRATION",
+      "DIAGNOSTIC ONLY",
+      "SCRIPTED RUNNER"
+    ],
+    "observation": "Disposable real Git repository, SQLite, production compiler/controller/dispatcher/finalizer and ASGI run completed successfully with scripted local runner. Run detail reports completed with 1 step and 1 task accepted; /graph reports step-1/task-1 accepted. /trace reports attempts=[] and zero usage/action totals; /evidence-digest run_summary reports step_count=0, task_count=0, task_status_counts={}. Activity task titles are null for task-keyed records.",
+    "source_chain": [
+      {
+        "file": "src/orchestrator/db/access/repositories.py",
+        "line": 128,
+        "symbol": "run_model_to_domain",
+        "note": "Initializes steps as an empty list and returns Run(..., steps=steps), while stating graph state comes from event projection."
+      },
+      {
+        "file": "src/orchestrator/graph_runtime/lifecycle_service.py",
+        "line": 261,
+        "symbol": "GraphRunLifecycleService.get_run",
+        "note": "Returns RunRepository.get result; run detail enriches separately through graph presenter/read model."
+      },
+      {
+        "file": "src/orchestrator/workflow/service.py",
+        "line": 317,
+        "symbol": "WorkflowService.get_run",
+        "note": "Returns repository Run and is used by the trace route."
+      },
+      {
+        "file": "src/orchestrator/api/routers/runs.py",
+        "line": 873,
+        "symbol": "get_run_trace",
+        "note": "Calls service.get_run then run_to_trace_response."
+      },
+      {
+        "file": "src/orchestrator/api/presenters/runs.py",
+        "line": 300,
+        "symbol": "run_to_trace_response",
+        "note": "Builds attempts by iterating run.steps and nested task.attempts, so empty repository steps produce empty trace."
+      },
+      {
+        "file": "src/orchestrator/api/routers/runs.py",
+        "line": 942,
+        "symbol": "get_run_evidence_digest",
+        "note": "Gets graph lifecycle Run and graph digest read model, but passes Run to digest presenter."
+      },
+      {
+        "file": "src/orchestrator/api/presenters/evidence_digest.py",
+        "line": 469,
+        "symbol": "run_summary construction",
+        "note": "step_count/task_count/task_status_counts derive from Run.steps, not graph task projection."
+      }
+    ],
+    "limits": "Scripted transport does not prove model reliability. This is independent diagnosis of observable API readback behavior; it does not prove the desired product contract for trace/digest or include an acceptance assertion that would fail on this discrepancy."
+  }
+}

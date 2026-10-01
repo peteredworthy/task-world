@@ -148,6 +148,76 @@ async def test_pending_required_effect_blocks_graph_completion(tmp_path: Path) -
     await engine.dispose()
 
 
+@pytest.mark.graph_qualification
+async def test_required_effect_arriving_after_planning_blocks_completion_without_head_change(
+    tmp_path: Path,
+) -> None:
+    """Outbox authority can change while the graph head remains unchanged."""
+    db_path = tmp_path / "graph-controller-effect-race.db"
+    engine = create_engine(db_path)
+    await init_db(engine)
+    session_factory = create_session_factory(engine)
+    clock = FakeClock()
+    run_id = "run-effect-race"
+    controller = GraphController(
+        session_factory, clock, SequentialIdGenerator(), auto_dispatch=False
+    )
+    accepted = await controller.handle_command(run_id, 0, "accept_run")
+    started = await controller.handle_command(run_id, accepted.projection_position, "start")
+    injected = False
+
+    @event.listens_for(engine.sync_engine, "before_cursor_execute")
+    def _commit_required_effect_before_write_lock(
+        _conn: object,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: object,
+    ) -> None:
+        nonlocal injected
+        if injected or statement.upper() != "BEGIN IMMEDIATE":
+            return
+        injected = True
+        with sqlite3.connect(db_path) as connection:
+            position_before = connection.execute(
+                "SELECT MAX(version) FROM events_v2 WHERE aggregate_id = ?",
+                (graph_aggregate_id(run_id),),
+            ).fetchone()[0]
+            connection.execute(
+                """
+                INSERT INTO graph_outbox
+                  (event_id, run_id, kind, payload, status, attempts, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "concurrent-required-effect",
+                    run_id,
+                    "runner_recovery",
+                    '{"execution_id":"execution-1"}',
+                    "pending",
+                    0,
+                    clock.now().isoformat(),
+                    clock.now().isoformat(),
+                ),
+            )
+            connection.commit()
+            position_after = connection.execute(
+                "SELECT MAX(version) FROM events_v2 WHERE aggregate_id = ?",
+                (graph_aggregate_id(run_id),),
+            ).fetchone()[0]
+        assert position_before == position_after == started.projection_position
+
+    try:
+        result = await controller.handle_command(run_id, started.projection_position, "complete")
+        assert injected
+        assert [item.event_type for item in result.events] == ["command_rejected"]
+        assert result.events[0].payload["reason"] == "required graph effects remain pending"
+        assert run_state(await controller.read_projection(run_id)) == "active"
+    finally:
+        await engine.dispose()
+
+
 async def test_paused_recovery_preserves_queued_agent_dispatch_until_resume(
     tmp_path: Path,
 ) -> None:

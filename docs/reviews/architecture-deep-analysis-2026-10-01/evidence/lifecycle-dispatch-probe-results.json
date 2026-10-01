@@ -1,0 +1,181 @@
+{
+  "probe": "dispatch_disposition",
+  "results": [
+    {
+      "case": "assembly_missing_agent",
+      "run_id": "probe-assembly_missing_agent",
+      "elapsed_seconds": 0.948,
+      "driver_returned_before_timeout": true,
+      "clock_now": "2026-01-01T00:00:11.051902+00:00",
+      "driver_outcome": {
+        "completed": false,
+        "run_state": "active",
+        "blocked_reason": "graph quiescent with non-terminal node(s): verifier-step-1-task-1=planned: missing_required_input:candidate_under_test (candidate_under_test from worker-step-1-task-1=blocked)"
+      },
+      "canonical_graph_run_state": "active",
+      "public_lifecycle": {
+        "status": "stopping",
+        "last_error": null,
+        "available_actions": [
+          "cancel"
+        ]
+      },
+      "legacy_run_status": "draft",
+      "node_states": {
+        "verifier-step-1-task-1": "planned",
+        "requirement-step-1-task-1-req-1": "completed",
+        "root": "completed",
+        "worker-step-1-task-1": "blocked",
+        "routine-snapshot": "completed"
+      },
+      "active_lease_ids": [],
+      "runtime_orphan_recovery_counts": {},
+      "outbox": [
+        {
+          "kind": "agent_dispatch",
+          "status": "failed",
+          "attempts": 3,
+          "last_error": "Agent not found: 9058c585-7399-44ac-a9ae-b67bd7e667b2"
+        }
+      ],
+      "accepted_failure_records": [
+        {
+          "record_type": "failure_record",
+          "record_id": "failure-worker-step-1-task-1-lease-24",
+          "record_kind": "graph_record",
+          "producer_node_id": "worker-step-1-task-1",
+          "port": "failure_record",
+          "schema": "FailureRecord",
+          "value": {
+            "failed_node_id": "worker-step-1-task-1",
+            "phase": "runtime",
+            "error_class": "runtime_death_recovery_required",
+            "failure_class": "infrastructure_failure",
+            "retryable": true,
+            "lease_id": "lease-24",
+            "lease_generation": 1,
+            "execution_id": "exec-25",
+            "reason": "runtime_execution_missing_no_callback",
+            "attempt_number": 1,
+            "max_attempts": 3
+          },
+          "producer_port": "failure_record",
+          "schema_version": 1,
+          "run_id": "probe-assembly_missing_agent",
+          "created_at": "2026-01-01T00:00:11.051902+00:00",
+          "graph_position": 29,
+          "payload": {
+            "failed_node_id": "worker-step-1-task-1",
+            "phase": "runtime",
+            "error_class": "runtime_death_recovery_required",
+            "failure_class": "infrastructure_failure",
+            "retryable": true,
+            "lease_id": "lease-24",
+            "lease_generation": 1,
+            "execution_id": "exec-25",
+            "reason": "runtime_execution_missing_no_callback",
+            "attempt_number": 1,
+            "max_attempts": 3
+          }
+        }
+      ],
+      "event_counts": {
+        "agent_died": 1,
+        "agent_dispatch_requested": 1,
+        "output_record_accepted": 5,
+        "run_lifecycle_changed": 2
+      },
+      "recovery_retry_event_count": 0,
+      "agent_died_event_count": 1,
+      "agent_row_exists_after_case": false,
+      "factory_create_runner_calls": 0,
+      "actual_execute_starts": 0
+    },
+    {
+      "case": "caught_agent_config_error",
+      "run_id": "probe-caught_agent_config_error",
+      "elapsed_seconds": 0.566,
+      "driver_returned_before_timeout": true,
+      "clock_now": "2026-01-01T00:00:00+00:00",
+      "driver_outcome": {
+        "completed": false,
+        "run_state": "active",
+        "blocked_reason": "graph has failed node(s): worker-step-1-task-1: Agent runner 'scripted' configuration error: durable runner configuration invalid"
+      },
+      "canonical_graph_run_state": "active",
+      "public_lifecycle": {
+        "status": "stopping",
+        "last_error": null,
+        "available_actions": [
+          "cancel"
+        ]
+      },
+      "legacy_run_status": "draft",
+      "node_states": {
+        "verifier-step-1-task-1": "planned",
+        "requirement-step-1-task-1-req-1": "completed",
+        "root": "completed",
+        "worker-step-1-task-1": "failed",
+        "routine-snapshot": "completed"
+      },
+      "active_lease_ids": [],
+      "runtime_orphan_recovery_counts": {},
+      "outbox": [
+        {
+          "kind": "agent_dispatch",
+          "status": "completed",
+          "attempts": 1,
+          "last_error": null
+        }
+      ],
+      "accepted_failure_records": [
+        {
+          "record_type": "failure_record",
+          "record_id": "failure-worker-step-1-task-1-lease-24",
+          "record_kind": "graph_record",
+          "producer_node_id": "worker-step-1-task-1",
+          "port": "failure_record",
+          "schema": "FailureRecord",
+          "value": {
+            "failed_node_id": "worker-step-1-task-1",
+            "phase": "dispatch",
+            "error_class": "invalid_execution_contract",
+            "failure_class": "invalid_plan_failure",
+            "retryable": false,
+            "lease_id": "lease-24",
+            "lease_generation": 1,
+            "execution_id": "exec-25",
+            "reason": "Agent runner 'scripted' configuration error: durable runner configuration invalid"
+          },
+          "producer_port": "failure_record",
+          "schema_version": 1,
+          "run_id": "probe-caught_agent_config_error",
+          "created_at": "2026-01-01T00:00:00+00:00",
+          "graph_position": 29,
+          "payload": {
+            "failed_node_id": "worker-step-1-task-1",
+            "phase": "dispatch",
+            "error_class": "invalid_execution_contract",
+            "failure_class": "invalid_plan_failure",
+            "retryable": false,
+            "lease_id": "lease-24",
+            "lease_generation": 1,
+            "execution_id": "exec-25",
+            "reason": "Agent runner 'scripted' configuration error: durable runner configuration invalid"
+          }
+        }
+      ],
+      "event_counts": {
+        "agent_died": 1,
+        "agent_dispatch_requested": 1,
+        "output_record_accepted": 4,
+        "run_lifecycle_changed": 2
+      },
+      "recovery_retry_event_count": 0,
+      "agent_died_event_count": 1,
+      "agent_row_exists_after_case": true,
+      "factory_create_runner_calls": 1,
+      "actual_execute_starts": 0
+    }
+  ]
+}

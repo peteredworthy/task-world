@@ -190,10 +190,11 @@ export interface RunResponse {
 export interface RunEvidenceDigestRunSummary {
   routine_id: string | null;
   repo_name: string;
-  current_step_index: number;
-  step_count: number;
-  task_count: number;
-  task_status_counts: Record<string, number>;
+  structure_available: boolean;
+  current_step_index: number | null;
+  step_count: number | null;
+  task_count: number | null;
+  task_status_counts: Record<string, number> | null;
   pause_reason: string | null;
   last_error: string | null;
 }
@@ -482,6 +483,7 @@ export interface RecordGraphDecisionResponse {
 }
 
 export interface NodeDetailResponse {
+  usage_summary?: { tokens?: number; actions?: number; duration_ms?: number; actions_for_node_kind?: number; duration_ms_for_node_kind?: number };
   truncated?: boolean;
   graph_position?: number | null;
   run_id: string;

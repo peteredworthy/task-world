@@ -57,6 +57,7 @@ from orchestrator.runners.types import (
     SubmitCallback,
 )
 from orchestrator.runners import (
+    seed_default_agents,
     ReliablePlanToolPreflightError,
     RunnerExecutionCloseCapability,
     RunnerExecutionCloseDelivery,
@@ -170,6 +171,8 @@ async def test_dispatch_invalid_worker_contract_is_terminal_not_retryable_infras
     engine = create_engine(tmp_path / "invalid-execution-contract.db")
     await init_db(engine)
     sessions: async_sessionmaker[AsyncSession] = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     repo = tmp_path / "repo-invalid-contract"
     _init_repo(repo)
     clock = FixedClock()
@@ -277,6 +280,8 @@ async def test_prelaunch_reliable_assignment_error_is_durable_invalid_plan_failu
     engine = create_engine(tmp_path / "prelaunch-assignment-contract.db")
     await init_db(engine)
     sessions: async_sessionmaker[AsyncSession] = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     repo = tmp_path / "repo-prelaunch-assignment"
     _init_repo(repo)
     clock = FixedClock()
@@ -445,6 +450,8 @@ async def test_planner_tool_preflight_error_is_durable_invalid_plan_failure(
     engine = create_engine(tmp_path / "planner-tool-preflight-contract.db")
     await init_db(engine)
     sessions: async_sessionmaker[AsyncSession] = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     repo = tmp_path / "repo-planner-tool-preflight"
     _init_repo(repo)
     clock = FixedClock()
@@ -871,6 +878,8 @@ async def test_dispatch_rejects_incomplete_incident_plan_verifier_before_runner_
     engine = create_engine(tmp_path / "invalid-plan-verifier-contract.db")
     await init_db(engine)
     sessions: async_sessionmaker[AsyncSession] = create_session_factory(engine)
+    async with sessions() as agent_session:
+        await seed_default_agents(agent_session)
     repo = tmp_path / "repo-invalid-plan-verifier-contract"
     _init_repo(repo)
     clock = FixedClock()
@@ -1195,6 +1204,8 @@ async def test_gate_rejects_before_stage_then_persists_exact_witness_after_corre
     engine = create_engine(tmp_path / "submission-gate.db")
     await init_db(engine)
     session_factory: async_sessionmaker[AsyncSession] = create_session_factory(engine)
+    async with session_factory() as agent_session:
+        await seed_default_agents(agent_session)
     repo = tmp_path / "repo"
     _init_repo(repo)
     config_dir = repo / ".task-world"
@@ -1319,6 +1330,8 @@ async def test_compiled_gate_contract_survives_seed_and_controls_full_dispatch(
     engine = create_engine(tmp_path / f"{scenario}.db")
     await init_db(engine)
     session_factory: async_sessionmaker[AsyncSession] = create_session_factory(engine)
+    async with session_factory() as agent_session:
+        await seed_default_agents(agent_session)
     repo = tmp_path / f"repo-{scenario}"
     _init_repo(repo)
     marker = tmp_path / f"{scenario}-gate-executions"
@@ -1535,6 +1548,8 @@ async def test_read_only_semantic_runner_uses_disposable_exact_baseline_checkout
     engine = create_engine(tmp_path / f"read-only-{cancelled}.db")
     await init_db(engine)
     session_factory: async_sessionmaker[AsyncSession] = create_session_factory(engine)
+    async with session_factory() as agent_session:
+        await seed_default_agents(agent_session)
     repo = tmp_path / f"repo-read-only-{cancelled}"
     _init_repo(repo)
     (repo / ".gitignore").write_text(".ignored-*\n", encoding="utf-8")

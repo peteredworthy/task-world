@@ -49,6 +49,7 @@ from orchestrator.graph.projection_queries import (
     routine_snapshot_dynamic_feature_view,
 )
 from orchestrator.graph.projections import GraphProjection
+from orchestrator.graph.semantic_artifacts import semantic_artifact_content
 
 
 _DecisionModel = DecisionModel
@@ -161,14 +162,10 @@ def resolve_batch_decision_context(
         or plan_record.value.schema_id != DECISION_PLAN_SCHEMA_ID
         or plan_record.value.schema_version != DECISION_PLAN_SCHEMA_VERSION
         or plan_record.value.semantic_role != "implementation_plan"
-        or plan_record.value.content is None
     ):
         raise DecisionContractResolutionError("bound plan is not the accepted decision plan")
-    raw_plan = (
-        thaw_json(plan_record.value.content)
-        if isinstance(plan_record.value.content, FrozenMap)
-        else plan_record.value.content
-    )
+    content = semantic_artifact_content(plan_record)
+    raw_plan = thaw_json(content) if isinstance(content, FrozenMap) else content
     if not isinstance(raw_plan, dict):
         raise DecisionContractResolutionError("bound decision plan content is malformed")
     try:

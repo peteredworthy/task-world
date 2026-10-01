@@ -13,8 +13,24 @@ from orchestrator.graph_runtime.errors import ProcessQuiescenceError
 from orchestrator.graph_runtime.process_ownership import (
     ExecutionCancellation,
     RunnerOwnedProcessRegistry,
+    RunnerProcessIdentity,
+    RunnerProcessState,
+    stop_exact_runner_process,
 )
 from orchestrator.runners import OpenHandsAgent
+
+
+@pytest.mark.graph_qualification
+async def test_uninspectable_root_cannot_be_accepted_as_exited() -> None:
+    def uninspectable(_identity: RunnerProcessIdentity) -> RunnerProcessState:
+        return RunnerProcessState.UNKNOWN
+
+    with pytest.raises(ProcessQuiescenceError, match="state=unknown"):
+        await stop_exact_runner_process(
+            RunnerProcessIdentity(pid=1, create_time=0, command_sha256="uninspectable"),
+            timeout_seconds=0.02,
+            observe=uninspectable,
+        )
 
 
 @pytest.mark.asyncio

@@ -1,0 +1,43 @@
+{
+  "artifact": "Final factual review of October 1 architecture recovery F01/F04 and contracts test sample",
+  "scope": "Checked README.md F01 and F04 claims against current source and supplied probe evidence. This is a factual accuracy review only; no recommendations.",
+  "contracts_evidence_test_correction": {
+    "old_reference": "tests/unit/test_make_graph_runner.py::test_make_graph_runner_threads_base_url_into_runtime_builder (does not exist)",
+    "current_reference": "tests/unit/test_make_graph_runner.py::test_graph_runner_constructs_real_driver_with_configured_url",
+    "verified_behavior": "Creates real in-memory SQLite and a real GraphRunDriver using injected driver_factory; callback on absent run exercises driver construction and captures runtime_builder base_url for configured and default cases.",
+    "classification": [
+      "BEHAVIORAL",
+      "UNIT",
+      "IMPLEMENTATION-COUPLED"
+    ],
+    "scope_limit": "Proves callback/driver construction wiring, not TCP reachability. Separate real CLI subprocess MCP test covers nondefault localhost TCP reachability. No tautological classification."
+  },
+  "F01": {
+    "status": "FACTUALLY SUPPORTED WITH PRODUCT-CONTRACT QUALIFIER RETAINED",
+    "verified_claims": [
+      "repositories.py:128 initializes steps=[] in run_model_to_domain; RunRepository.get returns this Run.",
+      "runs.py:873 trace uses WorkflowService.get_run; presenters/runs.py:300 builds attempts by iterating run.steps.",
+      "runs.py:942 evidence digest gets graph read-model data but passes the Run object to presenter; evidence_digest.py:469 derives step/task counts and status counts from run.steps.",
+      "runs.py:1168 and SSE route near :1260 build title lookups from run.steps; empty collection leaves graph task title enrichment absent.",
+      "run detail reconstructs UI steps through graph summaries and embedded routine in graph readback path; supplied readback-probe.json reports one completed detail step/task and graph task accepted, versus empty trace and zero digest summary counts.",
+      "Supplied probe records two runner_execution_finalized events; its zero usage totals arise with scripted runners and no usage facts, so README correctly disclaims lost usage/model-reliability claims.",
+      "RunTraceExplorer displays its empty attempts state as \u201cNo attempts have been recorded for this run yet.\u201d"
+    ],
+    "factual_overclaims": [],
+    "qualification": "The README calls the desired mapping from graph executions to the legacy attempt abstraction a product-contract question, so it does not assert that the observed shape is necessarily a product defect."
+  },
+  "F04": {
+    "status": "FACTUALLY SUPPORTED WITH SOURCE-REACHABILITY QUALIFIER RETAINED",
+    "verified_claims": [
+      "Runner model-profile-default GET/PUT endpoints are registered and read/write AgentRunnerModelProfileDefaultModel rows in api/routers/runners.py.",
+      "resolve_model_for_profile is exported but rg over production src finds only its definition/re-export and no production invocation.",
+      "AgentConfigModel stores model_profile and profiles/service.py creates/updates it; routine compiler emits TaskConfig.profile and agent name separately.",
+      "assemble_graph_dispatch_context resolves the graph agent name to system prompt; no model-profile resolver call is present on that path.",
+      "StaticGraphAgentFactory.create_runner copies runner_config and changes model when a validated reliable-plan assignment is present; ordinary path otherwise passes config unchanged.",
+      "Agent-binding probe calls profile helper in isolation and explicitly does not claim end-to-end runtime model choice or paid model behavior."
+    ],
+    "factual_overclaims": [],
+    "qualification": "Runtime consequence remains described as a source-level gap/derived behavior, with precedence and intended ordinary-run policy unresolved."
+  },
+  "overall": "No factual overclaims found in the reviewed F01/F04 sections. The stale test identifier/classification was corrected in contracts-evidence.json."
+}

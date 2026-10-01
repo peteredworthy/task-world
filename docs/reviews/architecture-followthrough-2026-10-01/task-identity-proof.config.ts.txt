@@ -1,0 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { defineConfig } from 'vitest/config';
+import react from '@vitejs/plugin-react';
+
+const receipt = JSON.parse(readFileSync('/private/tmp/task-identity-api-proof.json', 'utf8'));
+export default defineConfig({
+  plugins: [react()],
+  define: { 'import.meta.env.VITE_API_URL': JSON.stringify(receipt.url) },
+  test: {
+    environment: 'jsdom',
+    include: ['tests/task-identity.proof.tsx'],
+  },
+});

@@ -5,6 +5,9 @@ from dataclasses import dataclass, field
 import posixpath
 from typing import Any, cast
 
+from pydantic import TypeAdapter
+
+from orchestrator.config import RoutineOwnerId
 from orchestrator.graph.command_bindings import (
     canonicalize_check_command_definition,
     is_known_check_command_binding,
@@ -29,6 +32,7 @@ from orchestrator.graph.projection_queries import (
     node_payload_view,
     node_roles_view,
     node_states_view,
+    node_task_regions_view,
     record_payloads_view,
     resource_claims_for_node,
 )
@@ -153,14 +157,36 @@ def normalize_patch_nodes(
     are applied once here for every operation capable of emitting a node.
     """
     normalized_ops: list[dict[str, Any]] = []
-    for raw_op in patch.ops:
-        op = raw_op.model_dump(mode="json", exclude_none=True)
+    proposer = node_payload_view(projection, patch.proposed_by_node_id) or {}
+    region_owners: dict[str, tuple[str, str]] = {}
+    raw_ops = [raw_op.model_dump(mode="json", exclude_none=True) for raw_op in patch.ops]
+    # Explicit ownership in any member of a new region owns its companions,
+    # independent of operation order (for example a verifier before its worker).
+    for op in raw_ops:
+        for node_key, _ in _PATCH_NODE_SPECS.get(str(op.get("op")), ()):
+            raw_node = op.get(node_key)
+            node = cast(dict[str, Any], raw_node) if isinstance(raw_node, dict) else {}
+            region = node.get("task_region_id", op.get("task_region_id"))
+            step = node.get("step_id", op.get("step_id"))
+            task = node.get("task_id", op.get("task_id"))
+            if isinstance(region, str) and isinstance(step, str) and isinstance(task, str):
+                owner = (step, task)
+                if region_owners.setdefault(region, owner) != owner:
+                    raise ValueError("task region must have one explicit step_id/task_id owner")
+    for op in raw_ops:
         op_name = op.get("op")
         specs = _PATCH_NODE_SPECS.get(str(op_name), ())
         for node_key, default_kind in specs:
             raw_node = op.get(node_key)
             if op_name == "create_node" and not isinstance(raw_node, dict):
                 continue
+            raw_node = dict(cast(dict[str, Any], raw_node)) if isinstance(raw_node, dict) else {}
+            region = raw_node.get("task_region_id", op.get("task_region_id"))
+            if isinstance(region, str) and region in region_owners:
+                owner = region_owners[region]
+                raw_node.setdefault("step_id", owner[0])
+                raw_node.setdefault("task_id", owner[1])
+                op[node_key] = raw_node
             default_node_id: str | None = None
             if op_name == "create_revision_attempt":
                 task_region_id = op.get("task_region_id")
@@ -173,7 +199,20 @@ def normalize_patch_nodes(
                 default_kind=default_kind,
                 default_node_id=default_node_id,
                 events=events,
+                owner_step_id=proposer.get("step_id"),
             )
+            node = op[node_key]
+            region_id = node.get("task_region_id")
+            if isinstance(region_id, str):
+                owner = (node["step_id"], node["task_id"])
+                previous = region_owners.setdefault(region_id, owner)
+                if previous != owner:
+                    raise ValueError("task region must have one explicit step_id/task_id owner")
+                if any(
+                    other_region != region_id and other_owner == owner
+                    for other_region, other_owner in region_owners.items()
+                ):
+                    raise ValueError("explicit task owner must belong to one task region")
         normalized_ops.append(op)
     return patch.model_copy(
         update={"ops": [PatchOp.model_validate(op) for op in normalized_ops]},
@@ -209,6 +248,7 @@ def normalize_patch_node_payload(
     default_kind: str,
     default_node_id: str | None = None,
     events: Sequence[EventEnvelope] = (),
+    owner_step_id: object = None,
 ) -> dict[str, Any]:
     """Normalize one patch-created node without granting missing authority."""
     raw_node = op.get(node_key)
@@ -230,6 +270,8 @@ def normalize_patch_node_payload(
         node.setdefault("attempt_number", 1)
     for key in (
         "task_region_id",
+        "step_id",
+        "task_id",
         "attempt_number",
         "candidate_id",
         "predecessor_node_ids",
@@ -238,6 +280,43 @@ def normalize_patch_node_payload(
     ):
         if key in op and key not in node:
             node[key] = op[key]
+    region_id = node.get("task_region_id")
+    if isinstance(region_id, str):
+        owners = {
+            (existing.get("step_id"), existing.get("task_id"))
+            for existing_id, existing_region in node_task_regions_view(projection).items()
+            if existing_region == region_id
+            and (existing := node_payload_view(projection, existing_id)) is not None
+            and isinstance(existing.get("step_id"), str)
+            and isinstance(existing.get("task_id"), str)
+        }
+        if len(owners) > 1:
+            raise ValueError("task region has conflicting explicit owners")
+        if owners:
+            step_id, task_id = next(iter(owners))
+            if any(
+                node.get(key) is not None and node.get(key) != value
+                for key, value in (("step_id", step_id), ("task_id", task_id))
+            ):
+                raise ValueError("task region must preserve its explicit step_id/task_id owner")
+            node.update(step_id=step_id, task_id=task_id)
+        else:
+            if node.get("step_id") is None:
+                node["step_id"] = (
+                    owner_step_id if isinstance(owner_step_id, str) else "graph-generated"
+                )
+            if node.get("task_id") is None:
+                node["task_id"] = region_id
+        owner = TypeAdapter(tuple[RoutineOwnerId, RoutineOwnerId]).validate_python(
+            (node["step_id"], node["task_id"])
+        )
+        if any(
+            existing_region != region_id
+            and (existing := node_payload_view(projection, existing_id)) is not None
+            and (existing.get("step_id"), existing.get("task_id")) == owner
+            for existing_id, existing_region in node_task_regions_view(projection).items()
+        ):
+            raise ValueError("explicit task owner must preserve its task region")
     _ensure_default_node_authority(node)
     is_new_format = cache_authority_is_new_format(projection)
     projected_hash = cache_authority_binding(projection).hash
