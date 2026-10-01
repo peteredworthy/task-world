@@ -1,0 +1,18 @@
+import asyncio,json,logging,traceback,tempfile,threading
+from pathlib import Path
+from examples.recovery.deterministic_lifecycle import run_lifecycle
+records=[]
+class Capture(logging.Handler):
+ def emit(self,record):
+  if record.levelno<logging.ERROR:return
+  task=asyncio.current_task()
+  records.append({'name':record.name,'message':record.getMessage(),'exception':''.join(traceback.format_exception(*record.exc_info)) if record.exc_info else None,'task':task.get_name() if task else None,'task_cancelling':task.cancelling() if task else None,'stack':traceback.format_stack(),'tasks':[{'name':t.get_name(),'coro':str(t.get_coro()),'cancelling':t.cancelling(),'done':t.done()} for t in asyncio.all_tasks()]})
+async def main():
+ root=Path(tempfile.mkdtemp(prefix='astra15-lifecycle-',dir='/private/tmp'));handler=Capture();logging.getLogger().addHandler(handler)
+ try:
+  result=await asyncio.wait_for(run_lifecycle(root),timeout=60)
+  out={'root':str(root),'result':result.model_dump(mode='json'),'errors':records,'tasks_at_return':[{'name':t.get_name(),'coro':str(t.get_coro()),'cancelling':t.cancelling(),'done':t.done()} for t in asyncio.all_tasks() if t is not asyncio.current_task()],'threads_at_return':[{'name':t.name,'alive':t.is_alive(),'daemon':t.daemon} for t in threading.enumerate()]}
+  Path('/private/tmp/astra-v15-review/lifecycle-diagnostic.json').write_text(json.dumps(out,indent=2));assert result.status=='passed',result
+  print(json.dumps({'status':result.status,'workflow_status':result.workflow_status,'errors':len(records),'tasks_at_return':out['tasks_at_return'],'threads_at_return':out['threads_at_return']},indent=2))
+ finally:logging.getLogger().removeHandler(handler)
+asyncio.run(main())

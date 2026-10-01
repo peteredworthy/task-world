@@ -1,0 +1,72 @@
+[
+  {
+    "state": "completed",
+    "mutating": "rejected_stale",
+    "nonmutating": "accepted",
+    "cancel_result_state": "completed",
+    "gap_successor_obligation": false,
+    "dead_source_blockers": []
+  },
+  {
+    "state": "failed",
+    "mutating": "rejected_stale",
+    "nonmutating": "accepted",
+    "cancel_result_state": "failed",
+    "gap_successor_obligation": false,
+    "dead_source_blockers": []
+  },
+  {
+    "state": "cancelled",
+    "mutating": "rejected_stale",
+    "nonmutating": "accepted",
+    "cancel_result_state": "cancelled",
+    "gap_successor_obligation": false,
+    "dead_source_blockers": []
+  },
+  {
+    "state": "retired",
+    "mutating": "rejected_stale",
+    "nonmutating": "accepted",
+    "cancel_result_state": "retired",
+    "gap_successor_obligation": false,
+    "dead_source_blockers": []
+  },
+  {
+    "state": "running",
+    "mutating": "accepted",
+    "nonmutating": "accepted",
+    "cancel_result_state": "cancelled",
+    "gap_successor_obligation": true,
+    "dead_source_blockers": [
+      {
+        "kind": "dead_required_input",
+        "reason": "required input source is terminal before producing a bound record",
+        "node_id": "worker-corrective",
+        "edge_id": "edge-gap-to-corrective",
+        "from_node_id": "planner-1",
+        "to_port": "classified_gap",
+        "state": "running",
+        "task_region_id": "corrective_work_region"
+      }
+    ]
+  },
+  {
+    "state": "planned",
+    "mutating": "rejected_conflict",
+    "nonmutating": "accepted",
+    "cancel_result_state": "cancelled",
+    "gap_successor_obligation": true,
+    "dead_source_blockers": [
+      {
+        "kind": "dead_required_input",
+        "reason": "required input source is terminal before producing a bound record",
+        "node_id": "worker-corrective",
+        "edge_id": "edge-gap-to-corrective",
+        "from_node_id": "planner-1",
+        "to_port": "classified_gap",
+        "state": "planned",
+        "task_region_id": "corrective_work_region"
+      }
+    ]
+  }
+]

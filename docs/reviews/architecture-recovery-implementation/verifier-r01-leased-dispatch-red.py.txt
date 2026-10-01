@@ -1,0 +1,72 @@
+import asyncio,tempfile,json,hashlib
+from pathlib import Path
+from httpx import AsyncClient,ASGITransport
+from orchestrator.api import create_app
+from orchestrator.config import RoutineConfig,StepConfig
+from orchestrator.db import create_engine,create_session_factory,init_db
+from orchestrator.graph import clarification_decisions_for_task
+from orchestrator.graph_runtime import GraphEventStore
+from orchestrator.workflow import SignalConsumer,WorkflowService
+from tests.integration.test_graph_run_driver import _driver,_routine,_create_graph_run,_init_repo,SubmitAgent,GradingAgent
+from tests.integration.test_graph_runner_e2e import _seed_active_run,FixedClock,SequentialIds
+root=Path(tempfile.mkdtemp(prefix='verifier-r01-real-',dir='/private/tmp'));repo=root/'repo';_init_repo(repo);engine=create_engine(str(root/'test.db'));factory=create_session_factory(engine)
+records=[];asked=set();grades={};http=[];source_files=['src/orchestrator/graph_runtime/clarifications.py','src/orchestrator/graph_runtime/dispatch.py','src/orchestrator/graph_runtime/prompts.py','src/orchestrator/api/routers/clarifications.py'];digests=lambda:{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in source_files};initial=digests()
+class AskSubmit(SubmitAgent):
+ async def execute(self,context,*args,**kwargs):
+  records.append({'kind':'worker','step_id':context.step_id,'task_id':context.task_id,'node_id':context.node_id,'execution_id':context.execution_id,'prompt':context.prompt})
+  if context.step_id not in asked:
+   asked.add(context.step_id);assert context.clarification_callback
+   receipt=await context.clarification_callback('Question belonging to '+context.step_id)
+   records[-1]['question_receipt']=receipt
+   await asyncio.Event().wait()
+  return await super().execute(context,*args,**kwargs)
+class Verify(GradingAgent):
+ async def execute(self,context,on_checklist,on_submit,on_output=None,on_grade=None,on_metadata=None,on_escalation=None):
+  records.append({'kind':'verifier','step_id':context.step_id,'task_id':context.task_id,'node_id':context.node_id,'execution_id':context.execution_id,'prompt':context.prompt})
+  grades[context.step_id]=grades.get(context.step_id,0)+1
+  grade='C' if context.step_id=='S-01' and grades[context.step_id]==1 else 'A'
+  if on_grade:await on_grade('req-1',grade,'Independent first-candidate revision' if grade=='C' else None)
+  return await self._submit_and_result(on_submit)
+async def main():
+ await init_db(engine);task=_routine().steps[0].tasks[0]
+ routine=RoutineConfig(id='compound-real',name='Compound real dispatch',execution_mode='graph',steps=[StepConfig(id=step,title=step,tasks=[task.model_copy(update={'id':'T-01','title':step+' duplicate task'})]) for step in ['S-01','S-02']])
+ await _create_graph_run(factory,routine,run_id='compound-real',repo=repo)
+ controller=await _seed_active_run(factory,'compound-real',FixedClock(),SequentialIds(),routine=routine)
+ for _ in range(2):await controller.handle_command('compound-real',await controller.current_position('compound-real'),'pause',{'trigger':'manual_pause'})
+ app=create_app(db_path=str(root/'test.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[])
+ driver=_driver(factory,repo=repo,agents={'worker':AskSubmit(),'verifier':Verify('A')},dispatch_order=[])
+ async def make_service(session):return WorkflowService(session)
+ async def run_graph(run_id):await driver.run(run_id)
+ consumer=SignalConsumer(factory,make_service,graph_runner=run_graph,poll_interval=.01)
+ async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as client:
+  response=await client.post('/api/runs/compound-real/resume',json={});http.append({'url':'resume','status':response.status_code,'body':response.json()});assert response.status_code==202,response.text
+  await consumer.start()
+  try:
+   for step in ['S-01','S-02']:
+    async with asyncio.timeout(30):
+     while True:
+      response=await client.get('/api/runs/compound-real/pending-actions');pending=response.json();run=(await client.get('/api/runs/compound-real')).json()
+      target=next((x for x in pending if x.get('step_id')==step),None)
+      if target and run['status']=='paused':break
+      await asyncio.sleep(.05)
+    request=target['clarification_request'];assert request['execution_id']==next(x['execution_id'] for x in records if x['step_id']==step and x['kind']=='worker')
+    url=f"/api/runs/compound-real/tasks/T-01/clarifications/{request['id']}/respond?step_id={step}";body={'answers':[{'question_id':request['questions'][0]['id'],'free_text':'Independent answer '+step}]}
+    response=await client.post(url,json=body);http.append({'url':url,'serialized':json.dumps(body,separators=(',',':')),'status':response.status_code,'body':response.json()});assert response.status_code==200,response.text
+   async with asyncio.timeout(30):
+    while (await client.get('/api/runs/compound-real')).json()['status']!='completed':await asyncio.sleep(.05)
+  finally:await consumer.stop()
+  for step in ['S-01','S-02']:
+   response=await client.get('/api/runs/compound-real/tasks/T-01/clarifications',params={'step_id':step});http.append({'url':str(response.url),'status':response.status_code,'body':response.json()});assert response.status_code==200
+ async with factory() as session:
+  store=GraphEventStore(session);projection,_,_=await store.load_projection_with_tail('compound-real',persist_checkpoint=False)
+  for step in ['S-01','S-02']:assert any('Independent answer '+step in x['decision'] for x in clarification_decisions_for_task(projection,'T-01',step_id=step))
+  await store.delete_read_models('compound-real');await store.rebuild_read_models('compound-real');await store.rebuild_archival_views('compound-real');await session.commit()
+  replay,_,_=await store.load_projection_with_tail('compound-real',persist_checkpoint=False);assert replay==projection
+ for step in ['S-01','S-02']:
+  relevant=[r for r in records if r['step_id']==step];own='Independent answer '+step;other='Independent answer '+('S-02' if step=='S-01' else 'S-01')
+  assert all(other not in r['prompt'] for r in relevant),relevant
+  assert any(own in r['prompt'] for r in relevant if r['kind']=='verifier')
+  assert any(own in r['prompt'] for r in relevant[1:] if r['kind']=='worker')
+ assert grades['S-01']>=2,grades
+ print(json.dumps({'fixture_root':str(root),'initial_source_digests':initial,'final_source_digests':digests(),'http':http,'contexts':records,'grades':grades,'replay_equal':True},default=str,indent=2))
+asyncio.run(main())

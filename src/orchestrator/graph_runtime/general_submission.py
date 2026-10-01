@@ -484,20 +484,20 @@ def _is_callback_conflict(events: Sequence[EventEnvelope]) -> bool:
     return False
 
 
-class ExecutionSubmissionCoordinator:
+class ExecutionSubmissionCoordinator[Context: GeneralSubmissionContext]:
     """Owns runner-facing submission callback policy for both submission families."""
 
     def __init__(
         self,
         runtime: GeneralSubmissionRuntime,
-        decision: DecisionSubmissionOrchestrator,
+        decision: DecisionSubmissionOrchestrator[Context],
         general: GeneralSubmissionOrchestrator,
     ) -> None:
         self.runtime, self.decision, self.general = runtime, decision, general
 
     async def submit(
         self,
-        context: GeneralSubmissionContext,
+        context: Context,
         state: SubmissionState,
         runner: Any,
         submission: dict[str, Any] | SubmissionInvocation | None,
@@ -634,7 +634,7 @@ class ExecutionSubmissionCoordinator:
 
     async def _require_planner_patch(
         self,
-        context: GeneralSubmissionContext,
+        context: Context,
         state: SubmissionState,
         decision: bool,
         managed: bool,
@@ -707,7 +707,7 @@ class ExecutionSubmissionCoordinator:
 
     async def _check_general_rejection_budget(
         self,
-        context: GeneralSubmissionContext,
+        context: Context,
         submission: SubmissionInvocation,
         state: SubmissionState,
     ) -> None:
@@ -760,7 +760,7 @@ class ExecutionSubmissionCoordinator:
 
     async def _value_error_ack(
         self,
-        context: GeneralSubmissionContext,
+        context: Context,
         state: SubmissionState,
         submission: dict[str, Any] | SubmissionInvocation | None,
         decision: bool,

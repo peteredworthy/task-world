@@ -1,0 +1,16 @@
+Traceback (most recent call last):
+  File "/private/tmp/verifier-v14/passed-assert.py", line 69, in <module>
+    asyncio.run(main())
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/private/tmp/verifier-v14/passed-assert.py", line 62, in main
+    assert t['grade_summary'][0]['grade']=='C', t
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'step_id': 'step-1', 'task_region_id': 'step-1/task-1', 'graph_state': 'needs_revision', 'graph_progress_available': True, 'graph_disposition': None, 'graph_blockers': ['Independent verifier requires revision', 'Independent requirement remains unmet'], 'graph_node_states': {'old-exhausted': 'failed', 'old-verified-worker': 'completed', 'verifier': 'completed', 'worker': 'completed', 'z-old-verifier': 'completed'}, 'available_actions': ['pause', 'cancel'], 'id': 'task-1', 'config_id': 'task-1', 'title': 'Do one thing', 'status': 'failed', 'current_attempt': 2, 'max_attempts': 3, 'grade_summary': [{'grade': 'A', 'priority': 'critical'}], 'attempts_summary': [{'attempt_num': 1, 'outcome': None}, {'attempt_num': 2, 'outcome': 'passed'}], 'pending_action_type': None, 'pending_clarification_count': 0, 'parent_task_id': None}

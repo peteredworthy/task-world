@@ -1,0 +1,21 @@
+import json
+from pathlib import Path
+p=Path('/private/tmp/fresh-verifier-v12');m=json.loads((p/'matrix.json').read_text())
+for row in m['results']:
+ t=row['current']['steps'][0]['tasks'][0];ex=row['case'] in ['process_exit','different_words']
+ assert (t['graph_disposition']=='retry_exhausted')==ex,(row['case'],t)
+ assert (t['status']=='failed')==ex
+ assert row['stale']['steps'][0]['tasks'][0]['graph_progress_available'] is False
+ assert row['stale_retained']['revision']==4 and row['event_positions_unchanged']
+ assert row['recovered']['steps']==row['current']['steps']
+ for sql in row['current_read_queries']+row['stale_read_queries']:
+  assert sql.lstrip().upper().startswith('SELECT'),sql
+ if row['case'] in ['active_replacement','pending_replacement']:
+  assert t['current_attempt']==4 and t['max_attempts']==5 and not t['graph_blockers']
+ print(row['case'],t['status'],t['graph_state'],t['graph_disposition'],t['current_attempt'],t['max_attempts'],'SQL read-only',len(row['current_read_queries']))
+a=json.loads((p/'accepted-history.json').read_text());t=a['current']['steps'][0]['tasks'][0]
+assert t['graph_state']=='accepted' and t['status']=='completed' and t['graph_disposition'] is None and not t['graph_blockers'];assert a['current']['steps']==a['rebuilt']['steps']
+r=json.loads((p/'recovery.json').read_text());t=r['current']['steps'][0]['tasks'][0]
+assert t['graph_disposition']=='retry_exhausted' and t['status']=='failed';assert t['current_attempt']==3 and t['max_attempts']==3
+routes=json.loads((p/'route-isolation.json').read_text());assert len(routes['results'])==8
+print('accepted, recovery producer, and eight two-app GETs: PASS')

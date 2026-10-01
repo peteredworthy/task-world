@@ -1,0 +1,904 @@
+{
+  "scope": "Independently executed inspected public pure-command boundary copies; prospective emitted -1 remains unknown then explicit canonical positioning, human paused repair including live-shaped retained topology; no live API mutation",
+  "results": [
+    {
+      "case": "prospective schedule and canonical materialization",
+      "events": [
+        {
+          "event_id": "event-1",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "lease_expired",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "schedule_tick",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "lease_id": "lease-1",
+            "node_id": "verifier-1",
+            "generation": 1,
+            "execution_id": "exec-1",
+            "expires_at": "2025-12-31T23:59:59+00:00",
+            "reason": "lease_expired_without_callback"
+          }
+        },
+        {
+          "event_id": "event-2",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "output_record_accepted",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "schedule_tick",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "record_type": "failure_record",
+            "record_id": "failure-verifier-1-lease-1",
+            "record_kind": "graph_record",
+            "producer_node_id": "verifier-1",
+            "port": "failure_record",
+            "schema": "FailureRecord",
+            "value": {
+              "failed_node_id": "verifier-1",
+              "phase": "runtime",
+              "error_class": "lease_expired_without_callback",
+              "failure_class": "infrastructure_failure",
+              "retryable": false,
+              "lease_id": "lease-1",
+              "lease_generation": 1,
+              "execution_id": "exec-1",
+              "reason": "lease_expired_without_callback",
+              "expires_at": "2025-12-31T23:59:59+00:00"
+            }
+          }
+        },
+        {
+          "event_id": "event-3",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "node_state_changed",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "schedule_tick",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "verifier-1",
+            "new_state": "failed",
+            "trigger": "lease_expired_without_callback",
+            "reason": "lease_expired_without_callback"
+          }
+        },
+        {
+          "event_id": "event-5",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "node_ready",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "schedule_tick",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "worker-2"
+          }
+        },
+        {
+          "event_id": "event-7",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "lease_granted",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "schedule_tick",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "lease_id": "lease-4",
+            "node_id": "worker-2",
+            "task_region_id": null,
+            "kind": null,
+            "generation": 1,
+            "execution_id": "exec-6",
+            "base_snapshot_id": "S0",
+            "expires_at": "2026-01-01T00:05:00+00:00",
+            "resource_claims": [
+              {
+                "mode": "write",
+                "scope": "repo",
+                "paths": [
+                  "docs/out.md"
+                ],
+                "snapshot_id": null,
+                "external_resource_key": null
+              }
+            ],
+            "session_id": null,
+            "cache_authority_hash": null
+          }
+        },
+        {
+          "event_id": "event-8",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "node_state_changed",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "schedule_tick",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "worker-2",
+            "new_state": "leased",
+            "trigger": "scheduler_grants_lease"
+          }
+        }
+      ],
+      "prospective": {
+        "lifecycle": {
+          "run_state": "active"
+        },
+        "nodes": {
+          "verifier-1": {
+            "spec": {
+              "node_id": "verifier-1",
+              "creation_position": 1,
+              "kind": "verifier",
+              "dispatch_payload": {
+                "kind": "verifier",
+                "state": "running",
+                "node_id": "verifier-1"
+              }
+            },
+            "runtime": {
+              "work_started_position": 2,
+              "state": "failed",
+              "failed_reason": "lease_expired_without_callback"
+            },
+            "scheduling": {}
+          },
+          "worker-2": {
+            "spec": {
+              "node_id": "worker-2",
+              "creation_position": 3,
+              "kind": "worker",
+              "resource_claims": [
+                {
+                  "mode": "write",
+                  "scope": "repo",
+                  "paths": [
+                    "docs/out.md"
+                  ]
+                }
+              ],
+              "dispatch_payload": {
+                "kind": "worker",
+                "resource_claims": [
+                  {
+                    "mode": "write",
+                    "scope": "repo",
+                    "paths": [
+                      "docs/out.md"
+                    ]
+                  }
+                ],
+                "state": "ready",
+                "node_id": "worker-2"
+              }
+            },
+            "runtime": {
+              "state": "leased"
+            },
+            "scheduling": {}
+          }
+        },
+        "scheduling": {
+          "ready_node_ids": []
+        },
+        "execution": {
+          "leases": {
+            "lease-4": {
+              "lease_id": "lease-4",
+              "state": "active",
+              "node_id": "worker-2",
+              "generation": 1,
+              "execution_id": "exec-6",
+              "expires_at": "2026-01-01T00:05:00+00:00",
+              "base_snapshot_id": "S0",
+              "kind": "worker",
+              "resource_claims": [
+                {
+                  "mode": "write",
+                  "scope": "repo",
+                  "paths": [
+                    "docs/out.md"
+                  ]
+                }
+              ]
+            },
+            "lease-1": {
+              "grant_position": 2,
+              "lease_id": "lease-1",
+              "state": "expired",
+              "node_id": "verifier-1",
+              "generation": 1,
+              "execution_id": "exec-1",
+              "expires_at": "2025-12-31T23:59:59+00:00",
+              "base_snapshot_id": "S0",
+              "kind": "verifier",
+              "resource_claims": [
+                {
+                  "mode": "write",
+                  "scope": "repo",
+                  "paths": [
+                    "docs/out.md"
+                  ]
+                }
+              ]
+            }
+          },
+          "lease_ids_in_grant_order": [
+            "lease-1",
+            "lease-4"
+          ]
+        },
+        "records": {
+          "by_id": {
+            "failure-verifier-1-lease-1": {
+              "record_type": "failure_record",
+              "record_id": "failure-verifier-1-lease-1",
+              "record_kind": "graph_record",
+              "producer_node_id": "verifier-1",
+              "port": "failure_record",
+              "schema": "FailureRecord",
+              "value": {
+                "failed_node_id": "verifier-1",
+                "phase": "runtime",
+                "error_class": "lease_expired_without_callback",
+                "failure_class": "infrastructure_failure",
+                "retryable": false,
+                "lease_id": "lease-1",
+                "lease_generation": 1,
+                "execution_id": "exec-1",
+                "reason": "lease_expired_without_callback",
+                "expires_at": "2025-12-31T23:59:59+00:00"
+              }
+            }
+          },
+          "ids_by_node_port": {
+            "verifier-1": {
+              "failure_record": [
+                "failure-verifier-1-lease-1"
+              ]
+            }
+          },
+          "summaries_by_id": {
+            "failure-verifier-1-lease-1": {
+              "record_id": "failure-verifier-1-lease-1",
+              "record_type": "failure_record",
+              "record_kind": "graph_record",
+              "schema_": "FailureRecord",
+              "producer_node_id": "verifier-1",
+              "producer_port": "failure_record"
+            }
+          }
+        },
+        "tasks": {},
+        "topology": {},
+        "planning": {},
+        "verification": {},
+        "governance": {},
+        "requirements": {},
+        "usage": {}
+      },
+      "canonical": {
+        "lifecycle": {
+          "run_state": "active"
+        },
+        "nodes": {
+          "verifier-1": {
+            "spec": {
+              "node_id": "verifier-1",
+              "creation_position": 1,
+              "kind": "verifier",
+              "dispatch_payload": {
+                "kind": "verifier",
+                "state": "running",
+                "node_id": "verifier-1"
+              }
+            },
+            "runtime": {
+              "work_started_position": 2,
+              "state": "failed",
+              "failed_reason": "lease_expired_without_callback"
+            },
+            "scheduling": {}
+          },
+          "worker-2": {
+            "spec": {
+              "node_id": "worker-2",
+              "creation_position": 3,
+              "kind": "worker",
+              "resource_claims": [
+                {
+                  "mode": "write",
+                  "scope": "repo",
+                  "paths": [
+                    "docs/out.md"
+                  ]
+                }
+              ],
+              "dispatch_payload": {
+                "kind": "worker",
+                "resource_claims": [
+                  {
+                    "mode": "write",
+                    "scope": "repo",
+                    "paths": [
+                      "docs/out.md"
+                    ]
+                  }
+                ],
+                "state": "ready",
+                "node_id": "worker-2"
+              }
+            },
+            "runtime": {
+              "work_started_position": 8,
+              "state": "leased"
+            },
+            "scheduling": {}
+          }
+        },
+        "scheduling": {
+          "ready_node_ids": []
+        },
+        "execution": {
+          "leases": {
+            "lease-4": {
+              "grant_position": 8,
+              "lease_id": "lease-4",
+              "state": "active",
+              "node_id": "worker-2",
+              "generation": 1,
+              "execution_id": "exec-6",
+              "expires_at": "2026-01-01T00:05:00+00:00",
+              "base_snapshot_id": "S0",
+              "kind": "worker",
+              "resource_claims": [
+                {
+                  "mode": "write",
+                  "scope": "repo",
+                  "paths": [
+                    "docs/out.md"
+                  ]
+                }
+              ]
+            },
+            "lease-1": {
+              "grant_position": 2,
+              "lease_id": "lease-1",
+              "state": "expired",
+              "node_id": "verifier-1",
+              "generation": 1,
+              "execution_id": "exec-1",
+              "expires_at": "2025-12-31T23:59:59+00:00",
+              "base_snapshot_id": "S0",
+              "kind": "verifier",
+              "resource_claims": [
+                {
+                  "mode": "write",
+                  "scope": "repo",
+                  "paths": [
+                    "docs/out.md"
+                  ]
+                }
+              ]
+            }
+          },
+          "lease_ids_in_grant_order": [
+            "lease-1",
+            "lease-4"
+          ]
+        },
+        "records": {
+          "by_id": {
+            "failure-verifier-1-lease-1": {
+              "record_type": "failure_record",
+              "record_id": "failure-verifier-1-lease-1",
+              "record_kind": "graph_record",
+              "producer_node_id": "verifier-1",
+              "port": "failure_record",
+              "schema": "FailureRecord",
+              "value": {
+                "failed_node_id": "verifier-1",
+                "phase": "runtime",
+                "error_class": "lease_expired_without_callback",
+                "failure_class": "infrastructure_failure",
+                "retryable": false,
+                "lease_id": "lease-1",
+                "lease_generation": 1,
+                "execution_id": "exec-1",
+                "reason": "lease_expired_without_callback",
+                "expires_at": "2025-12-31T23:59:59+00:00"
+              }
+            }
+          },
+          "ids_by_node_port": {
+            "verifier-1": {
+              "failure_record": [
+                "failure-verifier-1-lease-1"
+              ]
+            }
+          },
+          "summaries_by_id": {
+            "failure-verifier-1-lease-1": {
+              "record_id": "failure-verifier-1-lease-1",
+              "record_type": "failure_record",
+              "record_kind": "graph_record",
+              "schema_": "FailureRecord",
+              "producer_node_id": "verifier-1",
+              "producer_port": "failure_record"
+            }
+          }
+        },
+        "tasks": {},
+        "topology": {},
+        "planning": {},
+        "verification": {},
+        "governance": {},
+        "requirements": {},
+        "usage": {}
+      }
+    },
+    {
+      "case": "test_callback_after_acknowledge_start_accepts_boundary",
+      "events": [
+        {
+          "event_id": "event-1",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "callback_accepted",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_callback",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "worker-1",
+            "lease_id": "lease-1",
+            "lease_generation": 1,
+            "execution_id": "exec-1",
+            "idempotency_key": "key-1",
+            "payload_hash": "sha256:deab16fe57c68a4aca9e53a6e9905f429328a70824db7c822430b3132779c77d",
+            "payload_size_bytes": 466,
+            "record_ids": [
+              "candidate-1",
+              "file-state-1"
+            ],
+            "reason": "accepted"
+          }
+        },
+        {
+          "event_id": "event-2",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "file_state_accepted",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_callback",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "record_type": "file_state",
+            "record_id": "file-state-1",
+            "record_kind": "file_state",
+            "snapshot_id": "snapshot-1",
+            "base_snapshot_id": "S0",
+            "producer_node_id": "worker-1",
+            "port": "file_state",
+            "schema": "FileStateRecord",
+            "paths": [],
+            "verdict": "captured"
+          }
+        },
+        {
+          "event_id": "event-3",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "output_record_accepted",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_callback",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "record_type": "candidate",
+            "provenance": {
+              "file_state_record_ids": [
+                "file-state-1"
+              ],
+              "producer_lease_id": "lease-1",
+              "producer_execution_id": "exec-1",
+              "producer_lease_generation": 1
+            },
+            "record_id": "candidate-1",
+            "record_kind": "output",
+            "producer_node_id": "worker-1",
+            "port": "candidate",
+            "schema": "ImplementationCandidate",
+            "candidate_id": "candidate-1",
+            "value": {
+              "summary": "done",
+              "file_state_record_ids": [
+                "file-state-1"
+              ]
+            },
+            "file_state_record_id": "file-state-1",
+            "file_state_record_ids": [
+              "file-state-1"
+            ]
+          }
+        },
+        {
+          "event_id": "event-4",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "node_state_changed",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_callback",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "worker-1",
+            "new_state": "completed",
+            "trigger": "callback_accepted"
+          }
+        },
+        {
+          "event_id": "event-5",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "lease_released",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_callback",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "worker-1",
+            "lease_id": "lease-1",
+            "generation": 1
+          }
+        }
+      ]
+    },
+    {
+      "case": "test_human_operator_can_repair_paused_graph_before_resume",
+      "events": [
+        {
+          "event_id": "event-1",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "graph_patch_accepted",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_patch",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "patch_id": "operator-repair",
+            "base_graph_position": 1,
+            "actor_role": "human",
+            "proposed_by_node_id": "human-operator",
+            "successor_planner_node_ids": [],
+            "session_id": null,
+            "carryover_record_id": null,
+            "operation_key": "operator-repair",
+            "operation_fingerprint": "sha256:e3bfebdf5bdc66497dbf5573ba13a320732d6c43ee1fb24469a1fa7db500c49f"
+          }
+        },
+        {
+          "event_id": "event-2",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "node_retired",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_patch",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "worker-failed"
+          }
+        },
+        {
+          "event_id": "event-3",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "node_state_changed",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_patch",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "worker-failed",
+            "new_state": "retired",
+            "trigger": "graph_patch_accepted"
+          }
+        },
+        {
+          "event_id": "event-4",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "node_created",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_patch",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "worker-replacement",
+            "kind": "worker",
+            "role": "builder",
+            "state": "planned",
+            "task_region_id": "region-1",
+            "attempt_number": 1,
+            "authority": {
+              "allowed_actions": [
+                "submit_records",
+                "request_clarification",
+                "raise_appeal"
+              ],
+              "resource_claims": [
+                {
+                  "mode": "write",
+                  "scope": "repo",
+                  "paths": [
+                    "."
+                  ]
+                }
+              ]
+            },
+            "patch_id": "operator-repair",
+            "access_mode": "write",
+            "acceptance": [
+              "Replacement completes the failed work"
+            ],
+            "effect_contract": "effectful_write",
+            "max_attempts": 3,
+            "objective": "Retry the failed work."
+          }
+        }
+      ]
+    },
+    {
+      "case": "test_paused_human_can_repair_exact_live_shaped_blocked_legacy_worker",
+      "events": [
+        {
+          "event_id": "event-1",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "graph_patch_accepted",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_patch",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "patch_id": "repair-live-blocked-worker",
+            "base_graph_position": 11,
+            "actor_role": "human",
+            "proposed_by_node_id": "human-operator",
+            "successor_planner_node_ids": [],
+            "session_id": null,
+            "carryover_record_id": null,
+            "operation_key": "repair-live-blocked-worker",
+            "operation_fingerprint": "sha256:3a524fb17d807bb7f03fb3b3362e61a53fabe6fca0ac9ce972f8a8851bb6450a"
+          }
+        },
+        {
+          "event_id": "event-2",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "node_retired",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_patch",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "worker-reliable-plan-recovery"
+          }
+        },
+        {
+          "event_id": "event-3",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "node_state_changed",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_patch",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "worker-reliable-plan-recovery",
+            "new_state": "retired",
+            "trigger": "graph_patch_accepted"
+          }
+        },
+        {
+          "event_id": "event-4",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "node_created",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_patch",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "worker-reliable-plan-recovery-v2",
+            "kind": "worker",
+            "role": "fixer",
+            "state": "planned",
+            "task_region_id": "reliable-plan-recovery-attempt",
+            "attempt_number": 2,
+            "candidate_id": "semantic-artifact-recovery-4b5fcd8b",
+            "failed_candidate_id": "semantic-artifact-exec-2b7cc9e419e141679ef1c6188a7f3a87-semantic_artifact",
+            "base_snapshot_selection": "run_baseline",
+            "authority": {
+              "allowed_actions": [
+                "submit_records",
+                "request_clarification",
+                "raise_appeal"
+              ],
+              "resource_claims": [
+                {
+                  "mode": "write",
+                  "scope": "repo",
+                  "paths": [
+                    "."
+                  ]
+                }
+              ]
+            },
+            "patch_id": "repair-live-blocked-worker",
+            "access_mode": "write",
+            "acceptance": [
+              "Replacement produces a verifiable candidate and semantic artifact"
+            ],
+            "effect_contract": "effectful_write",
+            "bound_requirement_ids": [
+              "dynamic_feature_acceptance"
+            ],
+            "invariants": [
+              "Preserve accepted reliable-plan semantics"
+            ],
+            "max_attempts": 3,
+            "objective": "Repair the failed reliable-plan implementation candidate.",
+            "prohibited_actions": [
+              "Do not widen the accepted plan"
+            ],
+            "scope": "Preserve the accepted plan and correct the failed implementation.",
+            "semantic_stage": "corrective_work",
+            "semantic_schema_id": "reliable-plan-implementation-plan",
+            "semantic_schema_version": 1
+          }
+        },
+        {
+          "event_id": "event-5",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "edge_created",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_patch",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "edge_id": "failed-report-to-replacement",
+            "from_node_id": "verifier-discovery",
+            "from_port": "verification_report",
+            "to_node_id": "worker-reliable-plan-recovery-v2",
+            "to_port": "verification_report",
+            "required": true,
+            "dependency_type": "input_binding",
+            "accepted_record_selector": {
+              "record_id": "failed-verification-live",
+              "record_type": "verification_report",
+              "schema": "VerificationReport"
+            },
+            "prompt_hydration_policy": "structured_json",
+            "patch_id": "repair-live-blocked-worker"
+          }
+        },
+        {
+          "event_id": "event-6",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "edge_created",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_patch",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "edge_id": "replacement-candidate-to-verifier",
+            "from_node_id": "worker-reliable-plan-recovery-v2",
+            "from_port": "candidate",
+            "to_node_id": "verifier-recovery",
+            "to_port": "candidate_under_test",
+            "required": true,
+            "dependency_type": "input_binding",
+            "accepted_record_selector": {
+              "record_type": "candidate",
+              "schema": "ImplementationCandidate"
+            },
+            "prompt_hydration_policy": "structured_json",
+            "patch_id": "repair-live-blocked-worker"
+          }
+        },
+        {
+          "event_id": "event-7",
+          "run_id": "run-1",
+          "position": -1,
+          "event_type": "edge_created",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_patch",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "edge_id": "replacement-semantic-to-verifier",
+            "from_node_id": "worker-reliable-plan-recovery-v2",
+            "from_port": "semantic_artifact",
+            "to_node_id": "verifier-recovery",
+            "to_port": "semantic_artifact",
+            "required": true,
+            "dependency_type": "input_binding",
+            "accepted_record_selector": {
+              "record_type": "semantic_artifact",
+              "schema": "SemanticArtifact",
+              "semantic_schema_id": "reliable-plan-implementation-plan",
+              "semantic_schema_version": 1
+            },
+            "prompt_hydration_policy": "structured_json",
+            "patch_id": "repair-live-blocked-worker"
+          }
+        }
+      ]
+    }
+  ],
+  "source_digests": {
+    "src/orchestrator/graph/projections.py": "4274818b6592d4df7209fef2dc1163c9f217da83705ea69cd8823436b56d455d",
+    "src/orchestrator/graph/projection_queries.py": "010ccecae4c58d5d206cd1e69328d2052aa0f93f47abf38289143fa709ce8145",
+    "tests/unit/test_graph_commands.py": "f5e0f45280843435c7de4db1dbedff258eb208a5d74d90c04ad922dbe6e11c12"
+  }
+}

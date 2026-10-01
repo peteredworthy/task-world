@@ -1,0 +1,16 @@
+{
+  "exact_expected_values": "passed",
+  "attempt_phase_rejections": 45,
+  "modern_carrier_roundtrips": 3,
+  "cross_region_permutations": 2,
+  "literal_record_phases": 4,
+  "local_counter_control": [
+    2,
+    5,
+    "C"
+  ],
+  "old_cache_unavailable_then_owner_rebuilt": true,
+  "completed_lifecycle_finalized": 7,
+  "cleanup_error_count": 0,
+  "pending_async_tasks_at_return": 0
+}

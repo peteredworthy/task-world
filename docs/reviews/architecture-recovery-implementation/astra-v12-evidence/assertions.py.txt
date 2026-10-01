@@ -1,0 +1,18 @@
+from pathlib import Path
+import json
+p=Path('/private/tmp/astra-v12');d=json.loads((p/'producer-blocked.json').read_text());failures=[]
+for r in d['results']:
+ t=r['body']['steps'][0]['tasks'][0]
+ assert r['status']==200 and r['replay_equal'] and t['graph_progress_available']
+ assert any(e['event_type']=='node_state_changed' and e['payload'].get('trigger')=='max_attempts_exhausted' for e in r['produced_events'])
+ if r['case']!='active' and t['graph_disposition'] is not None:failures.append(r['case']+': obsolete exhausted owner still sets current disposition')
+ if r['case']=='active':assert t['graph_disposition'] is None and t['graph_blockers']==[]
+control=json.loads((p/'current-exhausted-control.json').read_text())['results'][0];t=control['body']['steps'][0]['tasks'][0];assert control['replay_equal'] and t['graph_state']=='needs_revision' and t['graph_disposition']=='retry_exhausted' and t['current_attempt']==3
+m=json.loads((p/'matrix.json').read_text())
+for r in m['results']:
+ t=r['current']['steps'][0]['tasks'][0];expected='retry_exhausted' if r['case'] in ['process_exit','different_words'] else None
+ assert t['graph_disposition']==expected and r['event_positions_unchanged'] and r['current']['steps']==r['recovered']['steps']
+ assert not r['stale']['steps'][0]['tasks'][0]['graph_progress_available']
+print('Existing v12 exhaustion/current-work/cache controls PASS; genuine latest exhaustion control PASS')
+for failure in failures:print('FAIL',failure)
+assert not failures,'G28 current failure provenance not implemented'

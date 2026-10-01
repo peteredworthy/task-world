@@ -1,0 +1,11 @@
+from pathlib import Path
+p=Path('/private/tmp/verifier-v15/late-output.py');s=p.read_text();s=s.replace('from orchestrator.db import create_engine,init_db,RunModel','from orchestrator.db import create_engine,init_db,RunModel,GraphNodeDetailSummaryModel')
+s=s.replace('from orchestrator.graph_runtime import GraphEventStore,GraphController','from orchestrator.graph_runtime import GraphEventStore,GraphController\nfrom orchestrator.graph import task_verification_authority_view')
+s=s.replace("   response=await client.get('/api/runs/'+run)","""   async with app.state.session_factory() as ds:
+    st=GraphEventStore(ds);snapshot=await st.read_current_projection_snapshot(run);projection,_,_=await st.load_projection_with_tail(run)
+    debug={'snapshot':snapshot.model_dump(mode='json'),'authority':{k:v.model_dump(mode='json') for k,v in task_verification_authority_view(projection).items()},'rows':{}}
+    for node in ['old-exhausted','worker','verifier','current-retry','pending-verifier']:
+     row=await ds.get(GraphNodeDetailSummaryModel,(run,node));debug['rows'][node]={'prompt_summary':row.prompt_summary,'input_ports':row.input_ports,'output_records':row.output_records,'state':row.state}
+   response=await client.get('/api/runs/'+run)""")
+s=s.replace("'case':case,'status':response.status_code", "'debug':debug,'case':case,'status':response.status_code")
+Path('/private/tmp/verifier-v15/late-debug.py').write_text(s)

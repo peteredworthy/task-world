@@ -146,6 +146,9 @@ async def test_duplicate_rejection_replays_original_typed_outcome_from_checkpoin
         submission.execution_id: {
             "execution_id": submission.execution_id,
             "state": "baseline_captured",
+            "baseline_snapshot_id": "baseline-1",
+            "baseline_tree_sha": "a" * 40,
+            "baseline_boundary_hash": "b" * 64,
             "node_id": "worker-1",
             "lease_id": "lease-1",
             "lease_generation": 1,
@@ -258,6 +261,9 @@ async def test_rejection_evidence_survives_sqlite_compact_graph_event_reads() ->
         "execution-1": {
             "execution_id": "execution-1",
             "state": "baseline_captured",
+            "baseline_snapshot_id": "baseline-1",
+            "baseline_tree_sha": "a" * 40,
+            "baseline_boundary_hash": "b" * 64,
             "node_id": "worker-1",
             "lease_id": "lease-1",
             "lease_generation": 1,

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 from pathlib import Path
 from typing import Any, cast
 
@@ -1997,3 +1998,70 @@ async def test_execute_builds_structured_action_log_from_notifications() -> None
     assert entries[4].tool_result.success is True
     assert result.action_log.gen_ai_usage_input_tokens == 120
     assert result.action_log.gen_ai_usage_output_tokens == 40
+
+
+@pytest.mark.graph_qualification
+async def test_spawned_transport_owns_staged_close_and_drains_process(tmp_path: Path) -> None:
+    messages = [
+        _initialize_response(),
+        _thread_start_response(),
+        _turn_start_response(),
+        _tool_call_request("submit", {"outputs": {"decision": {}}}, 41),
+    ]
+    script = tmp_path / "protocol.py"
+    script.write_text(
+        "import json, sys\n"
+        + f"messages = {messages!r}\n"
+        + "for message in messages: print(json.dumps(message), flush=True)\n"
+        + "for line in sys.stdin:\n"
+        + "    message = json.loads(line)\n"
+        + "    if message.get('method') == 'turn/interrupt':\n"
+        + f"        print(json.dumps({_turn_completed(status='interrupted')!r}), flush=True)\n"
+    )
+    owned_home = tmp_path / "home"
+    owned_home.mkdir()
+    processes: list[asyncio.subprocess.Process] = []
+
+    class ProcessAgent(CodexServerAgent):
+        async def _spawn_transport(
+            self,
+            context: ExecutionContext,
+            on_agent_metadata: Any,
+        ) -> tuple[RealStdioTransport, bool, Path]:
+            process = await asyncio.create_subprocess_exec(
+                sys.executable,
+                str(script),
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            processes.append(process)
+            return RealStdioTransport(process), True, owned_home
+
+    agent = ProcessAgent(api_key=None, _environ={})
+    context = _ctx().model_copy(update={"execution_id": "execution-spawn-close"})
+    context.submission_contract = _decision_submission_contract()
+    request = RunnerExecutionCloseRequest(
+        execution_id="execution-spawn-close",
+        close_request_id="close:spawn:1",
+        remaining_seconds=30,
+    )
+    deliveries = []
+
+    async def submit(_invocation: object) -> None:
+        deliveries.append(await agent.request_execution_close(request))
+
+    result = await asyncio.wait_for(
+        agent.execute(
+            context=context,
+            on_checklist_update=_noop_checklist,
+            on_submit=submit,
+        ),
+        timeout=2,
+    )
+    assert len(deliveries) == 1
+    assert deliveries[0].transport_session_id == "thr_test001:turn_test001"
+    assert result.completion_cause == "terminal_answer_completed"
+    assert result.completion_close_request_id == request.close_request_id
+    assert processes[0].returncode is not None
+    assert not owned_home.exists()

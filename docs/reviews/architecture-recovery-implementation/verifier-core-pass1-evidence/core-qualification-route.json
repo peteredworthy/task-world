@@ -1,0 +1,57 @@
+{
+  "route": [
+    {
+      "url": "/api/runs/reliable-plan-qualification",
+      "status": 201,
+      "detail": null,
+      "reference": null
+    },
+    {
+      "url": "/api/runs",
+      "status": 422,
+      "detail": "reliable-plan assignments must match the selected runner",
+      "reference": "rpq_uUFoG_xikB3aMB9xTJDkPMc-cFYTCfFSICHYir-1tLs"
+    },
+    {
+      "url": "/api/runs",
+      "status": 201,
+      "detail": null,
+      "reference": "rpq_uUFoG_xikB3aMB9xTJDkPMc-cFYTCfFSICHYir-1tLs"
+    },
+    {
+      "url": "/api/runs",
+      "status": 409,
+      "detail": "reliable-plan qualification reference is already assigned",
+      "reference": "rpq_uUFoG_xikB3aMB9xTJDkPMc-cFYTCfFSICHYir-1tLs"
+    },
+    {
+      "url": "/api/runs",
+      "status": 422,
+      "detail": "unknown reliable-plan qualification reference",
+      "reference": "rpq_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "url": "/api/runs",
+      "status": 422,
+      "detail": "reliable-plan authorization is server-owned",
+      "reference": "rpq_fffffffffffffffffffffffffffffffffffffffffff"
+    }
+  ],
+  "repository": [
+    {
+      "operation": "consume",
+      "cause": "unknown",
+      "message": "unknown reliable-plan qualification reference"
+    },
+    {
+      "operation": "require_bound",
+      "cause": "unbound",
+      "message": "reliable-plan qualification reference is not bound to this run"
+    },
+    {
+      "operation": "require_bound_existing",
+      "cause": "unbound",
+      "message": "reliable-plan qualification reference is not bound to this run"
+    }
+  ]
+}

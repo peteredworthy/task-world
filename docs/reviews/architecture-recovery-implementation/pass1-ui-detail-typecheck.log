@@ -1,0 +1,52 @@
+
+> ui@0.0.0 typecheck
+> tsc -b
+
+src/components/detail/InspectorPanel.tsx(548,57): error TS18047: 'forceAccept.error' is possibly 'null'.
+src/components/detail/InspectorPanel.tsx(561,14): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/InspectorPanel.tsx(566,40): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/InspectorPanel.tsx(579,18): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/InspectorPanel.tsx(579,48): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/InspectorPanel.tsx(579,64): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/InspectorPanel.tsx(581,22): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/InspectorPanel.tsx(581,38): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/InspectorPanel.tsx(588,18): error TS18047: 'latestAttemptContext.latest' is possibly 'null'.
+src/components/detail/InspectorPanel.tsx(597,47): error TS18047: 'latestAttemptContext.latest' is possibly 'null'.
+src/components/detail/InspectorPanel.tsx(607,29): error TS18047: 'latestAttemptContext.latest' is possibly 'null'.
+src/components/detail/InspectorPanel.tsx(611,22): error TS18047: 'latestAttemptContext.latest' is possibly 'null'.
+src/components/detail/InspectorPanel.tsx(615,47): error TS18047: 'latestAttemptContext.latest' is possibly 'null'.
+src/components/detail/InspectorPanel.tsx(626,20): error TS18047: 'latestAttemptContext.latest' is possibly 'null'.
+src/components/detail/InspectorPanel.tsx(631,14): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/InspectorPanel.tsx(635,18): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/InspectorPanel.tsx(639,32): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/InspectorPanel.tsx(640,37): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/InspectorPanel.tsx(720,53): error TS18047: 'logAttempt' is possibly 'null'.
+src/components/detail/InspectorPanel.tsx(754,27): error TS18047: 'logAttempt' is possibly 'null'.
+src/components/detail/InspectorPanel.tsx(766,54): error TS18047: 'promptAttempt' is possibly 'null'.
+src/components/detail/InspectorPanel.tsx(783,71): error TS2322: Type 'string | null' is not assignable to type 'string'.
+  Type 'null' is not assignable to type 'string'.
+src/components/detail/InspectorPanel.tsx(784,73): error TS2322: Type 'string | null' is not assignable to type 'string'.
+  Type 'null' is not assignable to type 'string'.
+src/components/detail/TaskDetailCard.tsx(604,30): error TS2722: Cannot invoke an object which is possibly 'undefined'.
+src/components/detail/TaskDetailCard.tsx(604,46): error TS2345: Argument of type 'string | null | undefined' is not assignable to parameter of type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+src/components/detail/TaskDetailCard.tsx(666,63): error TS18047: 'forceAccept.error' is possibly 'null'.
+src/components/detail/TaskDetailCard.tsx(683,16): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/TaskDetailCard.tsx(688,42): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/TaskDetailCard.tsx(698,20): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/TaskDetailCard.tsx(698,50): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/TaskDetailCard.tsx(698,66): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/TaskDetailCard.tsx(700,24): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/TaskDetailCard.tsx(700,40): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/TaskDetailCard.tsx(708,70): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/TaskDetailCard.tsx(711,22): error TS18047: 'latestAttemptContext.latest' is possibly 'null'.
+src/components/detail/TaskDetailCard.tsx(721,51): error TS18047: 'latestAttemptContext.latest' is possibly 'null'.
+src/components/detail/TaskDetailCard.tsx(732,33): error TS18047: 'latestAttemptContext.latest' is possibly 'null'.
+src/components/detail/TaskDetailCard.tsx(736,26): error TS18047: 'latestAttemptContext.latest' is possibly 'null'.
+src/components/detail/TaskDetailCard.tsx(740,51): error TS18047: 'latestAttemptContext.latest' is possibly 'null'.
+src/components/detail/TaskDetailCard.tsx(748,70): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/TaskDetailCard.tsx(758,24): error TS18047: 'latestAttemptContext.latest' is possibly 'null'.
+src/components/detail/TaskDetailCard.tsx(768,16): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/TaskDetailCard.tsx(772,20): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/TaskDetailCard.tsx(776,34): error TS18048: 'detail' is possibly 'undefined'.
+src/components/detail/TaskDetailCard.tsx(777,39): error TS18048: 'detail' is possibly 'undefined'.

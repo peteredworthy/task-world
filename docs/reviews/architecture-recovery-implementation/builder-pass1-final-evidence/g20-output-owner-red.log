@@ -1,0 +1,50 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-9.0.2, pluggy-1.6.0
+rootdir: /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world
+configfile: pyproject.toml
+plugins: anyio-4.9.0, libtmux-0.53.0, xdist-3.8.0, timeout-2.4.0, hypothesis-6.156.1, asyncio-1.3.0, testmon-2.2.0
+timeout: 30.0s
+timeout method: signal
+timeout func_only: False
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=module, asyncio_default_test_loop_scope=function
+collected 4 items / 3 deselected / 1 selected
+
+tests/integration/test_output_batching.py F                              [100%]
+
+=================================== FAILURES ===================================
+_ test_output_batching_preserves_compound_node_owners_and_per_attempt_offsets __
+
+session_factory_fixture = async_sessionmaker(class_='_ResilientAsyncSession', bind=<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x10ff53fd0>, autoflush=True, expire_on_commit=False)
+
+    @pytest.mark.graph_qualification
+    async def test_output_batching_preserves_compound_node_owners_and_per_attempt_offsets(
+        session_factory_fixture: async_sessionmaker[AsyncSession],
+    ) -> None:
+        """Repeated task IDs never merge worker/verifier output or retain another node owner."""
+        batcher = OutputBatcher(session_factory=session_factory_fixture, flush_interval_ms=60000)
+        owners = ("worker-s-01-t-01", "verifier-s-01-t-01", "worker-s-02-t-01", "verifier-s-02-t-01", None)
+        try:
+            for round_number in (1, 2):
+                for node_id in owners:
+                    await batcher.add_line("compound-run", "T-01", 1, f"{node_id or 'legacy'}:{round_number}", node_id=node_id)
+                    if round_number == 2:
+                        await batcher.flush_immediate()
+            # Another attempt of the same canonical owner starts its own offset stream.
+            await batcher.add_line("compound-run", "T-01", 2, "worker-attempt-two", node_id=owners[0])
+            await batcher.aclose()
+            async with session_factory_fixture() as session:
+                rows = (await session.scalars(select(EventV2Model).where(EventV2Model.aggregate_id == "compound-run", EventV2Model.event_type == "agent_output").order_by(EventV2Model.position))).all()
+            payloads = [json.loads(row.payload) for row in rows]
+            for owner in owners:
+                stream = [payload for payload in payloads if payload.get("node_id") == owner and payload["attempt_num"] == 1]
+>               assert [line for payload in stream for line in payload["lines"]] == [f"{owner or 'legacy'}:1", f"{owner or 'legacy'}:2"]
+E               AssertionError: assert ['worker-s-01...-t-01:2', ...] == ['worker-s-01...-s-01-t-01:2']
+E                 
+E                 At index 1 diff: 'verifier-s-01-t-01:1' != 'worker-s-01-t-01:2'
+E                 Left contains 8 more items, first extra item: 'worker-s-02-t-01:1'
+E                 Use -v to get more diff
+
+tests/integration/test_output_batching.py:149: AssertionError
+=========================== short test summary info ============================
+FAILED tests/integration/test_output_batching.py::test_output_batching_preserves_compound_node_owners_and_per_attempt_offsets
+======================= 1 failed, 3 deselected in 0.27s ========================

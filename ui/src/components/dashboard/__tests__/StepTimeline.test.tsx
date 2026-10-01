@@ -33,10 +33,11 @@ function renderTimeline(
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
 
+  const scopedSteps = steps.map((step, index) => ({ ...step, pending_action_count: index === currentStepIndex ? pendingCount : 0 }));
   return render(
     <QueryClientProvider client={queryClient}>
       <StepTimeline
-        steps={steps}
+        steps={scopedSteps}
         currentStepIndex={currentStepIndex}
         pendingCount={pendingCount}
         onPendingClick={onPendingClick}
@@ -267,4 +268,29 @@ describe('StepTimeline', () => {
       expect(step1Badge).not.toHaveClass('bg-status-paused');
     });
   });
+});
+
+describe('graph progress availability', () => {
+  it('shows unavailable progress and recovers to a valid empty summary', () => {
+    const view = render(<StepTimeline steps={[]} currentStepIndex={0} summaryAvailable={false} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Progress unavailable');
+    view.rerender(<StepTimeline steps={[]} currentStepIndex={0} summaryAvailable={true} />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+});
+
+
+it('keeps simultaneous duplicate task questions scoped to each step badge and click', async () => {
+  const steps = ['S-01', 'S-02'].map(stepId => makeStep(stepId, false, {
+    tasks: [{ id: 'T-01', config_id: 'T-01', step_id: stepId, task_region_id: `${stepId}/T-01`,
+      title: stepId, status: 'building', current_attempt: 1, max_attempts: 3,
+      grade_summary: [], attempts_summary: [], pending_action_type: 'clarification', pending_clarification_count: 1 }],
+  }));
+  const opened: string[] = [];
+  render(<StepTimeline steps={steps} currentStepIndex={0} pendingCount={2}
+    onPendingClick={(step: StepSummary) => { opened.push(step.id); }} />);
+  const badges = screen.getAllByRole('button', { name: '1 pending action - open now' });
+  expect(badges).toHaveLength(2);
+  await userEvent.click(badges[1]);
+  expect(opened).toEqual(['S-02']);
 });

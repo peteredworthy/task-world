@@ -885,6 +885,12 @@ def _accepted_output_record_events(
             except ValueError:
                 continue
             payload = record.model_dump(mode="json")
+            payload["provenance"] = {
+                **(record.provenance or {}),
+                "producer_lease_id": request.lease_id,
+                "producer_execution_id": request.execution_id,
+                "producer_lease_generation": request.lease_generation,
+            }
             output.append(make_event("output_record_accepted", payload))
             output.extend(
                 _input_bound_events_for_record(
@@ -1064,7 +1070,14 @@ def _accepted_output_record_events(
             record = OutputRecord.model_validate(record_payload)
         except ValueError:
             continue
-        output.append(make_event("output_record_accepted", record.model_dump(mode="json")))
+        payload = record.model_dump(mode="json")
+        payload["provenance"] = {
+            **(record.provenance or {}),
+            "producer_lease_id": request.lease_id,
+            "producer_execution_id": request.execution_id,
+            "producer_lease_generation": request.lease_generation,
+        }
+        output.append(make_event("output_record_accepted", payload))
         output.extend(
             _input_bound_events_for_record(
                 projection,
@@ -2122,7 +2135,7 @@ def _apply_record_decision(
         ]
 
     run_state = query_run_state(projection)
-    if run_state in {"cancelled", "failed"}:
+    if run_state in {"cancelled", "failed", "completed"}:
         return [command_rejected(make_event, "record_decision", f"terminal run: {run_state}")]
 
     event_payload: dict[str, Any] = {

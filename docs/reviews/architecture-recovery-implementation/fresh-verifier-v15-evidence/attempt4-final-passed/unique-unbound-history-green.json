@@ -1,0 +1,1872 @@
+{
+  "root": "/private/tmp/verifier-r04-jimxhd12",
+  "fixture_kind": "Retained historical candidate1/verifier history followed by actual GraphController accepted current candidate2 verifier callback; not full modern planner/recovery proof",
+  "results": [
+    {
+      "control": {
+        "step_id": "step-1",
+        "task_region_id": "step-1/task-1",
+        "graph_state": "needs_revision",
+        "graph_progress_available": true,
+        "graph_disposition": null,
+        "graph_blockers": [
+          "Independent verifier requires revision",
+          "Independent requirement remains unmet"
+        ],
+        "graph_node_states": {
+          "old-exhausted": "failed",
+          "old-verified-worker": "completed",
+          "verifier": "completed",
+          "worker": "running",
+          "z-old-verifier": "completed"
+        },
+        "available_actions": [
+          "pause",
+          "cancel"
+        ],
+        "id": "task-1",
+        "config_id": "task-1",
+        "title": "Do one thing",
+        "status": "failed",
+        "current_attempt": 2,
+        "max_attempts": 5,
+        "grade_summary": [
+          {
+            "grade": "C",
+            "priority": "critical"
+          }
+        ],
+        "attempts_summary": [
+          {
+            "attempt_num": 1,
+            "outcome": null
+          },
+          {
+            "attempt_num": 2,
+            "outcome": "failed"
+          },
+          {
+            "attempt_num": 3,
+            "outcome": "passed"
+          }
+        ],
+        "pending_action_type": null,
+        "pending_clarification_count": 0,
+        "parent_task_id": null
+      },
+      "case": "needs_revision",
+      "status": 200,
+      "body": {
+        "id": "matrix-needs_revision",
+        "repo_name": "graph-api-manual-repo-matrix-needs_revision",
+        "status": "active",
+        "available_actions": [
+          "pause",
+          "cancel"
+        ],
+        "action_availability": {
+          "pause": {
+            "available": true,
+            "required_inputs": []
+          },
+          "cancel": {
+            "available": true,
+            "required_inputs": []
+          }
+        },
+        "pending_action_count": 0,
+        "pending_action_step_id": null,
+        "pending_action_task_id": null,
+        "pending_action_type": null,
+        "pause_reason": null,
+        "pause_kind": null,
+        "resume_warnings": [],
+        "resume_confirmation_required": false,
+        "last_error": null,
+        "is_graph_backed": true,
+        "execution_mode": "graph",
+        "routine_id": "graph-api-test",
+        "routine_sha": null,
+        "routine_source": null,
+        "routine_embedded": {
+          "id": "graph-api-test",
+          "name": "Graph API Test Routine",
+          "description": null,
+          "inputs": [],
+          "steps": [
+            {
+              "id": "step-1",
+              "kind": null,
+              "file": null,
+              "title": "Step 1",
+              "step_context": null,
+              "builder_agent": null,
+              "verifier_agent": null,
+              "gate": null,
+              "tasks": [
+                {
+                  "id": "task-1",
+                  "title": "Do one thing",
+                  "task_context": "Exercise graph projections.",
+                  "work_mode": "implementation",
+                  "complexity": "standard",
+                  "profile": null,
+                  "builder_agent": null,
+                  "verifier_agent": null,
+                  "available_tools": null,
+                  "mcp_servers": null,
+                  "model_overrides": null,
+                  "requirements": [
+                    {
+                      "id": "req-1",
+                      "desc": "The implementation is correct.",
+                      "must": true,
+                      "priority": "critical"
+                    }
+                  ],
+                  "auto_verify": {
+                    "items": [],
+                    "tail_lines": 20
+                  },
+                  "accepted_baseline_failure_fingerprints": [],
+                  "acceptance_command_timeout_seconds": 180.0,
+                  "verifier": {
+                    "rubric": [
+                      {
+                        "id": "req-1",
+                        "text": "The implementation is correct."
+                      }
+                    ],
+                    "submission_template": {
+                      "grade_scale": [
+                        "A",
+                        "B",
+                        "C",
+                        "D",
+                        "F"
+                      ],
+                      "require_reason_if_below": "A",
+                      "require_remediation_if_below": "B"
+                    }
+                  },
+                  "retry": {
+                    "max_attempts": 3
+                  },
+                  "artifacts": [],
+                  "implementation_paths": [],
+                  "context_from": [],
+                  "fan_out": null,
+                  "script": null
+                }
+              ],
+              "transitions": null,
+              "type": "standard",
+              "dry_run": null,
+              "child_routines": [],
+              "available_tools": null,
+              "mcp_servers": null,
+              "step_auto_verify": [],
+              "condition": null
+            }
+          ],
+          "builder_agent": null,
+          "verifier_agent": null,
+          "execution_mode": null,
+          "agent_interaction_contract": null,
+          "env_files": [],
+          "clarifications": null,
+          "strict_validation": false,
+          "planner_generation_budget": 8,
+          "file_state_policy": null,
+          "semantic_artifact_schemas": []
+        },
+        "routine_path": null,
+        "routine_commit": null,
+        "parent_run_id": null,
+        "parent_slice_id": null,
+        "oversight_state": {},
+        "agent_runner_type": null,
+        "agent_runner_type_display": "No Agent Runner",
+        "agent_icon": "none",
+        "agent_runner_config": {},
+        "verifier_model": null,
+        "worktree_enabled": true,
+        "worktree_path": null,
+        "worktree_relative_path": null,
+        "source_branch": "main",
+        "source_branch_sha": null,
+        "intended_seed_sha": null,
+        "merge_strategy": "squash",
+        "config": {},
+        "env_file_specs": [],
+        "env_source_dir": null,
+        "steps": [
+          {
+            "pending_action_count": 0,
+            "id": "step-1",
+            "config_id": "step-1",
+            "title": "Step 1",
+            "completed": false,
+            "tasks": [
+              {
+                "step_id": "step-1",
+                "task_region_id": "step-1/task-1",
+                "graph_state": "pending",
+                "graph_progress_available": true,
+                "graph_disposition": null,
+                "graph_blockers": [],
+                "graph_node_states": {
+                  "old-exhausted": "failed",
+                  "old-verified-worker": "completed",
+                  "verifier": "completed",
+                  "worker": "running",
+                  "z-old-verifier": "completed"
+                },
+                "available_actions": [
+                  "pause",
+                  "cancel"
+                ],
+                "id": "task-1",
+                "config_id": "task-1",
+                "title": "Do one thing",
+                "status": "pending",
+                "current_attempt": 2,
+                "max_attempts": 5,
+                "grade_summary": [
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  }
+                ],
+                "attempts_summary": [
+                  {
+                    "attempt_num": 1,
+                    "outcome": null
+                  },
+                  {
+                    "attempt_num": 2,
+                    "outcome": null
+                  },
+                  {
+                    "attempt_num": 3,
+                    "outcome": "passed"
+                  }
+                ],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              }
+            ],
+            "has_approval_gate": false,
+            "approval_status": null,
+            "skipped": false,
+            "skip_reason": null,
+            "condition": null
+          }
+        ],
+        "graph_step_summary_available": true,
+        "current_step_index": 0,
+        "created_at": "2026-10-01T04:27:00.868790Z",
+        "updated_at": "2026-10-01T04:27:00.868795Z",
+        "started_at": null,
+        "completed_at": null,
+        "agent_runner_started_at": null,
+        "total_tokens_read": 0,
+        "total_tokens_write": 0,
+        "total_tokens_cache": 0,
+        "total_duration_ms": 0,
+        "total_num_actions": 0,
+        "token_usage_by_model": [],
+        "estimated_cost_usd": null,
+        "cost_disclaimer": null
+      },
+      "replay": {
+        "id": "matrix-needs_revision",
+        "repo_name": "graph-api-manual-repo-matrix-needs_revision",
+        "status": "active",
+        "available_actions": [
+          "pause",
+          "cancel"
+        ],
+        "action_availability": {
+          "pause": {
+            "available": true,
+            "required_inputs": []
+          },
+          "cancel": {
+            "available": true,
+            "required_inputs": []
+          }
+        },
+        "pending_action_count": 0,
+        "pending_action_step_id": null,
+        "pending_action_task_id": null,
+        "pending_action_type": null,
+        "pause_reason": null,
+        "pause_kind": null,
+        "resume_warnings": [],
+        "resume_confirmation_required": false,
+        "last_error": null,
+        "is_graph_backed": true,
+        "execution_mode": "graph",
+        "routine_id": "graph-api-test",
+        "routine_sha": null,
+        "routine_source": null,
+        "routine_embedded": {
+          "id": "graph-api-test",
+          "name": "Graph API Test Routine",
+          "description": null,
+          "inputs": [],
+          "steps": [
+            {
+              "id": "step-1",
+              "kind": null,
+              "file": null,
+              "title": "Step 1",
+              "step_context": null,
+              "builder_agent": null,
+              "verifier_agent": null,
+              "gate": null,
+              "tasks": [
+                {
+                  "id": "task-1",
+                  "title": "Do one thing",
+                  "task_context": "Exercise graph projections.",
+                  "work_mode": "implementation",
+                  "complexity": "standard",
+                  "profile": null,
+                  "builder_agent": null,
+                  "verifier_agent": null,
+                  "available_tools": null,
+                  "mcp_servers": null,
+                  "model_overrides": null,
+                  "requirements": [
+                    {
+                      "id": "req-1",
+                      "desc": "The implementation is correct.",
+                      "must": true,
+                      "priority": "critical"
+                    }
+                  ],
+                  "auto_verify": {
+                    "items": [],
+                    "tail_lines": 20
+                  },
+                  "accepted_baseline_failure_fingerprints": [],
+                  "acceptance_command_timeout_seconds": 180.0,
+                  "verifier": {
+                    "rubric": [
+                      {
+                        "id": "req-1",
+                        "text": "The implementation is correct."
+                      }
+                    ],
+                    "submission_template": {
+                      "grade_scale": [
+                        "A",
+                        "B",
+                        "C",
+                        "D",
+                        "F"
+                      ],
+                      "require_reason_if_below": "A",
+                      "require_remediation_if_below": "B"
+                    }
+                  },
+                  "retry": {
+                    "max_attempts": 3
+                  },
+                  "artifacts": [],
+                  "implementation_paths": [],
+                  "context_from": [],
+                  "fan_out": null,
+                  "script": null
+                }
+              ],
+              "transitions": null,
+              "type": "standard",
+              "dry_run": null,
+              "child_routines": [],
+              "available_tools": null,
+              "mcp_servers": null,
+              "step_auto_verify": [],
+              "condition": null
+            }
+          ],
+          "builder_agent": null,
+          "verifier_agent": null,
+          "execution_mode": null,
+          "agent_interaction_contract": null,
+          "env_files": [],
+          "clarifications": null,
+          "strict_validation": false,
+          "planner_generation_budget": 8,
+          "file_state_policy": null,
+          "semantic_artifact_schemas": []
+        },
+        "routine_path": null,
+        "routine_commit": null,
+        "parent_run_id": null,
+        "parent_slice_id": null,
+        "oversight_state": {},
+        "agent_runner_type": null,
+        "agent_runner_type_display": "No Agent Runner",
+        "agent_icon": "none",
+        "agent_runner_config": {},
+        "verifier_model": null,
+        "worktree_enabled": true,
+        "worktree_path": null,
+        "worktree_relative_path": null,
+        "source_branch": "main",
+        "source_branch_sha": null,
+        "intended_seed_sha": null,
+        "merge_strategy": "squash",
+        "config": {},
+        "env_file_specs": [],
+        "env_source_dir": null,
+        "steps": [
+          {
+            "pending_action_count": 0,
+            "id": "step-1",
+            "config_id": "step-1",
+            "title": "Step 1",
+            "completed": false,
+            "tasks": [
+              {
+                "step_id": "step-1",
+                "task_region_id": "step-1/task-1",
+                "graph_state": "pending",
+                "graph_progress_available": true,
+                "graph_disposition": null,
+                "graph_blockers": [],
+                "graph_node_states": {
+                  "old-exhausted": "failed",
+                  "old-verified-worker": "completed",
+                  "verifier": "completed",
+                  "worker": "running",
+                  "z-old-verifier": "completed"
+                },
+                "available_actions": [
+                  "pause",
+                  "cancel"
+                ],
+                "id": "task-1",
+                "config_id": "task-1",
+                "title": "Do one thing",
+                "status": "pending",
+                "current_attempt": 2,
+                "max_attempts": 5,
+                "grade_summary": [
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  }
+                ],
+                "attempts_summary": [
+                  {
+                    "attempt_num": 1,
+                    "outcome": null
+                  },
+                  {
+                    "attempt_num": 2,
+                    "outcome": null
+                  },
+                  {
+                    "attempt_num": 3,
+                    "outcome": "passed"
+                  }
+                ],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              }
+            ],
+            "has_approval_gate": false,
+            "approval_status": null,
+            "skipped": false,
+            "skip_reason": null,
+            "condition": null
+          }
+        ],
+        "graph_step_summary_available": true,
+        "current_step_index": 0,
+        "created_at": "2026-10-01T04:27:00.868790Z",
+        "updated_at": "2026-10-01T04:27:00.868795Z",
+        "started_at": null,
+        "completed_at": null,
+        "agent_runner_started_at": null,
+        "total_tokens_read": 0,
+        "total_tokens_write": 0,
+        "total_tokens_cache": 0,
+        "total_duration_ms": 0,
+        "total_num_actions": 0,
+        "token_usage_by_model": [],
+        "estimated_cost_usd": null,
+        "cost_disclaimer": null
+      },
+      "replay_equal": true,
+      "full_nodes": {
+        "z-old-verifier": {
+          "status": 200,
+          "body": {
+            "graph_position": 25,
+            "run_id": "matrix-needs_revision",
+            "node_id": "z-old-verifier",
+            "kind": "verifier",
+            "role": "verifier",
+            "state": "completed",
+            "task_region_id": "step-1/task-1",
+            "base_snapshot_selection": null,
+            "resolved_base_snapshot_id": null,
+            "snapshot_authority": {
+              "accepted_snapshot": null,
+              "current_candidate_snapshot": null,
+              "rejected_snapshots": []
+            },
+            "contract": {
+              "node_type": "verifier",
+              "contract_version": 1,
+              "handler_type": "agent",
+              "roles": [
+                "reviewer",
+                "verifier"
+              ],
+              "input_ports": {
+                "approval": {
+                  "record_types": [
+                    "decision_record"
+                  ],
+                  "schemas": [
+                    "DecisionRecord"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "artifact_reference": {
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "schemas": [],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "authority": {
+                  "record_types": [
+                    "authority_decision"
+                  ],
+                  "schemas": [
+                    "AuthorityDecision"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "base_snapshot": {
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "candidate": {
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "candidate_under_test": {
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "check_result": {
+                  "record_types": [
+                    "check_result"
+                  ],
+                  "schemas": [
+                    "CheckResult"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "file_state": {
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "schemas": [
+                    "FileStateRecord"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "prior_step_completion": {
+                  "record_types": [
+                    "completion"
+                  ],
+                  "schemas": [
+                    "NodeCompletion"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "requirement_record": {
+                  "record_types": [
+                    "requirement_record"
+                  ],
+                  "schemas": [
+                    "Requirement",
+                    "RequirementRecord"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "root_snapshot": {
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "routine_snapshot": {
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "semantic_artifact": {
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "schemas": [
+                    "SemanticArtifact"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                }
+              },
+              "output_ports": {
+                "completion": {
+                  "record_types": [
+                    "completion"
+                  ],
+                  "schemas": [
+                    "NodeCompletion"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "decision": {
+                  "record_types": [
+                    "decision_answer"
+                  ],
+                  "schemas": [
+                    "DecisionAnswer"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "file_state": {
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "schemas": [
+                    "FileStateRecord"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "region_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "RegionSummary"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "semantic_artifact": {
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "schemas": [
+                    "SemanticArtifact"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "verification_report": {
+                  "record_types": [
+                    "verification_report"
+                  ],
+                  "schemas": [
+                    "VerificationReport"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                }
+              },
+              "allowed_tools": [],
+              "fulfillment": {
+                "contribution": "task_acceptance",
+                "required_outputs": [
+                  "verification_report"
+                ]
+              }
+            },
+            "resource_claims": [],
+            "allowed_actions": [],
+            "preconditions": [],
+            "command_definition": null,
+            "input_ports": {},
+            "output_records": [
+              {
+                "record_id": "old-report",
+                "value": {
+                  "grades": [
+                    {
+                      "grade": "A",
+                      "reason": "Prior candidate met the requirement",
+                      "requirement_id": "req-1"
+                    }
+                  ],
+                  "outcome": "passed",
+                  "reason": "Prior candidate was accepted"
+                },
+                "candidate_id": "old-candidate",
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "graph_position": 11,
+                "outcome": "passed",
+                "payload": {
+                  "outcome": "passed",
+                  "reason": "Prior candidate was accepted",
+                  "grades": [
+                    {
+                      "requirement_id": "req-1",
+                      "grade": "A",
+                      "reason": "Prior candidate met the requirement"
+                    }
+                  ]
+                },
+                "port": "verification_report",
+                "producer_node_id": "z-old-verifier",
+                "producer_port": "verification_report",
+                "record_kind": "verification",
+                "record_type": "verification_report",
+                "run_id": "matrix-needs_revision",
+                "schema": "VerificationReport",
+                "schema_version": 1
+              }
+            ],
+            "file_state_records": [],
+            "active_lease": null,
+            "callback_history": [],
+            "events": [
+              {
+                "event_id": "node_created-5d7d8e2587664dc7a4402aa8fbf444c4",
+                "event_type": "node_created",
+                "run_id": "matrix-needs_revision",
+                "position": 10,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "z-old-verifier",
+                  "kind": "verifier",
+                  "role": "verifier",
+                  "state": "completed",
+                  "task_region_id": "step-1/task-1",
+                  "attempt_number": 3
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "output_record_accepted-6f8152b4c22b49d381ac10cb31db9ce0",
+                "event_type": "output_record_accepted",
+                "run_id": "matrix-needs_revision",
+                "position": 11,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "record_id": "old-report",
+                  "record_kind": "verification",
+                  "record_type": "verification_report",
+                  "producer_node_id": "z-old-verifier",
+                  "port": "verification_report",
+                  "schema": "VerificationReport",
+                  "candidate_id": "old-candidate",
+                  "outcome": "passed",
+                  "producer_port": "verification_report",
+                  "schema_version": 1,
+                  "created_at": "2026-01-01T00:00:00+00:00",
+                  "graph_position": 11,
+                  "payload": {
+                    "outcome": "passed",
+                    "reason": "Prior candidate was accepted"
+                  },
+                  "value": {
+                    "outcome": "passed",
+                    "reason": "Prior candidate was accepted",
+                    "grades": [
+                      {
+                        "requirement_id": "req-1",
+                        "grade": "A",
+                        "reason": "Prior candidate met the requirement"
+                      }
+                    ]
+                  }
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              }
+            ],
+            "prompt_summary": {
+              "task_progress": {
+                "attempt_number": 3,
+                "failure_trigger": null,
+                "max_attempts": null,
+                "ready_position": null,
+                "reason": null,
+                "work_started_position": 10
+              }
+            },
+            "semantic_stage": null,
+            "objective": null,
+            "work_mode": null,
+            "scope": null,
+            "bound_requirement_ids": [],
+            "correction_reason": null,
+            "planning_horizon": null,
+            "declared_artifacts": [],
+            "declared_batch_ids": [],
+            "deterministic_checks": [],
+            "verifier_obligations": [],
+            "readiness_reason": "completed",
+            "usage_summary": {},
+            "hydration_summary": {
+              "task_progress": {
+                "attempt_number": 3,
+                "failure_trigger": null,
+                "max_attempts": null,
+                "ready_position": null,
+                "reason": null,
+                "work_started_position": 10
+              }
+            },
+            "truncated": false,
+            "total_known": 2,
+            "next_cursor": null,
+            "collection_meta": {
+              "input_ports": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 0,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "output_records": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "file_state_records": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 0,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "leases": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 0,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "callback_history": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 0,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "events": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 2,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "prompt_summary": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              }
+            }
+          }
+        },
+        "verifier": {
+          "status": 200,
+          "body": {
+            "graph_position": 25,
+            "run_id": "matrix-needs_revision",
+            "node_id": "verifier",
+            "kind": "verifier",
+            "role": "verifier",
+            "state": "completed",
+            "task_region_id": "step-1/task-1",
+            "base_snapshot_selection": null,
+            "resolved_base_snapshot_id": "S0",
+            "snapshot_authority": {
+              "accepted_snapshot": null,
+              "current_candidate_snapshot": null,
+              "rejected_snapshots": []
+            },
+            "contract": {
+              "node_type": "verifier",
+              "contract_version": 1,
+              "handler_type": "agent",
+              "roles": [
+                "reviewer",
+                "verifier"
+              ],
+              "input_ports": {
+                "approval": {
+                  "record_types": [
+                    "decision_record"
+                  ],
+                  "schemas": [
+                    "DecisionRecord"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "artifact_reference": {
+                  "record_types": [
+                    "artifact_reference"
+                  ],
+                  "schemas": [],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "authority": {
+                  "record_types": [
+                    "authority_decision"
+                  ],
+                  "schemas": [
+                    "AuthorityDecision"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "base_snapshot": {
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "candidate": {
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "candidate_under_test": {
+                  "record_types": [
+                    "candidate"
+                  ],
+                  "schemas": [
+                    "ImplementationCandidate"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "check_result": {
+                  "record_types": [
+                    "check_result"
+                  ],
+                  "schemas": [
+                    "CheckResult"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "file_state": {
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "schemas": [
+                    "FileStateRecord"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "prior_step_completion": {
+                  "record_types": [
+                    "completion"
+                  ],
+                  "schemas": [
+                    "NodeCompletion"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "requirement_record": {
+                  "record_types": [
+                    "requirement_record"
+                  ],
+                  "schemas": [
+                    "Requirement",
+                    "RequirementRecord"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "root_snapshot": {
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "routine_snapshot": {
+                  "record_types": [
+                    "routine_snapshot"
+                  ],
+                  "schemas": [
+                    "RoutineSnapshot"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                },
+                "semantic_artifact": {
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "schemas": [
+                    "SemanticArtifact"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                }
+              },
+              "output_ports": {
+                "completion": {
+                  "record_types": [
+                    "completion"
+                  ],
+                  "schemas": [
+                    "NodeCompletion"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "decision": {
+                  "record_types": [
+                    "decision_answer"
+                  ],
+                  "schemas": [
+                    "DecisionAnswer"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "file_state": {
+                  "record_types": [
+                    "file_state"
+                  ],
+                  "schemas": [
+                    "FileStateRecord"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "region_summary": {
+                  "record_types": [
+                    "analysis_summary"
+                  ],
+                  "schemas": [
+                    "RegionSummary"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "semantic_artifact": {
+                  "record_types": [
+                    "semantic_artifact"
+                  ],
+                  "schemas": [
+                    "SemanticArtifact"
+                  ],
+                  "required": false,
+                  "cardinality": "one"
+                },
+                "verification_report": {
+                  "record_types": [
+                    "verification_report"
+                  ],
+                  "schemas": [
+                    "VerificationReport"
+                  ],
+                  "required": true,
+                  "cardinality": "one"
+                }
+              },
+              "allowed_tools": [],
+              "fulfillment": {
+                "contribution": "task_acceptance",
+                "required_outputs": [
+                  "verification_report"
+                ]
+              }
+            },
+            "resource_claims": [],
+            "allowed_actions": [],
+            "preconditions": [],
+            "command_definition": null,
+            "input_ports": {
+              "candidate_under_test": [
+                "candidate-needs_revision"
+              ]
+            },
+            "output_records": [
+              {
+                "record_id": "report",
+                "value": {
+                  "grades": [
+                    {
+                      "grade": "C",
+                      "reason": "Independent requirement remains unmet",
+                      "requirement_id": "req-1"
+                    }
+                  ],
+                  "outcome": "failed",
+                  "reason": "Independent verifier requires revision"
+                },
+                "candidate_id": "candidate-needs_revision",
+                "candidate_record_id": "candidate-needs_revision",
+                "candidate_record_ids": [
+                  "candidate-needs_revision"
+                ],
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "evaluated_record_ids": [
+                  "candidate-needs_revision"
+                ],
+                "evidence": {
+                  "candidate_record_ids": [
+                    "candidate-needs_revision"
+                  ],
+                  "evaluated_record_ids": [
+                    "candidate-needs_revision"
+                  ]
+                },
+                "graph_position": 21,
+                "outcome": "failed",
+                "payload": {
+                  "outcome": "failed",
+                  "grades": [
+                    {
+                      "requirement_id": "req-1",
+                      "grade": "C",
+                      "reason": "Independent requirement remains unmet"
+                    }
+                  ],
+                  "reason": "Independent verifier requires revision"
+                },
+                "port": "verification_report",
+                "producer_node_id": "verifier",
+                "producer_port": "verification_report",
+                "provenance": {
+                  "candidate_record_ids": [
+                    "candidate-needs_revision"
+                  ],
+                  "evaluated_record_ids": [
+                    "candidate-needs_revision"
+                  ]
+                },
+                "record_kind": "verification",
+                "record_type": "verification_report",
+                "run_id": "matrix-needs_revision",
+                "schema": "VerificationReport",
+                "schema_version": 1
+              }
+            ],
+            "file_state_records": [],
+            "active_lease": {
+              "base_snapshot_id": "S0",
+              "execution_id": "verifier-exec",
+              "generation": 1,
+              "kind": "verifier",
+              "lease_id": "verifier-lease",
+              "node_id": "verifier",
+              "state": "released",
+              "task_region_id": "step-1/task-1"
+            },
+            "callback_history": [
+              {
+                "event_id": "matrixneeds_revision-event-5",
+                "event_type": "callback_accepted",
+                "run_id": "matrix-needs_revision",
+                "position": 20,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "verifier",
+                  "lease_id": "verifier-lease",
+                  "lease_generation": 1,
+                  "execution_id": "verifier-exec",
+                  "idempotency_key": "independent-current-report",
+                  "payload_hash": "sha256:1106541a23aac2c2c3a7a6aec84ecae711dfa27a84f93c7aac9fcace1642151f",
+                  "reason": "accepted"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              }
+            ],
+            "events": [
+              {
+                "event_id": "node_created-7784882ee7e642fdb2fa269e8c782b61",
+                "event_type": "node_created",
+                "run_id": "matrix-needs_revision",
+                "position": 15,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "verifier",
+                  "kind": "verifier",
+                  "role": "verifier",
+                  "state": "running",
+                  "task_region_id": "step-1/task-1",
+                  "attempt_number": 2
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "edge_created-633e18146b0a486fb7e77d4ed7731e3d",
+                "event_type": "edge_created",
+                "run_id": "matrix-needs_revision",
+                "position": 17,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "edge_id": "current-candidate-edge",
+                  "from_node_id": "worker",
+                  "from_port": "candidate",
+                  "to_node_id": "verifier",
+                  "to_port": "candidate_under_test",
+                  "edge_type": "data",
+                  "binding_mode": "all"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "input_bound-6de052cf4ec64042bf2157fb6a4f2544",
+                "event_type": "input_bound",
+                "run_id": "matrix-needs_revision",
+                "position": 18,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "edge_id": "current-candidate-edge",
+                  "to_node_id": "verifier",
+                  "to_port": "candidate_under_test",
+                  "record_ids": [
+                    "candidate-needs_revision"
+                  ],
+                  "bound_at_position": 18
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "lease_granted-bd7f7d8d9df542d7926a590befae1faa",
+                "event_type": "lease_granted",
+                "run_id": "matrix-needs_revision",
+                "position": 19,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "verifier",
+                  "lease_id": "verifier-lease",
+                  "generation": 1,
+                  "execution_id": "verifier-exec",
+                  "base_snapshot_id": "S0"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "matrixneeds_revision-event-5",
+                "event_type": "callback_accepted",
+                "run_id": "matrix-needs_revision",
+                "position": 20,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "verifier",
+                  "lease_id": "verifier-lease",
+                  "lease_generation": 1,
+                  "execution_id": "verifier-exec",
+                  "idempotency_key": "independent-current-report",
+                  "payload_hash": "sha256:1106541a23aac2c2c3a7a6aec84ecae711dfa27a84f93c7aac9fcace1642151f",
+                  "reason": "accepted"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "matrixneeds_revision-event-6",
+                "event_type": "output_record_accepted",
+                "run_id": "matrix-needs_revision",
+                "position": 21,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "record_type": "verification_report",
+                  "record_id": "report",
+                  "record_kind": "verification",
+                  "producer_node_id": "verifier",
+                  "port": "verification_report",
+                  "schema": "VerificationReport",
+                  "candidate_id": "candidate-needs_revision",
+                  "outcome": "failed",
+                  "producer_port": "verification_report",
+                  "schema_version": 1,
+                  "created_at": "2026-01-01T00:00:00+00:00",
+                  "graph_position": 21,
+                  "payload": {
+                    "outcome": "failed",
+                    "reason": "Independent verifier requires revision"
+                  },
+                  "value": {
+                    "outcome": "failed",
+                    "grades": [
+                      {
+                        "requirement_id": "req-1",
+                        "grade": "C",
+                        "reason": "Independent requirement remains unmet"
+                      }
+                    ],
+                    "reason": "Independent verifier requires revision"
+                  }
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "matrixneeds_revision-event-7",
+                "event_type": "verification_failed",
+                "run_id": "matrix-needs_revision",
+                "position": 22,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "verifier",
+                  "verifier_node_id": "verifier",
+                  "candidate_id": "candidate-needs_revision",
+                  "task_region_id": "step-1/task-1",
+                  "record_id": "report",
+                  "outcome": "failed",
+                  "evidence": [
+                    {
+                      "candidate_record_ids": [
+                        "candidate-needs_revision"
+                      ],
+                      "evaluated_record_ids": [
+                        "candidate-needs_revision"
+                      ]
+                    }
+                  ],
+                  "value": {
+                    "outcome": "failed",
+                    "grades": [
+                      {
+                        "requirement_id": "req-1",
+                        "grade": "C",
+                        "reason": "Independent requirement remains unmet"
+                      }
+                    ],
+                    "reason": "Independent verifier requires revision"
+                  }
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "matrixneeds_revision-event-8",
+                "event_type": "node_state_changed",
+                "run_id": "matrix-needs_revision",
+                "position": 23,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "verifier",
+                  "new_state": "completed",
+                  "trigger": "callback_accepted"
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              },
+              {
+                "event_id": "matrixneeds_revision-event-9",
+                "event_type": "lease_released",
+                "run_id": "matrix-needs_revision",
+                "position": 24,
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "payload": {
+                  "node_id": "verifier",
+                  "lease_id": "verifier-lease",
+                  "generation": 1
+                },
+                "payload_truncated": false,
+                "payload_original_bytes": null,
+                "payload_sha256": null
+              }
+            ],
+            "prompt_summary": {
+              "task_progress": {
+                "attempt_number": 2,
+                "failure_trigger": "callback_accepted",
+                "max_attempts": null,
+                "ready_position": null,
+                "reason": null,
+                "work_started_position": 19
+              }
+            },
+            "semantic_stage": null,
+            "objective": null,
+            "work_mode": null,
+            "scope": null,
+            "bound_requirement_ids": [],
+            "correction_reason": null,
+            "planning_horizon": null,
+            "declared_artifacts": [],
+            "declared_batch_ids": [],
+            "deterministic_checks": [],
+            "verifier_obligations": [],
+            "readiness_reason": "completed",
+            "usage_summary": {},
+            "hydration_summary": {
+              "task_progress": {
+                "attempt_number": 2,
+                "failure_trigger": "callback_accepted",
+                "max_attempts": null,
+                "ready_position": null,
+                "reason": null,
+                "work_started_position": 19
+              }
+            },
+            "truncated": false,
+            "total_known": 9,
+            "next_cursor": null,
+            "collection_meta": {
+              "input_ports": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "output_records": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "file_state_records": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 0,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "leases": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "callback_history": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "events": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 9,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              },
+              "prompt_summary": {
+                "owner": "node_detail",
+                "truncated": false,
+                "total_known": 1,
+                "next_cursor": null,
+                "original_bytes": null,
+                "sha256": null,
+                "fields": {}
+              }
+            }
+          }
+        }
+      },
+      "callback_events": [
+        {
+          "event_id": "matrixneeds_revision-event-5",
+          "run_id": "matrix-needs_revision",
+          "position": 20,
+          "event_type": "callback_accepted",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_callback",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "verifier",
+            "lease_id": "verifier-lease",
+            "lease_generation": 1,
+            "execution_id": "verifier-exec",
+            "idempotency_key": "independent-current-report",
+            "payload_hash": "sha256:1106541a23aac2c2c3a7a6aec84ecae711dfa27a84f93c7aac9fcace1642151f",
+            "payload_size_bytes": 436,
+            "record_ids": [
+              "report"
+            ],
+            "reason": "accepted"
+          }
+        },
+        {
+          "event_id": "matrixneeds_revision-event-6",
+          "run_id": "matrix-needs_revision",
+          "position": 21,
+          "event_type": "output_record_accepted",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_callback",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "record_type": "verification_report",
+            "provenance": {
+              "candidate_record_ids": [
+                "candidate-needs_revision"
+              ],
+              "evaluated_record_ids": [
+                "candidate-needs_revision"
+              ]
+            },
+            "record_id": "report",
+            "record_kind": "verification",
+            "producer_node_id": "verifier",
+            "port": "verification_report",
+            "schema": "VerificationReport",
+            "candidate_id": "candidate-needs_revision",
+            "outcome": "failed",
+            "value": {
+              "outcome": "failed",
+              "grades": [
+                {
+                  "requirement_id": "req-1",
+                  "grade": "C",
+                  "reason": "Independent requirement remains unmet"
+                }
+              ],
+              "reason": "Independent verifier requires revision"
+            },
+            "evidence": {
+              "candidate_record_ids": [
+                "candidate-needs_revision"
+              ],
+              "evaluated_record_ids": [
+                "candidate-needs_revision"
+              ]
+            },
+            "candidate_record_id": "candidate-needs_revision",
+            "candidate_record_ids": [
+              "candidate-needs_revision"
+            ],
+            "evaluated_record_ids": [
+              "candidate-needs_revision"
+            ],
+            "producer_port": "verification_report",
+            "schema_version": 1,
+            "run_id": "matrix-needs_revision",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "graph_position": 21,
+            "payload": {
+              "outcome": "failed",
+              "grades": [
+                {
+                  "requirement_id": "req-1",
+                  "grade": "C",
+                  "reason": "Independent requirement remains unmet"
+                }
+              ],
+              "reason": "Independent verifier requires revision"
+            }
+          }
+        },
+        {
+          "event_id": "matrixneeds_revision-event-7",
+          "run_id": "matrix-needs_revision",
+          "position": 22,
+          "event_type": "verification_failed",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_callback",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "verifier",
+            "verifier_node_id": "verifier",
+            "candidate_id": "candidate-needs_revision",
+            "task_region_id": "step-1/task-1",
+            "record_id": "report",
+            "outcome": "failed",
+            "evidence": [
+              {
+                "candidate_record_ids": [
+                  "candidate-needs_revision"
+                ],
+                "evaluated_record_ids": [
+                  "candidate-needs_revision"
+                ]
+              }
+            ],
+            "value": {
+              "outcome": "failed",
+              "grades": [
+                {
+                  "requirement_id": "req-1",
+                  "grade": "C",
+                  "reason": "Independent requirement remains unmet"
+                }
+              ],
+              "reason": "Independent verifier requires revision"
+            }
+          }
+        },
+        {
+          "event_id": "matrixneeds_revision-event-8",
+          "run_id": "matrix-needs_revision",
+          "position": 23,
+          "event_type": "node_state_changed",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_callback",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "verifier",
+            "new_state": "completed",
+            "trigger": "callback_accepted"
+          }
+        },
+        {
+          "event_id": "matrixneeds_revision-event-9",
+          "run_id": "matrix-needs_revision",
+          "position": 24,
+          "event_type": "lease_released",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "submit_callback",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "verifier",
+            "lease_id": "verifier-lease",
+            "generation": 1
+          }
+        }
+      ],
+      "produced_events": [
+        {
+          "event_id": "matrixneeds_revision-event-1",
+          "run_id": "matrix-needs_revision",
+          "position": 4,
+          "event_type": "agent_died",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "agent_died",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "lease_id": "old-lease",
+            "node_id": "old-exhausted",
+            "generation": 1,
+            "execution_id": "old-exec",
+            "reason": "historical infrastructure failure"
+          }
+        },
+        {
+          "event_id": "matrixneeds_revision-event-2",
+          "run_id": "matrix-needs_revision",
+          "position": 5,
+          "event_type": "lease_revoked",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "agent_died",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "lease_id": "old-lease",
+            "node_id": "old-exhausted",
+            "generation": 1,
+            "execution_id": null,
+            "trigger": null,
+            "reason": "historical infrastructure failure"
+          }
+        },
+        {
+          "event_id": "matrixneeds_revision-event-3",
+          "run_id": "matrix-needs_revision",
+          "position": 6,
+          "event_type": "output_record_accepted",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "agent_died",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "record_type": "failure_record",
+            "record_id": "failure-old-exhausted-old-lease",
+            "record_kind": "graph_record",
+            "producer_node_id": "old-exhausted",
+            "port": "failure_record",
+            "schema": "FailureRecord",
+            "value": {
+              "failed_node_id": "old-exhausted",
+              "phase": "runtime",
+              "error_class": "max_attempts_exhausted",
+              "failure_class": "infrastructure_failure",
+              "retryable": false,
+              "lease_id": "old-lease",
+              "lease_generation": 1,
+              "execution_id": "old-exec",
+              "reason": "historical infrastructure failure",
+              "attempt_number": 1,
+              "max_attempts": 1
+            },
+            "producer_port": "failure_record",
+            "schema_version": 1,
+            "run_id": "matrix-needs_revision",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "graph_position": 6,
+            "payload": {
+              "failed_node_id": "old-exhausted",
+              "phase": "runtime",
+              "error_class": "max_attempts_exhausted",
+              "failure_class": "infrastructure_failure",
+              "retryable": false,
+              "lease_id": "old-lease",
+              "lease_generation": 1,
+              "execution_id": "old-exec",
+              "reason": "historical infrastructure failure",
+              "attempt_number": 1,
+              "max_attempts": 1
+            }
+          }
+        },
+        {
+          "event_id": "matrixneeds_revision-event-4",
+          "run_id": "matrix-needs_revision",
+          "position": 7,
+          "event_type": "node_state_changed",
+          "schema_version": 1,
+          "actor": {
+            "kind": "controller"
+          },
+          "causation_id": "agent_died",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "payload": {
+            "node_id": "old-exhausted",
+            "new_state": "failed",
+            "trigger": "max_attempts_exhausted",
+            "reason": "historical infrastructure failure",
+            "attempt_number": 1,
+            "max_attempts": 1
+          }
+        }
+      ]
+    }
+  ],
+  "source_digests": {
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "9b6eddf8e98d159a4659f10da64764049e25b0c22d662c7bd0433f634151e196",
+    "src/orchestrator/graph_runtime/maintained_writers.py": "265adc4ea616da0ffd71ece765782701efa207bee02675df316d83b53cef6b43",
+    "src/orchestrator/api/presenters/graph_steps.py": "60b36a2d6bf404fe2b91db20ad258a32895a0e3675a9f18984d910b134d2db55"
+  }
+}

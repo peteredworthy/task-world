@@ -1,0 +1,3 @@
+{"mode": "cooperative", "pid": 38505, "returncode": -15, "pid_exists_after_close": false}
+{"mode": "term_ignoring", "pid": 38506, "returncode": -9, "pid_exists_after_close": false}
+{"mode": "cancelled", "pid": 38535, "returncode": -9, "pid_exists_after_close": false}

@@ -1,0 +1,18 @@
+{
+  "status": "passed",
+  "workflow_status": "completed",
+  "errors": 0,
+  "tasks_at_return": [],
+  "threads_at_return": [
+    {
+      "name": "MainThread",
+      "alive": true,
+      "daemon": false
+    },
+    {
+      "name": "asyncio_0",
+      "alive": true,
+      "daemon": false
+    }
+  ]
+}

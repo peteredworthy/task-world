@@ -1,0 +1,23 @@
+import {expect,it,afterEach} from 'vitest';
+import {cleanup,render,screen} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import {MemoryRouter,useLocation} from 'react-router-dom';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {readFileSync} from 'node:fs';
+import {RunCard} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/src/components/dashboard/RunCard';
+import {RunBoard} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/src/components/dashboard/RunBoard';
+const run=JSON.parse(readFileSync('/private/tmp/validator-v10-browser-api.json','utf8')).before;const noop=()=>{};
+afterEach(cleanup);
+function Location(){return <output data-testid="location">{useLocation().search}</output>}
+it('clicks actual API generated pending badge using actual compound owner',async()=>{
+render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><RunCard run={run} routineName="Plan" expanded={false} onToggle={noop} onStart={noop} onPause={noop} onResume={noop} onCancel={noop} onDelete={noop}/><Location/></MemoryRouter></QueryClientProvider>);
+await userEvent.click(screen.getByRole('button',{name:'2 pending actions - open now'}));expect(screen.getByTestId('location').textContent).toBe('?action=clarification&task_id=T-01&step_id=generated-a');});
+it('preserves exact compound DOM identity while actual generated API tasks reorder',()=>{
+const v=render(<MemoryRouter><RunBoard runId={run.id} steps={run.steps} currentStepIndex={0}/></MemoryRouter>);
+const links=screen.getAllByRole('link',{name:'Answer Questions'});expect(links.map(l=>l.getAttribute('href'))).toEqual(['/runs/v10-dynamic-pending/history?action=clarification&task_id=T-01&step_id=generated-a','/runs/v10-dynamic-pending/history?action=clarification&task_id=T-01&step_id=generated-b']);
+v.rerender(<MemoryRouter><RunBoard runId={run.id} steps={run.steps.map(s=>({...s,tasks:[...s.tasks].reverse()}))} currentStepIndex={0}/></MemoryRouter>);const updated=screen.getAllByRole('link',{name:'Answer Questions'});expect(updated[0]).toBe(links[1]);expect(updated[1]).toBe(links[0]);});
+it('renders actual API active/revision/exhausted retry and blocker metadata',()=>{
+render(<MemoryRouter><RunBoard runId={run.id} steps={run.steps} currentStepIndex={0}/></MemoryRouter>);expect(screen.getAllByText('Attempt 2 of 5')).toHaveLength(2);expect(screen.getByText('Attempt 3 of 3')).toBeTruthy();expect(screen.getByText('Attempt 2 of 4')).toBeTruthy();expect(screen.getByText('retry exhausted')).toBeTruthy();expect(screen.getByText('needs revision')).toBeTruthy();expect(screen.getByText('REVISION REASON OWNED')).toBeTruthy();});
+it('renders actual generated unavailable budget readback without inventing one attempt',()=>{
+const missing=JSON.parse(readFileSync('/private/tmp/validator-v10-unavailable.json','utf8')).missing;
+render(<MemoryRouter><RunBoard runId={missing.id} steps={missing.steps} currentStepIndex={0}/></MemoryRouter>);expect(screen.getAllByText('Attempt progress unavailable.')).toHaveLength(2);expect(screen.queryByText(/of 1$/)).toBeNull();});

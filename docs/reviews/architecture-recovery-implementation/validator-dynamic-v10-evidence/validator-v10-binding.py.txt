@@ -1,0 +1,8 @@
+from pathlib import Path
+import subprocess,json,hashlib,sys
+files=subprocess.run(['git','ls-files'],text=True,capture_output=True,check=True).stdout.splitlines();bound={f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in files if Path(f).is_file() and (f.startswith('src/') or f.startswith('ui/src/') or f in ['AGENTS.md','docs/ARCHITECTURE.md'])}
+result={'criteria':'v10','criteria_sha256':hashlib.sha256(Path('docs/reviews/architecture-recovery-implementation/criteria-v10.md').read_bytes()).hexdigest(),'source_digests':bound}
+Path('/private/tmp/validator-v10-binding-'+sys.argv[1]+'.json').write_text(json.dumps(result,indent=2))
+if sys.argv[1]=='end':
+ before=json.loads(Path('/private/tmp/validator-v10-binding-start.json').read_text());result['same_source']=before==result;Path('/private/tmp/validator-v10-binding-end.json').write_text(json.dumps(result,indent=2));assert result['same_source'],'Source changed during validation'
+print(len(bound))

@@ -1,0 +1,15 @@
+
+> ui@0.0.0 test
+> vitest run
+
+
+ RUN  v4.1.5 /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui
+
+(node:90280) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ Test Files  64 passed (64)
+      Tests  505 passed (505)
+   Start at  16:55:30
+   Duration  8.83s (transform 3.73s, setup 3.20s, import 9.83s, tests 22.82s, environment 30.80s)
+

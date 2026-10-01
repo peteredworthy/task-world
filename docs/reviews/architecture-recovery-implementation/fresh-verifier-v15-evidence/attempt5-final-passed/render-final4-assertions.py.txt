@@ -1,0 +1,16 @@
+import json
+from pathlib import Path
+x=json.loads(Path('/private/tmp/verifier-v15/render-final4.json').read_text());rows={r['name']:r for r in x['results']};assert len(rows)==50,len(rows)
+for name,r in rows.items():
+ t=r['task'];assert r['unavailable']==(not t['graph_progress_available']),name
+ assert r['showsC']==any(g['grade']=='C' for g in t['grade_summary']),name
+ assert r['showsA']==any(g['grade']=='A' for g in t['grade_summary']),name
+ if t['graph_progress_available'] and t['max_attempts'] is not None:assert f"Attempt {t['current_attempt']} of {t['max_attempts']}" in r['html'],name
+for name in ['late-current-report','late-current-report-analysis','late-current-report-typed','same-logical-new-report','same-logical-cycle-current_failed']:
+ r=rows[name];assert r['showsC'] and 'Attempt 2 of 5' in r['html'] and not r['unavailable'],name
+for name in ['same-logical-new-record','same-logical-cycle-initial','same-logical-cycle-late_old_report']:
+ r=rows[name];assert not r['showsA'] and not r['showsC'] and 'Attempt 2 of 5' in r['html'] and not r['unavailable'],name
+r=rows['same-logical-cycle-current_accepted'];assert r['showsA'] and 'Attempt 2 of 5' in r['html'] and not r['unavailable']
+for name in ['reused-unbound-history','oldcache7','oldcache8','oldcache9','missing-ready-facts','malformed-ready-facts','missing-candidate-work','malformed-candidate-work']:assert rows[name]['unavailable'],name
+for name in ['higher-old-active','higher-old-ready','reused-worker-ready']:assert not rows[name]['showsA'] and not rows[name]['showsC'],name
+print('50 actual API→RunBoard SSR exact availability/budget/current grade assertions passed, including all 24 retained controls and same logical ID exact-record C/A/current unverified controls.')

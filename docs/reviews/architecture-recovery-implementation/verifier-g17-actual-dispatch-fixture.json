@@ -1,0 +1,13 @@
+{
+  "root": "/private/tmp/verifier-r05-modern-aq4y6hr_",
+  "contexts": [
+    {
+      "kind": "actual_worker",
+      "node_id": "worker-step-1-task-1",
+      "execution_id": "execd2f96574-fb33-4bdc-bbf7-f453c9616bfd",
+      "step_id": "step-1",
+      "task_id": "task-1"
+    }
+  ],
+  "driver_outcome": "GraphRunOutcome(run_id='actual-output', run_state='completed', completed=True, blocked_reason=None)"
+}

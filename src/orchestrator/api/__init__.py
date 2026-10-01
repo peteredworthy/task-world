@@ -6,12 +6,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.api.app import (
     advance_graph_archival_maintenance_once,
+    GraphArchivalMaintenanceCursor,
     cleanup_startup_worktrees_once,
     create_app,
     run_graph_archival_maintenance,
     run_graph_startup_recovery_once,
 )
 from orchestrator.api.deps import (
+    make_graph_runner,
     get_artifact_garbage_collector,
     get_artifact_store_resolver,
     get_codex_models_fn,
@@ -92,6 +94,7 @@ from orchestrator.api.schemas.tasks import (
 )
 
 __all__ = [
+    "make_graph_runner",
     "run_graph_startup_recovery_once",
     "AddRepoRequest",
     "ApiModel",
@@ -128,6 +131,7 @@ __all__ = [
     "UpdateChecklistRequest",
     "create_app",
     "advance_graph_archival_maintenance_once",
+    "GraphArchivalMaintenanceCursor",
     "cleanup_startup_worktrees_once",
     "activity_payload_for_mode",
     "run_graph_archival_maintenance",

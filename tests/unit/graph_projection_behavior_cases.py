@@ -529,6 +529,7 @@ _FROZEN_QUERY_EVENTS = frozenset(
 
 
 _REPLACED_PATHS: dict[str, tuple[ProjectionPath, ...]] = {
+    "lease_granted": (("nodes", "worker-1"),),
     "clarification_answered": (("governance", "clarifications_by_id", "request-1"),),
     "run_lifecycle_changed": (("lifecycle",),),
     "node_state_changed": (("nodes", "worker-1"),),
@@ -574,7 +575,7 @@ _SHARED_PATHS: dict[str, tuple[ProjectionPath, ...]] = {
     "oversight_decision_recorded": (("nodes", "oversight-1"),),
     "support_evidence_recorded": (("nodes", "worker-1"),),
     "node_usage_recorded": (("nodes", "worker-1"),),
-    "lease_granted": (("nodes", "worker-1"),),
+    "lease_granted": (("nodes", "worker-1", "spec"),),
     "lease_renewed": (("nodes", "worker-1"),),
     "lease_suspended": (("nodes", "worker-1"),),
     "lease_revoked": (("nodes", "worker-1"),),
@@ -1312,7 +1313,7 @@ def behavior_cases() -> tuple[ProjectionBehaviorCase, ...]:
                 "execution_id": "execution-1",
                 "expires_at": "2026-01-01T00:05:00+00:00",
             },
-            frozenset({"execution", "tasks"}),
+            frozenset({"execution", "tasks", "nodes"}),
         ),
         (
             "lease_renewed",

@@ -1,0 +1,6 @@
+{
+  "earlier_manifest": "final-gate8-source-after.json",
+  "ui_files_compared": 378,
+  "changed": [],
+  "limit": "Retained actual browser procedures attributed to original verifier; UI identity matches, current backend contracts exercised separately."
+}

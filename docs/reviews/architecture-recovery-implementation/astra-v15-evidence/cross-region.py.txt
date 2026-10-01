@@ -1,0 +1,34 @@
+import asyncio,json,tempfile
+from pathlib import Path
+from httpx import ASGITransport,AsyncClient
+from orchestrator.api import create_app
+from orchestrator.db import init_db,RunModel
+from orchestrator.graph import task_verification_authority_view,candidate_producing_work_positions_view
+from orchestrator.graph_runtime import GraphController,GraphEventStore
+from tests.integration.test_graph_api import _save_manual_graph_run,_routine,_event,FakeClock,_RunSeedIdGenerator
+async def case(shared):
+ root=Path(tempfile.mkdtemp(prefix='astra15-cross-',dir='/private/tmp'));app=create_app(db_path=str(root/'test.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[]);await init_db(app.state.engine);run='cross';await _save_manual_graph_run(app,run)
+ routine=_routine().model_dump(mode='json',by_alias=True);second=json.loads(json.dumps(routine['steps'][0]));second['id']='step-2';routine['steps'].append(second)
+ async with app.state.session_factory() as s:
+  row=await s.get(RunModel,run);row.routine_embedded=routine;store=GraphEventStore(s);await store.append_events(run,0,[_event('run_lifecycle_changed',{'to_state':'active'})]);await s.commit()
+ ctrl=GraphController(app.state.session_factory,FakeClock(),_RunSeedIdGenerator(run),auto_dispatch=False);callbacks=[];snapshots=[]
+ async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as client:
+  for i in (1,2):
+   node=f'worker{i}';region=f'step-{i}/task-1';lease=f'lease{i}';execution=f'exec{i}'
+   async with app.state.session_factory() as s:
+    store=GraphEventStore(s);await store.append_events(run,await store.current_position(run),[_event('node_created',{'node_id':node,'kind':'worker','state':'running','task_region_id':region,'step_id':f'step-{i}','task_id':'task-1','attempt_number':i,'max_attempts':5}),_event('lease_granted',{'node_id':node,'lease_id':lease,'generation':1,'execution_id':execution,'base_snapshot_id':'S0'})]);await s.commit()
+   pos=await ctrl.current_position(run);result=await ctrl.handle_command(run,pos,'submit_callback',{'node_id':node,'execution_id':execution,'lease_id':lease,'lease_generation':1,'base_snapshot_id':'S0','observed_graph_position':pos,'complete_node':False,'idempotency_key':f'cb{i}','payload_hash':'probe','payload':{'output_records':[{'record_id':f'record{i}','record_kind':'output','record_type':'candidate','producer_node_id':node,'port':'candidate','schema':'ImplementationCandidate','candidate_id':'shared' if shared else f'candidate{i}','task_region_id':region,'attempt_number':i,'value':{'summary':f'candidate {i}'}}]}})
+   callbacks.append([e.model_dump(mode='json') for e in result.events]);assert any(e.event_type=='callback_accepted' for e in result.events),callbacks[-1]
+   snapshots.append((await client.get('/api/runs/'+run)).json())
+  projection=await ctrl.read_projection(run);authority={k:v.model_dump() for k,v in task_verification_authority_view(projection).items()};positions=candidate_producing_work_positions_view(projection)
+  async with app.state.session_factory() as s:
+   store=GraphEventStore(s);await store.rebuild_read_models(run);await store.rebuild_archival_views(run);await s.commit()
+  replay=(await client.get('/api/runs/'+run)).json();assert snapshots[-1]['steps']==replay['steps']
+  nodes={n:(await client.get('/api/runs/'+run+'/graph/nodes/'+n+'?payload_mode=full')).json() for n in ('worker1','worker2')}
+ await app.state.engine.dispose()
+ return {'shared':shared,'root':str(root),'callbacks':callbacks,'snapshots':snapshots,'replay':replay,'authority':authority,'positions':positions,'nodes':nodes}
+async def main():
+ results=[await case(False),await case(True)];Path('/private/tmp/astra-v15-review/cross-region.json').write_text(json.dumps(results,indent=2))
+ for r in results:
+  print('SHARED',r['shared'],'POSITIONS',r['positions']);print(json.dumps(r['snapshots'][-1]['steps'],indent=2))
+asyncio.run(main())

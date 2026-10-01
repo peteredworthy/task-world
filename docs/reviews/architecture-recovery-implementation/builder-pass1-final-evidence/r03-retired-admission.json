@@ -1,0 +1,45 @@
+{
+  "canonical_events_unchanged": true,
+  "results": [
+    {
+      "run_id": "faa36935-84da-47eb-ad72-3dbbd03cc1ab",
+      "command": "start",
+      "status": 409,
+      "body": {
+        "error": "invalid_transition",
+        "from_status": "blocked",
+        "to_status": "start"
+      }
+    },
+    {
+      "run_id": "faa36935-84da-47eb-ad72-3dbbd03cc1ab",
+      "command": "resume",
+      "status": 409,
+      "body": {
+        "error": "invalid_transition",
+        "from_status": "blocked",
+        "to_status": "resume"
+      }
+    },
+    {
+      "run_id": "0be2ef52-51bb-45c7-b205-472205315c67",
+      "command": "start",
+      "status": 409,
+      "body": {
+        "error": "invalid_transition",
+        "from_status": "blocked",
+        "to_status": "start"
+      }
+    },
+    {
+      "run_id": "0be2ef52-51bb-45c7-b205-472205315c67",
+      "command": "resume",
+      "status": 409,
+      "body": {
+        "error": "invalid_transition",
+        "from_status": "blocked",
+        "to_status": "resume"
+      }
+    }
+  ]
+}

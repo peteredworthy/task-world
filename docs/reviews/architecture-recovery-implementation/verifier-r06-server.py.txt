@@ -1,0 +1,42 @@
+import asyncio,tempfile,json
+from pathlib import Path
+from datetime import datetime,UTC
+import uvicorn
+from orchestrator.api import create_app
+from orchestrator.db import create_engine,create_session_factory,init_db,GraphProjectionSnapshotModel,create_wired_event_store_v2
+from orchestrator.workflow import AgentOutputEvent
+from orchestrator.graph import EventEnvelope,Actor,ActorKind
+from orchestrator.graph_runtime import GraphEventStore
+from tests.integration.test_graph_run_driver import _create_graph_run,_init_repo,_routine
+from tests.integration.test_graph_runner_e2e import _seed_active_run,FixedClock,SequentialIds
+from tests.unit.graph_test_utils import canonical_event_payload
+root=Path(tempfile.mkdtemp(prefix='verifier-r06-',dir='/private/tmp'))
+engine=create_engine(str(root/'test.db'));factory=create_session_factory(engine)
+original={}
+async def seed():
+ await init_db(engine)
+ for id in ['verifier-unavailable','verifier-stopping']:
+  repo=root/id;_init_repo(repo);routine=_routine();await _create_graph_run(factory,routine,run_id=id,repo=repo);await _seed_active_run(factory,id,FixedClock(),SequentialIds(),routine=routine)
+ async with factory() as s:
+  snapshot=await s.get(GraphProjectionSnapshotModel,'verifier-unavailable');original['decisions']=snapshot.decisions;snapshot.decisions={};await s.commit()
+ await append_state('verifier-stopping','cancelling')
+async def append_state(run_id,state):
+ async with factory() as s:
+  store=GraphEventStore(s);projection,_,position=await store.load_projection_with_tail(run_id,persist_checkpoint=False)
+  event=EventEnvelope(event_id='verifier-'+state,run_id=run_id,position=-1,event_type='run_lifecycle_changed',schema_version=1,actor=Actor(kind=ActorKind.HUMAN),timestamp=datetime.now(UTC),payload=canonical_event_payload('run_lifecycle_changed',{'from_state':'active' if state=='cancelling' else 'cancelling','to_state':state,'trigger':'verifier-final-event-'+state}))
+  await store.append_events(run_id,position,[event],authoritative_projection=projection);await s.commit()
+asyncio.run(seed())
+app=create_app(db_path=str(root/'test.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[])
+@app.post('/verifier/available')
+async def available():
+ async with factory() as s:
+  snapshot=await s.get(GraphProjectionSnapshotModel,'verifier-unavailable');snapshot.decisions=original['decisions'];await s.commit()
+ return {'status':'available'}
+@app.post('/verifier/terminal')
+async def terminal():
+ await append_state('verifier-stopping','cancelled')
+ async with factory() as s:
+  await create_wired_event_store_v2(s).append(AgentOutputEvent(run_id='verifier-stopping',task_id='task-1',attempt_num=1,lines=['VERIFIER FINAL ACTIVITY ARRIVED'],line_offset=0));await s.commit()
+ return {'status':'cancelled'}
+print(json.dumps({'fixture_root':str(root),'db_path':str(root/'test.db'),'port':18263}),flush=True)
+uvicorn.run(app,host='127.0.0.1',port=18263,lifespan='off',log_level='warning')

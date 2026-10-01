@@ -1,0 +1,9 @@
+Existing v12 exhaustion/current-work/cache controls PASS; genuine latest exhaustion control PASS
+FAIL needs_revision: obsolete exhausted owner still sets current disposition
+FAIL blocked_environment: obsolete exhausted owner still sets current disposition
+FAIL blocked_invalid_test: obsolete exhausted owner still sets current disposition
+Traceback (most recent call last):
+  File "/private/tmp/astra-v12/assertions.py", line 18, in <module>
+    assert not failures,'G28 current failure provenance not implemented'
+           ^^^^^^^^^^^^
+AssertionError: G28 current failure provenance not implemented

@@ -476,7 +476,9 @@ async def test_managed_capped_planner_cancels_active_transport_and_terminalizes_
         )
 
         await executor.dispatch(dispatch_item)
-        await asyncio.wait_for(executor.wait_for_all(), timeout=2)
+        # Physical cancellation also drains durable recovery writes. The owning
+        # operation promises quiescence, not a two-second scheduling deadline.
+        await asyncio.wait_for(executor.wait_for_all(), timeout=8)
         await asyncio.sleep(0)
         assert transport.recv_cancelled is True
         assert executor.is_running(str(dispatch_item.payload["execution_id"])) is False

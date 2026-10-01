@@ -1,0 +1,28 @@
+.F                                                                       [100%]
+=================================== FAILURES ===================================
+___________ test_request_rejects_contradictory_asking_step_identity ____________
+
+tmp_path = PosixPath('/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/pytest-of-peter/pytest-6793/test_request_rejects_contradic0')
+
+    @pytest.mark.graph_qualification
+    async def test_request_rejects_contradictory_asking_step_identity(tmp_path):
+        from orchestrator.workflow import ClarificationConflictError
+        routine = RoutineConfig(id="mismatch", name="Mismatch", steps=[StepConfig(id="S-01", title="one", tasks=[TaskConfig(id="T-01", title="task")])])
+        events = compile_routine(routine, FakeClock(), SequentialIdGenerator(), run_id="mismatch")
+        worker = next(event.payload for event in events if event.event_type == "node_created" and event.payload.get("kind") == "worker")
+        engine = create_engine(str(tmp_path / "mismatch.db"))
+        await init_db(engine)
+        factory = create_session_factory(engine)
+        try:
+            async with factory() as session:
+                await GraphEventStore(session).append_events("mismatch", 0, events)
+                await session.commit()
+            async with factory() as session:
+>               with pytest.raises(ClarificationConflictError, match="ownership"):
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               Failed: DID NOT RAISE <class 'orchestrator.workflow.clarifications.ClarificationConflictError'>
+
+tests/integration/test_architecture_recovery_identity.py:126: Failed
+=========================== short test summary info ============================
+FAILED tests/integration/test_architecture_recovery_identity.py::test_request_rejects_contradictory_asking_step_identity
+1 failed, 1 passed in 0.44s

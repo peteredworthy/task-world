@@ -1,0 +1,81 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-9.0.2, pluggy-1.6.0
+rootdir: /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world
+configfile: pyproject.toml
+plugins: anyio-4.9.0, libtmux-0.53.0, xdist-3.8.0, timeout-2.4.0, hypothesis-6.156.1, asyncio-1.3.0, testmon-2.2.0
+timeout: 30.0s
+timeout method: signal
+timeout func_only: False
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=module, asyncio_default_test_loop_scope=function
+collected 110 items / 108 deselected / 2 selected
+
+tests/integration/test_graph_lifecycle_product_readback.py .             [ 50%]
+tests/integration/test_graph_api.py F                                    [100%]
+
+=================================== FAILURES ===================================
+________ test_crash_barrier_http_readback_uses_exact_durable_run_state _________
+
+_shared_app_fixture = (<httpx.AsyncClient object at 0x10c94d070>, <function make_drain_fn.<locals>._drain at 0x10ce7dee0>, PosixPath('/priva...0hbr0000gn/T/pytest-of-peter/pytest-6930/shared_app0/worktrees'), <fastapi.applications.FastAPI object at 0x10cd57710>)
+tmp_path = PosixPath('/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/pytest-of-peter/pytest-6930/test_crash_barrier_http_readba0')
+
+    async def test_crash_barrier_http_readback_uses_exact_durable_run_state(
+        _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+        tmp_path: Path,
+    ) -> None:
+        client, _drain, _, _, app = _shared_app_fixture
+        run_id = "crash-barrier-http-readback"
+        await _save_manual_graph_run(app, run_id)
+        state_dir = tmp_path / "crash-barrier-http"
+        config = CrashBarrierPlanConfig(
+            schema_version=2,
+            authorization=CRASH_BARRIER_AUTHORIZATION,
+            run_id=run_id,
+            nonce="crash_barrier_http_nonce",
+            target=CrashBarrierTarget(kind="worker", semantic_stage="effectful_batch"),
+            slots=("after_staging_pre_witness", "after_witness_pre_finalization"),
+        )
+        writer = FileCrashBarrier(config, state_dir=state_dir)
+        observation = CrashBarrierObservation(
+            run_id=run_id,
+            node_id="effectful-worker",
+            execution_id="execution-1",
+            lease_id="lease-1",
+            lease_generation=1,
+            node_kind="worker",
+            node_role="builder",
+            semantic_stage="effectful_batch",
+            point="after_staging_pre_witness",
+            attempt_state="submission_staged",
+        )
+        wait_task = asyncio.create_task(
+            writer.wait_if_armed(
+                run_id=run_id,
+                execution_id=observation.execution_id,
+                point=observation.point,
+                observation=observation,
+            )
+        )
+        try:
+            for _ in range(200):
+                state = writer.read_status()
+                if isinstance(state, CrashBarrierPlanState) and state.slots[0].status == "reached":
+                    break
+                await asyncio.sleep(0.01)
+            else:
+                raise AssertionError("crash barrier did not reach slot 1")
+    
+            app.dependency_overrides[get_crash_barrier_status_reader] = lambda: FileCrashBarrier(
+                config, state_dir=state_dir
+            )
+            response = await client.get(f"/api/runs/{run_id}/graph/crash-barrier")
+    
+            assert response.status_code == 200
+            body = response.json()
+            assert body["run_id"] == run_id
+>           assert body["enabled"] is True
+E           assert False is True
+
+tests/integration/test_graph_api.py:298: AssertionError
+=========================== short test summary info ============================
+FAILED tests/integration/test_graph_api.py::test_crash_barrier_http_readback_uses_exact_durable_run_state
+================= 1 failed, 1 passed, 108 deselected in 1.89s ==================

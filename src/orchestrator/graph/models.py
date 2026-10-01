@@ -991,6 +991,7 @@ class ClarificationAnsweredPayload(StrictEventPayload):
     request_id: StrictStr
     node_id: StrictStr
     task_id: StrictStr
+    step_id: StrictStr | None = None
     answers: list[GraphClarificationAnswer]
     decisions: list[GraphClarificationDecision]
 
@@ -1058,6 +1059,9 @@ class LeaseSuspendedPayload(StrictEventPayload):
 
 
 class RunLifecycleChangedPayload(StrictEventPayload):
+    pause_kind: (
+        Literal["operator", "awaiting_input", "system_shutdown", "system_fault", "blocked"] | None
+    ) = None
     command_type: str
     from_state: str
     to_state: str
@@ -1188,7 +1192,7 @@ class RunnerBaselineRecordedPayload(StrictEventPayload):
     execution_id: str
     node_id: str
     lease_id: str
-    lease_generation: StrictInt
+    lease_generation: StrictInt = Field(ge=0)
     lease_base_snapshot_id: str | None = None
     baseline_snapshot_id: str
     baseline_snapshot_ref: str | None = None
@@ -1225,7 +1229,7 @@ class RunnerExecutionBudgetExhaustedPayload(StrictEventPayload):
     execution_id: str
     node_id: str
     lease_id: str
-    lease_generation: StrictInt
+    lease_generation: StrictInt = Field(ge=0)
     deadline_at: datetime
 
 
@@ -1233,7 +1237,7 @@ class RunnerCloseRequestedPayload(StrictEventPayload):
     execution_id: str
     node_id: str
     lease_id: str
-    lease_generation: StrictInt
+    lease_generation: StrictInt = Field(ge=0)
     close_request_id: str
     close_timeout_seconds: StrictInt = Field(ge=1, le=3600)
 
@@ -1242,7 +1246,7 @@ class RunnerSubmissionStagedPayload(StrictEventPayload):
     execution_id: str
     node_id: str
     lease_id: str
-    lease_generation: StrictInt
+    lease_generation: StrictInt = Field(ge=0)
     idempotency_key: str
     # New events store only ``payload_ref``. ``payload`` remains optional for
     # replaying historical staged submissions written before CAS ownership.
@@ -1392,7 +1396,7 @@ class RunnerBoundaryMismatchPayload(StrictEventPayload):
     execution_id: str
     node_id: str
     lease_id: str
-    lease_generation: StrictInt
+    lease_generation: StrictInt = Field(ge=0)
     staged_boundary_hash: str
     final_boundary_hash: str
     final_snapshot_id: str | None = None
@@ -1439,7 +1443,7 @@ class RunnerRecoveryRequestedPayload(StrictEventPayload):
     recovery_id: str
     node_id: str
     lease_id: str
-    lease_generation: StrictInt
+    lease_generation: StrictInt = Field(ge=0)
     reason: Literal[
         "boundary_mismatch",
         "runner_died",
@@ -1571,7 +1575,7 @@ class RunnerCompletionWitnessedPayload(StrictEventPayload):
     execution_id: str
     node_id: str
     lease_id: str
-    lease_generation: StrictInt
+    lease_generation: StrictInt = Field(ge=0)
     staged_payload_hash: str
     staged_payload_size_bytes: StrictInt
     staged_snapshot_id: str
@@ -1622,7 +1626,7 @@ class RunnerExecutionFinalizedPayload(StrictEventPayload):
     execution_id: str
     node_id: str
     lease_id: str
-    lease_generation: StrictInt
+    lease_generation: StrictInt = Field(ge=0)
     final_snapshot_id: str
     final_snapshot_ref: str | None = None
     final_commit_sha: str | None = None

@@ -1,0 +1,28 @@
+{
+  "criteria_sha256": "7e506c17c7026768212c09c09019d46018b0c4e8d3de83de59c6d6558eef9482",
+  "final_review_result": "no_unresolved_in_scope_gaps",
+  "review_report_sha256": "193f638c995832b605bf581d06708bc39c408418d8bb0e48cb31f444c5902802",
+  "source_files_unchanged": 1174,
+  "review_evidence_files_verified": 51,
+  "requirements": 17,
+  "original_findings": 21,
+  "required_gate": 15,
+  "python": 6403,
+  "qualification": 134,
+  "ui": 511,
+  "pure_projection": 1025,
+  "source_manifest": "final-gate15-source-after.json",
+  "reviewed_ledger_snapshot": "astra-v15-reviewed-ledger.json",
+  "reviewed_result_snapshot": "astra-v15-reviewed-implementation-result.md",
+  "final_ledger_sha256": "80f87f57063224867984fcf3b99486c75fc095d96abf1aab0af2da433da647d3",
+  "final_result_sha256": "d4d2125e6e4a33480239c55c3bc2141760bb3c67c3a619db40550899e0f35a70",
+  "limits": [
+    "Dockerunproven permittedenvironment",
+    "historicalexactpromptunavailable",
+    "undeclareddynamicprioritiesnotinvented",
+    "no arbitrarydetacheddescendant/modelreliability/blobintegrity/externalconsumerclaims",
+    "historicalSQLcleanupwarningcauseunknown/freshdiagnosticclean"
+  ],
+  "production_mutated": false,
+  "committed_or_merged": false
+}

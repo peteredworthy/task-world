@@ -1,0 +1,1370 @@
+{
+  "scope": "Canonical historical event carrier -> production GraphEventStore maintained owners -> actual ASGI GET. Not a modern planner-admission proof.",
+  "root": "/private/tmp/astra-v10-interaction-xxggdsb3",
+  "results": [
+    {
+      "case": "active",
+      "status": 200,
+      "body": {
+        "id": "dynamic-active",
+        "repo_name": "graph-api-manual-repo-dynamic-active",
+        "status": "active",
+        "available_actions": [
+          "pause",
+          "cancel"
+        ],
+        "action_availability": {
+          "pause": {
+            "available": true,
+            "required_inputs": []
+          },
+          "cancel": {
+            "available": true,
+            "required_inputs": []
+          }
+        },
+        "pending_action_count": 0,
+        "pending_action_step_id": null,
+        "pending_action_task_id": null,
+        "pending_action_type": null,
+        "pause_reason": null,
+        "pause_kind": null,
+        "resume_warnings": [],
+        "resume_confirmation_required": false,
+        "last_error": null,
+        "is_graph_backed": true,
+        "execution_mode": "graph",
+        "routine_id": "graph-api-test",
+        "routine_sha": null,
+        "routine_source": null,
+        "routine_embedded": {
+          "id": "graph-api-test",
+          "name": "Graph API Test Routine",
+          "description": null,
+          "inputs": [],
+          "steps": [
+            {
+              "id": "step-1",
+              "kind": null,
+              "file": null,
+              "title": "Step 1",
+              "step_context": null,
+              "builder_agent": null,
+              "verifier_agent": null,
+              "gate": null,
+              "tasks": [
+                {
+                  "id": "task-1",
+                  "title": "Do one thing",
+                  "task_context": "Exercise graph projections.",
+                  "work_mode": "implementation",
+                  "complexity": "standard",
+                  "profile": null,
+                  "builder_agent": null,
+                  "verifier_agent": null,
+                  "available_tools": null,
+                  "mcp_servers": null,
+                  "model_overrides": null,
+                  "requirements": [
+                    {
+                      "id": "req-1",
+                      "desc": "The implementation is correct.",
+                      "must": true,
+                      "priority": "critical"
+                    }
+                  ],
+                  "auto_verify": {
+                    "items": [],
+                    "tail_lines": 20
+                  },
+                  "accepted_baseline_failure_fingerprints": [],
+                  "acceptance_command_timeout_seconds": 180.0,
+                  "verifier": {
+                    "rubric": [
+                      {
+                        "id": "req-1",
+                        "text": "The implementation is correct."
+                      }
+                    ],
+                    "submission_template": {
+                      "grade_scale": [
+                        "A",
+                        "B",
+                        "C",
+                        "D",
+                        "F"
+                      ],
+                      "require_reason_if_below": "A",
+                      "require_remediation_if_below": "B"
+                    }
+                  },
+                  "retry": {
+                    "max_attempts": 3
+                  },
+                  "artifacts": [],
+                  "implementation_paths": [],
+                  "context_from": [],
+                  "fan_out": null,
+                  "script": null
+                }
+              ],
+              "transitions": null,
+              "type": "standard",
+              "dry_run": null,
+              "child_routines": [],
+              "available_tools": null,
+              "mcp_servers": null,
+              "step_auto_verify": [],
+              "condition": null
+            }
+          ],
+          "builder_agent": null,
+          "verifier_agent": null,
+          "execution_mode": null,
+          "agent_interaction_contract": null,
+          "env_files": [],
+          "clarifications": null,
+          "strict_validation": false,
+          "planner_generation_budget": 8,
+          "file_state_policy": null,
+          "semantic_artifact_schemas": []
+        },
+        "routine_path": null,
+        "routine_commit": null,
+        "parent_run_id": null,
+        "parent_slice_id": null,
+        "oversight_state": {},
+        "agent_runner_type": null,
+        "agent_runner_type_display": "No Agent Runner",
+        "agent_icon": "none",
+        "agent_runner_config": {},
+        "verifier_model": null,
+        "worktree_enabled": true,
+        "worktree_path": null,
+        "worktree_relative_path": null,
+        "source_branch": "main",
+        "source_branch_sha": null,
+        "intended_seed_sha": null,
+        "merge_strategy": "squash",
+        "config": {},
+        "env_file_specs": [],
+        "env_source_dir": null,
+        "steps": [
+          {
+            "pending_action_count": 0,
+            "id": "step-1",
+            "config_id": "step-1",
+            "title": "Step 1",
+            "completed": false,
+            "tasks": [
+              {
+                "step_id": "step-1",
+                "task_region_id": "step-1/task-1",
+                "graph_state": null,
+                "graph_progress_available": false,
+                "graph_disposition": null,
+                "graph_blockers": [],
+                "graph_node_states": {},
+                "available_actions": [
+                  "pause",
+                  "cancel"
+                ],
+                "id": "task-1",
+                "config_id": "task-1",
+                "title": "Do one thing",
+                "status": "pending",
+                "current_attempt": 0,
+                "max_attempts": 3,
+                "grade_summary": [
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  }
+                ],
+                "attempts_summary": [],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              },
+              {
+                "step_id": "step-1",
+                "task_region_id": "step-1/generated-task",
+                "graph_state": "in_progress",
+                "graph_progress_available": true,
+                "graph_disposition": "retry_exhausted",
+                "graph_blockers": [
+                  "max_attempts_exhausted"
+                ],
+                "graph_node_states": {
+                  "prior-exhausted": "failed",
+                  "worker-generated": "running"
+                },
+                "available_actions": [
+                  "pause",
+                  "cancel"
+                ],
+                "id": "generated-task",
+                "config_id": "generated-task",
+                "title": "generated-task",
+                "status": "failed",
+                "current_attempt": 3,
+                "max_attempts": 3,
+                "grade_summary": [],
+                "attempts_summary": [
+                  {
+                    "attempt_num": 2,
+                    "outcome": null
+                  },
+                  {
+                    "attempt_num": 3,
+                    "outcome": null
+                  }
+                ],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              }
+            ],
+            "has_approval_gate": false,
+            "approval_status": null,
+            "skipped": false,
+            "skip_reason": null,
+            "condition": null
+          }
+        ],
+        "graph_step_summary_available": true,
+        "current_step_index": 0,
+        "created_at": "2026-10-01T00:29:48.200118Z",
+        "updated_at": "2026-10-01T00:29:48.200124Z",
+        "started_at": null,
+        "completed_at": null,
+        "agent_runner_started_at": null,
+        "total_tokens_read": 0,
+        "total_tokens_write": 0,
+        "total_tokens_cache": 0,
+        "total_duration_ms": 0,
+        "total_num_actions": 0,
+        "token_usage_by_model": [],
+        "estimated_cost_usd": null,
+        "cost_disclaimer": null
+      },
+      "node_status": 200,
+      "node": {
+        "graph_position": 5,
+        "run_id": "dynamic-active",
+        "node_id": "worker-generated",
+        "kind": "worker",
+        "role": "builder",
+        "state": "running",
+        "task_region_id": "step-1/generated-task",
+        "base_snapshot_selection": null,
+        "resolved_base_snapshot_id": null,
+        "snapshot_authority": {
+          "accepted_snapshot": null,
+          "current_candidate_snapshot": null,
+          "rejected_snapshots": []
+        },
+        "contract": {
+          "node_type": "worker",
+          "contract_version": 1,
+          "handler_type": "agent",
+          "roles": [
+            "builder",
+            "discovery",
+            "fixer",
+            "implementer",
+            "reviewer",
+            "summarizer"
+          ],
+          "input_ports": {
+            "analysis_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "AnalysisSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "approval": {
+              "record_types": [
+                "decision_record"
+              ],
+              "schemas": [
+                "DecisionRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "artifact_reference": {
+              "record_types": [
+                "artifact_reference"
+              ],
+              "schemas": [],
+              "required": false,
+              "cardinality": "one"
+            },
+            "authority": {
+              "record_types": [
+                "authority_decision"
+              ],
+              "schemas": [
+                "AuthorityDecision"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "base_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "candidate": {
+              "record_types": [
+                "candidate"
+              ],
+              "schemas": [
+                "ImplementationCandidate"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "check_result": {
+              "record_types": [
+                "check_result"
+              ],
+              "schemas": [
+                "CheckResult"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "classified_gap": {
+              "record_types": [
+                "classified_gap"
+              ],
+              "schemas": [
+                "GapClassification"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "fan_out_inputs": {
+              "record_types": [
+                "fan_out_inputs"
+              ],
+              "schemas": [
+                "FanOutJoinedInputs"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "file_state": {
+              "record_types": [
+                "file_state"
+              ],
+              "schemas": [
+                "FileStateRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "prior_step_completion": {
+              "record_types": [
+                "completion"
+              ],
+              "schemas": [
+                "NodeCompletion"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "root_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "routine_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "semantic_artifact": {
+              "record_types": [
+                "semantic_artifact"
+              ],
+              "schemas": [
+                "SemanticArtifact"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "verification_report": {
+              "record_types": [
+                "verification_report"
+              ],
+              "schemas": [
+                "VerificationReport"
+              ],
+              "required": false,
+              "cardinality": "one"
+            }
+          },
+          "output_ports": {
+            "analysis_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "AnalysisSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "artifact_reference": {
+              "record_types": [
+                "artifact_reference"
+              ],
+              "schemas": [],
+              "required": false,
+              "cardinality": "one"
+            },
+            "candidate": {
+              "record_types": [
+                "candidate"
+              ],
+              "schemas": [
+                "ImplementationCandidate"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "classified_gap": {
+              "record_types": [
+                "classified_gap"
+              ],
+              "schemas": [
+                "GapClassification"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "completion": {
+              "record_types": [
+                "completion"
+              ],
+              "schemas": [
+                "NodeCompletion"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "decision": {
+              "record_types": [
+                "decision_answer"
+              ],
+              "schemas": [
+                "DecisionAnswer"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "file_state": {
+              "record_types": [
+                "file_state"
+              ],
+              "schemas": [
+                "FileStateRecord"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "gap_classification": {
+              "record_types": [
+                "classified_gap"
+              ],
+              "schemas": [
+                "GapClassification"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "region_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "AnalysisSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "semantic_artifact": {
+              "record_types": [
+                "semantic_artifact"
+              ],
+              "schemas": [
+                "SemanticArtifact"
+              ],
+              "required": false,
+              "cardinality": "one"
+            }
+          },
+          "allowed_tools": [],
+          "fulfillment": {
+            "contribution": "task_acceptance",
+            "required_outputs": [
+              "candidate",
+              "file_state"
+            ]
+          }
+        },
+        "resource_claims": [],
+        "allowed_actions": [],
+        "preconditions": [],
+        "command_definition": null,
+        "input_ports": {},
+        "output_records": [],
+        "file_state_records": [],
+        "active_lease": {
+          "execution_id": "exec-generated",
+          "generation": 1,
+          "kind": "worker",
+          "lease_id": "lease",
+          "node_id": "worker-generated",
+          "state": "active",
+          "task_region_id": "step-1/generated-task"
+        },
+        "callback_history": [],
+        "events": [
+          {
+            "event_id": "node_created-b85c7a4bbda04691a7e5b045562e7c79",
+            "event_type": "node_created",
+            "run_id": "dynamic-active",
+            "position": 2,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "worker-generated",
+              "kind": "worker",
+              "role": "builder",
+              "state": "running",
+              "task_region_id": "step-1/generated-task",
+              "attempt_number": 2,
+              "max_attempts": 3,
+              "step_id": "step-1",
+              "task_id": "generated-task"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "lease_granted-a6d736b877ab410eb3641de4c1d50478",
+            "event_type": "lease_granted",
+            "run_id": "dynamic-active",
+            "position": 5,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "worker-generated",
+              "lease_id": "lease",
+              "generation": 1,
+              "execution_id": "exec-generated"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          }
+        ],
+        "prompt_summary": {
+          "task_progress": {
+            "attempt_number": 2,
+            "max_attempts": 3,
+            "reason": null
+          }
+        },
+        "semantic_stage": null,
+        "objective": null,
+        "work_mode": null,
+        "scope": null,
+        "bound_requirement_ids": [],
+        "correction_reason": null,
+        "planning_horizon": null,
+        "declared_artifacts": [],
+        "declared_batch_ids": [],
+        "deterministic_checks": [],
+        "verifier_obligations": [],
+        "readiness_reason": "running",
+        "usage_summary": {},
+        "hydration_summary": {
+          "task_progress": {
+            "attempt_number": 2,
+            "max_attempts": 3,
+            "reason": null
+          }
+        },
+        "truncated": false,
+        "total_known": 2,
+        "next_cursor": null,
+        "collection_meta": {
+          "input_ports": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "output_records": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "file_state_records": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "leases": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "callback_history": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "events": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 2,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "prompt_summary": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          }
+        }
+      }
+    },
+    {
+      "case": "exhausted",
+      "status": 200,
+      "body": {
+        "id": "dynamic-exhausted",
+        "repo_name": "graph-api-manual-repo-dynamic-exhausted",
+        "status": "active",
+        "available_actions": [
+          "pause",
+          "cancel"
+        ],
+        "action_availability": {
+          "pause": {
+            "available": true,
+            "required_inputs": []
+          },
+          "cancel": {
+            "available": true,
+            "required_inputs": []
+          }
+        },
+        "pending_action_count": 0,
+        "pending_action_step_id": null,
+        "pending_action_task_id": null,
+        "pending_action_type": null,
+        "pause_reason": null,
+        "pause_kind": null,
+        "resume_warnings": [],
+        "resume_confirmation_required": false,
+        "last_error": null,
+        "is_graph_backed": true,
+        "execution_mode": "graph",
+        "routine_id": "graph-api-test",
+        "routine_sha": null,
+        "routine_source": null,
+        "routine_embedded": {
+          "id": "graph-api-test",
+          "name": "Graph API Test Routine",
+          "description": null,
+          "inputs": [],
+          "steps": [
+            {
+              "id": "step-1",
+              "kind": null,
+              "file": null,
+              "title": "Step 1",
+              "step_context": null,
+              "builder_agent": null,
+              "verifier_agent": null,
+              "gate": null,
+              "tasks": [
+                {
+                  "id": "task-1",
+                  "title": "Do one thing",
+                  "task_context": "Exercise graph projections.",
+                  "work_mode": "implementation",
+                  "complexity": "standard",
+                  "profile": null,
+                  "builder_agent": null,
+                  "verifier_agent": null,
+                  "available_tools": null,
+                  "mcp_servers": null,
+                  "model_overrides": null,
+                  "requirements": [
+                    {
+                      "id": "req-1",
+                      "desc": "The implementation is correct.",
+                      "must": true,
+                      "priority": "critical"
+                    }
+                  ],
+                  "auto_verify": {
+                    "items": [],
+                    "tail_lines": 20
+                  },
+                  "accepted_baseline_failure_fingerprints": [],
+                  "acceptance_command_timeout_seconds": 180.0,
+                  "verifier": {
+                    "rubric": [
+                      {
+                        "id": "req-1",
+                        "text": "The implementation is correct."
+                      }
+                    ],
+                    "submission_template": {
+                      "grade_scale": [
+                        "A",
+                        "B",
+                        "C",
+                        "D",
+                        "F"
+                      ],
+                      "require_reason_if_below": "A",
+                      "require_remediation_if_below": "B"
+                    }
+                  },
+                  "retry": {
+                    "max_attempts": 3
+                  },
+                  "artifacts": [],
+                  "implementation_paths": [],
+                  "context_from": [],
+                  "fan_out": null,
+                  "script": null
+                }
+              ],
+              "transitions": null,
+              "type": "standard",
+              "dry_run": null,
+              "child_routines": [],
+              "available_tools": null,
+              "mcp_servers": null,
+              "step_auto_verify": [],
+              "condition": null
+            }
+          ],
+          "builder_agent": null,
+          "verifier_agent": null,
+          "execution_mode": null,
+          "agent_interaction_contract": null,
+          "env_files": [],
+          "clarifications": null,
+          "strict_validation": false,
+          "planner_generation_budget": 8,
+          "file_state_policy": null,
+          "semantic_artifact_schemas": []
+        },
+        "routine_path": null,
+        "routine_commit": null,
+        "parent_run_id": null,
+        "parent_slice_id": null,
+        "oversight_state": {},
+        "agent_runner_type": null,
+        "agent_runner_type_display": "No Agent Runner",
+        "agent_icon": "none",
+        "agent_runner_config": {},
+        "verifier_model": null,
+        "worktree_enabled": true,
+        "worktree_path": null,
+        "worktree_relative_path": null,
+        "source_branch": "main",
+        "source_branch_sha": null,
+        "intended_seed_sha": null,
+        "merge_strategy": "squash",
+        "config": {},
+        "env_file_specs": [],
+        "env_source_dir": null,
+        "steps": [
+          {
+            "pending_action_count": 0,
+            "id": "step-1",
+            "config_id": "step-1",
+            "title": "Step 1",
+            "completed": false,
+            "tasks": [
+              {
+                "step_id": "step-1",
+                "task_region_id": "step-1/task-1",
+                "graph_state": null,
+                "graph_progress_available": false,
+                "graph_disposition": null,
+                "graph_blockers": [],
+                "graph_node_states": {},
+                "available_actions": [
+                  "pause",
+                  "cancel"
+                ],
+                "id": "task-1",
+                "config_id": "task-1",
+                "title": "Do one thing",
+                "status": "pending",
+                "current_attempt": 0,
+                "max_attempts": 3,
+                "grade_summary": [
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  }
+                ],
+                "attempts_summary": [],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              },
+              {
+                "step_id": "step-1",
+                "task_region_id": "step-1/generated-task",
+                "graph_state": "pending",
+                "graph_progress_available": true,
+                "graph_disposition": "retry_exhausted",
+                "graph_blockers": [
+                  "max_attempts_exhausted"
+                ],
+                "graph_node_states": {
+                  "worker-generated": "failed"
+                },
+                "available_actions": [
+                  "pause",
+                  "cancel"
+                ],
+                "id": "generated-task",
+                "config_id": "generated-task",
+                "title": "generated-task",
+                "status": "failed",
+                "current_attempt": 3,
+                "max_attempts": 3,
+                "grade_summary": [],
+                "attempts_summary": [
+                  {
+                    "attempt_num": 3,
+                    "outcome": null
+                  }
+                ],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              }
+            ],
+            "has_approval_gate": false,
+            "approval_status": null,
+            "skipped": false,
+            "skip_reason": null,
+            "condition": null
+          }
+        ],
+        "graph_step_summary_available": true,
+        "current_step_index": 0,
+        "created_at": "2026-10-01T00:29:48.490262Z",
+        "updated_at": "2026-10-01T00:29:48.490265Z",
+        "started_at": null,
+        "completed_at": null,
+        "agent_runner_started_at": null,
+        "total_tokens_read": 0,
+        "total_tokens_write": 0,
+        "total_tokens_cache": 0,
+        "total_duration_ms": 0,
+        "total_num_actions": 0,
+        "token_usage_by_model": [],
+        "estimated_cost_usd": null,
+        "cost_disclaimer": null
+      },
+      "node_status": 200,
+      "node": {
+        "graph_position": 3,
+        "run_id": "dynamic-exhausted",
+        "node_id": "worker-generated",
+        "kind": "worker",
+        "role": "builder",
+        "state": "failed",
+        "task_region_id": "step-1/generated-task",
+        "base_snapshot_selection": null,
+        "resolved_base_snapshot_id": null,
+        "snapshot_authority": {
+          "accepted_snapshot": null,
+          "current_candidate_snapshot": null,
+          "rejected_snapshots": []
+        },
+        "contract": {
+          "node_type": "worker",
+          "contract_version": 1,
+          "handler_type": "agent",
+          "roles": [
+            "builder",
+            "discovery",
+            "fixer",
+            "implementer",
+            "reviewer",
+            "summarizer"
+          ],
+          "input_ports": {
+            "analysis_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "AnalysisSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "approval": {
+              "record_types": [
+                "decision_record"
+              ],
+              "schemas": [
+                "DecisionRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "artifact_reference": {
+              "record_types": [
+                "artifact_reference"
+              ],
+              "schemas": [],
+              "required": false,
+              "cardinality": "one"
+            },
+            "authority": {
+              "record_types": [
+                "authority_decision"
+              ],
+              "schemas": [
+                "AuthorityDecision"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "base_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "candidate": {
+              "record_types": [
+                "candidate"
+              ],
+              "schemas": [
+                "ImplementationCandidate"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "check_result": {
+              "record_types": [
+                "check_result"
+              ],
+              "schemas": [
+                "CheckResult"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "classified_gap": {
+              "record_types": [
+                "classified_gap"
+              ],
+              "schemas": [
+                "GapClassification"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "fan_out_inputs": {
+              "record_types": [
+                "fan_out_inputs"
+              ],
+              "schemas": [
+                "FanOutJoinedInputs"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "file_state": {
+              "record_types": [
+                "file_state"
+              ],
+              "schemas": [
+                "FileStateRecord"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "prior_step_completion": {
+              "record_types": [
+                "completion"
+              ],
+              "schemas": [
+                "NodeCompletion"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "root_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "routine_snapshot": {
+              "record_types": [
+                "routine_snapshot"
+              ],
+              "schemas": [
+                "RoutineSnapshot"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "semantic_artifact": {
+              "record_types": [
+                "semantic_artifact"
+              ],
+              "schemas": [
+                "SemanticArtifact"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "verification_report": {
+              "record_types": [
+                "verification_report"
+              ],
+              "schemas": [
+                "VerificationReport"
+              ],
+              "required": false,
+              "cardinality": "one"
+            }
+          },
+          "output_ports": {
+            "analysis_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "AnalysisSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "artifact_reference": {
+              "record_types": [
+                "artifact_reference"
+              ],
+              "schemas": [],
+              "required": false,
+              "cardinality": "one"
+            },
+            "candidate": {
+              "record_types": [
+                "candidate"
+              ],
+              "schemas": [
+                "ImplementationCandidate"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "classified_gap": {
+              "record_types": [
+                "classified_gap"
+              ],
+              "schemas": [
+                "GapClassification"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "completion": {
+              "record_types": [
+                "completion"
+              ],
+              "schemas": [
+                "NodeCompletion"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "decision": {
+              "record_types": [
+                "decision_answer"
+              ],
+              "schemas": [
+                "DecisionAnswer"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "file_state": {
+              "record_types": [
+                "file_state"
+              ],
+              "schemas": [
+                "FileStateRecord"
+              ],
+              "required": true,
+              "cardinality": "one"
+            },
+            "gap_classification": {
+              "record_types": [
+                "classified_gap"
+              ],
+              "schemas": [
+                "GapClassification"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "region_summary": {
+              "record_types": [
+                "analysis_summary"
+              ],
+              "schemas": [
+                "AnalysisSummary"
+              ],
+              "required": false,
+              "cardinality": "one"
+            },
+            "semantic_artifact": {
+              "record_types": [
+                "semantic_artifact"
+              ],
+              "schemas": [
+                "SemanticArtifact"
+              ],
+              "required": false,
+              "cardinality": "one"
+            }
+          },
+          "allowed_tools": [],
+          "fulfillment": {
+            "contribution": "task_acceptance",
+            "required_outputs": [
+              "candidate",
+              "file_state"
+            ]
+          }
+        },
+        "resource_claims": [],
+        "allowed_actions": [],
+        "preconditions": [],
+        "command_definition": null,
+        "input_ports": {},
+        "output_records": [],
+        "file_state_records": [],
+        "active_lease": null,
+        "callback_history": [],
+        "events": [
+          {
+            "event_id": "node_created-0063bac683af494e8d1fc6b4af64a601",
+            "event_type": "node_created",
+            "run_id": "dynamic-exhausted",
+            "position": 2,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "worker-generated",
+              "kind": "worker",
+              "role": "builder",
+              "state": "running",
+              "task_region_id": "step-1/generated-task",
+              "attempt_number": 2,
+              "max_attempts": 3,
+              "step_id": "step-1",
+              "task_id": "generated-task"
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          },
+          {
+            "event_id": "node_state_changed-78303c1cb5c4473aaa9ed7e6db973abd",
+            "event_type": "node_state_changed",
+            "run_id": "dynamic-exhausted",
+            "position": 3,
+            "timestamp": "2026-01-01T00:00:00+00:00",
+            "payload": {
+              "node_id": "worker-generated",
+              "new_state": "failed",
+              "reason": "max_attempts_exhausted",
+              "attempt_number": 3
+            },
+            "payload_truncated": false,
+            "payload_original_bytes": null,
+            "payload_sha256": null
+          }
+        ],
+        "prompt_summary": {
+          "task_progress": {
+            "attempt_number": 3,
+            "max_attempts": 3,
+            "reason": "max_attempts_exhausted"
+          }
+        },
+        "semantic_stage": null,
+        "objective": null,
+        "work_mode": null,
+        "scope": null,
+        "bound_requirement_ids": [],
+        "correction_reason": null,
+        "planning_horizon": null,
+        "declared_artifacts": [],
+        "declared_batch_ids": [],
+        "deterministic_checks": [],
+        "verifier_obligations": [],
+        "readiness_reason": "failed",
+        "usage_summary": {},
+        "hydration_summary": {
+          "task_progress": {
+            "attempt_number": 3,
+            "max_attempts": 3,
+            "reason": "max_attempts_exhausted"
+          }
+        },
+        "truncated": false,
+        "total_known": 2,
+        "next_cursor": null,
+        "collection_meta": {
+          "input_ports": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "output_records": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "file_state_records": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "leases": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "callback_history": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 0,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "events": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 2,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          },
+          "prompt_summary": {
+            "owner": "node_detail",
+            "truncated": false,
+            "total_known": 1,
+            "next_cursor": null,
+            "original_bytes": null,
+            "sha256": null,
+            "fields": {}
+          }
+        }
+      }
+    }
+  ],
+  "digests": {
+    "src/orchestrator/api/presenters/graph_steps.py": "60b36a2d6bf404fe2b91db20ad258a32895a0e3675a9f18984d910b134d2db55",
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "3aa2097ae6fd406e36d0a0af9740ed0a20a84a76cc317edd2b42a7bf5a3e3180",
+    "src/orchestrator/graph_runtime/maintained_writers.py": "79e3fb0683ee8c2a5befdf4f04a4490069b31653b6111eb5f290f1aec8401642"
+  }
+}

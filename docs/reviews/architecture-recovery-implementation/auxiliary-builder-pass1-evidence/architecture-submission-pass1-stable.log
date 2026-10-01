@@ -1,0 +1,130 @@
+
+[boundary-check] 0.648s | files_checked=472 ast_parsed=6
+......................+++++++++++++++++++++++++++++++++++ Timeout ++++++++++++++++++++++++++++++++++++
+~~~~~~~~~~~~~~~~~~~ Stack of asyncio-waitpid-6 (6173323264) ~~~~~~~~~~~~~~~~~~~~
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/unix_events.py", line 1408, in _do_waitpid
+    pid, status = os.waitpid(expected_pid, 0)
++++++++++++++++++++++++++++++++++++ Timeout ++++++++++++++++++++++++++++++++++++
+F....................................................................... [ 46%]
+........................................................................ [ 81%]
+.....................................                                    [100%]
+=================================== FAILURES ===================================
+___ test_cli_subprocess_reaches_configured_mcp_scope_and_joins_owned_process ___
+
+self = <Coroutine test_cli_subprocess_reaches_configured_mcp_scope_and_joins_owned_process>
+
+    def runtest(self) -> None:
+        runner_fixture_id = f"_{self._loop_scope}_scoped_runner"
+        runner = self._request.getfixturevalue(runner_fixture_id)
+        context = contextvars.copy_context()
+        synchronized_obj = _synchronize_coroutine(
+            getattr(*self._synchronization_target_attr), runner, context
+        )
+        with MonkeyPatch.context() as c:
+            c.setattr(*self._synchronization_target_attr, synchronized_obj)
+>           super().runtest()
+
+.venv/lib/python3.12/site-packages/pytest_asyncio/plugin.py:469: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/pytest_asyncio/plugin.py:716: in inner
+    runner.run(coro, context=context)
+../../../../.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_events.py:678: in run_until_complete
+    self.run_forever()
+../../../../.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_events.py:645: in run_forever
+    self._run_once()
+../../../../.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_events.py:1961: in _run_once
+    event_list = self._selector.select(timeout)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <selectors.KqueueSelector object at 0x10cc771a0>
+timeout = 0.09998533315956593
+
+    def select(self, timeout=None):
+        timeout = None if timeout is None else max(timeout, 0)
+        # If max_ev is 0, kqueue will ignore the timeout. For consistent
+        # behavior with the other selector classes, we prevent that here
+        # (using max). See https://bugs.python.org/issue29255
+        max_ev = self._max_events or 1
+        ready = []
+        try:
+>           kev_list = self._selector.control(None, max_ev, timeout)
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           Failed: Timeout (>30.0s) from pytest-timeout.
+
+../../../../.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/selectors.py:566: Failed
+----------------------------- Captured stderr call -----------------------------
+ERROR:    Exception in ASGI application
+Traceback (most recent call last):
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/uvicorn/protocols/http/httptools_impl.py", line 416, in run_asgi
+    result = await app(  # type: ignore[func-returns-value]
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/uvicorn/middleware/proxy_headers.py", line 60, in __call__
+    return await self.app(scope, receive, send)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/src/orchestrator/api/mcp/graph_dispatcher.py", line 60, in __call__
+    await sub_app(scoped_scope, receive, send)
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/starlette/applications.py", line 107, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 186, in __call__
+    raise exc
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/starlette/routing.py", line 716, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/starlette/routing.py", line 736, in app
+    await route.handle(scope, receive, send)
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/starlette/routing.py", line 290, in handle
+    await self.app(scope, receive, send)
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/starlette/routing.py", line 78, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/starlette/routing.py", line 76, in app
+    await response(scope, receive, send)
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/starlette/responses.py", line 157, in __call__
+    await send(
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 39, in sender
+    await send(message)
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 39, in sender
+    await send(message)
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 161, in _send
+    await send(message)
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/uvicorn/protocols/http/httptools_impl.py", line 524, in send
+    raise RuntimeError(msg % message_type)
+RuntimeError: Expected ASGI message 'http.response.body', but got 'http.response.start'.
+=========================== short test summary info ============================
+FAILED tests/integration/test_graph_decision_runtime.py::test_cli_subprocess_reaches_configured_mcp_scope_and_joins_owned_process
+1 failed, 202 passed in 194.98s (0:03:14)
+Exception ignored in: <function BaseSubprocessTransport.__del__ at 0x107833c40>
+Traceback (most recent call last):
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_subprocess.py", line 126, in __del__
+    self.close()
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_subprocess.py", line 104, in close
+    proto.pipe.close()
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/unix_events.py", line 568, in close
+    self._close(None)
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/unix_events.py", line 592, in _close
+    self._loop.call_soon(self._call_connection_lost, exc)
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_events.py", line 799, in call_soon
+    self._check_closed()
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_events.py", line 545, in _check_closed
+    raise RuntimeError('Event loop is closed')
+RuntimeError: Event loop is closed

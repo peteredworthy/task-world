@@ -1,0 +1,30 @@
+import asyncio,json,tempfile
+from pathlib import Path
+from httpx import ASGITransport,AsyncClient
+from orchestrator.api import create_app
+from orchestrator.db import create_engine,init_db,RunModel
+from orchestrator.graph import boundary_manifest_hash,recovery_proof_hash,execution_attempts_view,FakeClock,SequentialIdGenerator
+from orchestrator.graph_runtime import GraphController,GraphEventStore
+from orchestrator.graph_runtime.controller import RuntimeBoundaryCapability
+from tests.integration.test_graph_api import _save_manual_graph_run,_event,_routine
+async def main():
+ root=Path(tempfile.mkdtemp(prefix='validator-v11-recovery-',dir='/private/tmp'));db=root/'probe.db';engine=create_engine(str(db));await init_db(engine);app=create_app(db_path=str(db),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[]);run='real-complete-recovery';await _save_manual_graph_run(app,run)
+ async with app.state.session_factory() as s:
+  row=await s.get(RunModel,run);row.routine_embedded=_routine().model_dump(mode='json',by_alias=True)
+  store=GraphEventStore(s);await store.append_events(run,0,[_event('run_lifecycle_changed',{'to_state':'active'}),_event('node_created',{'node_id':'worker','kind':'worker','role':'builder','state':'running','task_region_id':'step-1/task-1','attempt_number':3,'max_attempts':3}),_event('lease_granted',{'node_id':'worker','lease_id':'lease','generation':1,'execution_id':'exec','base_snapshot_id':'snap'})]);await s.commit()
+ capability=RuntimeBoundaryCapability();controller=GraphController(app.state.session_factory,FakeClock(),SequentialIdGenerator(),auto_dispatch=False,runtime_boundary_capability=capability);produced=[]
+ async def cmd(name,payload):
+  result=(await controller.handle_command(run,await controller.current_position(run),name,payload) if name=='complete_runner_recovery' else await controller.handle_runtime_boundary_command(run,await controller.current_position(run),name,payload,capability));assert not any(e.event_type=='command_rejected' for e in result.events),[e.model_dump() for e in result.events];produced.extend(result.events);return result
+ oid='a'*40;bh=boundary_manifest_hash(oid,[],[])
+ common={'execution_id':'exec','node_id':'worker','lease_id':'lease','lease_generation':1}
+ await cmd('record_runner_baseline',{**common,'baseline_snapshot_id':'snap','baseline_snapshot_ref':'refs/orchestrator/snapshots/snap','baseline_commit_sha':oid,'baseline_tree_sha':oid,'boundary_hash':bh,'entries':[],'cache_roots':[]})
+ await cmd('request_runner_recovery',{**common,'reason':'runner_died','error_detail':'another arbitrary cleanup explanation','max_attempts':3,'final_tree_sha':oid,'boundary_hash':bh,'boundary_entries':[]})
+ attempt=execution_attempts_view(await controller.read_projection(run))['exec'];proof=recovery_proof_hash(execution_id='exec',recovery_id=attempt.recovery_id,node_id='worker',lease_id='lease',lease_generation=1,baseline_snapshot_id='snap',baseline_tree_sha=oid,requested_paths=(),restored_paths=(),removed_paths=())
+ result=await cmd('complete_runner_recovery',{**common,'recovery_id':attempt.recovery_id,'baseline_snapshot_id':'snap','baseline_tree_sha':oid,'requested_paths':[],'restored_paths':[],'removed_paths':[],'proof_hash':proof})
+ async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as c:
+  current=(await c.get('/api/runs/'+run)).json()
+  async with app.state.session_factory() as s:
+   store=GraphEventStore(s);await store.rebuild_read_models(run);await store.rebuild_archival_views(run);await s.commit()
+  rebuilt=(await c.get('/api/runs/'+run)).json();assert current['steps']==rebuilt['steps']
+ print(json.dumps({'scope':'Real controller baseline→request recovery→complete recovery with empty selective restoration proof, exhausted3/3, durable events/publicAPI/ownerrebuild; no physicalrunnerfilesystemrestorationclaimed.','root':str(root),'produced_events':[e.model_dump(mode='json') for e in produced],'current':current,'rebuilt':rebuilt},indent=2));await engine.dispose()
+asyncio.run(main())

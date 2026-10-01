@@ -2397,3 +2397,66 @@ async def test_read_run_light_preserves_projection_fields_without_heavy_payloads
     }
     assert all("value" not in event.payload for event in events)
     assert all("payload" not in event.payload for event in events)
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.asyncio
+async def test_sql_replay_retains_git_identity_for_duplicate_file_state_audit_events(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """Generic and canonical retained file-state facts must rebuild one record."""
+    run_id = "store-duplicate-file-state-git"
+    git = {
+        "commit_sha": "a" * 40,
+        "tree_sha": "b" * 40,
+        "ref": "refs/orchestrator/snapshots/snapshot-1",
+    }
+    file_state = {
+        "record_id": "file-state-1",
+        "record_kind": "file_state",
+        "record_type": "file_state",
+        "producer_node_id": "worker-1",
+        "port": "file_state",
+        "schema": "FileStateRecord",
+        "snapshot_id": "snapshot-1",
+        "base_snapshot_id": "routine-snapshot",
+        "git": git,
+        "tracked": [],
+        "untracked": [],
+        "ignored": [],
+        "verdict": "captured",
+    }
+    events = [
+        _event("node", run_id, "node_created", {"node_id": "worker-1", "kind": "worker"}),
+        _event("generic-file-state", run_id, "output_record_accepted", file_state),
+        _event("canonical-file-state", run_id, "file_state_accepted", file_state),
+    ]
+    async with session_factory() as session:
+        store = GraphEventStore(session)
+        stored = await store.append_events(run_id, 0, events)
+        await session.commit()
+        appended_projection, _, _ = await store.load_projection_with_tail(run_id)
+        sql_events = await store.read_run_projection(run_id)
+        assert sql_events[1].payload["git"] == git
+        assert build_projection(sql_events) == appended_projection
+        # Rebuilding a missing owner consumes the same SQL-retained shape.
+        checkpoint = await session.get(GraphProjectionCheckpointModel, run_id)
+        assert checkpoint is not None
+        await session.delete(checkpoint)
+        await store.ensure_runtime_projection_checkpoint(run_id)
+        assert await store.read_run(run_id) == stored
+        rebuilt = await store.read_projection_checkpoint(run_id)
+        assert rebuilt is not None and rebuilt.projection == appended_projection
+        await session.commit()
+
+    conflicting = _event(
+        "conflicting-file-state",
+        run_id,
+        "file_state_accepted",
+        {**file_state, "git": {**git, "tree_sha": "c" * 40}},
+    )
+    async with session_factory() as session:
+        with pytest.raises(ProjectionReplayConflictError, match="file-state-1"):
+            await GraphEventStore(session).append_events(run_id, 3, [conflicting])
+    async with session_factory() as session:
+        assert await GraphEventStore(session).current_position(run_id) == 3

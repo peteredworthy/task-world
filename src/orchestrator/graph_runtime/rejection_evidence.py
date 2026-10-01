@@ -48,7 +48,15 @@ from orchestrator.graph_runtime.submission_gate import (
     gate_rejection_evidence,
     submission_gate_failure_fingerprint,
 )
-from orchestrator.runners import SubmissionRejectionCategory, SubmissionRejectionEvidence
+from orchestrator.runners import (
+    SubmissionInvocation,
+    SubmissionRejectionCategory,
+    SubmissionRejectionEvidence,
+)
+from orchestrator.graph_runtime.errors import (
+    SubmissionExecutionIdentityError,
+    validate_submission_execution_identity,
+)
 
 REJECTION_EVIDENCE_MEDIA_TYPE = "application/vnd.orchestrator.rejection-evidence+json"
 MAX_REJECTION_EVIDENCE_BYTES = 512 * 1024
@@ -155,7 +163,8 @@ class DecisionAnswerRejectionOutcome(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    phase: Literal["answer_validation", "candidate_check"]
+    phase: Literal["execution_admission", "answer_validation", "candidate_check"]
+    invocation: SubmissionInvocation | None = None
     submitted_answer_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     failure_diagnostic: FailureDiagnostic
     rejection_category: SubmissionRejectionCategory
@@ -164,6 +173,8 @@ class DecisionAnswerRejectionOutcome(BaseModel):
 
     @model_validator(mode="after")
     def outcome_is_consistent(self) -> "DecisionAnswerRejectionOutcome":
+        if (self.phase == "execution_admission") != (self.invocation is not None):
+            raise ValueError("execution-admission outcome requires retained invocation identity")
         if self.rejection_evidence.category != self.rejection_category:
             raise ValueError("decision rejection category and evidence conflict")
         if self.phase == "candidate_check":
@@ -275,7 +286,9 @@ class DecisionAnswerReplayResult(BaseModel):
     answer_family: str
     decision_request_id: str
     answer_sha256: str | None
-    rejection_phase: Literal["answer_validation", "candidate_check"] | None = None
+    rejection_phase: (
+        Literal["execution_admission", "answer_validation", "candidate_check"] | None
+    ) = None
     failure_diagnostic: FailureDiagnostic | None = None
     source_identity: SourceIdentity
 
@@ -303,9 +316,14 @@ def _receipt_value_bytes(value: dict[str, Any] | str) -> bytes:
 def _decision_answer_receipt_integrity_hash(
     receipt: DecisionAnswerReceiptArtifact,
 ) -> str:
-    return _sha256(
-        _canonical_json(receipt.model_dump(mode="json", exclude={"receipt_integrity_sha256"}))
-    )
+    payload = receipt.model_dump(mode="json", exclude={"receipt_integrity_sha256"})
+    outcome = payload.get("rejection_outcome")
+    # The absent admission extension must preserve pre-extension v1 seals.
+    if isinstance(outcome, dict):
+        typed_outcome = cast(dict[str, Any], outcome)
+        if typed_outcome.get("invocation") is None:
+            typed_outcome.pop("invocation", None)
+    return _sha256(_canonical_json(payload))
 
 
 def _canonical_received_decision_answer(
@@ -820,6 +838,36 @@ async def replay_decision_answer_receipt(
     if resolved.protected_question_context() != receipt.question_context:
         raise BoundaryValidationError("decision answer receipt frozen question context mismatch")
 
+    admission_rejection: SubmissionExecutionIdentityError | None = None
+    outcome = receipt.rejection_outcome
+    if outcome is not None and outcome.phase == "execution_admission":
+        invocation = outcome.invocation
+        if invocation is None:
+            raise BoundaryValidationError("admission receipt lacks invocation identity")
+        delivery_id = hashlib.sha256(
+            "\x00".join(
+                (
+                    invocation.execution_id,
+                    invocation.answer_attempt_id,
+                    invocation.transport_channel,
+                    invocation.transport_session_id,
+                    invocation.transport_request_id,
+                )
+            ).encode("utf-8")
+        ).hexdigest()
+        if (
+            invocation.arguments != receipt.request
+            or invocation.answer_attempt_id != receipt.answer_attempt_id
+            or delivery_id != receipt.delivery_id
+        ):
+            raise BoundaryValidationError("admission receipt invocation binding mismatch")
+        try:
+            validate_submission_execution_identity(invocation.execution_id, receipt.execution_id)
+        except SubmissionExecutionIdentityError as exc:
+            admission_rejection = exc
+        if admission_rejection is None:
+            raise BoundaryValidationError("admission receipt rejection was not reproduced")
+
     reproduced_rejection: BoundaryValidationError | ValueError | TypeError | None = None
     try:
         canonical_answer = _canonical_received_decision_answer(
@@ -856,7 +904,10 @@ async def replay_decision_answer_receipt(
         outcome = receipt.rejection_outcome
         if outcome is None:
             raise BoundaryValidationError("rejected decision answer receipt has no typed outcome")
-        if outcome.phase == "answer_validation":
+        if outcome.phase == "execution_admission":
+            if admission_rejection is None:
+                raise BoundaryValidationError("admission receipt rejection was not reproduced")
+        elif outcome.phase == "answer_validation":
             if reproduced_rejection is None:
                 raise BoundaryValidationError(
                     "decision answer receipt rejected status was not reproduced by compiler replay"

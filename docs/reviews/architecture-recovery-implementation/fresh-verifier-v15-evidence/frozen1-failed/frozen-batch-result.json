@@ -1,0 +1,138 @@
+[
+  {
+    "name": "higher-old-budget",
+    "exit": 0
+  },
+  {
+    "name": "lower-old-budget",
+    "exit": 0
+  },
+  {
+    "name": "higher-old-exhausted",
+    "exit": 0
+  },
+  {
+    "name": "higher-old-active",
+    "exit": 0
+  },
+  {
+    "name": "higher-old-ready",
+    "exit": 0
+  },
+  {
+    "name": "higher-old-passed",
+    "exit": 0
+  },
+  {
+    "name": "different-current-counter",
+    "exit": 0
+  },
+  {
+    "name": "renamed-higher-old",
+    "exit": 0
+  },
+  {
+    "name": "higher-old-budget9",
+    "exit": 0
+  },
+  {
+    "name": "grade-budget",
+    "exit": 0
+  },
+  {
+    "name": "revision-ready",
+    "exit": 0
+  },
+  {
+    "name": "same-candidate-producer",
+    "exit": 0
+  },
+  {
+    "name": "reused-verifier-producer",
+    "exit": 0
+  },
+  {
+    "name": "missing-report",
+    "exit": 0
+  },
+  {
+    "name": "malformed-authority",
+    "exit": 0
+  },
+  {
+    "name": "historical-ambiguity",
+    "exit": 0
+  },
+  {
+    "name": "bounded-101",
+    "exit": 0
+  },
+  {
+    "name": "replacement-routine-input",
+    "exit": 0
+  },
+  {
+    "name": "late-bound-old-verifier",
+    "exit": 0
+  },
+  {
+    "name": "current-task-accepted",
+    "exit": 0
+  },
+  {
+    "name": "producer",
+    "exit": 0
+  },
+  {
+    "name": "current",
+    "exit": 0
+  },
+  {
+    "name": "pending",
+    "exit": 0
+  },
+  {
+    "name": "late-output",
+    "exit": 0
+  },
+  {
+    "name": "reused",
+    "exit": 0
+  },
+  {
+    "name": "matrix",
+    "exit": 0
+  },
+  {
+    "name": "recovery",
+    "exit": 0
+  },
+  {
+    "name": "modern-blocked_invalid_test",
+    "exit": 0
+  },
+  {
+    "name": "route-isolation",
+    "exit": 0
+  },
+  {
+    "name": "ambiguous-authority",
+    "exit": 0
+  },
+  {
+    "name": "oldcache7",
+    "exit": 0
+  },
+  {
+    "name": "accepted-real-cycle",
+    "exit": 0
+  },
+  {
+    "name": "reused-worker-ready",
+    "exit": 0
+  },
+  {
+    "name": "modern-environment",
+    "exit": 0
+  }
+]

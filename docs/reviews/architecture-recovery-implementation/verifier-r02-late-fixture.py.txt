@@ -1,0 +1,15 @@
+import asyncio,json
+from pathlib import Path
+from orchestrator.config import RoutineConfig,StepConfig,TaskConfig
+from orchestrator.db import create_engine,create_session_factory
+from orchestrator.graph_runtime import GraphEventStore
+from tests.integration.test_graph_run_driver import _create_graph_run,_init_repo
+from tests.integration.test_graph_runner_e2e import _seed_active_run,FixedClock,SequentialIds
+root=Path('/private/tmp/verifier-compound-splrn26m');factory=create_session_factory(create_engine(str(root/'test.db')))
+async def main():
+ routine=RoutineConfig(id='late-page',name='Late page',steps=[StepConfig(id='S-01',title='Many task owners',tasks=[TaskConfig(id=f'T-{i:03}',title=f'Late page task {i}') for i in range(1,81)])]);repo=root/'late-repo';_init_repo(repo)
+ await _create_graph_run(factory,routine,run_id='verifier-late-page',repo=repo);await _seed_active_run(factory,'verifier-late-page',FixedClock(),SequentialIds(),routine=routine)
+ async with factory() as s:
+  await GraphEventStore(s).rebuild_read_models('verifier-late-page');await GraphEventStore(s).rebuild_archival_views('verifier-late-page');await s.commit()
+ print(json.dumps({'run_id':'verifier-late-page','target':'S-01/T-080','tasks':80,'fixture_root':str(root)}))
+asyncio.run(main())

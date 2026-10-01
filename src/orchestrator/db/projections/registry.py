@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import AsyncIterable, Sequence
 from datetime import datetime, timezone
 from typing import Any, Protocol, runtime_checkable
 
@@ -106,3 +106,41 @@ class ProjectionRegistry:
                 existing.last_position = 0
                 existing.updated_at = format_utc_datetime(datetime.now(timezone.utc))
             await projector.rebuild(all_events, session)
+
+    async def rebuild_stream(
+        self,
+        event_batches: AsyncIterable[Sequence[WorkflowEvent]],
+        session: AsyncSession,
+        *,
+        last_position: int | None,
+    ) -> None:
+        """Initialize projectors once, then replay bounded batches in event order.
+
+        Rebuild initialization remains owned by each projector. Batch application
+        uses the same handled-event dispatch as ordinary append; checkpoints are
+        written only after the complete replay, including unknown retained facts.
+        """
+        for projector in self._projectors:
+            await projector.rebuild((), session)
+        async for events in event_batches:
+            for event in events:
+                for projector in self._projectors:
+                    if type(event) in projector.handled_events:
+                        await projector.handle(event, session)
+            await session.flush()
+        if last_position is None:
+            return
+        now = format_utc_datetime(datetime.now(timezone.utc))
+        for projector in self._projectors:
+            name = type(projector).__name__
+            existing = await session.get(ProjectionCheckpointModel, name)
+            if existing is None:
+                session.add(
+                    ProjectionCheckpointModel(
+                        projector_name=name, last_position=last_position, updated_at=now
+                    )
+                )
+            else:
+                existing.last_position = last_position
+                existing.updated_at = now
+        await session.flush()

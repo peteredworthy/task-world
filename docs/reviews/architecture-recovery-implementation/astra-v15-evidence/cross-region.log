@@ -1,0 +1,206 @@
+SHARED False POSITIONS {'record2': 7, 'record1': 3}
+[
+  {
+    "pending_action_count": 0,
+    "id": "step-1",
+    "config_id": "step-1",
+    "title": "Step 1",
+    "completed": false,
+    "tasks": [
+      {
+        "step_id": "step-1",
+        "task_region_id": "step-1/task-1",
+        "graph_state": "in_progress",
+        "graph_progress_available": true,
+        "graph_disposition": null,
+        "graph_blockers": [],
+        "graph_node_states": {
+          "worker1": "running"
+        },
+        "available_actions": [
+          "pause",
+          "cancel"
+        ],
+        "id": "task-1",
+        "config_id": "task-1",
+        "title": "Do one thing",
+        "status": "building",
+        "current_attempt": 1,
+        "max_attempts": 5,
+        "grade_summary": [
+          {
+            "grade": null,
+            "priority": "critical"
+          }
+        ],
+        "attempts_summary": [
+          {
+            "attempt_num": 1,
+            "outcome": null
+          }
+        ],
+        "pending_action_type": null,
+        "pending_clarification_count": 0,
+        "parent_task_id": null
+      }
+    ],
+    "has_approval_gate": false,
+    "approval_status": null,
+    "skipped": false,
+    "skip_reason": null,
+    "condition": null
+  },
+  {
+    "pending_action_count": 0,
+    "id": "step-2",
+    "config_id": "step-2",
+    "title": "Step 1",
+    "completed": false,
+    "tasks": [
+      {
+        "step_id": "step-2",
+        "task_region_id": "step-2/task-1",
+        "graph_state": "in_progress",
+        "graph_progress_available": true,
+        "graph_disposition": null,
+        "graph_blockers": [],
+        "graph_node_states": {
+          "worker2": "running"
+        },
+        "available_actions": [
+          "pause",
+          "cancel"
+        ],
+        "id": "task-1",
+        "config_id": "task-1",
+        "title": "Do one thing",
+        "status": "building",
+        "current_attempt": 2,
+        "max_attempts": 5,
+        "grade_summary": [
+          {
+            "grade": null,
+            "priority": "critical"
+          }
+        ],
+        "attempts_summary": [
+          {
+            "attempt_num": 2,
+            "outcome": null
+          }
+        ],
+        "pending_action_type": null,
+        "pending_clarification_count": 0,
+        "parent_task_id": null
+      }
+    ],
+    "has_approval_gate": false,
+    "approval_status": null,
+    "skipped": false,
+    "skip_reason": null,
+    "condition": null
+  }
+]
+SHARED True POSITIONS {'record2': 7}
+[
+  {
+    "pending_action_count": 0,
+    "id": "step-1",
+    "config_id": "step-1",
+    "title": "Step 1",
+    "completed": false,
+    "tasks": [
+      {
+        "step_id": "step-1",
+        "task_region_id": "step-1/task-1",
+        "graph_state": "in_progress",
+        "graph_progress_available": true,
+        "graph_disposition": null,
+        "graph_blockers": [],
+        "graph_node_states": {
+          "worker1": "running"
+        },
+        "available_actions": [
+          "pause",
+          "cancel"
+        ],
+        "id": "task-1",
+        "config_id": "task-1",
+        "title": "Do one thing",
+        "status": "building",
+        "current_attempt": 1,
+        "max_attempts": 5,
+        "grade_summary": [
+          {
+            "grade": null,
+            "priority": "critical"
+          }
+        ],
+        "attempts_summary": [
+          {
+            "attempt_num": 1,
+            "outcome": null
+          }
+        ],
+        "pending_action_type": null,
+        "pending_clarification_count": 0,
+        "parent_task_id": null
+      }
+    ],
+    "has_approval_gate": false,
+    "approval_status": null,
+    "skipped": false,
+    "skip_reason": null,
+    "condition": null
+  },
+  {
+    "pending_action_count": 0,
+    "id": "step-2",
+    "config_id": "step-2",
+    "title": "Step 1",
+    "completed": false,
+    "tasks": [
+      {
+        "step_id": "step-2",
+        "task_region_id": "step-2/task-1",
+        "graph_state": "in_progress",
+        "graph_progress_available": true,
+        "graph_disposition": null,
+        "graph_blockers": [],
+        "graph_node_states": {
+          "worker2": "running"
+        },
+        "available_actions": [
+          "pause",
+          "cancel"
+        ],
+        "id": "task-1",
+        "config_id": "task-1",
+        "title": "Do one thing",
+        "status": "building",
+        "current_attempt": 2,
+        "max_attempts": 5,
+        "grade_summary": [
+          {
+            "grade": null,
+            "priority": "critical"
+          }
+        ],
+        "attempts_summary": [
+          {
+            "attempt_num": 2,
+            "outcome": null
+          }
+        ],
+        "pending_action_type": null,
+        "pending_clarification_count": 0,
+        "parent_task_id": null
+      }
+    ],
+    "has_approval_gate": false,
+    "approval_status": null,
+    "skipped": false,
+    "skip_reason": null,
+    "condition": null
+  }
+]

@@ -1,0 +1,111 @@
+{
+  "public_readback": {
+    "status": "stopping",
+    "pause_reason": null,
+    "last_error": "graph_execution_budget_exhausted: runner starts 16/16",
+    "config": {
+      "graph_execution_budget": {
+        "max_runner_starts": 16
+      }
+    }
+  },
+  "public_evidence_digest": {
+    "status": "stopping",
+    "graph_state": "active",
+    "effort_accounting": {
+      "run_id": "graph-runner-start-budget",
+      "runner_execution_count": 16,
+      "recovery_request_count": 0,
+      "decision_rejection_count": 0,
+      "semantic_correction_rejection_count": 0,
+      "environment_blockage_rejection_count": 0,
+      "format_rejection_count": 0,
+      "rejection_category_unknown_count": 0,
+      "clarification_request_count": 0,
+      "usage_read_model_available": true,
+      "usage_event_count": 0,
+      "usage_execution_count": 0,
+      "runner_executions_without_usage_fact": 16,
+      "total_reported_tokens": 0,
+      "priced_usage_event_count": 0,
+      "unpriced_usage_event_count": 0,
+      "reported_cost_usd": 0.0,
+      "repeated_failures": [],
+      "run_allowance_configured": true,
+      "remaining_run_allowance": 0,
+      "runner_start_limit": 16
+    },
+    "blockers": [
+      "last_error:graph_execution_budget_exhausted: runner starts 16/16",
+      "scheduler:blocked:verifier-step-1-task-10:missing_required_input:candidate_under_test",
+      "scheduler:blocked:verifier-step-1-task-11:missing_required_input:candidate_under_test",
+      "scheduler:blocked:verifier-step-1-task-12:missing_required_input:candidate_under_test",
+      "scheduler:blocked:verifier-step-1-task-13:missing_required_input:candidate_under_test",
+      "scheduler:blocked:verifier-step-1-task-14:missing_required_input:candidate_under_test",
+      "scheduler:blocked:verifier-step-1-task-15:missing_required_input:candidate_under_test",
+      "scheduler:blocked:verifier-step-1-task-16:missing_required_input:candidate_under_test",
+      "scheduler:blocked:verifier-step-1-task-17:missing_required_input:candidate_under_test",
+      "scheduler:blocked:verifier-step-1-task-9:missing_required_input:candidate_under_test"
+    ],
+    "run_summary": {
+      "routine_id": "graph-driver",
+      "repo_name": "repo-runner-start-budget",
+      "current_step_index": 0,
+      "step_count": 0,
+      "task_count": 0,
+      "task_status_counts": {},
+      "pause_reason": null,
+      "last_error": "graph_execution_budget_exhausted: runner starts 16/16"
+    }
+  },
+  "database": "/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/budget-restart-proof-gyfyzahn/proof.db",
+  "before": {
+    "run_id": "graph-runner-start-budget",
+    "runner_execution_count": 16,
+    "recovery_request_count": 0,
+    "decision_rejection_count": 0,
+    "semantic_correction_rejection_count": 0,
+    "environment_blockage_rejection_count": 0,
+    "format_rejection_count": 0,
+    "rejection_category_unknown_count": 0,
+    "clarification_request_count": 0,
+    "usage_read_model_available": true,
+    "usage_event_count": 0,
+    "usage_execution_count": 0,
+    "runner_executions_without_usage_fact": 16,
+    "total_reported_tokens": 0,
+    "priced_usage_event_count": 0,
+    "unpriced_usage_event_count": 0,
+    "reported_cost_usd": 0.0,
+    "repeated_failures": [],
+    "run_allowance_configured": true,
+    "remaining_run_allowance": 0,
+    "runner_start_limit": 16
+  },
+  "after_restart": {
+    "run_id": "graph-runner-start-budget",
+    "runner_execution_count": 16,
+    "recovery_request_count": 0,
+    "decision_rejection_count": 0,
+    "semantic_correction_rejection_count": 0,
+    "environment_blockage_rejection_count": 0,
+    "format_rejection_count": 0,
+    "rejection_category_unknown_count": 0,
+    "clarification_request_count": 0,
+    "usage_read_model_available": true,
+    "usage_event_count": 0,
+    "usage_execution_count": 0,
+    "runner_executions_without_usage_fact": 16,
+    "total_reported_tokens": 0,
+    "priced_usage_event_count": 0,
+    "unpriced_usage_event_count": 0,
+    "reported_cost_usd": 0.0,
+    "repeated_failures": [],
+    "run_allowance_configured": true,
+    "remaining_run_allowance": 0,
+    "runner_start_limit": 16
+  },
+  "new_dispatches": [],
+  "blocked_reason": "graph_execution_budget_exhausted: runner starts 16/16",
+  "baseline_events": 16
+}

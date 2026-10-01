@@ -1,0 +1,19 @@
+{
+  "changed_files": {},
+  "adapter_self_attributes": [
+    "_command_handler",
+    "_load_gate_baseline",
+    "_persist_gate_audit",
+    "_persist_gate_failure",
+    "_position_reader",
+    "_read_acknowledgement",
+    "_resolve_staged_payload",
+    "_worktree_boundary",
+    "artifact_store",
+    "controller",
+    "crash_barrier",
+    "file_state_baselines",
+    "session_factory",
+    "worktree_execution_lock"
+  ]
+}

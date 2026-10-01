@@ -6,13 +6,15 @@ import logging
 import os
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from copy import copy
 from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, request_response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
 from orchestrator.api.auth import (
     AuthConfig,
@@ -191,7 +193,11 @@ async def run_graph_startup_recovery_once(app: FastAPI) -> None:
     """
     import asyncio as _asyncio
     from orchestrator.db import RunRepository
-    from orchestrator.graph_runtime import GraphEventStore, read_graph_lifecycle_view
+    from orchestrator.graph_runtime import (
+        GraphEventStore,
+        GraphRunLifecycleService,
+        read_graph_lifecycle_view,
+    )
 
     session_factory = app.state.session_factory
     consumer = getattr(app.state, "signal_consumer", None)
@@ -202,45 +208,86 @@ async def run_graph_startup_recovery_once(app: FastAPI) -> None:
         async with session_factory() as session:
             repo = RunRepository(session)
             runs = await repo.list_all(include_action_logs=False)
-            store = GraphEventStore(session)
-            to_rearm: list[Run] = []
-            for run in runs:
-                if await store.current_position(run.id) == 0:
-                    continue
-                lifecycle = await read_graph_lifecycle_view(session, run.id)
-                if lifecycle.status in {"active", "stopping", "finalizing", "finalization_failed"}:
-                    to_rearm.append(run)
+        to_rearm: list[Run] = []
+        for run in runs:
+            try:
+                async with session_factory() as session:
+                    store = GraphEventStore(session)
+                    if await store.current_position(run.id) == 0:
+                        continue
+                    # Lifecycle classification consumes disposable compact views;
+                    # rebuild them before deciding which historical runs are active.
+                    await store.ensure_runtime_projection_checkpoint(run.id)
+                    await store.ensure_read_models(run.id)
+                    await session.commit()
+                    lifecycle = await read_graph_lifecycle_view(session, run.id)
+                    if lifecycle.status == "paused" and lifecycle.pause_kind == "system_shutdown":
+                        # The signal consumer applies and revalidates this exact pause.
+                        await GraphRunLifecycleService(session).enqueue_shutdown_resume(run.id)
+                    elif lifecycle.status in {
+                        "active",
+                        "stopping",
+                        "finalizing",
+                        "finalization_failed",
+                    }:
+                        to_rearm.append(run)
+            except _asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Graph startup recovery: could not inspect run %s", run.id)
 
         for run in _topological_sort_children_first(to_rearm):
-            async with session_factory() as session:
-                await GraphEventStore(session).ensure_runtime_projection_checkpoint(run.id)
-                await session.commit()
-            if await consumer.arm_graph_run(run.id):
-                logger.info("Graph startup recovery: re-armed graph run %s", run.id)
-                await _asyncio.sleep(_STARTUP_RECOVERY_RUN_STAGGER_SECONDS)
+            try:
+                if await consumer.arm_graph_run(run.id):
+                    logger.info("Graph startup recovery: re-armed graph run %s", run.id)
+                    await _asyncio.sleep(_STARTUP_RECOVERY_RUN_STAGGER_SECONDS)
+            except _asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Graph startup recovery: could not re-arm run %s", run.id)
     except _asyncio.CancelledError:
         raise
     except Exception:
         logger.exception("Graph startup recovery failed")
 
 
-async def advance_graph_archival_maintenance_once(app: FastAPI) -> bool:
+class GraphArchivalMaintenanceCursor(BaseModel):
+    """Caller-owned round-robin position for bounded archival maintenance."""
+
+    after_run_id: str | None = None
+
+
+async def advance_graph_archival_maintenance_once(
+    app: FastAPI, *, cursor: GraphArchivalMaintenanceCursor | None = None
+) -> bool:
     """Rebuild one dirty run's complete archival generation."""
     from sqlalchemy import select
 
-    from orchestrator.db import GraphArchivalViewCheckpointModel
+    from orchestrator.db import GraphArchivalViewCheckpointModel, RunModel
     from orchestrator.graph_runtime import GraphEventStore, GraphReadModelUnavailable
 
     session_factory = app.state.session_factory
     async with session_factory() as session:
-        run_id = await session.scalar(
+        query = (
             select(GraphArchivalViewCheckpointModel.run_id)
+            .join(RunModel, RunModel.id == GraphArchivalViewCheckpointModel.run_id)
             .where(GraphArchivalViewCheckpointModel.target_position.is_not(None))
             .order_by(GraphArchivalViewCheckpointModel.run_id)
             .limit(1)
         )
+        run_id = await session.scalar(
+            query.where(GraphArchivalViewCheckpointModel.run_id > cursor.after_run_id)
+            if cursor is not None and cursor.after_run_id is not None
+            else query
+        )
+        if run_id is None and cursor is not None and cursor.after_run_id is not None:
+            run_id = await session.scalar(query)
         if run_id is None:
             return False
+        if cursor is not None:
+            # Advance before rebuilding: rollback or a rejected history must not
+            # pin the worker to this run and starve later dirty generations.
+            cursor.after_run_id = str(run_id)
         store = GraphEventStore(session)
         try:
             await store.rebuild_archival_views(str(run_id))
@@ -256,9 +303,10 @@ async def run_graph_archival_maintenance(app: FastAPI) -> None:
     """Continuously publish dirty archival generations outside public GETs."""
     import asyncio as _asyncio
 
+    cursor = GraphArchivalMaintenanceCursor()
     while True:
         try:
-            if not await advance_graph_archival_maintenance_once(app):
+            if not await advance_graph_archival_maintenance_once(app, cursor=cursor):
                 await _asyncio.sleep(0.25)
                 continue
             # Give command/outbox traffic a scheduling point between runs.
@@ -282,6 +330,13 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
     await init_db(app.state.engine)
 
     session_factory = app.state.session_factory
+    if app.state.maintenance_mode:
+        # No bootstrap, cleanup, recovery, signals, or runner ownership in this mode.
+        try:
+            yield
+        finally:
+            await app.state.engine.dispose()
+        return
 
     # JSONL bootstrap for empty-DB startup: seeds events_v2 and rebuilds
     # projections from history.jsonl if the table is empty.  No-op for
@@ -612,11 +667,11 @@ def set_route_cache_enabled(enabled: bool) -> None:
     dependency graph and a Pydantic field set per route, which costs far more
     than everything else the factory does. That work depends only on the auth
     config — never on the database, the cwd, or any other argument — and the
-    resulting ``APIRoute`` objects are not bound to the app they were
-    registered on, because endpoints reach their collaborators through
-    ``request.app.state`` at request time.
+    compiled dependency topology and fields can be reused. Each route handler
+    still captures its app's dependency override provider, so cache hits clone
+    the route and bind a fresh handler to the receiving app.
 
-    So a suite that builds one app per test can graft the cached routes onto a
+    A suite that builds one app per test can therefore reuse compilation on a
     genuinely fresh ``FastAPI`` instance. Each app keeps its own state, its own
     database, and its own MCP mounts, and two apps can be alive at once without
     interfering — the caching is invisible apart from the time saved.
@@ -687,6 +742,7 @@ def create_app(
     spawn_agents: bool | None = None,
     global_config: GlobalConfig | None = None,
     artifact_project_root: Path | None = None,
+    maintenance_mode: bool = False,
 ) -> FastAPI:
     """Create and configure the FastAPI application.
 
@@ -702,6 +758,8 @@ def create_app(
             SQLite and True for file-backed databases.
         global_config: Optional pre-built global configuration. Falls back to
             loading from ``~/.orchestrator/config.yaml``.
+        maintenance_mode: Disable execution and background maintenance; permit
+            explicit operator discard while retaining source and artifacts.
         artifact_project_root: Main project checkout that owns graph artifacts.
             When omitted, resolve it from the current linked worktree.
     """
@@ -727,6 +785,25 @@ def create_app(
         redoc_url="/api/redoc",
         openapi_url="/api/openapi.json",
     )
+
+    app.state.maintenance_mode = maintenance_mode
+    if maintenance_mode:
+        from starlette.responses import JSONResponse
+
+        async def maintenance_writes(request: Any, call_next: Any) -> Any:
+            allowed_delete = (
+                request.method == "DELETE"
+                and request.url.path.startswith("/api/runs/")
+                and request.url.path.count("/") == 3
+            )
+            if request.method not in {"GET", "HEAD", "OPTIONS"} and not allowed_delete:
+                return JSONResponse(
+                    {"detail": "Maintenance mode permits only run deletion and reads"},
+                    status_code=503,
+                )
+            return await call_next(request)
+
+        app.middleware("http")(maintenance_writes)
 
     app.add_middleware(
         CORSMiddleware,
@@ -761,11 +838,14 @@ def create_app(
     cache_key = _route_cache_key(auth_config)
     cached_routes = _API_ROUTE_CACHE.get(cache_key) if _route_cache_enabled else None
     if cached_routes is not None:
-        # Compiled routes are not bound to the app they were registered on:
-        # endpoints reach their collaborators via request.app.state. Grafting
-        # them skips the dependency-graph and Pydantic-field compilation that
-        # dominates this factory.
-        app.router.routes.extend(cached_routes)
+        # Reuse expensive dependency graphs/fields while giving every app an
+        # independent route handler and override provider. The original handler
+        # closes over the app that compiled it, even for stateless dependencies.
+        for cached_route in cached_routes:
+            route = copy(cached_route)
+            route.dependency_overrides_provider = app
+            route.app = request_response(route.get_route_handler())
+            app.router.routes.append(route)
     else:
         _register_api_routers(app, require_auth)
         if _route_cache_enabled:

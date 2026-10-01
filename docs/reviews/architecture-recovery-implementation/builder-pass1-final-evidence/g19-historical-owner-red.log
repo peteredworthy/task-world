@@ -1,0 +1,96 @@
+
+> ui@0.0.0 test
+> vitest run --run src/components/__tests__/GraphPanel.activity.test.tsx -t unique historical runtime
+
+
+ RUN  v4.1.5 /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui
+
+ ❯ src/components/__tests__/GraphPanel.activity.test.tsx (7 tests | 1 failed | 6 skipped) 116ms
+     × assigns a unique historical runtime task ID despite repeated config IDs and labels shared-ID ownership unavailable 116ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/components/__tests__/GraphPanel.activity.test.tsx > GraphPanel activity > assigns a unique historical runtime task ID despite repeated config IDs and labels shared-ID ownership unavailable
+TestingLibraryElementError: Unable to find an element with the text: unique-historical-runtime-output. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<div[39m
+  [33mclass[39m=[32m"rounded-lg border border-border bg-bg-card overflow-hidden"[39m
+[36m>[39m
+  [36m<div[39m
+    [33mclass[39m=[32m"flex items-center gap-2 px-3 py-2.5"[39m
+  [36m>[39m
+    [36m<button[39m
+      [33maria-expanded[39m=[32m"true"[39m
+      [33maria-label[39m=[32m"Toggle details for task: Emit output"[39m
+      [33mclass[39m=[32m"flex-1 text-left flex items-center gap-2"[39m
+      [33mtype[39m=[32m"button"[39m
+    [36m>[39m
+      [36m<svg[39m
+        [33maria-hidden[39m=[32m"true"[39m
+        [33mclass[39m=[32m"h-3 w-3"[39m
+        [33mviewBox[39m=[32m"0 0 16 16"[39m
+      [36m>[39m
+        [36m<path[39m
+          [33md[39m=[32m"M3 6l5 5 5-5"[39m
+          [33mfill[39m=[32m"none"[39m
+          [33mstroke[39m=[32m"currentColor"[39m
+        [36m/>[39m
+      [36m</svg>[39m
+      [36m<span>[39m
+        [0mEmit output[0m
+      [36m</span>[39m
+      [36m<span[39m
+        [33mclass[39m=[32m"text-xs text-text-muted"[39m
+      [36m>[39m
+        [0mStep 1[0m
+      [36m</span>[39m
+      [36m<span[39m
+        [33mclass[39m=[32m"inline-flex items-center rounded px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide bg-status-active/20 text-status-active"[39m
+      [36m>[39m
+        [0mbuilding[0m
+      [36m</span>[39m
+    [36m</button>[39m
+  [36m</div>[39m
+  [36m<div[39m
+    [33mclass[39m=[32m"px-3 py-3 space-y-4"[39m
+  [36m>[39m
+    [36m<p[39m
+      [33mrole[39m=[32m"status"[39m
+    [36m>[39m
+      [0mGraph task detail unavailable.[0m
+    [36m</p>[39m
+    [36m<section>[39m
+      [36m<h4[39m
+        [33mclass[39m=[32m"font-semibold"[39m
+      [36m>[39m
+        [0mActivity[0m
+      [36m</h4>[39m
+      [36m<p[39m
+        [33mclass[39m=[32m"text-text-muted text-xs"[39m
+      [36m>[39m
+        [0mNo task activity retained in this view.[0m
+      [36m</p>[39m
+    [36m</section>[39m
+  [36m</div>[39m
+[36m</div>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/components/__tests__/GraphPanel.activity.test.tsx:638:30
+    636|     const firstCard = buttons[0].parentElement!.parentElement!;
+    637|     const secondCard = buttons[1].parentElement!.parentElement!;
+    638|     expect(within(firstCard).getByText('unique-historical-runtime-outp…
+       |                              ^
+    639|     expect(within(secondCard).queryByText('unique-historical-runtime-o…
+    640|     expect(within(firstCard).queryByText('ambiguous-shared-config-outp…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 skipped (7)
+   Start at  17:03:12
+   Duration  732ms (transform 163ms, setup 41ms, import 214ms, tests 116ms, environment 264ms)
+

@@ -1,0 +1,19 @@
+Traceback (most recent call last):
+  File "/private/tmp/astra-v15-review/cross-region.py", line 34, in <module>
+    asyncio.run(main())
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/private/tmp/astra-v15-review/cross-region.py", line 31, in main
+    results=[await case(False),await case(True)];Path('/private/tmp/astra-v15-review/cross-region.json').write_text(json.dumps(results,indent=2))
+             ^^^^^^^^^^^^^^^^^
+  File "/private/tmp/astra-v15-review/cross-region.py", line 21, in case
+    callbacks.append([e.model_dump(mode='json') for e in result.events]);assert any(e.event_type=='callback_accepted' for e in result.events),callbacks[-1]
+                                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: [{'event_id': 'cross-event-1', 'run_id': 'cross', 'position': 4, 'event_type': 'callback_rejected_conflict', 'schema_version': 1, 'actor': {'kind': 'controller'}, 'causation_id': 'submit_callback', 'timestamp': '2026-01-01T00:00:00Z', 'payload': {'node_id': 'worker1', 'lease_id': 'lease1', 'lease_generation': 1, 'execution_id': 'exec1', 'idempotency_key': 'cb1', 'payload_hash': 'sha256:1362ba84b4363ba919fa25b476306d5485965641269b2f1979cf99b9098d680d', 'payload_size_bytes': 290, 'record_ids': ['record1'], 'reason': 'node completion missing required output record ports: file_state'}}]

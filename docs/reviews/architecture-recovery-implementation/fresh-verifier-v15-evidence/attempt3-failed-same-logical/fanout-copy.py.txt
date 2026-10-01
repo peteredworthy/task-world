@@ -1,0 +1,25 @@
+import ast
+from pathlib import Path
+root=Path('/private/tmp/verifier-v15');source=Path('tests/integration/test_graph_progress_retry_ownership.py').read_text();tree=ast.parse(source)
+node=next(n for n in tree.body if isinstance(n,ast.AsyncFunctionDef) and n.name=='_assert_generic_candidate_callback_preserves_later_worker')
+s=ast.get_source_segment(source,node).replace(') -> None:',') -> dict:',1)
+s=s.replace('    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:', '    reads = []\n    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:')
+s=s.replace('    await engine.dispose()', '            reads.append({"rebuilt":rebuild,"body":response.json(),"full_node":detail.json()})\n    await engine.dispose()\n    return {"root":str(tmp_path),"port":port,"schema":schema,"callback_events":[e.model_dump(mode="json") for e in callback.events],"death_events":[e.model_dump(mode="json") for e in death.events],"reads":reads}')
+imports='''import asyncio,json,tempfile,hashlib
+from pathlib import Path
+from httpx import ASGITransport,AsyncClient
+from orchestrator.api import create_app
+from orchestrator.db import create_engine,init_db,RunModel
+from orchestrator.graph_runtime import GraphEventStore,GraphController
+from tests.integration.test_graph_api import _save_manual_graph_run,_routine,_event,FakeClock,_RunSeedIdGenerator
+'''
+main='''
+async def main():
+ cases=[]
+ for port,schema in [('reader_output','FanOutInputs'),('fan_out_inputs','FanOutJoinedInputs')]:
+  folder=Path(tempfile.mkdtemp(prefix='v15-independent-fanout-',dir='/private/tmp'))
+  cases.append(await _assert_generic_candidate_callback_preserves_later_worker(folder,port,schema))
+ print(json.dumps({'scope':'Independent inspected producer-boundary copy, fresh disposable state: real leased planner callback then real current-worker agent_died and retained late generic candidate; publicAPI/full-node/both owners. No full scheduling/planner execution or paid model claim.','cases':cases,'source_digests':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in ['src/orchestrator/graph/projection_queries.py','src/orchestrator/graph_runtime/lifecycle_service.py','src/orchestrator/graph_runtime/maintained_writers.py','tests/integration/test_graph_progress_retry_ownership.py']}},indent=2))
+asyncio.run(main())
+'''
+(root/'real-fanout.py').write_text(imports+s+main)

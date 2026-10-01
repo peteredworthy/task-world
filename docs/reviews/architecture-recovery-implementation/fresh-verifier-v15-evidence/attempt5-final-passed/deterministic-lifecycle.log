@@ -1,0 +1,28 @@
+SignalConsumer: graph liveness re-armed ACTIVE run stage3-deterministic-dfdc475fae8a without an owned driver (attempt 1/3)
+Agent 'Planner' referenced in config does not exist in the database.
+Agent 'Builder' referenced in config does not exist in the database.
+Agent 'Verifier' referenced in config does not exist in the database.
+Agent 'Planner' referenced in config does not exist in the database.
+Agent 'Builder' referenced in config does not exist in the database.
+Agent 'Verifier' referenced in config does not exist in the database.
+Agent 'Verifier' referenced in config does not exist in the database.
+Exception closing connection <AdaptedConnection <aiosqlite.core.Connection object at 0x10efab6e0>>
+Traceback (most recent call last):
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/sqlalchemy/pool/base.py", line 374, in _close_connection
+    self._dialect.do_close(connection)
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py", line 721, in do_close
+    dbapi_connection.close()
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/sqlite/aiosqlite.py", line 319, in close
+    self.await_(self._connection.close())
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/sqlalchemy/util/_concurrency_py3k.py", line 132, in await_only
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return,attr-defined] # noqa: E501
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/sqlalchemy/util/_concurrency_py3k.py", line 196, in greenlet_spawn
+    value = await result
+            ^^^^^^^^^^^^
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/aiosqlite/core.py", line 206, in close
+    await self._execute(self._conn.close)
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/aiosqlite/core.py", line 160, in _execute
+    return await future
+           ^^^^^^^^^^^^
+asyncio.exceptions.CancelledError

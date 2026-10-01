@@ -1,0 +1,15 @@
+import json
+from pathlib import Path
+p=Path('/private/tmp/verifier-v15')
+for name,expected in [('unique-unbound-history',True),('reused-unbound-history',False)]:
+ x=json.loads((p/(name+'-green.json')).read_text());r=x['results'][0];assert r['status']==200 and r['replay_equal'];assert r['body']['steps'][0]['tasks'][0]['graph_progress_available']==expected
+for name in ['same-logical-new-record','reused-modern-candidate']:
+ x=json.loads((p/(name+'-green.json')).read_text());t=x['body']['steps'][0]['tasks'][0];assert (t['current_attempt'],t['max_attempts'],t['grade_summary'][0]['grade'])==(2,5,None);assert x['body']['steps']==x['rebuilt']['steps'];assert any(e['event_type']=='callback_accepted' for e in x['callback_events'])
+x=json.loads((p/'same-logical-new-report-green.json').read_text());t=x['body']['steps'][0]['tasks'][0];assert (t['current_attempt'],t['max_attempts'],t['grade_summary'][0]['grade'],t['graph_state'])==(2,5,'C','needs_revision');assert t['graph_blockers']==['new exact candidate revision','new exact candidate requirement'];assert next(a['outcome'] for a in t['attempts_summary'] if a['attempt_num']==2)=='failed';assert any(e['event_type']=='callback_rejected_conflict' for e in x['rejected_alias_events']);assert any(e['event_type']=='callback_accepted' for e in x['new_report_events'])
+e=json.loads((p/'real-same-logical-cycle-green.json').read_text())['evidence']
+for key,grade,outcome in [('initial',None,None),('late_old_report',None,None),('current_failed','C','failed'),('current_accepted','A','passed')]:
+ t=e[key]['steps'][0]['tasks'][0];assert (t['current_attempt'],t['max_attempts'],t['grade_summary'][0]['grade'])==(2,5,grade),(key,t);assert next(a['outcome'] for a in t['attempts_summary'] if a['attempt_num']==2)==outcome,(key,t)
+assert e['current_accepted']['steps']==e['accepted_replay']['steps'];assert e['initial']['steps']==e['initial_replay']['steps'];assert e['current_accepted']['steps'][0]['tasks'][0]['graph_state']=='accepted'
+for key in ['candidate_callback','failed_callback','passed_callback']:assert any(v['event_type']=='callback_accepted' for v in e[key]),key
+assert any(v['event_type']=='callback_rejected_conflict' for v in e['rejected_alias_callback'])
+print('Exact current-record/current-report, lower verifier-local counter, same verifier generation2 A, unique/reused historical ownership and both-owner invariance assertions passed.')

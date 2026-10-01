@@ -10,13 +10,16 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import AsyncGenerator
+import tracemalloc
+from collections.abc import AsyncGenerator, Sequence
 from importlib import import_module
 from pathlib import Path
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from orchestrator.workflow import WorkflowEvent
 
 from orchestrator.db import (
     ProjectionRegistry,
@@ -306,3 +309,61 @@ async def test_bootstrap_graceful_missing_jsonl(
     # events_v2 must remain empty — no exception means no partial inserts
     count = (await session.execute(text("SELECT COUNT(*) FROM events_v2"))).scalar_one()
     assert count == 0, "events_v2 should be empty after graceful missing-JSONL bootstrap"
+
+
+@pytest.mark.graph_qualification
+async def test_bootstrap_bounds_python_memory_by_batch_not_journal_size(
+    session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    journal = tmp_path / "history.jsonl"
+    with journal.open("w") as stream:
+        for position in range(512):
+            stream.write(
+                json.dumps(
+                    {
+                        "position": position,
+                        "aggregate_id": "bounded-bootstrap",
+                        "event_type": "unknown-retained-event",
+                        "timestamp": "2026-09-30T00:00:00Z",
+                        "payload": {"retained": "x" * 16384},
+                    }
+                )
+                + "\n"
+            )
+    registry = ProjectionRegistry()
+    tracemalloc.start()
+    try:
+        await bootstrap_from_jsonl(session, journal, registry)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    result = await session.execute(text("SELECT COUNT(*) FROM events_v2"))
+    assert result.scalar_one() == 512
+    assert peak < 12 * 1024 * 1024, f"bootstrap retained {peak} Python bytes for an 8MiB journal"
+
+
+async def test_no_valid_journal_records_do_not_initialize_or_reset_projectors(
+    session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    class ClearingRunStateProjector(RunStateProjector):
+        async def rebuild(self, events: Sequence[WorkflowEvent], session: AsyncSession) -> None:
+            await session.execute(text("DELETE FROM runs"))
+            await super().rebuild(events, session)
+
+    fixture = tmp_path / "seed.jsonl"
+    _write_fixture_jsonl(fixture)
+    seed_registry = ProjectionRegistry()
+    seed_registry.register(RunStateProjector())
+    await bootstrap_from_jsonl(session, fixture, seed_registry)
+    await session.execute(text("DELETE FROM events_v2"))
+    journal = tmp_path / "history.jsonl"
+    journal.write_text("not-json\n{}\n")
+    registry = ProjectionRegistry()
+    registry.register(ClearingRunStateProjector())
+    await bootstrap_from_jsonl(session, journal, registry)
+    result = await session.execute(
+        text("SELECT COUNT(*) FROM runs WHERE id = :id"), {"id": _RUN_ID}
+    )
+    assert result.scalar_one() == 1

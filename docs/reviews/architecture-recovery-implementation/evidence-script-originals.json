@@ -1,0 +1,20 @@
+{
+  "docs/reviews/architecture-recovery-implementation/normal-startup-probe.py": "59106eb6a05fb82218bee74b424a16baa9d0ed46a1e71bd64a1766e7a0b84db8",
+  "docs/reviews/architecture-recovery-implementation/openhands-adapter-probe.py": "1f48e5346ba03820839e34ef7dc1afe856ba97576f01c2b8be0ebfd4bf531fb8",
+  "docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/process.py": "0492cd3d15c51f1997a374c06764e4a01f0d4e639c48dd203626ecb4d7661a28",
+  "docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/binding.py": "af0d50de553ec1efae7eec727f796a7d451bf6b74c15a877e08667e595a4ff81",
+  "docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py": "4a2631eae3ad4b117472c55d49b8e11806790c1cdebbd671822dab3edcb74978",
+  "docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py": "41100e5d28f04f94d35feab838c4c9813b37b0fafdbb07e4010d8ef13c265528",
+  "docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_qualification_route.py": "72243a9ca5f004632821054c13594da01f5a92f9c0ece53e61a509c531d02c99",
+  "docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_import_probe.py": "a5ce863d8a3d48cb786343c77a1f4ee48454d760ec34bf7c014a1284d948ddb0",
+  "docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py": "cd358cb5a3d024fa4d59d411ce0f6677d3aad96ed0b04dfc4a0d3197cd09e236",
+  "docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_cycles.py": "1851024e50452e36f279dc7784c9580965a1aa3b11267a2fe1ee237eebf11886",
+  "docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_budget_restart.py": "1c697403488bceb9fdf499ce57a1f73df06eb3ff63d8b962c790c12d64a547d4",
+  "docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r01-probe.py": "5252e2dea886caaca70e79915f8b79fb1c6edd605200df57bddf077ff8149c07",
+  "docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r02-probe.py": "32549ca7c3bae8bfc74ac056655cb76e6398900e2655bb3f88e4e6a6eda5ca0d",
+  "docs/reviews/architecture-recovery-implementation/auxiliary-builder-pass1-evidence/architecture-openhands-sdk-probe.py": "d81a8867cf2e78b83ca35b2add3b994aeb1a2df52462d1a5df2e5107680291d7",
+  "docs/reviews/architecture-recovery-implementation/auxiliary-builder-pass1-evidence/architecture-codex-installed-process-probe.py": "c8b2ffa8689ef7bc2af31a3b05742f7fe778a81f27a3895cb8efcc468d64e509",
+  "docs/reviews/architecture-recovery-implementation/builder-pass1-final-evidence/r03-final-full-probe.py": "6ee70cbeae4ff28f345d4886abdce0238af0807d5a62b47944ac85616c086b68",
+  "docs/reviews/architecture-recovery-implementation/builder-pass1-final-evidence/r03-populated-readback.py": "19b70a018908cf0eea84e265cced66e13defa2485a78543729d751bd9880ffe8",
+  "docs/reviews/architecture-recovery-implementation/builder-pass1-final-evidence/r04-budget-restart.py": "9bed525dca5cf40b837fe3bd0b2eb7f6990449e196a05ad67f188d587ec46e97"
+}

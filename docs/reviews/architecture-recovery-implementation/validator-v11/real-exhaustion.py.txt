@@ -1,0 +1,22 @@
+import asyncio,json,tempfile
+from pathlib import Path
+from httpx import AsyncClient,ASGITransport
+from orchestrator.api import create_app
+from orchestrator.db import create_engine,init_db,RunModel
+from orchestrator.graph_runtime import GraphController,GraphEventStore
+from tests.integration.test_graph_api import _save_manual_graph_run,_event,_routine,FakeClock,_RunSeedIdGenerator
+async def main():
+ root=Path(tempfile.mkdtemp(prefix='astra-v10-real-exhaustion-',dir='/private/tmp'));db=root/'probe.db';engine=create_engine(str(db));await init_db(engine)
+ app=create_app(db_path=str(db),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[]);run='actual-agent-died-exhaustion';await _save_manual_graph_run(app,run)
+ async with app.state.session_factory() as s:
+  row=await s.get(RunModel,run);row.routine_embedded=_routine().model_dump(mode='json',by_alias=True)
+  store=GraphEventStore(s);await store.append_events(run,0,[_event('run_lifecycle_changed',{'to_state':'active'}),_event('node_created',{'node_id':'worker','kind':'worker','role':'builder','state':'running','task_region_id':'step-1/task-1','attempt_number':3,'max_attempts':3,'step_id':'step-1','task_id':'task-1'}),_event('lease_granted',{'node_id':'worker','lease_id':'lease','generation':1,'execution_id':'exec-worker'})]);await s.commit();position=await store.current_position(run)
+ controller=GraphController(app.state.session_factory,FakeClock(),_RunSeedIdGenerator(run),auto_dispatch=False)
+ result=await controller.handle_command(run,position,'agent_died',{'lease_id':'lease','execution_id':'exec-worker','reason':'process_exit'})
+ async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as c:
+  response=await c.get('/api/runs/'+run);assert response.status_code==200;current=response.json()
+  async with app.state.session_factory() as s:
+   store=GraphEventStore(s);await store.rebuild_read_models(run);await store.rebuild_archival_views(run);await s.commit()
+  rebuilt=(await c.get('/api/runs/'+run)).json();node=await c.get('/api/runs/'+run+'/graph/nodes/worker?payload_mode=full')
+ print(json.dumps({'scope':'Real GraphController agent_died exhaustion producer over leased retained carrier, durable events -> actual ASGI API -> owner rebuild; no runner crash/model claimed.','root':str(root),'produced_events':[e.model_dump(mode='json') for e in result.events],'current':current,'rebuilt':rebuilt,'node_status':node.status_code,'node':node.json()},indent=2));await engine.dispose()
+asyncio.run(main())

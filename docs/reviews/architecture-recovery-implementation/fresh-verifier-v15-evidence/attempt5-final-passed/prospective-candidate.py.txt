@@ -1,0 +1,17 @@
+import json,hashlib
+from pathlib import Path
+from orchestrator.graph import projection_to_checkpoint,task_verification_authority_view
+from tests.unit.test_graph_commands import _leased_lease_events,_apply,_callback_payload,_project
+seed=[]
+for event in _leased_lease_events():
+ if event.event_type=='node_created':event=event.model_copy(update={'payload':{**event.payload,'task_region_id':'prospective-region','attempt_number':1,'max_attempts':3}})
+ if event.event_type=='lease_granted':event=event.model_copy(update={'position':-1})
+ seed.append(event)
+started=_apply(seed,'acknowledge_start',{'node_id':'worker-1','lease_id':'lease-1','lease_generation':1,'execution_id':'exec-1'})
+callback=_apply([*seed,*started],'submit_callback',_callback_payload())
+assert any(event.event_type=='callback_accepted' for event in callback)
+all_events=[*seed,*started,*callback];prospective=_project(all_events);authority=task_verification_authority_view(prospective)['prospective-region'];assert authority.ambiguous and authority.candidate_id is None,authority
+encoded=projection_to_checkpoint(prospective)['state'];assert encoded['execution']['leases']['lease-1'].get('grant_position') is None
+candidate=encoded['tasks']['prospective-region']['candidates'][0];assert candidate.get('producer_work_position') is None
+positioned=[event.model_copy(update={'position':i}) for i,event in enumerate(all_events)];canonical=_project(positioned);canonical_authority=task_verification_authority_view(canonical)['prospective-region'];assert not canonical_authority.ambiguous and canonical_authority.candidate_id=='candidate-1'
+print(json.dumps({'scope':'Public pure-command callback accepted with prospective lease; new work metadata remains absent and authority unavailable until explicit canonical event positioning. No live mutation.','events':[e.model_dump(mode='json') for e in all_events],'prospective_authority':authority.model_dump(mode='json'),'prospective':encoded,'canonical_authority':canonical_authority.model_dump(mode='json'),'canonical':projection_to_checkpoint(canonical)['state'],'source_digests':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in ['src/orchestrator/graph/projections.py','src/orchestrator/graph/projection_queries.py']}},indent=2))

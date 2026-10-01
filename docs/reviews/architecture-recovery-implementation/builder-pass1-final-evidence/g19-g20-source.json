@@ -1,0 +1,7 @@
+{
+  "src/orchestrator/runners/output_batcher.py": "68f45c93475fb74e5395c30153c9f92fa100604060e3a298589dc69400d61902",
+  "tests/unit/test_output_batcher.py": "afbd07b52f6ec925fc1845b1585ddafaaac0ce1644af8001f04ef55beb418061",
+  "tests/integration/test_output_batching.py": "2eb342b412b4f3a5d3ff5ba48d7f61cb5cfb48ddb70d482b8284b114315889ce",
+  "ui/src/components/detail/ActivityFeed.tsx": "18636f8b08c09fdc0040b2ec5852d7b4c940ad72bf0e747d268f0813ad2d7474",
+  "ui/src/components/__tests__/GraphPanel.activity.test.tsx": "1afed14b59823d1f3bfa11321d076eafe5d6a640c726504414dc79f0a60d8358"
+}

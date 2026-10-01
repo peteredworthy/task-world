@@ -1,0 +1,14 @@
+from pathlib import Path
+p=Path('/private/tmp/verifier-v15/missing-candidate-work.py')
+s=p.read_text().replace("response=await client.get('/api/runs/'+run)","""response=await client.get('/api/runs/'+run)
+   again=await client.get('/api/runs/'+run)
+   assert response.status_code==again.status_code==200
+   assert response.json()==again.json()
+   assert response.json()['steps'][0]['tasks'][0]['graph_progress_available'] is False
+   async with app.state.session_factory() as cs:
+    unchanged=await cs.get(GraphNodeDetailSummaryModel,(run,'old-exhausted'))
+    assert unchanged.output_records==records
+    assert await GraphEventStore(cs).current_position(run)==before_position""").replace("equal=response.json()['steps']==replay.json()['steps']","equal=complete.json()['steps']==replay.json()['steps']\n   assert equal").replace("'replay_equal':equal,","'replay_equal':equal,'no_api_repair':True,")
+p.write_text(s)
+q=Path('/private/tmp/verifier-v15/malformed-candidate-work.py')
+q.write_text(s.replace("record.pop('producer_work_position')","record['producer_work_position']='invalid'"))

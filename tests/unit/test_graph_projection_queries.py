@@ -17,6 +17,7 @@ from orchestrator.graph import (
     output_records_by_node_port_view,
     run_state,
     task_region_snapshot_authority_view,
+    task_verification_authority_view,
 )
 from tests.unit.graph_test_utils import canonical_event_payload
 from tests.unit.graph_projection_behavior_cases import behavior_cases, case_projection, fold_events
@@ -321,3 +322,87 @@ def _query_event(position: int, event_type: str, payload: dict[str, object]) -> 
         timestamp=datetime(2026, 1, 1, tzinfo=UTC),
         payload=canonical_event_payload(event_type, payload),
     )
+
+
+@pytest.mark.parametrize("old_node", ["a-old", "z-old"])
+@pytest.mark.parametrize("old_outcome", ["passed", "failed"])
+@pytest.mark.parametrize("current_reports", [0, 1, 2])
+@pytest.mark.parametrize("semantic", [False, True])
+@pytest.mark.parametrize("candidate_type", ["candidate", "fanout_named", "fanout_unnamed"])
+def test_verification_authority_uses_current_candidate_and_exposes_ambiguity(
+    old_node: str, old_outcome: str, current_reports: int, semantic: bool, candidate_type: str
+) -> None:
+    events = []
+
+    def add(kind: str, payload: dict[str, object]) -> None:
+        if kind == "output_record_accepted":
+            payload["graph_position"] = len(events) + 1
+        events.append(_query_event(len(events) + 1, kind, payload))
+
+    for node, candidate, outcome in [
+        (old_node, "old-candidate", old_outcome),
+        ("current", "current-candidate", "failed"),
+    ]:
+        add(
+            "node_created",
+            {
+                "node_id": node,
+                "kind": "verifier",
+                "state": "completed",
+                "task_region_id": "S/T",
+                "attempt_number": 2,
+            },
+        )
+        add(
+            "output_record_accepted",
+            {
+                "record_id": candidate,
+                "record_kind": "output",
+                "record_type": "candidate" if candidate_type == "candidate" else "fan_out_inputs",
+                "producer_node_id": node,
+                "port": "candidate",
+                "schema": "ImplementationCandidate"
+                if candidate_type == "candidate"
+                else "FanOutInputs",
+                **({"candidate_id": candidate} if candidate_type != "fanout_unnamed" else {}),
+                "task_region_id": "S/T",
+                "attempt_number": 2,
+                "value": {"summary": candidate},
+            },
+        )
+        for index in range(1 if candidate == "old-candidate" else current_reports):
+            add(
+                "output_record_accepted",
+                {
+                    "record_id": f"{candidate}-report-{index}",
+                    "record_kind": "verification",
+                    "record_type": "verification_report",
+                    "producer_node_id": node,
+                    "port": "verification_report",
+                    "schema": "VerificationReport",
+                    "candidate_id": candidate,
+                    "outcome": outcome,
+                    "value": {"outcome": outcome, "grades": []},
+                },
+            )
+    if semantic and current_reports:
+        add(
+            "verification_failed",
+            {
+                "verifier_node_id": "current",
+                "candidate_id": "current-candidate",
+                "task_region_id": "S/T",
+                "record_id": f"current-candidate-report-{current_reports - 1}",
+                "value": {"outcome": "failed"},
+            },
+        )
+    projection = build_projection(events)
+    authority = task_verification_authority_view(projection)["S/T"]
+    assert authority.candidate_id == "current-candidate"
+    resolved = current_reports == 1 or (semantic and current_reports > 0)
+    assert authority.ambiguous == (current_reports > 1 and not semantic)
+    assert authority.report_id == (
+        f"current-candidate-report-{current_reports - 1}" if resolved else None
+    )
+    assert authority.node_id == ("current" if resolved else None)
+    assert task_verification_authority_view(projection)["S/T"] == authority

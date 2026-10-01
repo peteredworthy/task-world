@@ -1,0 +1,15 @@
+import asyncio,json,hashlib
+from pathlib import Path
+from httpx import AsyncClient,ASGITransport
+from orchestrator.api import create_app
+from orchestrator.db import create_engine,create_session_factory
+from orchestrator.graph_runtime import GraphEventStore,read_graph_clarifications
+root=Path('/private/tmp/verifier-r01-real-axxzh4pz');factory=create_session_factory(create_engine(str(root/'test.db')))
+async def main():
+ app=create_app(db_path=str(root/'test.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[])
+ async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as client:
+  r=await client.get('/api/runs/compound-real');run={'status':r.status_code,'body':r.json()}
+ async with factory() as s:
+  events=await GraphEventStore(s).read_run('compound-real');histories={step:[x.model_dump(mode='json') for x in await read_graph_clarifications(s,'compound-real','T-01',step_id=step)] for step in ['S-01','S-02']}
+ print(json.dumps({'fixture_root':str(root),'run':run,'histories':histories,'events':[{'position':e.position,'type':e.event_type,'payload':dict(e.payload)} for e in events if e.event_type in {'clarification_requested','clarification_answered','clarification_responded','decision_recorded','verification_report_accepted','node_created','agent_dispatch_failed'}],'source_digests':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in ['src/orchestrator/graph_runtime/dispatch.py','src/orchestrator/graph_runtime/clarifications.py','src/orchestrator/graph/projection_queries.py']}},default=str,indent=2))
+asyncio.run(main())

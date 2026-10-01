@@ -1,0 +1,214 @@
+[
+  {
+    "shared": false,
+    "html": "<div class=\"px-4 py-4\"><div class=\"flex gap-4 overflow-x-auto scrollbar-dark\"><div class=\"group flex-1 min-w-[140px] max-w-[240px]\"><div class=\"flex items-center gap-2 mb-2\"><div class=\"relative flex items-center justify-center rounded font-mono text-[10px] font-bold leading-none w-7 h-[22px] group/stepbadge bg-status-active text-white animate-pulse-glow\">S1<div class=\"absolute bottom-full left-1/2 -translate-x-1/2 mb-1 px-2 py-1 bg-bg-elevated border border-border rounded text-[10px] text-text-secondary whitespace-nowrap opacity-0 group-hover/stepbadge:opacity-100 pointer-events-none transition-opacity z-20\">Step 1 (0/1)</div></div><span class=\"text-[11px] font-semibold uppercase tracking-wider text-text-secondary truncate\">Step 1</span></div><div class=\"h-1 rounded-full bg-bg-elevated mb-3 overflow-hidden\" role=\"progressbar\" aria-valuenow=\"0\" aria-valuemin=\"0\" aria-valuemax=\"100\"><div class=\"h-full rounded-full transition-all duration-300 bg-status-active\" style=\"width:0%\"></div></div><div class=\"space-y-1.5\"><div class=\"relative rounded px-2 py-1.5 text-[11px] font-medium bg-status-active/10 text-status-active\" title=\"Do one thing\"><div class=\"flex items-center justify-between gap-1\"><div class=\"flex items-center gap-1.5 truncate\"><span class=\"truncate\">Do one thing</span></div></div><p class=\"mt-1\">in progress</p><p class=\"mt-1\">Attempt 1 of 5</p><p class=\"mt-1 text-text-muted\">Run actions: pause, cancel</p><div class=\"mt-1\"><div class=\"flex items-center gap-0.5\"><span class=\"inline-flex w-5 h-5 items-center justify-center rounded text-[9px] font-bold bg-bg-elevated text-text-muted\" title=\"critical\">-</span></div></div><div class=\"mt-1 space-y-0.5\"><div class=\"flex items-center gap-1.5 text-[10px]\"><span class=\"text-text-muted font-mono\">#1</span><span class=\"font-medium text-text-muted\">Outcome unavailable</span></div></div></div></div></div><div class=\"group flex-1 min-w-[140px] max-w-[240px]\"><div class=\"flex items-center gap-2 mb-2\"><div class=\"relative flex items-center justify-center rounded font-mono text-[10px] font-bold leading-none w-7 h-[22px] group/stepbadge bg-transparent border border-border-hover text-text-muted\">S2<div class=\"absolute bottom-full left-1/2 -translate-x-1/2 mb-1 px-2 py-1 bg-bg-elevated border border-border rounded text-[10px] text-text-secondary whitespace-nowrap opacity-0 group-hover/stepbadge:opacity-100 pointer-events-none transition-opacity z-20\">Step 1 (0/1)</div></div><span class=\"text-[11px] font-semibold uppercase tracking-wider text-text-secondary truncate\">Step 1</span></div><div class=\"h-1 rounded-full bg-bg-elevated mb-3 overflow-hidden\" role=\"progressbar\" aria-valuenow=\"0\" aria-valuemin=\"0\" aria-valuemax=\"100\"><div class=\"h-full rounded-full transition-all duration-300 bg-border-hover\" style=\"width:0%\"></div></div><div class=\"space-y-1.5\"><div class=\"relative rounded px-2 py-1.5 text-[11px] font-medium bg-status-active/10 text-status-active\" title=\"Do one thing\"><div class=\"flex items-center justify-between gap-1\"><div class=\"flex items-center gap-1.5 truncate\"><span class=\"truncate\">Do one thing</span></div><span class=\"text-text-muted font-mono text-[10px] shrink-0\">x2</span></div><p class=\"mt-1\">in progress</p><p class=\"mt-1\">Attempt 2 of 5</p><p class=\"mt-1 text-text-muted\">Run actions: pause, cancel</p><div class=\"mt-1\"><div class=\"flex items-center gap-0.5\"><span class=\"inline-flex w-5 h-5 items-center justify-center rounded text-[9px] font-bold bg-bg-elevated text-text-muted\" title=\"critical\">-</span></div></div><div class=\"mt-1 space-y-0.5\"><div class=\"flex items-center gap-1.5 text-[10px]\"><span class=\"text-text-muted font-mono\">#2</span><span class=\"font-medium text-text-muted\">Outcome unavailable</span></div></div></div></div></div></div></div>",
+    "steps": [
+      {
+        "pending_action_count": 0,
+        "id": "step-1",
+        "config_id": "step-1",
+        "title": "Step 1",
+        "completed": false,
+        "tasks": [
+          {
+            "step_id": "step-1",
+            "task_region_id": "step-1/task-1",
+            "graph_state": "in_progress",
+            "graph_progress_available": true,
+            "graph_disposition": null,
+            "graph_blockers": [],
+            "graph_node_states": {
+              "worker1": "running"
+            },
+            "available_actions": [
+              "pause",
+              "cancel"
+            ],
+            "id": "task-1",
+            "config_id": "task-1",
+            "title": "Do one thing",
+            "status": "building",
+            "current_attempt": 1,
+            "max_attempts": 5,
+            "grade_summary": [
+              {
+                "grade": null,
+                "priority": "critical"
+              }
+            ],
+            "attempts_summary": [
+              {
+                "attempt_num": 1,
+                "outcome": null
+              }
+            ],
+            "pending_action_type": null,
+            "pending_clarification_count": 0,
+            "parent_task_id": null
+          }
+        ],
+        "has_approval_gate": false,
+        "approval_status": null,
+        "skipped": false,
+        "skip_reason": null,
+        "condition": null
+      },
+      {
+        "pending_action_count": 0,
+        "id": "step-2",
+        "config_id": "step-2",
+        "title": "Step 1",
+        "completed": false,
+        "tasks": [
+          {
+            "step_id": "step-2",
+            "task_region_id": "step-2/task-1",
+            "graph_state": "in_progress",
+            "graph_progress_available": true,
+            "graph_disposition": null,
+            "graph_blockers": [],
+            "graph_node_states": {
+              "worker2": "running"
+            },
+            "available_actions": [
+              "pause",
+              "cancel"
+            ],
+            "id": "task-1",
+            "config_id": "task-1",
+            "title": "Do one thing",
+            "status": "building",
+            "current_attempt": 2,
+            "max_attempts": 5,
+            "grade_summary": [
+              {
+                "grade": null,
+                "priority": "critical"
+              }
+            ],
+            "attempts_summary": [
+              {
+                "attempt_num": 2,
+                "outcome": null
+              }
+            ],
+            "pending_action_type": null,
+            "pending_clarification_count": 0,
+            "parent_task_id": null
+          }
+        ],
+        "has_approval_gate": false,
+        "approval_status": null,
+        "skipped": false,
+        "skip_reason": null,
+        "condition": null
+      }
+    ]
+  },
+  {
+    "shared": true,
+    "html": "<div class=\"px-4 py-4\"><div class=\"flex gap-4 overflow-x-auto scrollbar-dark\"><div class=\"group flex-1 min-w-[140px] max-w-[240px]\"><div class=\"flex items-center gap-2 mb-2\"><div class=\"relative flex items-center justify-center rounded font-mono text-[10px] font-bold leading-none w-7 h-[22px] group/stepbadge bg-status-active text-white animate-pulse-glow\">S1<div class=\"absolute bottom-full left-1/2 -translate-x-1/2 mb-1 px-2 py-1 bg-bg-elevated border border-border rounded text-[10px] text-text-secondary whitespace-nowrap opacity-0 group-hover/stepbadge:opacity-100 pointer-events-none transition-opacity z-20\">Step 1 (0/1)</div></div><span class=\"text-[11px] font-semibold uppercase tracking-wider text-text-secondary truncate\">Step 1</span></div><div class=\"h-1 rounded-full bg-bg-elevated mb-3 overflow-hidden\" role=\"progressbar\" aria-valuenow=\"0\" aria-valuemin=\"0\" aria-valuemax=\"100\"><div class=\"h-full rounded-full transition-all duration-300 bg-status-active\" style=\"width:0%\"></div></div><div class=\"space-y-1.5\"><div class=\"relative rounded px-2 py-1.5 text-[11px] font-medium bg-status-active/10 text-status-active\" title=\"Do one thing\"><div class=\"flex items-center justify-between gap-1\"><div class=\"flex items-center gap-1.5 truncate\"><span class=\"truncate\">Do one thing</span></div></div><p class=\"mt-1\">in progress</p><p class=\"mt-1\">Attempt 1 of 5</p><p class=\"mt-1 text-text-muted\">Run actions: pause, cancel</p><div class=\"mt-1\"><div class=\"flex items-center gap-0.5\"><span class=\"inline-flex w-5 h-5 items-center justify-center rounded text-[9px] font-bold bg-bg-elevated text-text-muted\" title=\"critical\">-</span></div></div><div class=\"mt-1 space-y-0.5\"><div class=\"flex items-center gap-1.5 text-[10px]\"><span class=\"text-text-muted font-mono\">#1</span><span class=\"font-medium text-text-muted\">Outcome unavailable</span></div></div></div></div></div><div class=\"group flex-1 min-w-[140px] max-w-[240px]\"><div class=\"flex items-center gap-2 mb-2\"><div class=\"relative flex items-center justify-center rounded font-mono text-[10px] font-bold leading-none w-7 h-[22px] group/stepbadge bg-transparent border border-border-hover text-text-muted\">S2<div class=\"absolute bottom-full left-1/2 -translate-x-1/2 mb-1 px-2 py-1 bg-bg-elevated border border-border rounded text-[10px] text-text-secondary whitespace-nowrap opacity-0 group-hover/stepbadge:opacity-100 pointer-events-none transition-opacity z-20\">Step 1 (0/1)</div></div><span class=\"text-[11px] font-semibold uppercase tracking-wider text-text-secondary truncate\">Step 1</span></div><div class=\"h-1 rounded-full bg-bg-elevated mb-3 overflow-hidden\" role=\"progressbar\" aria-valuenow=\"0\" aria-valuemin=\"0\" aria-valuemax=\"100\"><div class=\"h-full rounded-full transition-all duration-300 bg-border-hover\" style=\"width:0%\"></div></div><div class=\"space-y-1.5\"><div class=\"relative rounded px-2 py-1.5 text-[11px] font-medium bg-status-active/10 text-status-active\" title=\"Do one thing\"><div class=\"flex items-center justify-between gap-1\"><div class=\"flex items-center gap-1.5 truncate\"><span class=\"truncate\">Do one thing</span></div><span class=\"text-text-muted font-mono text-[10px] shrink-0\">x2</span></div><p class=\"mt-1\">in progress</p><p class=\"mt-1\">Attempt 2 of 5</p><p class=\"mt-1 text-text-muted\">Run actions: pause, cancel</p><div class=\"mt-1\"><div class=\"flex items-center gap-0.5\"><span class=\"inline-flex w-5 h-5 items-center justify-center rounded text-[9px] font-bold bg-bg-elevated text-text-muted\" title=\"critical\">-</span></div></div><div class=\"mt-1 space-y-0.5\"><div class=\"flex items-center gap-1.5 text-[10px]\"><span class=\"text-text-muted font-mono\">#2</span><span class=\"font-medium text-text-muted\">Outcome unavailable</span></div></div></div></div></div></div></div>",
+    "steps": [
+      {
+        "pending_action_count": 0,
+        "id": "step-1",
+        "config_id": "step-1",
+        "title": "Step 1",
+        "completed": false,
+        "tasks": [
+          {
+            "step_id": "step-1",
+            "task_region_id": "step-1/task-1",
+            "graph_state": "in_progress",
+            "graph_progress_available": true,
+            "graph_disposition": null,
+            "graph_blockers": [],
+            "graph_node_states": {
+              "worker1": "running"
+            },
+            "available_actions": [
+              "pause",
+              "cancel"
+            ],
+            "id": "task-1",
+            "config_id": "task-1",
+            "title": "Do one thing",
+            "status": "building",
+            "current_attempt": 1,
+            "max_attempts": 5,
+            "grade_summary": [
+              {
+                "grade": null,
+                "priority": "critical"
+              }
+            ],
+            "attempts_summary": [
+              {
+                "attempt_num": 1,
+                "outcome": null
+              }
+            ],
+            "pending_action_type": null,
+            "pending_clarification_count": 0,
+            "parent_task_id": null
+          }
+        ],
+        "has_approval_gate": false,
+        "approval_status": null,
+        "skipped": false,
+        "skip_reason": null,
+        "condition": null
+      },
+      {
+        "pending_action_count": 0,
+        "id": "step-2",
+        "config_id": "step-2",
+        "title": "Step 1",
+        "completed": false,
+        "tasks": [
+          {
+            "step_id": "step-2",
+            "task_region_id": "step-2/task-1",
+            "graph_state": "in_progress",
+            "graph_progress_available": true,
+            "graph_disposition": null,
+            "graph_blockers": [],
+            "graph_node_states": {
+              "worker2": "running"
+            },
+            "available_actions": [
+              "pause",
+              "cancel"
+            ],
+            "id": "task-1",
+            "config_id": "task-1",
+            "title": "Do one thing",
+            "status": "building",
+            "current_attempt": 2,
+            "max_attempts": 5,
+            "grade_summary": [
+              {
+                "grade": null,
+                "priority": "critical"
+              }
+            ],
+            "attempts_summary": [
+              {
+                "attempt_num": 2,
+                "outcome": null
+              }
+            ],
+            "pending_action_type": null,
+            "pending_clarification_count": 0,
+            "parent_task_id": null
+          }
+        ],
+        "has_approval_gate": false,
+        "approval_status": null,
+        "skipped": false,
+        "skip_reason": null,
+        "condition": null
+      }
+    ]
+  }
+]

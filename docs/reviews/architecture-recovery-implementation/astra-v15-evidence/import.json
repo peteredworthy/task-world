@@ -1,0 +1,46 @@
+{
+  "source": "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world",
+  "module_count": 184,
+  "eager_helpers": [],
+  "registered": [
+    "cli_subprocess",
+    "codex_server",
+    "openhands_docker",
+    "openhands_local"
+  ],
+  "detection": [
+    [
+      "openhands_local",
+      true
+    ],
+    [
+      "openhands_docker",
+      false
+    ],
+    [
+      "cli_subprocess",
+      true
+    ],
+    [
+      "cli_subprocess",
+      true
+    ],
+    [
+      "codex_server",
+      true
+    ]
+  ],
+  "created": {
+    "cli_subprocess": "CLIAgent",
+    "codex_server": "CodexServerAgent"
+  },
+  "budget": {
+    "0": "reject",
+    "1": 1,
+    "16": 16,
+    "17": "reject",
+    "'1'": "reject",
+    "1.0": "reject",
+    "True": "reject"
+  }
+}

@@ -3,7 +3,9 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import Field, StrictInt, field_validator, model_validator
+from orchestrator.config import RunnerStartLimit, PauseKind
+
+from pydantic import Field, field_validator, model_validator
 
 from orchestrator.api.schemas.base import ApiModel
 from orchestrator.api.schemas.model_profiles import SelectableAgentRunnerType
@@ -35,7 +37,7 @@ class GraphExecutionBudgetRequest(ApiModel):
 
     model_config = {"extra": "forbid"}
 
-    max_runner_starts: StrictInt = Field(ge=1, le=16)
+    max_runner_starts: RunnerStartLimit
 
 
 class CreateRunRequest(ApiModel):
@@ -114,12 +116,20 @@ class AttemptOutcome(ApiModel):
 
 
 class TaskSummary(ApiModel):
+    step_id: str | None = None
+    task_region_id: str | None = None
+    graph_state: str | None = None
+    graph_progress_available: bool = False
+    graph_disposition: str | None = None
+    graph_blockers: list[str] = []
+    graph_node_states: dict[str, str | None] = {}
+    available_actions: list[str] = []
     id: str
     config_id: str
     title: str = ""
     status: str
     current_attempt: int
-    max_attempts: int
+    max_attempts: int | None
     grade_summary: list[GradeSummaryItem] = []
     attempts_summary: list[AttemptOutcome] = []
     pending_action_type: str | None = None  # "clarification" | "approval" | None
@@ -133,6 +143,7 @@ class StepConditionSchema(ApiModel):
 
 
 class StepSummary(ApiModel):
+    pending_action_count: int = 0
     id: str
     config_id: str
     title: str = ""
@@ -159,9 +170,13 @@ class RunResponse(ApiModel):
     available_actions: list[str] | None = None
     action_availability: dict[str, RunActionAvailability] = {}
     pending_action_count: int | None = None
+    pending_action_step_id: str | None = None
     pending_action_task_id: str | None = None
     pending_action_type: str | None = None
     pause_reason: str | None = None
+    pause_kind: PauseKind | None = None
+    resume_warnings: list[str] = []
+    resume_confirmation_required: bool = False
     last_error: str | None = None
     is_graph_backed: bool = False
     execution_mode: ExecutionMode = "graph"
@@ -324,6 +339,7 @@ class RunEvidenceDigestResponse(ApiModel):
 
 
 class ResumeRunRequest(ApiModel):
+    confirm_skip_clarifications: bool = False
     """Request to resume a paused run, optionally changing the agent."""
 
     agent_runner_type: SelectableAgentRunnerType | None = None

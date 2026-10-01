@@ -403,9 +403,6 @@ function CollapsedRow(props: RunCardProps) {
   const totalPendingActions = run.execution_mode === 'graph'
     ? (run.pending_action_count ?? 0)
     : pendingActionsCount + (hasCurrentStepApprovalPending ? 1 : 0);
-  const clarificationTaskId = run.execution_mode === 'graph'
-    ? (run.pending_action_type === 'clarification' ? run.pending_action_task_id ?? undefined : undefined)
-    : currentStep?.tasks.find((task) => task.pending_action_type === 'clarification')?.id;
   const approvalTaskId = run.execution_mode === 'graph'
     ? (run.pending_action_type === 'approval' ? run.pending_action_task_id ?? undefined : undefined)
     : hasCurrentStepApprovalPending ? currentStep?.tasks[0]?.id : undefined;
@@ -460,16 +457,15 @@ function CollapsedRow(props: RunCardProps) {
         <div className="w-0 flex-1 overflow-x-auto scrollbar-dark">
           <StepTimeline
             steps={run.steps}
+            summaryAvailable={run.graph_step_summary_available}
             currentStepIndex={run.current_step_index}
             pendingCount={totalPendingActions}
-            onPendingClick={() => {
-              navigate(
-                clarificationTaskId
-                  ? `/runs/${run.id}/history?action=clarification&task_id=${clarificationTaskId}`
-                  : approvalTaskId
-                    ? `/runs/${run.id}/history?action=approval&task_id=${approvalTaskId}`
-                  : `/runs/${run.id}/history`,
-              );
+            onPendingClick={(step) => {
+              const task = step.tasks.find(item => item.pending_action_type);
+              const action = task?.pending_action_type;
+              navigate(task && action
+                ? `/runs/${run.id}/history?action=${action}&task_id=${encodeURIComponent(task.id)}&step_id=${encodeURIComponent(task.step_id ?? step.id)}`
+                : `/runs/${run.id}/history?step_id=${encodeURIComponent(step.id)}`);
             }}
           />
         </div>
@@ -484,7 +480,7 @@ function CollapsedRow(props: RunCardProps) {
             onPause={props.onPause}
             onResume={props.onResume}
             onDelete={props.onDelete}
-            onApprove={approvalTaskId ? () => navigate(`/runs/${run.id}/history?action=approval&task_id=${approvalTaskId}`) : undefined}
+            onApprove={approvalTaskId ? () => navigate(`/runs/${run.id}/history?action=approval&task_id=${encodeURIComponent(approvalTaskId)}&step_id=${encodeURIComponent(run.pending_action_step_id ?? '')}`) : undefined}
             loading={loading}
           />
         </div>
@@ -565,7 +561,7 @@ function ExpandedView(props: RunCardProps) {
           onPause={props.onPause}
           onResume={props.onResume}
           onDelete={props.onDelete}
-          onApprove={approvalTaskId ? () => navigate(`/runs/${run.id}/history?action=approval&task_id=${approvalTaskId}`) : undefined}
+          onApprove={approvalTaskId ? () => navigate(`/runs/${run.id}/history?action=approval&task_id=${encodeURIComponent(approvalTaskId)}&step_id=${encodeURIComponent(run.pending_action_step_id ?? '')}`) : undefined}
           loading={loading}
         />
 
@@ -635,7 +631,7 @@ function ExpandedView(props: RunCardProps) {
           </Link>
           {clarificationTaskId && (
             <Link
-              to={`/runs/${run.id}/history?action=clarification&task_id=${clarificationTaskId}`}
+              to={`/runs/${run.id}/history?action=clarification&task_id=${encodeURIComponent(clarificationTaskId)}&step_id=${encodeURIComponent(run.pending_action_step_id ?? '')}`}
               className="text-[11px] font-semibold text-status-paused hover:text-status-paused/80 transition-colors"
             >
               Answer Questions
@@ -643,7 +639,7 @@ function ExpandedView(props: RunCardProps) {
           )}
           {!clarificationTaskId && approvalTaskId && (
             <Link
-              to={`/runs/${run.id}/history?action=approval&task_id=${approvalTaskId}`}
+              to={`/runs/${run.id}/history?action=approval&task_id=${encodeURIComponent(approvalTaskId)}&step_id=${encodeURIComponent(run.pending_action_step_id ?? '')}`}
               className="text-[11px] font-semibold text-status-paused hover:text-status-paused/80 transition-colors"
             >
               Review Approval

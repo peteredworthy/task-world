@@ -1,0 +1,5 @@
+from pathlib import Path
+p=Path('/private/tmp/verifier-v15/replacement-routine-input.py')
+s=p.read_text().replace("_event('input_bound',{'edge_id':'routine-edge'", "_event('edge_created',{'edge_id':'routine-edge','from_node_id':'verifier','from_port':'verification_report','to_node_id':'replacement-worker','to_port':'previous_verification','edge_type':'data','binding_mode':'all'}),_event('input_bound',{'edge_id':'routine-edge'")
+s=s.replace("'to_port':'routine_snapshot','record_ids':['routine-snapshot-record']", "'to_port':'previous_verification','record_ids':['report']")
+p.write_text(s)

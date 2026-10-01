@@ -1,0 +1,113 @@
+from __future__ import annotations
+import asyncio,tempfile,json,hashlib,uvicorn
+from pathlib import Path
+from httpx import AsyncClient,ASGITransport
+from orchestrator.api import create_app
+from orchestrator.config import RoutineConfig,StepConfig
+from orchestrator.db import create_engine,create_session_factory,init_db
+from orchestrator.graph import clarification_decisions_for_task
+from orchestrator.graph_runtime import GraphEventStore
+from orchestrator.workflow import SignalConsumer,WorkflowService
+from tests.integration.test_graph_run_driver import _driver,_routine,_create_graph_run,_init_repo,SubmitAgent,GradingAgent
+from uuid import uuid4
+from typing import Any
+from orchestrator.artifacts import ArtifactStore
+from orchestrator.config import AgentRunnerType
+from orchestrator.graph_runtime import GraphController,GraphDispatchExecutor,RunnerOwnedProcessRegistry
+from orchestrator.workflow import GraphRunDriver
+from tests.integration.test_graph_run_driver import AgentFactory,_create_service
+from tests.integration.test_graph_runner_e2e import _seed_active_run,FixedClock,SequentialIds
+root=Path(tempfile.mkdtemp(prefix='verifier-r05-modern-',dir='/private/tmp'));repo=root/'repo';_init_repo(repo);engine=create_engine(str(root/'test.db'));factory=create_session_factory(engine)
+records=[];asked=set();grades={};http=[];source_files=['src/orchestrator/api/app.py','src/orchestrator/workflow/signals/consumer.py','src/orchestrator/workflow/graph_driver.py','src/orchestrator/graph_runtime/lifecycle_service.py','ui/src/components/run/ResumeDialog.tsx','src/orchestrator/graph_runtime/clarifications.py','src/orchestrator/graph_runtime/dispatch.py','src/orchestrator/graph_runtime/prompts.py','src/orchestrator/api/routers/clarifications.py'];digests=lambda:{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in source_files};initial=digests()
+class AskSubmit(SubmitAgent):
+ async def execute(self,context,*args,**kwargs):
+  records.append({'kind':'worker','step_id':context.step_id,'task_id':context.task_id,'node_id':context.node_id,'execution_id':context.execution_id,'prompt':context.prompt})
+  if context.step_id not in asked:
+   asked.add(context.step_id);assert context.clarification_callback
+   receipt=await context.clarification_callback('Question belonging to '+context.step_id)
+   records[-1]['question_receipt']=receipt
+   await asyncio.Event().wait()
+  return await super().execute(context,*args,**kwargs)
+class Verify(GradingAgent):
+ async def execute(self,context,on_checklist,on_submit,on_output=None,on_grade=None,on_metadata=None,on_escalation=None):
+  records.append({'kind':'verifier','step_id':context.step_id,'task_id':context.task_id,'node_id':context.node_id,'execution_id':context.execution_id,'prompt':context.prompt})
+  grades[context.step_id]=grades.get(context.step_id,0)+1
+  grade='A'
+  if on_grade:await on_grade('req-1',grade,'Independent first-candidate revision' if grade=='C' else None)
+  return await self._submit_and_result(on_submit)
+registry=RunnerOwnedProcessRegistry()
+class LiveClock:
+ def now(self):
+  from datetime import datetime,UTC
+  return datetime.now(UTC)
+class UniqueIds:
+ def next_id(self,prefix=''):return prefix+str(uuid4())
+def fresh_driver(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    repo: Path,
+    agents: dict[str, AgentRunner],
+    dispatch_order: list[str],
+    dispatcher_factory: Any = None,
+) -> GraphRunDriver:
+    clock = LiveClock()
+    ids = UniqueIds()
+
+    async def advance_clock(seconds: float) -> None:
+        await asyncio.sleep(seconds)
+
+    def runtime_builder(
+        session_factory_arg: async_sessionmaker[AsyncSession],
+        clock_arg: Any,
+        id_gen_arg: Any,
+        *,
+        worktree_path: str | Path,
+        runner_type: AgentRunnerType,
+        runner_config: dict[str, Any] | None = None,
+        artifact_store: ArtifactStore,
+        process_registry=None,
+    ) -> tuple[GraphController, GraphDispatchExecutor]:
+        controller = GraphController(
+            session_factory_arg, clock_arg, id_gen_arg, auto_dispatch=False
+        )
+        executor = GraphDispatchExecutor(
+            session_factory_arg,
+            controller,
+            AgentFactory(agents, dispatch_order),
+            worktree_path=repo,
+            artifact_store=artifact_store,
+            process_registry=process_registry,
+        )
+        return controller, executor
+
+    return GraphRunDriver(
+        session_factory,
+        _create_service,
+        clock=clock,
+        id_gen=ids,
+        runtime_builder=runtime_builder,
+        process_registry=registry,
+        dispatcher_factory=dispatcher_factory,
+        sleep=advance_clock,
+    )
+
+async def main():
+ await init_db(engine);routine=_routine();await _create_graph_run(factory,routine,run_id='shutdown-real',repo=repo);controller=await _seed_active_run(factory,'shutdown-real',LiveClock(),SequentialIds(),routine=routine)
+ class Waiting(SubmitAgent):
+  async def execute(self,context,*args,**kwargs):
+   records.append({'execution_id':context.execution_id,'prompt':context.prompt});await asyncio.Event().wait()
+ async def make_service(session):return WorkflowService(session)
+ driver=fresh_driver(factory,repo=repo,agents={'worker':Waiting(),'verifier':Verify('A')},dispatch_order=[])
+ async def run_graph(run_id):await driver.run(run_id)
+ consumer=SignalConsumer(factory,make_service,graph_runner=run_graph,poll_interval=.01,graph_execution_quiescence_preparer=registry.prepare_run_quiescence,graph_execution_quiescer=registry.quiesce_run,graph_safe_effect_drainer=driver.quiesce_run,graph_owner_checker=registry.has_run_owners);await consumer.start();await consumer.arm_graph_run('shutdown-real')
+ async with asyncio.timeout(20):
+  while not records:await asyncio.sleep(.02)
+ await consumer.stop()
+ consumer=SignalConsumer(factory,make_service,graph_runner=run_graph,poll_interval=.01,graph_execution_quiescence_preparer=registry.prepare_run_quiescence,graph_execution_quiescer=registry.quiesce_run,graph_safe_effect_drainer=driver.quiesce_run,graph_owner_checker=registry.has_run_owners);await consumer.start()
+ app=create_app(db_path=str(root/'test.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[]);app.state.signal_consumer=consumer
+ from orchestrator.api.app import run_graph_startup_recovery_once
+ async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as client:
+  before=(await client.get('/api/runs/shutdown-real')).json();count=len(records);await asyncio.sleep(.1);after=(await client.get('/api/runs/shutdown-real')).json()
+ await consumer.stop()
+ print(json.dumps({'fixture_root':str(root),'before':before,'after':after,'contexts_before_startup':count,'contexts_after_startup':len(records),'initial_source_digests':initial,'final_source_digests':digests()},indent=2))
+asyncio.run(main())

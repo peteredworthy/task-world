@@ -1,0 +1,28 @@
+{
+  "ui_initial_digests": {
+    "ui/src/components/run/ResumeDialog.tsx": "69befeb360e8d75c1b418d7cb69ef5413df7a4c246ef7d4fe03bb564b2d579f6",
+    "ui/src/hooks/useApi.ts": "cc081f0a978e438699f72c4dfbcebdf5fc6216d5fcb1e98b8b72191de8241396",
+    "ui/src/api/client.ts": "82022972d59d2090c6153838e0c1d7797d7d7b17951533fcc4804fb00bfb5d25",
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "c4e608d6c78df0f71f6018b97c10fde8865f933b4dbd21001ecb337441240ee8",
+    "src/orchestrator/graph_runtime/lifecycle_view.py": "9f760326118b16088cfdc04fbcc74e6bfac02681f7c4de8ddc04adffc3d79e22",
+    "src/orchestrator/api/routers/runs.py": "06efc0185892eacf98beef59d646e4c7e45b885664a30dac466dad162c4b0f79"
+  },
+  "ui_final_digests": {
+    "ui/src/components/run/ResumeDialog.tsx": "69befeb360e8d75c1b418d7cb69ef5413df7a4c246ef7d4fe03bb564b2d579f6",
+    "ui/src/hooks/useApi.ts": "cc081f0a978e438699f72c4dfbcebdf5fc6216d5fcb1e98b8b72191de8241396",
+    "ui/src/api/client.ts": "82022972d59d2090c6153838e0c1d7797d7d7b17951533fcc4804fb00bfb5d25",
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "c4e608d6c78df0f71f6018b97c10fde8865f933b4dbd21001ecb337441240ee8",
+    "src/orchestrator/graph_runtime/lifecycle_view.py": "9f760326118b16088cfdc04fbcc74e6bfac02681f7c4de8ddc04adffc3d79e22",
+    "src/orchestrator/api/routers/runs.py": "06efc0185892eacf98beef59d646e4c7e45b885664a30dac466dad162c4b0f79"
+  },
+  "post_execution_current_digests": {
+    "ui/src/components/run/ResumeDialog.tsx": "69befeb360e8d75c1b418d7cb69ef5413df7a4c246ef7d4fe03bb564b2d579f6",
+    "ui/src/hooks/useApi.ts": "0abe438cdc41fb28e14f16a3445bbe0422a419607f781c014abc63650a4f83ef",
+    "ui/src/api/client.ts": "bf789e3de32a0f5c4dfe56c27f2fa88dd61bbd0c5b222d48bd2172435bc09cdc",
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "c4e608d6c78df0f71f6018b97c10fde8865f933b4dbd21001ecb337441240ee8",
+    "src/orchestrator/graph_runtime/lifecycle_view.py": "9f760326118b16088cfdc04fbcc74e6bfac02681f7c4de8ddc04adffc3d79e22",
+    "src/orchestrator/api/routers/runs.py": "06efc0185892eacf98beef59d646e4c7e45b885664a30dac466dad162c4b0f79"
+  },
+  "match": false,
+  "note": "execution command did not collect pre-start digest separately; UI initial/final and subsequent current source binding provided without final combined-source claim"
+}

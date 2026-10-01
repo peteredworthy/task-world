@@ -1,0 +1,11 @@
+{
+  "checked_at": "2026-09-30T02:41:43.952840+00:00",
+  "findings_validated": 21,
+  "evidence_references": 82,
+  "evidence_files_exist": true,
+  "source_lines_valid": true,
+  "source_files_unchanged": 936,
+  "source_hash_changes": [],
+  "failure_classes_assessed": 15,
+  "limits": "Structural and evidence-reference validation; not proof of exhaustive semantic coverage."
+}

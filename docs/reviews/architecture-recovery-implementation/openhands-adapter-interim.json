@@ -1,0 +1,132 @@
+{
+  "prompt_contains_url": false,
+  "exact_configured_url": "http://127.0.0.1:64529/mcp-graph/pohd-XArP13Mzl5jTxsskPdJn94lj_iC/sse",
+  "listed_tools": [
+    "submit"
+  ],
+  "undeclared_tool_rejected": true,
+  "first_response": {
+    "meta": null,
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"disposition\":\"durably_staged\",\"message\":\"decision answer is durably staged pending trusted terminal closure\",\"execution_id\":\"exec-6\",\"graph_position\":36,\"rejection_category\":null,\"rejection_evidence\":null,\"failure_diagnostic\":null}",
+        "annotations": null,
+        "meta": null
+      }
+    ],
+    "structuredContent": null,
+    "isError": false
+  },
+  "duplicate_response": {
+    "meta": null,
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"disposition\":\"durably_staged\",\"message\":\"submission is durably staged and pending finalization; it is not yet accepted or completed\",\"execution_id\":\"exec-6\",\"graph_position\":36,\"rejection_category\":null,\"rejection_evidence\":null,\"failure_diagnostic\":null}",
+        "annotations": null,
+        "meta": null
+      }
+    ],
+    "structuredContent": null,
+    "isError": false
+  },
+  "durable_event_types": [
+    "node_created",
+    "output_record_accepted",
+    "node_created",
+    "output_record_accepted",
+    "output_record_accepted",
+    "output_record_accepted",
+    "node_created",
+    "edge_created",
+    "input_bound",
+    "node_created",
+    "node_created",
+    "node_created",
+    "output_record_accepted",
+    "output_record_accepted",
+    "output_record_accepted",
+    "edge_created",
+    "input_bound",
+    "edge_created",
+    "input_bound",
+    "edge_created",
+    "input_bound",
+    "edge_created",
+    "input_bound",
+    "run_lifecycle_changed",
+    "run_lifecycle_changed",
+    "node_ready",
+    "node_state_changed",
+    "lease_granted",
+    "agent_dispatch_requested",
+    "node_state_changed",
+    "runner_baseline_recorded",
+    "node_state_changed",
+    "heartbeat_recorded",
+    "lease_renewed",
+    "runner_submission_staged",
+    "runner_close_requested",
+    "runner_completion_witnessed",
+    "runner_execution_finalized",
+    "callback_accepted",
+    "file_state_accepted",
+    "output_record_accepted",
+    "output_record_accepted",
+    "node_state_changed",
+    "lease_released",
+    "cleanup_requested",
+    "cleanup_requested"
+  ],
+  "decision_records": [
+    {
+      "record_type": "decision_answer",
+      "schema_version": 1,
+      "graph_position": 41,
+      "run_id": "actual-openhands-adapter",
+      "record_id": "decision-answer-1116f688a672b892d474f94b",
+      "record_kind": "graph_record",
+      "producer_node_id": "worker-core",
+      "port": "decision",
+      "schema": "DecisionAnswer",
+      "value": {
+        "interaction_contract": "decision-v1",
+        "family": "work_result",
+        "decision_request_id": "decision-request-56a357bd61e52bed7b56f8a8",
+        "answer_schema_id": "orchestrator.reliable-plan.work-result",
+        "answer_schema_version": 1,
+        "answer_schema_sha256": "sha256:03a51b53362de67b8b39d51f83cfaf6ae66c263df997f80fa8bebdc7ff4265ad",
+        "compiler_contract_version": 1,
+        "answer_sha256": "sha256:3a4913a4419c5b6a7de1adbc0bd16404a58cbaca8faae402f2dadb16a9d3b511",
+        "answer": {
+          "status": "ready",
+          "summary": "actual local adapter proof"
+        },
+        "consequence_patch_id": "work-result-1116f688a672b892d474f94b",
+        "bound_input_record_ids": [
+          "requirement-record-1",
+          "routine-snapshot-record",
+          "accepted-decision-plan",
+          "plan-passed"
+        ]
+      }
+    }
+  ],
+  "thread_finished": true,
+  "pause_observed": true,
+  "root": "/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/architecture-openhands-adapter-iqzasws9",
+  "model_calls": 0,
+  "serialization_diagnostics": {
+    "lifecycle": "python serialization succeeds",
+    "topology": "python serialization succeeds",
+    "records": "Error calling function `_serialize_frozen_map`: TypeError: 'MockValSer' object cannot be converted to 'SchemaSerializer'",
+    "scheduling": "python serialization succeeds",
+    "planning": "python serialization succeeds",
+    "verification": "python serialization succeeds",
+    "governance": "python serialization succeeds",
+    "requirements": "python serialization succeeds",
+    "execution": "python serialization succeeds",
+    "usage": "python serialization succeeds"
+  }
+}

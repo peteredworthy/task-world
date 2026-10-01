@@ -1,0 +1,5 @@
+Observed foreground command: PYTHONPATH=.:src UV_CACHE_DIR=/private/tmp/task-world-architecture-uv-cache uv run --no-sync python /private/tmp/verifier-r01-leased-dispatch.py
+Exit1 after30s wait for completed status; exact log excerpt:
+Graph outbox dispatch failed: run=compound-real outbox_id=27 kind=agent_dispatch attempt=2 error=task 'T-01' has multiple clarification owners; select step_id
+Repeated attempt3 and4 same error.
+Terminal traceback TimeoutError at asyncio.timeout(30) around final public API completed-status wait. This records observed terminal output excerpt, not a fabricated acceptance test. Canonical state and source binding in paired red-readback JSON.

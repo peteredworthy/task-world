@@ -1,0 +1,25 @@
+{
+  "criteria": "criteria-v8.md",
+  "criteria_sha256": "32008d2cd415663f0aedf7932afcc23fd50fc1f2b4e667183a3642b58a9cddb4",
+  "owner": "db.retirement_policy immutable policy and RunRepository operational query boundary",
+  "source_sha256": {
+    "src/orchestrator/db/retirement_policy.py": "5a73a06bf1d91eb54433b039c247f75513d9a9a7dfb272aea90df7ac0c775a46",
+    "src/orchestrator/db/__init__.py": "e5ec1e763265ab2f29b6ae2ad05bff8e92ec07ccdea9472c9dbffa394e995846",
+    "src/orchestrator/db/access/repositories.py": "9f2ff63add3efefe3ad597259706a212233f2da443c25bf36fc61c17adcf3901",
+    "src/orchestrator/api/routers/repos.py": "c3d680eed2e1bce81bfd4b3159ca7faec57305810d03352098d0a7832c2803b7",
+    "src/orchestrator/api/routers/cost_rollup.py": "939e59ef311f76956477bc40c3d4d4915f3aa8140b63bffacdcb9e39673bbf16",
+    "tests/integration/test_legacy_operational_retirement.py": "75b64cebdbda12d95c39320a396e4d2c1215c23f773bbad6eb73c3cbec764f8a"
+  },
+  "counterexample": {
+    "procedure": "uv run pytest -n 0 tests/integration/test_legacy_operational_retirement.py",
+    "observed": "Failed DID NOT RAISE RunNotFoundError for approved retired legacy ID",
+    "evidence": "builder-r03-retirement-red.log"
+  },
+  "regression": {
+    "procedure": "uv run pytest -n 0 tests/integration/test_legacy_operational_retirement.py tests/integration/test_jsonl_bootstrap.py",
+    "evidence": "builder-r03-retirement-green.log",
+    "observed": "============================== 8 passed in 0.58s ==============================="
+  },
+  "transient_test_error": "Expanded query-surface test initially omitted RunStatus/RETIRED_LEGACY_RUN_IDS imports and failed NameError; imports corrected and repeat passed.",
+  "product_proof": "Independent verifier owns copied full corpus fresh/populated/replay and actual API list/detail/start/resume; no closure claim until those results."
+}

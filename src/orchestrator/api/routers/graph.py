@@ -1858,8 +1858,14 @@ async def get_graph_node_detail(
     run_id: str,
     node_id: str,
     payload_mode: Literal["summary", "full"] = Query(default="summary"),
+    expected_position: int | None = Query(default=None, ge=0),
     graph_store: GraphEventStore = Depends(get_graph_store),
 ) -> NodeDetailResponse:
+    current_position = await graph_store.current_position(run_id)
+    if expected_position is not None and expected_position != current_position:
+        _raise_expected_position_mismatch(
+            GraphExpectedPositionMismatch(run_id, expected_position, current_position)
+        )
     try:
         summary = await graph_store.read_current_node_detail_summary(run_id, node_id)
     except GraphReadModelUnavailable as error:
@@ -1876,5 +1882,12 @@ async def get_graph_node_detail(
             )
         except GraphReadModelUnavailable as error:
             _raise_read_model_unavailable(error)
-        return present_graph_node_detail_from_summary(summary, full_events=full_events)
-    return present_graph_node_detail_from_summary(summary)
+        response = present_graph_node_detail_from_summary(summary, full_events=full_events)
+    else:
+        response = present_graph_node_detail_from_summary(summary)
+    final_position = await graph_store.current_position(run_id)
+    if final_position != current_position:
+        _raise_expected_position_mismatch(
+            GraphExpectedPositionMismatch(run_id, current_position, final_position)
+        )
+    return response.model_copy(update={"graph_position": current_position})

@@ -1,0 +1,6 @@
+from pathlib import Path
+import json,hashlib
+p=Path('/private/tmp/verifier-v15');a=json.loads((p/'frozen2-source-before.json').read_text());b=json.loads((p/'frozen2-source-after.json').read_text());assert a==b
+r=Path('docs/reviews/architecture-recovery-implementation');l=json.loads((r/'ledger.json').read_text());s=json.loads((r/'scope-map.json').read_text());ids=[f for row in l['requirements'] for f in row['findings']];assert len(l['requirements'])==len(s)==17;assert len(set(ids))==21
+sha=hashlib.sha256((r/'criteria-v15.md').read_bytes()).hexdigest();assert sha=='7e506c17c7026768212c09c09019d46018b0c4e8d3de83de59c6d6558eef9482'
+print(json.dumps({'frozen_files':len(a),'identical':True,'criteria_sha256':sha,'requirements':17,'findings':21,'source_sha256':{f:a[f] for f in ['src/orchestrator/graph/projection_queries.py','src/orchestrator/graph_runtime/lifecycle_service.py','src/orchestrator/graph_runtime/maintained_writers.py','src/orchestrator/graph_runtime/store.py','src/orchestrator/graph/commands/callbacks.py']}},indent=2))

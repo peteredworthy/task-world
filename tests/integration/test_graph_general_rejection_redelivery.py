@@ -175,7 +175,9 @@ async def test_nondecision_duplicate_returns_stored_check_failure_feedback() -> 
         runtime = cast(GeneralSubmissionRuntime, _StoredRuntime(controller))
         coordinator = ExecutionSubmissionCoordinator(
             runtime,
-            DecisionSubmissionOrchestrator(cast(DecisionSubmissionRuntime, controller)),
+            DecisionSubmissionOrchestrator(
+                cast(DecisionSubmissionRuntime[GraphDispatchContext], controller)
+            ),
             GeneralSubmissionOrchestrator(runtime),
         )
         context = GraphDispatchContext(

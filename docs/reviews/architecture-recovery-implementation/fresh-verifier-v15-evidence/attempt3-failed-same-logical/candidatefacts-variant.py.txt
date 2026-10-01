@@ -1,0 +1,22 @@
+from pathlib import Path
+root=Path('/private/tmp/verifier-v15');s=(root/'late-output.py').read_text();s=s.replace('from orchestrator.db import create_engine,init_db,RunModel','from orchestrator.db import create_engine,init_db,RunModel,GraphNodeDetailSummaryModel')
+needle="   response=await client.get('/api/runs/'+run)"
+insert="""   complete=await client.get('/api/runs/'+run)
+   async with app.state.session_factory() as cs:
+    row=await cs.get(GraphNodeDetailSummaryModel,(run,'old-exhausted'));records=[dict(r) for r in row.output_records]
+    for record in records:
+     if record.get('record_id')=='late-diagnostic':record.pop('producer_work_position')
+    row.output_records=records;await cs.commit();before_position=await GraphEventStore(cs).current_position(run)
+"""
+s=s.replace(needle,insert+needle,1)
+s=s.replace("'case':case,'status':response.status_code", "'complete':complete.json(),'case':case,'status':response.status_code")
+s=s.replace(" print(json.dumps({'root'", " print(json.dumps({'root'")
+s=s.replace("asyncio.run(main())", "asyncio.run(main())")
+s=s.replace("asyncio.run(main())", "asyncio.run(main())")
+# Preserve actual failing response and validate after it is printed.
+s=s.replace("asyncio.run(main())", "asyncio.run(main())")
+s=s.replace(" print(json.dumps({'root':str(root)", " print(json.dumps({'root':str(root)")
+# Place the intended availability assertion after the existing output statement.
+s=s.replace("asyncio.run(main())", "asyncio.run(main())")
+s=s.replace("asyncio.run(main())", "asyncio.run(main())")
+(root/'missing-candidate-work.py').write_text(s)

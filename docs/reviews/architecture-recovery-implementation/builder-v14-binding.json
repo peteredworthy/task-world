@@ -1,0 +1,15 @@
+{
+  "criteria": "criteria-v14.md",
+  "criteria_sha256": "169b04d992d9dd7f4668dd8e9f1ac0782f9221918f5d69957a45e5fd1037fa9c",
+  "attempt": 1,
+  "source_frozen": true,
+  "files": {
+    "src/orchestrator/graph/projection_queries.py": "a15eb74e8cc6afe4f6bf866d15b0c369bd27ba60a66aef9412cd09ba19d4eefd",
+    "src/orchestrator/graph/__init__.py": "64569cca1ced22ddab93e775adbe03a4552ec4e2c5e4acf024e375f211c76d25",
+    "src/orchestrator/graph_runtime/store.py": "9500da40f73d9862c056691f64c68119803ddeb46b0d3f4cccfe6ae6d3ed77b4",
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "b1f3b2d0ce4b5c4285a29d6c93821afb338fb039aec127903d0b65eb0d2773f1",
+    "tests/unit/test_graph_projection_queries.py": "24186451b7f8991b19b206d4d0aa8a401d85d7bd892873bf3039192ca8376564",
+    "tests/integration/test_graph_progress_failure_ownership.py": "bb90093a87fe9803b190ba521dc24d7ea844cbe25d75de60fa9a2a69fc26b0b0",
+    "docs/ARCHITECTURE.md": "c7dd7e290a0b5b5033c61dd68a4d2e602d0c6f2b2787749cd1420b4eb3d93596"
+  }
+}

@@ -45,6 +45,7 @@ def cli(ctx: click.Context, db: str, json: bool) -> None:
     default=True,
     help="Use the durable external process supervisor",
 )
+@click.option("--maintenance", is_flag=True, help="Disable execution; allow explicit run discard")
 @click.option("--health-path", default="/health", show_default=True)
 @click.option("--health-interval", default=1.0, type=click.FloatRange(min=0.05))
 @click.option("--health-timeout", default=1.0, type=click.FloatRange(min=0.05))
@@ -56,6 +57,7 @@ def serve(
     reload: bool,
     log_dir: Path | None,
     supervisor: bool,
+    maintenance: bool,
     health_path: str,
     health_interval: float,
     health_timeout: float,
@@ -63,6 +65,7 @@ def serve(
     health_startup_grace: float,
 ) -> None:
     """Start the local FastAPI backend with durable crash evidence."""
+    os.environ["ORCHESTRATOR_MAINTENANCE"] = "1" if maintenance else "0"
     root = Path(__file__).resolve().parents[3]
     reload_dirs = [str(root / "src"), str(root / "scripts")] if reload else None
     if reload and supervisor:

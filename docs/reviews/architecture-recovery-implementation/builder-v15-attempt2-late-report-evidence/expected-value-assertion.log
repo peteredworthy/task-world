@@ -1,0 +1,4 @@
+Expected current exact C grade; observed [{'grade': None, 'priority': 'critical'}]
+Expected exact current revision reasons; observed blockers[]
+Expected current outcome failed; observed None
+INTENT ASSERTION FAILED

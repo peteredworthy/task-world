@@ -136,7 +136,7 @@ function CallbackHistorySection({ detail }: { detail: NodeDetailResponse }) {
 }
 
 export function NodeDetailPanel({ runId, nodeId, onClose }: NodeDetailPanelProps) {
-  const { data: detail, isLoading, error } = useGraphNodeDetail(runId, nodeId ?? undefined);
+  const { data: detail, isLoading, error } = useGraphNodeDetail(runId, nodeId ?? undefined, 'full');
 
   if (!nodeId) return null;
 

@@ -1,0 +1,5 @@
+import json,hashlib
+from pathlib import Path
+p=Path('docs/reviews/architecture-recovery-implementation')
+l=json.loads((p/'ledger.json').read_text());s=json.loads((p/'scope-map.json').read_text());print(type(s),list(s) if isinstance(s,dict) else len(s))
+print(json.dumps({'criteria_sha256':hashlib.sha256((p/'criteria-v15.md').read_bytes()).hexdigest(),'requirements':[{'id':r['id'],'findings':r['findings'],'status':r['status']} for r in l['requirements']]},indent=2))

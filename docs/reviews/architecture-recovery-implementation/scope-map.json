@@ -1,0 +1,57 @@
+{
+  "R01": [
+    "UI-IDENTITY-03"
+  ],
+  "R02": [
+    "STRUCT-08"
+  ],
+  "R03": [
+    "LIFE-03"
+  ],
+  "R04": [
+    "UI-IDENTITY-05"
+  ],
+  "R05": [
+    "LIFE-02"
+  ],
+  "R06": [
+    "UI-IDENTITY-01",
+    "UI-IDENTITY-04"
+  ],
+  "R07": [
+    "STRUCT-02"
+  ],
+  "R08": [
+    "STRUCT-01"
+  ],
+  "R09": [
+    "STRUCT-04"
+  ],
+  "R10": [
+    "STRUCT-07",
+    "CONTRACT-03",
+    "CONTRACT-04"
+  ],
+  "R11": [
+    "LIFE-01"
+  ],
+  "R12": [
+    "STRUCT-03",
+    "LIFE-05"
+  ],
+  "R13": [
+    "CONTRACT-01"
+  ],
+  "A01": [
+    "STRUCT-05"
+  ],
+  "A02": [
+    "STRUCT-06"
+  ],
+  "A03": [
+    "CONTRACT-02"
+  ],
+  "A04": [
+    "LIFE-04"
+  ]
+}

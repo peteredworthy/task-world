@@ -1,0 +1,17 @@
+PASS: G28 producer/current/pending/reused/late-output; G25/G26 matrix/cache/recovery; G27 8 real requests; scripts also assert grade-budget/revision-ready controls.
+Expected-behavior counterexamples:
+FAIL: needs_revision: obsolete candidate verification must not be a current blocker
+FAIL: blocked_environment: obsolete candidate verification must not be a current blocker
+FAIL: blocked_invalid_test: obsolete candidate verification must not be a current blocker
+FAIL: needs_revision: latest candidate failed/C report must own current grade, observed [{'grade': 'A', 'priority': 'critical'}]
+FAIL: needs_revision: current report failed must not be overwritten by old candidate passed
+FAIL: current grade must not change from renaming an old verifier node
+FAIL: RunBoard needs_revision: obsolete blocker rendered
+FAIL: RunBoard blocked_environment: obsolete blocker rendered
+FAIL: RunBoard blocked_invalid_test: obsolete blocker rendered
+FAIL: RunBoard needs_revision: shows old A/Accepted instead of current C/Failed
+Traceback (most recent call last):
+  File "/private/tmp/astra-v13/assertions.py", line 40, in <module>
+    assert not failures, str(len(failures))+' expected behavior assertions fail (G29)'
+           ^^^^^^^^^^^^
+AssertionError: 10 expected behavior assertions fail (G29)

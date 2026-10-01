@@ -1,0 +1,54 @@
+{
+  "criteria": "v8",
+  "criteria_sha256": "32008d2cd415663f0aedf7932afcc23fd50fc1f2b4e667183a3642b58a9cddb4",
+  "role": "Independent verifier reused after fresh verifier creation rejected agent thread limit; not fresh-role final review",
+  "prior_full_fresh_root_receipt": "r03-final-full-root-verification.json",
+  "prior_full_fresh_result": "builder-pass1-final-evidence/r03-final-full-result.json",
+  "unchanged_bootstrap_registry_compared_prior_populated_source": {
+    "src/orchestrator/db/bootstrap.py": {
+      "prior": "b57291045f523050a25b43b691ea5632b125d1d52e3685d76d21bc427b547f9e",
+      "current": "b57291045f523050a25b43b691ea5632b125d1d52e3685d76d21bc427b547f9e",
+      "equal": true
+    },
+    "src/orchestrator/db/projections/registry.py": {
+      "prior": "c7a9a88bc8c5ddec6656451d6404d2c99c241e9de53945b0f0591d485a90407f",
+      "current": "c7a9a88bc8c5ddec6656451d6404d2c99c241e9de53945b0f0591d485a90407f",
+      "equal": true
+    }
+  },
+  "current_run_projector_digest": "00e102ce8beeebd4b04df6cf833e1023cf597fadc1bd697f0f38372f6a9f1c61",
+  "full_database_original_corpus": {
+    "files": 176,
+    "bytes": 62438079954,
+    "canonical_events": 117956,
+    "physical_run_rows": 96
+  },
+  "new_full_restore_performed": false,
+  "fresh_current_subset": "96 exact original RunCreated carriers, same58/38, bootstrap repeat idempotent",
+  "full_current_policy_API_cases": {
+    "retired_detail_start_resume": 174,
+    "retained_graph_detail": 38,
+    "repeated_populated_bootstrap": 2
+  },
+  "controls": {
+    "graph_mode_known_id_retained": true,
+    "new_unrelated_legacy_retained": true,
+    "retired_start_resume404_no_event_mutation": true,
+    "repeated_bootstrap_equal": true,
+    "before_pagination_and_liveness": true,
+    "repo_stats_counts_only_operational": true,
+    "branches_worktrees_retained": true,
+    "source_equal": true
+  },
+  "production_source_equal": true,
+  "source_origin_clone": "cp -c /private/tmp/architecture-recovery-r03-full-1790798722/restored.db /private/tmp/verifier-r03-retirement/restored.db",
+  "no_full_normal_startup": true,
+  "no_paid_models": true,
+  "no_live_DB_mutations": true,
+  "unchanged_run_projector_prior_gate_binding": {
+    "receipt": "final-gate-source-before.json",
+    "prior": "00e102ce8beeebd4b04df6cf833e1023cf597fadc1bd697f0f38372f6a9f1c61",
+    "current": "00e102ce8beeebd4b04df6cf833e1023cf597fadc1bd697f0f38372f6a9f1c61",
+    "equal": true
+  }
+}

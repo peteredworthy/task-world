@@ -1,0 +1,3 @@
+from pathlib import Path
+p=Path('/private/tmp/verifier-v15/distinct-candidate-record.py');s=p.read_text().replace("await store.append_events(run,await store.current_position(run),retained);await session.commit()","await store.append_events(run,await store.current_position(run),retained);await store.rebuild_read_models(run);await store.rebuild_archival_views(run);await session.commit()")
+p.write_text(s)

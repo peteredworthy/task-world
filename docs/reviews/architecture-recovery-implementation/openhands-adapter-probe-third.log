@@ -1,0 +1,19 @@
+/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+  warnings.warn(  # deprecated in 14.0 - 2024-11-09
+/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/.venv/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+  from websockets.server import WebSocketServerProtocol
+[09/30/26 16:32:55] WARNING  Agent 'Builder' referenced in      resolution.py:75
+                             config does not exist in the                       
+                             database.                                          
+[09/30/26 16:32:56] INFO     Processing request of type            server.py:720
+                             ListToolsRequest                                   
+[09/30/26 16:32:56] INFO     Created 1 MCP tools: ['submit']         utils.py:90
+[09/30/26 16:32:56] INFO     Processing request of type            server.py:720
+                             CallToolRequest                                    
+[09/30/26 16:32:56] WARNING  Tool 'graph_grade' not listed, no     server.py:488
+                             validation will be performed                       
+[09/30/26 16:32:56] INFO     Processing request of type            server.py:720
+                             CallToolRequest                                    
+[09/30/26 16:32:57] INFO     Processing request of type            server.py:720
+                             CallToolRequest                                    
+{"staged_and_finalized": true, "duplicate_acknowledged": true, "scoped": true, "thread_joined": true, "restart_equal": true, "root": "/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/architecture-openhands-adapter-iqzasws9"}

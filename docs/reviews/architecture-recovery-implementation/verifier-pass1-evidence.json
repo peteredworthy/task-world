@@ -1,0 +1,155 @@
+{
+  "criteria_version": 1,
+  "criteria_sha256": "d8829dd198d1eec9d958023dfa7287781c5123e53f3268438317638757ac4d97",
+  "phase": "pre-builder-ready baseline reproduction",
+  "records": [
+    {
+      "rows": [
+        "R02"
+      ],
+      "procedure": "uv run --no-sync python: create_app(), httpx.ASGITransport, GET retained api.getTask/getTaskPrompt URLs",
+      "expected": "Starting defect: missing legacy URLs return 404",
+      "observed": [
+        {
+          "url": "/api/runs/probe/tasks/T-01",
+          "status": 404,
+          "body": {
+            "detail": "Not Found"
+          }
+        },
+        {
+          "url": "/api/runs/probe/tasks/T-01/prompt",
+          "status": 404,
+          "body": {
+            "detail": "Not Found"
+          }
+        }
+      ],
+      "source_digests": {
+        "src/orchestrator/api/routers/runs.py": "42938129e4652219ec1df8a483af8bc3fac862dbaba9c7a30c568577ce1e345b",
+        "ui/src/api/client.ts": "d0bca3aca678bb7787ebca892e8ec7345ca8dec2ae2c83b18c190462514332cc"
+      },
+      "limitations": "Real router path failure only; no UI rendered and no app lifespan/live state."
+    },
+    {
+      "rows": [
+        "R08"
+      ],
+      "procedure": "Fresh uv run --no-sync python process imports create_app and checks sys.modules",
+      "expected": "Measure current eager scenario imports",
+      "observed": [
+        "orchestrator.graph.scenario",
+        "orchestrator.db.access.reliable_plan_qualifications",
+        "orchestrator.graph_runtime.reliable_plan_qualification_fixtures",
+        "orchestrator.graph_runtime.joined_reliable_plan_driver",
+        "orchestrator.graph_runtime.reliable_plan_scenarios",
+        "orchestrator.graph_runtime.reliable_plan_qualification"
+      ],
+      "source_digests": {
+        "src/orchestrator/graph_runtime/__init__.py": "f90a938649b1da83d64dd253fa4cdbabbb86627d8e9b6da4f4ba5815f32eddb5"
+      },
+      "limitations": "Measurement supporting structural refactor; not a demonstrated runtime import failure."
+    },
+    {
+      "rows": [
+        "R03"
+      ],
+      "procedure": "Real bootstrap_from_jsonl + RunStateProjector on fresh tempfile SQLite; copied exact run_created records using original byte offsets; duplicate archive filenames for same position; bootstrap twice",
+      "expected": "Baseline archives can restore retired legacy row; duplicate positions and repeated bootstrap remain idempotent",
+      "observed": {
+        "rows": [
+          [
+            "e3c8089d-0004-4665-9d2b-eeb2183d3c93",
+            "draft"
+          ],
+          [
+            "99d1cffc-3d2a-4b75-aa61-abb257d6ab8f",
+            "draft"
+          ]
+        ],
+        "event_count_first": 2,
+        "event_count_repeat": 2,
+        "archive_discovery_count": 175,
+        "archive_total_bytes": 62411323423,
+        "active_bytes": 26756531
+      },
+      "copied_record_sources": [
+        {
+          "path": "/Users/peter/code/task-world/.orchestrator/state/history.1-40929.jsonl",
+          "offset": 245744107,
+          "record_sha256": "bf17eb22a859657f167765214b980b9c37cf8b197e7034f8003d85386e1a7a65",
+          "position": 7849,
+          "run_id": "e3c8089d-0004-4665-9d2b-eeb2183d3c93"
+        },
+        {
+          "path": "/Users/peter/code/task-world/.orchestrator/state/history.jsonl",
+          "offset": 687570,
+          "record_sha256": "ee3f33ef876d30046936b4cf6ced5fbda93f6489fc408063b265ff7d13cf6dc5",
+          "position": 96915,
+          "run_id": "99d1cffc-3d2a-4b75-aa61-abb257d6ab8f"
+        }
+      ],
+      "source_digests": {
+        "src/orchestrator/db/bootstrap.py": "bc11e819c18cd96754b0605d24c0defffca68a3fd5ddedb62602a9c8e32908d0"
+      },
+      "limitations": "Representative record copying only, NOT full copied journals/history restoration. No tombstone, start/resume, retired runner, or full historical matrix exercised. Full production discovery includes 62GB/175 archives. Source archive byte offset points to original record; active source may grow. Initial readback typo agent_runner_type corrected to id/status; not counted as product failure."
+    },
+    {
+      "rows": [
+        "R01"
+      ],
+      "procedure": "Compile two step-local T-01 nodes; production request_graph_clarification on real SQLite with node/execution from S-01 but supplied step_id S-02; read_graph_clarifications for S-02",
+      "expected": "Reject contradictory complete identity before durable event admission",
+      "observed": {
+        "asking_node_step": "S-01",
+        "supplied_step": "S-02",
+        "accepted": true,
+        "S02_requests": [
+          "wrong-owner"
+        ]
+      },
+      "source_digests": {
+        "src/orchestrator/graph_runtime/clarifications.py": "7e2b39be9255fb8e8a181dd04fb14ea09863f5ca7051b18881c75c7f752a3435",
+        "src/orchestrator/graph/projections.py": "6165abb0ea4352a50c492ca3ff40ef8971731fa2be4f88ee843d81dbcbb830eb"
+      },
+      "limitations": "Direct public production writer counterexample; runner wrapper may consistently produce matching fields, so no claim of runner-reachable mismatch. Historical missing step uses compatibility derivation and must remain distinct from explicitly contradictory identity."
+    },
+    {
+      "rows": [
+        "A03",
+        "G02"
+      ],
+      "procedure": "Public GraphProjection.model_validate -> projection_to_checkpoint(position=0) -> projection_from_checkpoint; state finalized, missing baseline/staged/final evidence, lease_generation -1 and 1 independently",
+      "expected": "Reject local invalid generation/phase evidence or loader falls back to canonical events",
+      "observed": {
+        "generation_minus_one": "accepted finalized round-trip",
+        "generation_one": "accepted finalized round-trip"
+      },
+      "source_digests": {
+        "src/orchestrator/graph/projection_models.py": "7419695f23ef7053f2d476b1b6564eb8d316e0d61f03ac9046c160e0d0ef3a9f",
+        "src/orchestrator/graph/projection_codec.py": "94dffccd6a30b33d50138c2e2e4485de619400f28254d643b89184d5c0882e9e"
+      },
+      "limitations": "Public local checkpoint/model invalid-state admission counterexample, not a demonstrated canonical producer path. Missing node/lease relationships separately assessed against bounded codec policy."
+    }
+  ],
+  "criteria_updates": [
+    {
+      "version": 2,
+      "sha256": "8935e9902a773e9f69b3da91c086d9a9177dcc53482da909f9971b32ed913a08",
+      "acknowledged": true,
+      "affected_rows": [
+        "A03",
+        "G02"
+      ]
+    },
+    {
+      "version": 3,
+      "sha256": "a600d9ff725ec8e657105b4fa883ff7f605b9fa6d9758dbd5e2c0bd0e0f9f05a",
+      "acknowledged": true,
+      "affected_rows": [
+        "R01",
+        "G03"
+      ]
+    }
+  ]
+}

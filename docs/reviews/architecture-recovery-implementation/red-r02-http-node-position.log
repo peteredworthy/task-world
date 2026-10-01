@@ -1,0 +1,41 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-9.0.2, pluggy-1.6.0
+rootdir: /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world
+configfile: pyproject.toml
+plugins: anyio-4.9.0, libtmux-0.53.0, xdist-3.8.0, timeout-2.4.0, hypothesis-6.156.1, asyncio-1.3.0, testmon-2.2.0
+timeout: 30.0s
+timeout method: signal
+timeout func_only: False
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=module, asyncio_default_test_loop_scope=function
+collected 64 items / 63 deselected / 1 selected
+
+tests/integration/test_graph_api.py F                                    [100%]
+
+=================================== FAILURES ===================================
+_ test_supported_topology_preserves_owner_and_node_read_rejects_stale_position _
+
+_shared_app_fixture = (<httpx.AsyncClient object at 0x10c27bce0>, <function make_drain_fn.<locals>._drain at 0x10b46d760>, PosixPath('/priva...0hbr0000gn/T/pytest-of-peter/pytest-6845/shared_app0/worktrees'), <fastapi.applications.FastAPI object at 0x10c308380>)
+
+    @pytest.mark.graph_qualification
+    async def test_supported_topology_preserves_owner_and_node_read_rejects_stale_position(
+        _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+    ) -> None:
+        client, _drain, _, _, app = _shared_app_fixture
+        run_id = "graph-api-task-owner-position"
+        await _seed_graph_run(app, run_id)
+        async with app.state.session_factory() as session:
+            await GraphEventStore(session).rebuild_archival_views(run_id)
+            await session.commit()
+        topology = await client.get(f"/api/runs/{run_id}/graph/topology")
+        assert topology.status_code == 200
+        worker = next(node for node in topology.json()["nodes"] if node["kind"] == "worker")
+        assert worker["task_region_id"] == "step-1/task-1"
+        stale = await client.get(f"/api/runs/{run_id}/graph/nodes/{worker['node_id']}?expected_position=0")
+>       assert stale.status_code == 409
+E       assert 200 == 409
+E        +  where 200 = <Response [200 OK]>.status_code
+
+tests/integration/test_graph_api.py:4107: AssertionError
+=========================== short test summary info ============================
+FAILED tests/integration/test_graph_api.py::test_supported_topology_preserves_owner_and_node_read_rejects_stale_position
+======================= 1 failed, 63 deselected in 0.75s =======================

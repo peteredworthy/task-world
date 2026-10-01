@@ -11,6 +11,7 @@ interface ClarificationModalProps {
   clarificationRequest: ClarificationRequest;
   runId: string;
   taskId: string;
+  stepId?: string;
 }
 
 type AnswerMode = 'one-at-a-time' | 'all-at-once';
@@ -47,9 +48,10 @@ export function ClarificationModal({
   clarificationRequest,
   runId,
   taskId,
+  stepId,
 }: ClarificationModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
-  const respondMutation = useRespondToClarification(runId, taskId);
+  const respondMutation = useRespondToClarification(runId, taskId, stepId ?? clarificationRequest.step_id ?? undefined);
   const questions: ClarificationQuestion[] = clarificationRequest.questions.map((question) => ({
     ...question,
     question_type: question.question_type ?? 'single_select',

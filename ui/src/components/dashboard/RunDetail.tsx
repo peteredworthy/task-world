@@ -100,6 +100,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedAction = searchParams.get('action');
   const requestedTaskId = searchParams.get('task_id') ?? undefined;
+  const requestedStepId = searchParams.get('step_id') ?? undefined;
   const { data: run, isLoading, error } = useRun(runId);
   // Skip standalone routine fetch when the routine is embedded in the run
   const { data: routine } = useRoutine(
@@ -109,7 +110,8 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
   const { data: pendingActionsData } = usePendingActions(runId);
   const { data: requestedClarification } = usePendingClarification(
     runId,
-    requestedAction === 'clarification' ? requestedTaskId : undefined,
+    requestedAction === 'clarification' && requestedStepId ? requestedTaskId : undefined,
+    requestedStepId,
   );
   const taskPendingActions = useMemo(() => pendingActionsData?.pendingActions ?? [], [pendingActionsData]);
   const pendingActionsCount = pendingActionsData?.badgeCount ?? 0;
@@ -159,15 +161,16 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
       const nodeId = event.payload.node_id;
       const kind = event.payload.kind;
       if (typeof nodeId !== 'string' || (kind !== 'worker' && kind !== 'verifier')) continue;
-      for (const key of ['task_id', 'task_region_id']) {
-        const taskKey = event.payload[key];
-        if (typeof taskKey === 'string' && !(taskKey in byTaskId)) {
-          byTaskId[taskKey] = nodeId;
-        }
-      }
+      const taskKey = event.payload.task_region_id;
+      if (typeof taskKey === 'string' && !(taskKey in byTaskId)) byTaskId[taskKey] = nodeId;
     }
     return byTaskId;
   }, [graphEvents]);
+
+  const graphNodeTaskOwners = useMemo(() => Object.fromEntries(graphEvents.flatMap(event => {
+    const { node_id, task_region_id } = event.payload;
+    return event.event_type === 'node_created' && typeof node_id === 'string' && typeof task_region_id === 'string' ? [[node_id, task_region_id]] : [];
+  })), [graphEvents]);
 
   const handleOpenGraphNode = useCallback((nodeId: string) => {
     setGraphPanelNodeId(nodeId);
@@ -186,7 +189,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
 
     const action = requestedAction;
     const taskId = requestedTaskId;
-    if (!action) return;
+    if (!action || (taskId && !requestedStepId)) return;
 
     let match: PendingAction | undefined;
     if (action === 'clarification') {
@@ -194,13 +197,15 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
         (pendingAction) =>
           pendingAction.action_type === 'clarification' &&
           (!!pendingAction.clarification_request) &&
-          (!taskId || pendingAction.task_id === taskId),
+          (!taskId || pendingAction.task_id === taskId) &&
+          (!requestedStepId || pendingAction.step_id === requestedStepId),
       );
     } else if (action === 'approval') {
       match = taskPendingActions.find(
         (pendingAction) =>
           pendingAction.action_type === 'approval' &&
-          (!taskId || pendingAction.task_id === taskId),
+          (!taskId || pendingAction.task_id === taskId) &&
+          (!requestedStepId || pendingAction.step_id === requestedStepId),
       );
     }
 
@@ -209,15 +214,14 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
       const next = new URLSearchParams(searchParams);
       next.delete('action');
       next.delete('task_id');
+      next.delete('step_id');
       setSearchParams(next, { replace: true });
       return;
     }
 
     if (action === 'clarification' && taskId && requestedClarification) {
-      const stepId =
-        run?.steps.find((step) =>
-          step.tasks.some((task) => task.id === requestedClarification.task_id),
-        )?.id ?? '';
+      const stepId = requestedClarification.step_id ?? requestedStepId;
+      if (!stepId) return;
       setSelectedPendingAction({
         task_id: requestedClarification.task_id,
         step_id: stepId,
@@ -230,11 +234,13 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
       const next = new URLSearchParams(searchParams);
       next.delete('action');
       next.delete('task_id');
+      next.delete('step_id');
       setSearchParams(next, { replace: true });
     }
   }, [
     requestedAction,
     requestedTaskId,
+    requestedStepId,
     requestedClarification,
     run,
     searchParams,
@@ -245,13 +251,17 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
 
   // Auto-open pending action modal when a new pending action arrives (when no URL action param)
   useEffect(() => {
-    if (!primaryPendingAction || selectedPendingAction) return;
+    if (!primaryPendingAction) {
+      autoOpenedRef.current = null;
+      return;
+    }
+    if (selectedPendingAction) return;
     if (searchParams.get('action')) return; // URL param effect handles this case
-    const key = `${primaryPendingAction.task_id}:${primaryPendingAction.action_type}`;
+    const key = `${run?.id}:${primaryPendingAction.step_id}/${primaryPendingAction.task_id}:${primaryPendingAction.action_type}:${primaryPendingAction.clarification_request?.id ?? ""}`;
     if (autoOpenedRef.current === key) return;
     autoOpenedRef.current = key;
     setSelectedPendingAction(primaryPendingAction);
-  }, [primaryPendingAction, selectedPendingAction, searchParams]);
+  }, [primaryPendingAction, selectedPendingAction, searchParams, run?.id]);
 
 
   if (isLoading) {
@@ -289,6 +299,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
       {/* Main content area */}
       <div className="flex-1 min-w-0 overflow-y-auto">
         <div className="p-4 sm:p-6">
+          {run.graph_step_summary_available === false && <p role="status" className="mb-3 text-sm text-text-muted">Progress unavailable — waiting for graph readback</p>}
           {/* Breadcrumb */}
           <nav className="mb-4" aria-label="Breadcrumb">
             <Link
@@ -708,6 +719,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
                 run={run}
                 graphTaskStates={run.is_graph_backed ? graphProjection?.task_states : undefined}
                 graphTaskNodeIds={run.is_graph_backed ? graphTaskNodeIds : undefined}
+                graphNodeTaskOwners={run.is_graph_backed ? graphNodeTaskOwners : undefined}
                 onOpenGraphNode={handleOpenGraphNode}
                  expandCompletedSteps
                />
@@ -784,6 +796,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
           clarificationRequest={selectedPendingAction.clarification_request}
           runId={runId}
           taskId={selectedPendingAction.task_id}
+          stepId={selectedPendingAction.step_id}
         />
       )}
 

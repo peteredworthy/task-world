@@ -55,12 +55,19 @@ function TaskCard({
           </span>
         )}
       </div>
+      {(task.graph_disposition || task.graph_state) && <p className="mt-1">{(task.graph_disposition || task.graph_state)?.replaceAll('_', ' ')}</p>}
+      {task.graph_state && (task.graph_progress_available
+        ? <p className="mt-1">Attempt {task.current_attempt}{task.max_attempts !== null ? ` of ${task.max_attempts}` : ' (retry limit unavailable)'}</p>
+        : <p role="status" className="mt-1">Attempt progress unavailable.</p>)}
+      {task.graph_state && ['needs_revision', 'blocked_environment', 'blocked_invalid_test'].includes(task.graph_state) && !task.graph_blockers?.length && <p role="status" className="mt-1 text-text-muted">Detailed blocker evidence unavailable.</p>}
+      {task.graph_blockers?.map((reason, index) => <p key={index} className="mt-1 text-status-failed">{reason}</p>)}
+      {task.available_actions && task.available_actions.length > 0 && <p className="mt-1 text-text-muted">Run actions: {task.available_actions.join(', ')}</p>}
       {task.grade_summary.length > 0 && (
         <div className="mt-1">
           <CompactGradeRow grades={task.grade_summary} />
         </div>
       )}
-      {task.attempts_summary.length > 1 ? (
+      {task.attempts_summary.length > 0 ? (
         <div className="mt-1 space-y-0.5">
           {task.attempts_summary.map(att => {
             let displayLabel: string | null = null;
@@ -69,15 +76,9 @@ function TaskCard({
             if (att.outcome) {
               displayLabel = outcomeLabel(att.outcome);
               displayColor = outcomeColor(att.outcome);
-            } else if (att.attempt_num < task.current_attempt) {
-              displayLabel = 'Needs revision';
-              displayColor = outcomeColor('revision_needed');
-            } else if (task.status === 'recovering' || task.status === 'failed') {
-              displayLabel = 'Failed';
-              displayColor = outcomeColor('failed');
             } else {
-              displayLabel = 'Building...';
-              displayColor = 'text-status-active animate-pulse-dot';
+              displayLabel = 'Outcome unavailable';
+              displayColor = 'text-text-muted';
             }
 
             return (
@@ -98,7 +99,7 @@ function TaskCard({
       {task.pending_action_type === 'clarification' && (
         <div className="mt-1.5">
           <Link
-            to={`/runs/${runId}/history?action=clarification&task_id=${task.id}`}
+            to={`/runs/${runId}/history?action=clarification&task_id=${encodeURIComponent(task.id)}&step_id=${encodeURIComponent(task.step_id ?? '')}`}
             onClick={(event) => event.stopPropagation()}
             className="inline-flex items-center rounded border border-status-paused/40 bg-status-paused/10 px-2 py-0.5 text-[10px] font-semibold text-status-paused hover:bg-status-paused/20 transition-colors"
           >
@@ -161,7 +162,7 @@ function StepColumn({ step, index, isCurrent, runId, onTaskClick }: { step: Step
       <div className="space-y-1.5">
         {step.tasks.map(task => (
           <TaskCard
-            key={task.id}
+            key={task.task_region_id ?? `${task.step_id ?? step.id}/${task.id}`}
             runId={runId}
             task={task}
             onClick={onTaskClick ? () => onTaskClick(runId, task) : undefined}

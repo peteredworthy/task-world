@@ -1,0 +1,5 @@
+from pathlib import Path
+root=Path('/private/tmp/verifier-v15')
+s=(root/'revision-ready.py').read_text()
+s=s.replace("_event('node_created',{'node_id':'retry-ready','kind':'worker','state':'ready','task_region_id':'step-1/task-1','attempt_number':3,'max_attempts':5})", "_event('node_state_changed',{'node_id':'worker','new_state':'ready','reason':'revision retry ready','attempt_number':3})")
+(root/'reused-worker-ready.py').write_text(s)

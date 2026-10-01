@@ -1,0 +1,39 @@
+import json
+from pathlib import Path
+p=Path('/private/tmp/verifier-v15')
+def task(name):
+ x=json.loads((p/(name+'-green.json')).read_text());r=x['results'][0];t=r['body']['steps'][0]['tasks'][0]
+ assert r['status']==200 and r['replay_equal'],name
+ assert all(v['status']==200 for v in r.get('full_nodes',{}).values()),name
+ if 'callback_events' in r: assert any(e['event_type']=='callback_accepted' for e in r['callback_events']),name
+ return t
+for name in ['higher-old-budget','lower-old-budget','higher-old-exhausted','different-current-counter','renamed-higher-old','higher-old-budget9','late-bound-old-verifier']:
+ t=task(name);assert (t['current_attempt'],t['max_attempts'],t['grade_summary'][0]['grade'])==(2,5,'C'),(name,t)
+ assert next(a['outcome'] for a in t['attempts_summary'] if a['attempt_num']==2)=='failed',(name,t)
+ assert t['graph_disposition'] is None,(name,t)
+ assert t['graph_blockers']==['Independent verifier requires revision','Independent requirement remains unmet'],(name,t)
+for name in ['higher-old-active','higher-old-ready']:
+ t=task(name);assert (t['current_attempt'],t['max_attempts'],t['grade_summary'][0]['grade'])==(2,5,None),(name,t)
+ assert next(a['outcome'] for a in t['attempts_summary'] if a['attempt_num']==2) is None,(name,t)
+ assert t['graph_disposition'] is None,(name,t)
+t=task('higher-old-passed');assert (t['current_attempt'],t['max_attempts'],t['grade_summary'][0]['grade'])==(2,5,'A'),t
+assert next(a['outcome'] for a in t['attempts_summary'] if a['attempt_num']==2)=='passed',t
+t=task('replacement-routine-input');assert (t['current_attempt'],t['max_attempts'],t['grade_summary'][0]['grade'])==(4,5,None),t
+assert next(a['outcome'] for a in t['attempts_summary'] if a['attempt_num']==4) is None,t
+print('Independent G30 and interacting provenance intended behavior assertions passed')
+for name in ['current','pending','late-output']:
+ t=task(name);assert t['graph_progress_available'],(name,t)
+ assert (t['current_attempt'],t['max_attempts'],t['graph_disposition'])==(3,3,'retry_exhausted'),(name,t)
+ assert 'current infrastructure failure' in t['graph_blockers'] and 'historical infrastructure failure' not in t['graph_blockers'],(name,t)
+t=task('reused');assert (t['current_attempt'],t['max_attempts'],t['graph_disposition'])==(3,1,'retry_exhausted'),t
+assert 'current infrastructure failure' in t['graph_blockers'] and 'historical infrastructure failure' not in t['graph_blockers'],t
+x=json.loads((p/'reused-worker-ready-green.json').read_text())
+for t in [x['first'],x['current'],x['rebuilt']]:
+ assert (t['current_attempt'],t['max_attempts'],t['grade_summary'][0]['grade'])==(3,5,None),t
+ assert next(a['outcome'] for a in t['attempts_summary'] if a['attempt_num']==3) is None,t
+ assert t['graph_blockers']==['current revision reason','current failed requirement'],t
+x=json.loads((p/'modern-environment-green.json').read_text());t=x['body']['steps'][0]['tasks'][0];assert (t['graph_state'],t['current_attempt'],t['max_attempts'],t['grade_summary'][0]['grade'])==('blocked_environment',2,5,None),t
+x=json.loads((p/'accepted-real-cycle-green.json').read_text());t=x['body']['steps'][0]['tasks'][0];control=x['before']['steps'][0]['tasks'][0]
+for k in ['graph_state','current_attempt','max_attempts','grade_summary','graph_disposition','graph_blockers']:assert t[k]==control[k],(k,t,control)
+t=task('distinct-candidate-record');assert (t['current_attempt'],t['max_attempts'],t['grade_summary'][0]['grade'])==(2,5,'C'),t
+print('All retained genuine current exhaustion, reused lease/ready, accepted and distinct-candidate identities passed')

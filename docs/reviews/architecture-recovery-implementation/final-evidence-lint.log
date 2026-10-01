@@ -1,0 +1,1835 @@
+E401 [*] Multiple imports on one line
+ --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r01-probe.py:1:1
+  |
+1 | import asyncio,tempfile,json
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 | from pathlib import Path
+3 | from datetime import datetime,UTC
+  |
+help: Split imports
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r01-probe.py:12:67
+   |
+10 | from tests.integration.test_graph_runner_e2e import _seed_active_run,FixedClock,SequentialIds
+11 | async def main():
+12 |  root=Path(tempfile.mkdtemp(prefix='gap-r01-',dir='/private/tmp'));engine=create_engine(str(root/'test.db'));factory=create_session_fa…
+   |                                                                   ^
+13 |  routine=RoutineConfig(id='compound',name='Compound',steps=[StepConfig(id=step,title=step,tasks=[TaskConfig(id='T-01',title=step)]) fo…
+14 |  await init_db(engine);repo=root/'repo';_init_repo(repo)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r01-probe.py:12:109
+   |
+10 | from tests.integration.test_graph_runner_e2e import _seed_active_run,FixedClock,SequentialIds
+11 | async def main():
+12 |  root=Path(tempfile.mkdtemp(prefix='gap-r01-',dir='/private/tmp'));engine=create_engine(str(root/'test.db'));factory=create_session_fa…
+   |                                                                                                             ^
+13 |  routine=RoutineConfig(id='compound',name='Compound',steps=[StepConfig(id=step,title=step,tasks=[TaskConfig(id='T-01',title=step)]) fo…
+14 |  await init_db(engine);repo=root/'repo';_init_repo(repo)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r01-probe.py:14:23
+   |
+12 |  root=Path(tempfile.mkdtemp(prefix='gap-r01-',dir='/private/tmp'));engine=create_engine(str(root/'test.db'));factory=create_session_fa…
+13 |  routine=RoutineConfig(id='compound',name='Compound',steps=[StepConfig(id=step,title=step,tasks=[TaskConfig(id='T-01',title=step)]) fo…
+14 |  await init_db(engine);repo=root/'repo';_init_repo(repo)
+   |                       ^
+15 |  await _create_graph_run(factory,routine,run_id='gap-r01',repo=repo)
+16 |  controller=await _seed_active_run(factory,'gap-r01',FixedClock(),SequentialIds(),routine=routine)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r01-probe.py:14:40
+   |
+12 |  root=Path(tempfile.mkdtemp(prefix='gap-r01-',dir='/private/tmp'));engine=create_engine(str(root/'test.db'));factory=create_session_fa…
+13 |  routine=RoutineConfig(id='compound',name='Compound',steps=[StepConfig(id=step,title=step,tasks=[TaskConfig(id='T-01',title=step)]) fo…
+14 |  await init_db(engine);repo=root/'repo';_init_repo(repo)
+   |                                        ^
+15 |  await _create_graph_run(factory,routine,run_id='gap-r01',repo=repo)
+16 |  controller=await _seed_active_run(factory,'gap-r01',FixedClock(),SequentialIds(),routine=routine)
+   |
+
+E741 Ambiguous variable name: `l`
+  --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r01-probe.py:21:43
+   |
+19 |   p,_,_=await GraphEventStore(s).load_projection_with_tail('gap-r01',persist_checkpoint=False)
+20 |   worker=next(node_payload_view(p,n) for n in node_attempts_view(p) if node_payload_view(p,n)['kind']=='worker' and node_payload_view(…
+21 |   matching=[l.model_dump(mode='json') for l in leases_view(p).values() if l.node_id==worker['node_id']]
+   |                                           ^
+22 |   before=await controller.current_position('gap-r01')
+23 |   try:
+   |
+
+F841 Local variable `result` is assigned to but never used
+  --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r01-probe.py:24:4
+   |
+22 |   before=await controller.current_position('gap-r01')
+23 |   try:
+24 |    result=await request_graph_clarification(s,SignalQueue(InMemorySignalTransport()),run_id='gap-r01',node_id=worker['node_id'],task_i…
+   |    ^^^^^^
+25 |    await s.commit()
+26 |    history=await read_graph_clarifications(s,'gap-r01','T-01',step_id='S-02')
+   |
+help: Remove assignment to unused variable `result`
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r01-probe.py:28:24
+   |
+26 |    history=await read_graph_clarifications(s,'gap-r01','T-01',step_id='S-02')
+27 |    print(json.dumps({'accepted':True,'leases':matching,'node':worker,'stored': [x.model_dump(mode='json') for x in history],'before':b…
+28 |   except Exception as e: print(json.dumps({'accepted':False,'error':str(e),'type':type(e).__name__,'leases':matching,'before':before,'…
+   |                        ^
+29 |  await engine.dispose()
+30 | asyncio.run(main())
+   |
+
+E401 [*] Multiple imports on one line
+ --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r02-probe.py:1:1
+  |
+1 | import asyncio,tempfile,json
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 | from pathlib import Path
+3 | import httpx
+  |
+help: Split imports
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r02-probe.py:11:67
+   |
+ 9 | from tests.integration.test_graph_runner_e2e import _seed_active_run,FixedClock,SequentialIds
+10 | async def main():
+11 |  root=Path(tempfile.mkdtemp(prefix='gap-r02-',dir='/private/tmp'));engine=create_engine(str(root/'test.db'));factory=create_session_fa…
+   |                                                                   ^
+12 |  routine=RoutineConfig(id='large',name='Large',steps=[StepConfig(id='S-01',title='step',tasks=[TaskConfig(id=f'T-{i:03}',title=f'Task …
+13 |  await init_db(engine);repo=root/'repo';_init_repo(repo)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r02-probe.py:11:109
+   |
+ 9 | from tests.integration.test_graph_runner_e2e import _seed_active_run,FixedClock,SequentialIds
+10 | async def main():
+11 |  root=Path(tempfile.mkdtemp(prefix='gap-r02-',dir='/private/tmp'));engine=create_engine(str(root/'test.db'));factory=create_session_fa…
+   |                                                                                                             ^
+12 |  routine=RoutineConfig(id='large',name='Large',steps=[StepConfig(id='S-01',title='step',tasks=[TaskConfig(id=f'T-{i:03}',title=f'Task …
+13 |  await init_db(engine);repo=root/'repo';_init_repo(repo)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r02-probe.py:13:23
+   |
+11 |  root=Path(tempfile.mkdtemp(prefix='gap-r02-',dir='/private/tmp'));engine=create_engine(str(root/'test.db'));factory=create_session_fa…
+12 |  routine=RoutineConfig(id='large',name='Large',steps=[StepConfig(id='S-01',title='step',tasks=[TaskConfig(id=f'T-{i:03}',title=f'Task …
+13 |  await init_db(engine);repo=root/'repo';_init_repo(repo)
+   |                       ^
+14 |  await _create_graph_run(factory,routine,run_id='gap-r02',repo=repo)
+15 |  await _seed_active_run(factory,'gap-r02',FixedClock(),SequentialIds(),routine=routine)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r02-probe.py:13:40
+   |
+11 |  root=Path(tempfile.mkdtemp(prefix='gap-r02-',dir='/private/tmp'));engine=create_engine(str(root/'test.db'));factory=create_session_fa…
+12 |  routine=RoutineConfig(id='large',name='Large',steps=[StepConfig(id='S-01',title='step',tasks=[TaskConfig(id=f'T-{i:03}',title=f'Task …
+13 |  await init_db(engine);repo=root/'repo';_init_repo(repo)
+   |                                        ^
+14 |  await _create_graph_run(factory,routine,run_id='gap-r02',repo=repo)
+15 |  await _seed_active_run(factory,'gap-r02',FixedClock(),SequentialIds(),routine=routine)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r02-probe.py:17:58
+   |
+15 |  await _seed_active_run(factory,'gap-r02',FixedClock(),SequentialIds(),routine=routine)
+16 |  async with factory() as s:
+17 |   await GraphEventStore(s).rebuild_read_models('gap-r02');await GraphEventStore(s).rebuild_archival_views('gap-r02');await s.commit()
+   |                                                          ^
+18 |  app=create_app(db_path=str(root/'test.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[])
+19 |  async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://probe') as c:
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r02-probe.py:17:117
+   |
+15 |  await _seed_active_run(factory,'gap-r02',FixedClock(),SequentialIds(),routine=routine)
+16 |  async with factory() as s:
+17 |   await GraphEventStore(s).rebuild_read_models('gap-r02');await GraphEventStore(s).rebuild_archival_views('gap-r02');await s.commit()
+   |                                                                                                                     ^
+18 |  app=create_app(db_path=str(root/'test.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[])
+19 |  async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://probe') as c:
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r02-probe.py:20:56
+   |
+18 |  app=create_app(db_path=str(root/'test.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[])
+19 |  async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://probe') as c:
+20 |   first=await c.get('/api/runs/gap-r02/graph/topology');f=first.json()
+   |                                                        ^
+21 |   second=await c.get('/api/runs/gap-r02/graph/topology',params={'cursor':f['next_cursor'],'expected_position':f['event_count']});g=sec…
+22 |   target='S-01/T-079'
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/gap-review-pass1-evidence/gap-r02-probe.py:21:129
+   |
+19 |  async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://probe') as c:
+20 |   first=await c.get('/api/runs/gap-r02/graph/topology');f=first.json()
+21 |   second=await c.get('/api/runs/gap-r02/graph/topology',params={'cursor':f['next_cursor'],'expected_position':f['event_count']});g=sec…
+   |                                                                                                                                 ^
+22 |   target='S-01/T-079'
+23 |   print(json.dumps({'first_status':first.status_code,'first_nodes':len(f['nodes']),'truncated':f['truncated'],'next_cursor':f['next_cu…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/normal-startup-probe.py:23:27
+   |
+21 |     before = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
+22 |     app = create_app(db_path=str(root / "normal.db"), routine_dirs=[], auth_disabled=True, spawn_agents=False, artifact_project_root=r…
+23 |     sock = socket.socket(); sock.bind(("127.0.0.1", 0)); sock.listen(128)
+   |                           ^
+24 |     port = sock.getsockname()[1]
+25 |     server = OwnedServer(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/normal-startup-probe.py:23:56
+   |
+21 |     before = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
+22 |     app = create_app(db_path=str(root / "normal.db"), routine_dirs=[], auth_disabled=True, spawn_agents=False, artifact_project_root=r…
+23 |     sock = socket.socket(); sock.bind(("127.0.0.1", 0)); sock.listen(128)
+   |                                                        ^
+24 |     port = sock.getsockname()[1]
+25 |     server = OwnedServer(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/normal-startup-probe.py:30:31
+   |
+28 |         async with asyncio.timeout(30):
+29 |             while not server.started:
+30 |                 if task.done(): await task
+   |                               ^
+31 |                 await asyncio.sleep(0.05)
+32 |         async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/normal-startup-probe.py:40:39
+   |
+38 |     finally:
+39 |         server.should_exit = True
+40 |         async with asyncio.timeout(30): await task
+   |                                       ^
+41 |         sock.close()
+42 |     after = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
+   |
+
+F401 [*] `hashlib` imported but unused
+ --> docs/reviews/architecture-recovery-implementation/openhands-adapter-probe.py:2:8
+  |
+1 | import asyncio
+2 | import hashlib
+  |        ^^^^^^^
+3 | import json
+4 | import tempfile
+  |
+help: Remove unused import: `hashlib`
+
+E401 [*] Multiple imports on one line
+ --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:1:1
+  |
+1 | import asyncio,json,tempfile,pathlib,hashlib,shutil
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 | from orchestrator.db import create_engine,create_session_factory,init_db
+3 | from orchestrator.graph import FakeClock,SequentialIdGenerator,execution_attempts_view,output_record_payloads_view,StoredArtifactRef,Bo…
+  |
+help: Split imports
+
+F401 [*] `orchestrator.graph.execution_attempts_view` imported but unused
+ --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:3:64
+  |
+1 | import asyncio,json,tempfile,pathlib,hashlib,shutil
+2 | from orchestrator.db import create_engine,create_session_factory,init_db
+3 | from orchestrator.graph import FakeClock,SequentialIdGenerator,execution_attempts_view,output_record_payloads_view,StoredArtifactRef,Bo…
+  |                                                                ^^^^^^^^^^^^^^^^^^^^^^^
+4 | from orchestrator.graph_runtime import GraphController,GraphDispatchExecutor,StaticGraphAgentFactory,GraphEventStore,GraphMcpExecutionR…
+5 | from orchestrator.graph_runtime.rejection_evidence import replay_decision_answer_receipt,resolve_orchestrator_source_root
+  |
+help: Remove unused import: `orchestrator.graph.execution_attempts_view`
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:11:18
+   |
+ 9 | from tests.integration.test_graph_decision_runtime import _init_repo,_ordered_work_result_seed_events,_events_for_runner,_handshake_an…
+10 | async def probe(root,mode):
+11 |  repo=root/'repo';_init_repo(repo);engine=create_engine(root/'state.db');await init_db(engine);sessions=create_session_factory(engine)…
+   |                  ^
+12 |  seeds=[e.model_copy(update={'run_id':run_id,'payload':{**e.payload,'run_id':run_id}}) for e in _events_for_runner(_ordered_work_resul…
+13 |  result=await controller.handle_command(run_id,0,'seed_compiled_events',{'events':seeds});assert not any(e.event_type=='command_reject…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:11:35
+   |
+ 9 | from tests.integration.test_graph_decision_runtime import _init_repo,_ordered_work_result_seed_events,_events_for_runner,_handshake_an…
+10 | async def probe(root,mode):
+11 |  repo=root/'repo';_init_repo(repo);engine=create_engine(root/'state.db');await init_db(engine);sessions=create_session_factory(engine)…
+   |                                   ^
+12 |  seeds=[e.model_copy(update={'run_id':run_id,'payload':{**e.payload,'run_id':run_id}}) for e in _events_for_runner(_ordered_work_resul…
+13 |  result=await controller.handle_command(run_id,0,'seed_compiled_events',{'events':seeds});assert not any(e.event_type=='command_reject…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:11:73
+   |
+ 9 | from tests.integration.test_graph_decision_runtime import _init_repo,_ordered_work_result_seed_events,_events_for_runner,_handshake_an…
+10 | async def probe(root,mode):
+11 |  repo=root/'repo';_init_repo(repo);engine=create_engine(root/'state.db');await init_db(engine);sessions=create_session_factory(engine)…
+   |                                                                         ^
+12 |  seeds=[e.model_copy(update={'run_id':run_id,'payload':{**e.payload,'run_id':run_id}}) for e in _events_for_runner(_ordered_work_resul…
+13 |  result=await controller.handle_command(run_id,0,'seed_compiled_events',{'events':seeds});assert not any(e.event_type=='command_reject…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:11:95
+   |
+ 9 | from tests.integration.test_graph_decision_runtime import _init_repo,_ordered_work_result_seed_events,_events_for_runner,_handshake_an…
+10 | async def probe(root,mode):
+11 |  repo=root/'repo';_init_repo(repo);engine=create_engine(root/'state.db');await init_db(engine);sessions=create_session_factory(engine)…
+   |                                                                                               ^
+12 |  seeds=[e.model_copy(update={'run_id':run_id,'payload':{**e.payload,'run_id':run_id}}) for e in _events_for_runner(_ordered_work_resul…
+13 |  result=await controller.handle_command(run_id,0,'seed_compiled_events',{'events':seeds});assert not any(e.event_type=='command_reject…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:11:135
+   |
+ 9 | …,_ordered_work_result_seed_events,_events_for_runner,_handshake_and,_tool_call,_turn_completed,ScriptedJsonRpcTransport
+10 | …
+11 | …db');await init_db(engine);sessions=create_session_factory(engine);clock=FakeClock();controller=GraphController(sessions,clock,Sequen…
+   |                                                                    ^
+12 | …'run_id':run_id}}) for e in _events_for_runner(_ordered_work_result_seed_events(include_semantic_output=False),AgentRunnerType.CODEX_…
+13 | …ts',{'events':seeds});assert not any(e.event_type=='command_rejected' for e in result.events)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:11:153
+   |
+ 9 | …ult_seed_events,_events_for_runner,_handshake_and,_tool_call,_turn_completed,ScriptedJsonRpcTransport
+10 | …
+11 | …(engine);sessions=create_session_factory(engine);clock=FakeClock();controller=GraphController(sessions,clock,SequentialIdGenerator(),…
+   |                                                                    ^
+12 | … for e in _events_for_runner(_ordered_work_result_seed_events(include_semantic_output=False),AgentRunnerType.CODEX_SERVER)]
+13 | …s});assert not any(e.event_type=='command_rejected' for e in result.events)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:11:240
+   |
+ 9 | …onRpcTransport
+10 | …
+11 | …roller(sessions,clock,SequentialIdGenerator(),auto_dispatch=False);run_id='identity-'+mode
+   |                                                                    ^
+12 | …alse),AgentRunnerType.CODEX_SERVER)]
+13 | …
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:13:90
+   |
+11 |  repo=root/'repo';_init_repo(repo);engine=create_engine(root/'state.db');await init_db(engine);sessions=create_session_factory(engine)…
+12 |  seeds=[e.model_copy(update={'run_id':run_id,'payload':{**e.payload,'run_id':run_id}}) for e in _events_for_runner(_ordered_work_resul…
+13 |  result=await controller.handle_command(run_id,0,'seed_compiled_events',{'events':seeds});assert not any(e.event_type=='command_reject…
+   |                                                                                          ^
+14 |  for command,payload in [('accept_run',{}),('start',{}),('schedule_tick',{'base_snapshot_id':'work-result-base','max_grants':1,'priori…
+15 |  item=next(i for i in result.outbox_items if i.kind=='agent_dispatch' and i.payload.get('node_id')=='worker-core');facts={}
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:14:182
+   |
+12 | …_ordered_work_result_seed_events(include_semantic_output=False),AgentRunnerType.CODEX_SERVER)]
+13 | …pe=='command_rejected' for e in result.events)
+14 | …x_grants':1,'priorities':{'worker-core':100},'lease_seconds':60})]:result=await controller.handle_command(run_id,result.projection_po…
+   |                                                                    ^
+15 | …facts={}
+16 | …
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:15:115
+   |
+13 |  result=await controller.handle_command(run_id,0,'seed_compiled_events',{'events':seeds});assert not any(e.event_type=='command_reject…
+14 |  for command,payload in [('accept_run',{}),('start',{}),('schedule_tick',{'base_snapshot_id':'work-result-base','max_grants':1,'priori…
+15 |  item=next(i for i in result.outbox_items if i.kind=='agent_dispatch' and i.payload.get('node_id')=='worker-core');facts={}
+   |                                                                                                                   ^
+16 |  class Runner:
+17 |   def __init__(self): self.agent=None
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:29:30
+   |
+27 |    # The callback belongs to the real leased dispatch; malicious identity is supplied only to the actual adapter.
+28 |    facts['dispatch_execution_id']=context.execution_id
+29 |    if mode=='wrong_execution':context=context.model_copy(update={'execution_id':'fabricated-execution'})
+   |                              ^
+30 |    else:
+31 |     clock.advance(100000)
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:41:25
+   |
+39 |    try:
+40 |     await self.agent.execute(context,on_checklist_update,on_submit,on_output,on_grade,on_agent_metadata,on_escalation)
+41 |    except Exception as e:facts['exception_type']=type(e).__name__;facts['exception']=str(e)
+   |                         ^
+42 |    facts['tool_response']=next((m for m in transport.sent if m.get('id')==7),None)
+43 |    return ExecutionResult(success=False,error='probe rejected stale/identity ingress')
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:41:66
+   |
+39 |    try:
+40 |     await self.agent.execute(context,on_checklist_update,on_submit,on_output,on_grade,on_agent_metadata,on_escalation)
+41 |    except Exception as e:facts['exception_type']=type(e).__name__;facts['exception']=str(e)
+   |                                                                  ^
+42 |    facts['tool_response']=next((m for m in transport.sent if m.get('id')==7),None)
+43 |    return ExecutionResult(success=False,error='probe rejected stale/identity ingress')
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:48:17
+   |
+46 |    return await self.agent.request_execution_close(request)
+47 |   async def cancel(self):
+48 |    if self.agent:await self.agent.cancel()
+   |                 ^
+49 |  runner=Runner()
+50 |  def build(*args,**kwargs):return runner
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:51:49
+   |
+49 |  runner=Runner()
+50 |  def build(*args,**kwargs):return runner
+51 |  store=FilesystemArtifactStore(root/'artifacts');executor=GraphDispatchExecutor(sessions,controller,StaticGraphAgentFactory(AgentRunne…
+   |                                                 ^
+52 |  await executor.dispatch(item);await executor.wait_for_all(timeout_seconds=10)
+53 |  async with sessions() as s:events=await GraphEventStore(s).read_run(run_id)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:52:31
+   |
+50 |  def build(*args,**kwargs):return runner
+51 |  store=FilesystemArtifactStore(root/'artifacts');executor=GraphDispatchExecutor(sessions,controller,StaticGraphAgentFactory(AgentRunne…
+52 |  await executor.dispatch(item);await executor.wait_for_all(timeout_seconds=10)
+   |                               ^
+53 |  async with sessions() as s:events=await GraphEventStore(s).read_run(run_id)
+54 |  projection=await controller.read_projection(run_id)
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:53:28
+   |
+51 |  store=FilesystemArtifactStore(root/'artifacts');executor=GraphDispatchExecutor(sessions,controller,StaticGraphAgentFactory(AgentRunne…
+52 |  await executor.dispatch(item);await executor.wait_for_all(timeout_seconds=10)
+53 |  async with sessions() as s:events=await GraphEventStore(s).read_run(run_id)
+   |                            ^
+54 |  projection=await controller.read_projection(run_id)
+55 |  forbidden=[e for e in events if e.event_type in ['runner_submission_staged','runner_execution_finalized','graph_patch_applied']];asse…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:55:130
+   |
+53 | …d_run(run_id)
+54 | …
+55 | …ssion_staged','runner_execution_finalized','graph_patch_applied']];assert not forbidden,forbidden
+   |                                                                    ^
+56 | …values() if r.record_type=='decision_answer'];assert not decisions
+57 | …e and (response.get('error') or response.get('result',{}).get('success') is False),facts
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:56:109
+   |
+54 |  projection=await controller.read_projection(run_id)
+55 |  forbidden=[e for e in events if e.event_type in ['runner_submission_staged','runner_execution_finalized','graph_patch_applied']];asse…
+56 |  decisions=[r for r in output_record_payloads_view(projection).values() if r.record_type=='decision_answer'];assert not decisions
+   |                                                                                                             ^
+57 |  response=facts.get('tool_response');assert response is not None and (response.get('error') or response.get('result',{}).get('success'…
+58 |  restarted=GraphController(sessions,clock,SequentialIdGenerator(),auto_dispatch=False);again=await restarted.read_projection(run_id);a…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:57:37
+   |
+55 |  forbidden=[e for e in events if e.event_type in ['runner_submission_staged','runner_execution_finalized','graph_patch_applied']];asse…
+56 |  decisions=[r for r in output_record_payloads_view(projection).values() if r.record_type=='decision_answer'];assert not decisions
+57 |  response=facts.get('tool_response');assert response is not None and (response.get('error') or response.get('result',{}).get('success'…
+   |                                     ^
+58 |  restarted=GraphController(sessions,clock,SequentialIdGenerator(),auto_dispatch=False);again=await restarted.read_projection(run_id);a…
+59 |  facts.update({'mode':mode,'forbidden_mutation_events':[],'decision_records':0,'durable_events':[{'event_type':e.event_type,'payload':…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:58:87
+   |
+56 |  decisions=[r for r in output_record_payloads_view(projection).values() if r.record_type=='decision_answer'];assert not decisions
+57 |  response=facts.get('tool_response');assert response is not None and (response.get('error') or response.get('result',{}).get('success'…
+58 |  restarted=GraphController(sessions,clock,SequentialIdGenerator(),auto_dispatch=False);again=await restarted.read_projection(run_id);a…
+   |                                                                                       ^
+59 |  facts.update({'mode':mode,'forbidden_mutation_events':[],'decision_records':0,'durable_events':[{'event_type':e.event_type,'payload':…
+60 |  receipt=next((e.payload.get('decision_answer_receipt_ref') for e in events if e.event_type=='decision_answer_rejected' and e.payload.…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:58:133
+   |
+56 | …ues() if r.record_type=='decision_answer'];assert not decisions
+57 | …nd (response.get('error') or response.get('result',{}).get('success') is False),facts
+58 | …auto_dispatch=False);again=await restarted.read_projection(run_id);assert projection.model_dump()==again.model_dump()
+   |                                                                    ^
+59 | …n_records':0,'durable_events':[{'event_type':e.event_type,'payload':e.payload} for e in events if e.event_type in ['command_rejected'…
+60 | …in events if e.event_type=='decision_answer_rejected' and e.payload.get('decision_answer_receipt_ref')),None)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:62:48
+   |
+60 |  receipt=next((e.payload.get('decision_answer_receipt_ref') for e in events if e.event_type=='decision_answer_rejected' and e.payload.…
+61 |  if receipt is not None:
+62 |   replay_engine=create_engine(root/'replay.db');await init_db(replay_engine)
+   |                                                ^
+63 |   try:
+64 |    replay=await replay_decision_answer_receipt(artifact_store=store,evidence_ref=StoredArtifactRef.model_validate(receipt),authorizati…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:65:68
+   |
+63 |   try:
+64 |    replay=await replay_decision_answer_receipt(artifact_store=store,evidence_ref=StoredArtifactRef.model_validate(receipt),authorizati…
+65 |    facts['protected_receipt_replay']=replay.model_dump(mode='json');assert replay.original_status=='rejected'
+   |                                                                    ^
+66 |   except BoundaryValidationError as error:
+67 |    facts['protected_receipt_replay_error']={'type':type(error).__name__,'message':str(error)}
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:68:10
+   |
+66 |   except BoundaryValidationError as error:
+67 |    facts['protected_receipt_replay_error']={'type':type(error).__name__,'message':str(error)}
+68 |   finally:await replay_engine.dispose()
+   |          ^
+69 |  evidence=pathlib.Path.cwd()/'docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence'/'identity-artifacts…
+70 |  evidence.mkdir(parents=True,exist_ok=True)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:74:54
+   |
+72 |  for path in (root/'artifacts').rglob('*'):
+73 |   if path.is_file():
+74 |    target=evidence/path.relative_to(root/'artifacts');target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(path,target);fac…
+   |                                                      ^
+75 |  await engine.dispose();return facts
+76 | async def main():
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:74:102
+   |
+72 |  for path in (root/'artifacts').rglob('*'):
+73 |   if path.is_file():
+74 |    target=evidence/path.relative_to(root/'artifacts');target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(path,target);fac…
+   |                                                                                                      ^
+75 |  await engine.dispose();return facts
+76 | async def main():
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:74:131
+   |
+72 | …
+73 | …
+74 | …ent.mkdir(parents=True,exist_ok=True);shutil.copyfile(path,target);facts['artifact_digests'][str(path.relative_to(root/'artifacts'))]…
+   |                                                                    ^
+75 | …
+76 | …
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:75:24
+   |
+73 |   if path.is_file():
+74 |    target=evidence/path.relative_to(root/'artifacts');target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(path,target);fac…
+75 |  await engine.dispose();return facts
+   |                        ^
+76 | async def main():
+77 |  results=[]
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:80:39
+   |
+78 |  with tempfile.TemporaryDirectory(prefix='independent-adapter-identity-') as d:
+79 |   for mode in ['wrong_execution','expired_lease']:
+80 |    root=pathlib.Path(d).resolve()/mode;root.mkdir();results.append(await probe(root,mode));print(json.dumps(results[-1],default=str),f…
+   |                                       ^
+81 |  pathlib.Path('/private/tmp/root-g13-identity.json').write_text(json.dumps(results,indent=2,default=str)+'\n')
+82 |  print(json.dumps(results,indent=2,default=str))
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:80:52
+   |
+78 |  with tempfile.TemporaryDirectory(prefix='independent-adapter-identity-') as d:
+79 |   for mode in ['wrong_execution','expired_lease']:
+80 |    root=pathlib.Path(d).resolve()/mode;root.mkdir();results.append(await probe(root,mode));print(json.dumps(results[-1],default=str),f…
+   |                                                    ^
+81 |  pathlib.Path('/private/tmp/root-g13-identity.json').write_text(json.dumps(results,indent=2,default=str)+'\n')
+82 |  print(json.dumps(results,indent=2,default=str))
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/root-g13-verification/identity.py:80:91
+   |
+78 |  with tempfile.TemporaryDirectory(prefix='independent-adapter-identity-') as d:
+79 |   for mode in ['wrong_execution','expired_lease']:
+80 |    root=pathlib.Path(d).resolve()/mode;root.mkdir();results.append(await probe(root,mode));print(json.dumps(results[-1],default=str),f…
+   |                                                                                           ^
+81 |  pathlib.Path('/private/tmp/root-g13-identity.json').write_text(json.dumps(results,indent=2,default=str)+'\n')
+82 |  print(json.dumps(results,indent=2,default=str))
+   |
+
+E401 [*] Multiple imports on one line
+ --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_budget_restart.py:1:1
+  |
+1 | import asyncio,tempfile,json
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 | from pathlib import Path
+3 | from orchestrator.api import create_app
+  |
+help: Split imports
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_budget_restart.py:9:61
+   |
+ 7 | from tests.integration.test_graph_run_driver import test_configured_runner_start_budget_blocks_seventeenth_start,_shared_driver,Submit…
+ 8 | async def main():
+ 9 |  root=Path(tempfile.mkdtemp(prefix='budget-restart-proof-')); db=root/'proof.db'; engine=create_engine(db); await init_db(engine); sf=…
+   |                                                             ^
+10 |  await test_configured_runner_start_budget_blocks_seventeenth_start((engine,sf),root)
+11 |  async with sf() as s: before=await GraphEventStore(s).run_effort_accounting('graph-runner-start-budget')
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_budget_restart.py:9:81
+   |
+ 7 | from tests.integration.test_graph_run_driver import test_configured_runner_start_budget_blocks_seventeenth_start,_shared_driver,Submit…
+ 8 | async def main():
+ 9 |  root=Path(tempfile.mkdtemp(prefix='budget-restart-proof-')); db=root/'proof.db'; engine=create_engine(db); await init_db(engine); sf=…
+   |                                                                                 ^
+10 |  await test_configured_runner_start_budget_blocks_seventeenth_start((engine,sf),root)
+11 |  async with sf() as s: before=await GraphEventStore(s).run_effort_accounting('graph-runner-start-budget')
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_budget_restart.py:9:107
+   |
+ 7 | from tests.integration.test_graph_run_driver import test_configured_runner_start_budget_blocks_seventeenth_start,_shared_driver,Submit…
+ 8 | async def main():
+ 9 |  root=Path(tempfile.mkdtemp(prefix='budget-restart-proof-')); db=root/'proof.db'; engine=create_engine(db); await init_db(engine); sf=…
+   |                                                                                                           ^
+10 |  await test_configured_runner_start_budget_blocks_seventeenth_start((engine,sf),root)
+11 |  async with sf() as s: before=await GraphEventStore(s).run_effort_accounting('graph-runner-start-budget')
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_budget_restart.py:9:130
+   |
+ 7 | …ured_runner_start_budget_blocks_seventeenth_start,_shared_driver,SubmitAgent,GradingAgent,FixedClock,SequentialIds
+ 8 | …
+ 9 | …b=root/'proof.db'; engine=create_engine(db); await init_db(engine); sf=create_session_factory(engine)
+   |                                                                    ^
+10 | …tart((engine,sf),root)
+11 | …rt_accounting('graph-runner-start-budget')
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_budget_restart.py:11:22
+   |
+ 9 |  root=Path(tempfile.mkdtemp(prefix='budget-restart-proof-')); db=root/'proof.db'; engine=create_engine(db); await init_db(engine); sf=…
+10 |  await test_configured_runner_start_budget_blocks_seventeenth_start((engine,sf),root)
+11 |  async with sf() as s: before=await GraphEventStore(s).run_effort_accounting('graph-runner-start-budget')
+   |                      ^
+12 |  await engine.dispose()
+13 |  engine=create_engine(db); sf=create_session_factory(engine)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_budget_restart.py:13:26
+   |
+11 |  async with sf() as s: before=await GraphEventStore(s).run_effort_accounting('graph-runner-start-budget')
+12 |  await engine.dispose()
+13 |  engine=create_engine(db); sf=create_session_factory(engine)
+   |                          ^
+14 |  dispatched=[]
+15 |  driver=_shared_driver(sf,repo=root/'repo-runner-start-budget',agents={'worker':SubmitAgent(),'verifier':GradingAgent('pass')},dispatc…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_budget_restart.py:18:84
+   |
+16 |  result=await driver.run('graph-runner-start-budget')
+17 |  async with sf() as s:
+18 |   after=await GraphEventStore(s).run_effort_accounting('graph-runner-start-budget'); events=await GraphEventStore(s).read_run('graph-r…
+   |                                                                                    ^
+19 |  assert before.runner_execution_count==after.runner_execution_count==16
+20 |  assert after.remaining_run_allowance==0 and dispatched==[]
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_budget_restart.py:24:55
+   |
+22 |  app=create_app(db_path=str(db))
+23 |  async with AsyncClient(transport=ASGITransport(app=app),base_url='http://proof') as c:
+24 |   r=await c.get('/api/runs/graph-runner-start-budget'); assert r.status_code==200,r.text
+   |                                                       ^
+25 |   public={k:r.json().get(k) for k in ['status','pause_reason','last_error','config']}
+26 |   r=await c.get('/api/runs/graph-runner-start-budget/evidence-digest'); assert r.status_code==200,r.text
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_budget_restart.py:26:71
+   |
+24 |   r=await c.get('/api/runs/graph-runner-start-budget'); assert r.status_code==200,r.text
+25 |   public={k:r.json().get(k) for k in ['status','pause_reason','last_error','config']}
+26 |   r=await c.get('/api/runs/graph-runner-start-budget/evidence-digest'); assert r.status_code==200,r.text
+   |                                                                       ^
+27 |   digest={k:r.json().get(k) for k in ['status','graph_state','effort_accounting','blockers','run_summary']}
+28 |   assert digest['effort_accounting']['runner_execution_count']==16 and digest['effort_accounting']['remaining_run_allowance']==0
+   |
+
+E401 [*] Multiple imports on one line
+ --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:1:1
+  |
+1 | import asyncio, tempfile, json, hashlib, sys
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 | from pathlib import Path
+3 | from pydantic import ValidationError
+  |
+help: Split imports
+
+F401 [*] `hashlib` imported but unused
+ --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:1:33
+  |
+1 | import asyncio, tempfile, json, hashlib, sys
+  |                                 ^^^^^^^
+2 | from pathlib import Path
+3 | from pydantic import ValidationError
+  |
+help: Remove unused import
+
+F401 [*] `sys` imported but unused
+ --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:1:42
+  |
+1 | import asyncio, tempfile, json, hashlib, sys
+  |                                          ^^^
+2 | from pathlib import Path
+3 | from pydantic import ValidationError
+  |
+help: Remove unused import
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:14:8
+   |
+13 | async def main():
+14 |  out={}; root=Path(tempfile.mkdtemp(prefix='independent-core-')); repos=root/'repos'; repos.mkdir(); repo=repos/'proof'; repo.mkdir();…
+   |        ^
+15 |  app=create_app(db_path=str(root/'api.db'),routine_dirs=[(Path('tests/fixtures/routines'),RoutineSource.LOCAL)],global_config=GlobalCo…
+16 |  await init_db(app.state.engine)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:14:65
+   |
+13 | async def main():
+14 |  out={}; root=Path(tempfile.mkdtemp(prefix='independent-core-')); repos=root/'repos'; repos.mkdir(); repo=repos/'proof'; repo.mkdir();…
+   |                                                                 ^
+15 |  app=create_app(db_path=str(root/'api.db'),routine_dirs=[(Path('tests/fixtures/routines'),RoutineSource.LOCAL)],global_config=GlobalCo…
+16 |  await init_db(app.state.engine)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:14:85
+   |
+13 | async def main():
+14 |  out={}; root=Path(tempfile.mkdtemp(prefix='independent-core-')); repos=root/'repos'; repos.mkdir(); repo=repos/'proof'; repo.mkdir();…
+   |                                                                                     ^
+15 |  app=create_app(db_path=str(root/'api.db'),routine_dirs=[(Path('tests/fixtures/routines'),RoutineSource.LOCAL)],global_config=GlobalCo…
+16 |  await init_db(app.state.engine)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:14:100
+   |
+13 | async def main():
+14 |  out={}; root=Path(tempfile.mkdtemp(prefix='independent-core-')); repos=root/'repos'; repos.mkdir(); repo=repos/'proof'; repo.mkdir();…
+   |                                                                                                    ^
+15 |  app=create_app(db_path=str(root/'api.db'),routine_dirs=[(Path('tests/fixtures/routines'),RoutineSource.LOCAL)],global_config=GlobalCo…
+16 |  await init_db(app.state.engine)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:14:120
+   |
+13 | async def main():
+14 |  out={}; root=Path(tempfile.mkdtemp(prefix='independent-core-')); repos=root/'repos'; repos.mkdir(); repo=repos/'proof'; repo.mkdir();…
+   |                                                                                                                        ^
+15 |  app=create_app(db_path=str(root/'api.db'),routine_dirs=[(Path('tests/fixtures/routines'),RoutineSource.LOCAL)],global_config=GlobalCo…
+16 |  await init_db(app.state.engine)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:14:134
+   |
+13 | …
+14 | …epos=root/'repos'; repos.mkdir(); repo=repos/'proof'; repo.mkdir(); _init_repo(repo)
+   |                                                                    ^
+15 | …ts/fixtures/routines'),RoutineSource.LOCAL)],global_config=GlobalConfig(paths=PathsConfig(repos_dir=str(repos),worktrees_dir=str(root…
+16 | …
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:21:44
+   |
+19 |   for limit in [0,1,16,17]:
+20 |    response=await c.post('/api/runs',json={'routine_id':'simple-routine','repo_name':'proof','branch':'main','agent_runner_type':'cli_…
+21 |    expected=201 if limit in (1,16) else 422; assert response.status_code==expected,response.text
+   |                                            ^
+22 |    stored=None
+23 |    if expected==201:
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:24:48
+   |
+22 |    stored=None
+23 |    if expected==201:
+24 |     async with app.state.session_factory() as s: stored=(await RunRepository(s).get(response.json()['id'])).config['graph_execution_bu…
+   |                                                ^
+25 |     assert stored==limit
+26 |    try: GraphExecutionBudget.model_validate({'max_runner_starts':limit}); stored_valid=True
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:26:7
+   |
+24 |     async with app.state.session_factory() as s: stored=(await RunRepository(s).get(response.json()['id'])).config['graph_execution_bu…
+25 |     assert stored==limit
+26 |    try: GraphExecutionBudget.model_validate({'max_runner_starts':limit}); stored_valid=True
+   |       ^
+27 |    except ValidationError: stored_valid=False
+28 |    assert stored_valid==(limit in (1,16))
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:26:73
+   |
+24 |     async with app.state.session_factory() as s: stored=(await RunRepository(s).get(response.json()['id'])).config['graph_execution_bu…
+25 |     assert stored==limit
+26 |    try: GraphExecutionBudget.model_validate({'max_runner_starts':limit}); stored_valid=True
+   |                                                                         ^
+27 |    except ValidationError: stored_valid=False
+28 |    assert stored_valid==(limit in (1,16))
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:27:26
+   |
+25 |     assert stored==limit
+26 |    try: GraphExecutionBudget.model_validate({'max_runner_starts':limit}); stored_valid=True
+27 |    except ValidationError: stored_valid=False
+   |                          ^
+28 |    assert stored_valid==(limit in (1,16))
+29 |    out['budget'].append({'value':limit,'HTTP':response.status_code,'persisted':stored,'stored_validation':stored_valid})
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:33:46
+   |
+31 |  out['terminal']=[]
+32 |  for terminal in ['completed','failed','cancelled']:
+33 |   engine=create_engine(root/f'{terminal}.db'); await init_db(engine); sf=create_session_factory(engine); run='run-1'
+   |                                              ^
+34 |   events=_active_lease_events(); events.append(_event('node_created',{'node_id':'gate-1','kind':'gate','state':'blocked'},3)); events.…
+35 |   events=[e.model_copy(update={'run_id':run}) for e in events]
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:33:69
+   |
+31 |  out['terminal']=[]
+32 |  for terminal in ['completed','failed','cancelled']:
+33 |   engine=create_engine(root/f'{terminal}.db'); await init_db(engine); sf=create_session_factory(engine); run='run-1'
+   |                                                                     ^
+34 |   events=_active_lease_events(); events.append(_event('node_created',{'node_id':'gate-1','kind':'gate','state':'blocked'},3)); events.…
+35 |   events=[e.model_copy(update={'run_id':run}) for e in events]
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:33:104
+   |
+31 |  out['terminal']=[]
+32 |  for terminal in ['completed','failed','cancelled']:
+33 |   engine=create_engine(root/f'{terminal}.db'); await init_db(engine); sf=create_session_factory(engine); run='run-1'
+   |                                                                                                        ^
+34 |   events=_active_lease_events(); events.append(_event('node_created',{'node_id':'gate-1','kind':'gate','state':'blocked'},3)); events.…
+35 |   events=[e.model_copy(update={'run_id':run}) for e in events]
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:34:32
+   |
+32 |  for terminal in ['completed','failed','cancelled']:
+33 |   engine=create_engine(root/f'{terminal}.db'); await init_db(engine); sf=create_session_factory(engine); run='run-1'
+34 |   events=_active_lease_events(); events.append(_event('node_created',{'node_id':'gate-1','kind':'gate','state':'blocked'},3)); events.…
+   |                                ^
+35 |   events=[e.model_copy(update={'run_id':run}) for e in events]
+36 |   async with sf() as s:
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:34:126
+   |
+32 |  for terminal in ['completed','failed','cancelled']:
+33 |   engine=create_engine(root/f'{terminal}.db'); await init_db(engine); sf=create_session_factory(engine); run='run-1'
+34 |   events=_active_lease_events(); events.append(_event('node_created',{'node_id':'gate-1','kind':'gate','state':'blocked'},3)); events.…
+   |                                                                                                                              ^
+35 |   events=[e.model_copy(update={'run_id':run}) for e in events]
+36 |   async with sf() as s:
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:37:56
+   |
+35 |   events=[e.model_copy(update={'run_id':run}) for e in events]
+36 |   async with sf() as s:
+37 |    await GraphEventStore(s).append_events(run,0,events); await s.commit()
+   |                                                        ^
+38 |   ctl=GraphController(sf,FakeClock(),SequentialIdGenerator(),auto_dispatch=False)
+39 |   rejected=await ctl.handle_command(run,5,'record_decision',{'decision_type':'approval','node_id':'gate-1','decision':'approved','deci…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:40:71
+   |
+38 |   ctl=GraphController(sf,FakeClock(),SequentialIdGenerator(),auto_dispatch=False)
+39 |   rejected=await ctl.handle_command(run,5,'record_decision',{'decision_type':'approval','node_id':'gate-1','decision':'approved','deci…
+40 |   assert [e.event_type for e in rejected.events]==['command_rejected']; assert 'terminal run' in rejected.events[0].payload['reason']
+   |                                                                       ^
+41 |   callback=_callback_payload(payload={'payload_hash':'hash-late','output_records':[]},payload_hash='hash-late',complete_node=False,is_…
+42 |   accepted=await ctl.handle_command(run,rejected.projection_position,'submit_callback',callback)
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:45:23
+   |
+43 |   assert [e.event_type for e in accepted.events] == (['callback_accepted'] if terminal=='completed' else ['callback_rejected_stale'])
+44 |   out['terminal'].append({'state':terminal,'decision':[e.event_type for e in rejected.events],'callback':[(e.event_type,e.payload) for…
+45 |   async with sf() as s: durable=await GraphEventStore(s).read_run(run)
+   |                       ^
+46 |   replay=build_projection(durable); read=await ctl.read_projection(run); assert replay==read
+47 |   await engine.dispose()
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:46:35
+   |
+44 |   out['terminal'].append({'state':terminal,'decision':[e.event_type for e in rejected.events],'callback':[(e.event_type,e.payload) for…
+45 |   async with sf() as s: durable=await GraphEventStore(s).read_run(run)
+46 |   replay=build_projection(durable); read=await ctl.read_projection(run); assert replay==read
+   |                                   ^
+47 |   await engine.dispose()
+48 |   engine=create_engine(root/f'{terminal}.db'); sf=create_session_factory(engine)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:46:72
+   |
+44 |   out['terminal'].append({'state':terminal,'decision':[e.event_type for e in rejected.events],'callback':[(e.event_type,e.payload) for…
+45 |   async with sf() as s: durable=await GraphEventStore(s).read_run(run)
+46 |   replay=build_projection(durable); read=await ctl.read_projection(run); assert replay==read
+   |                                                                        ^
+47 |   await engine.dispose()
+48 |   engine=create_engine(root/f'{terminal}.db'); sf=create_session_factory(engine)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_core_probe.py:48:46
+   |
+46 |   replay=build_projection(durable); read=await ctl.read_projection(run); assert replay==read
+47 |   await engine.dispose()
+48 |   engine=create_engine(root/f'{terminal}.db'); sf=create_session_factory(engine)
+   |                                              ^
+49 |   restarted=GraphController(sf,FakeClock(),SequentialIdGenerator(),auto_dispatch=False)
+50 |   assert await restarted.read_projection(run)==replay
+   |
+
+E401 [*] Multiple imports on one line
+ --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_cycles.py:1:1
+  |
+1 | import ast,json,sys,importlib.util
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 | from pathlib import Path
+3 | spec=importlib.util.spec_from_file_location('facts',Path('docs/reviews/architecture-recovery-2026-09-29/analysis/analyze_structure.py')…
+  |
+help: Split imports
+
+E702 Multiple statements on one line (semicolon)
+ --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_cycles.py:3:137
+  |
+1 | …
+2 | …
+3 | …/architecture-recovery-2026-09-29/analysis/analyze_structure.py')); mod=importlib.util.module_from_spec(spec); spec.loader.exec_module…
+  |                                                                    ^
+4 | …
+5 | …
+  |
+
+E702 Multiple statements on one line (semicolon)
+ --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_cycles.py:3:180
+  |
+1 | …
+2 | …
+3 | …analyze_structure.py')); mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+  |                                                                    ^
+4 | …
+5 | …
+  |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_cycles.py:9:27
+   |
+ 7 |  for p in (Path(root)/'src/orchestrator').rglob('*.py'):
+ 8 |   parts=list(p.relative_to(Path(root)/'src').with_suffix('').parts)
+ 9 |   if parts[-1]=='__init__': parts.pop()
+   |                           ^
+10 |   files['.'.join(parts)]=p
+11 |  eager={n:set() for n in files}; potential={n:set() for n in files}
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_cycles.py:11:32
+   |
+ 9 |   if parts[-1]=='__init__': parts.pop()
+10 |   files['.'.join(parts)]=p
+11 |  eager={n:set() for n in files}; potential={n:set() for n in files}
+   |                                ^
+12 |  for name,path in files.items():
+13 |   tree=ast.parse(path.read_text()); facts=mod.ExtraFacts(); facts.visit(tree)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_cycles.py:13:35
+   |
+11 |  eager={n:set() for n in files}; potential={n:set() for n in files}
+12 |  for name,path in files.items():
+13 |   tree=ast.parse(path.read_text()); facts=mod.ExtraFacts(); facts.visit(tree)
+   |                                   ^
+14 |   for node in ast.walk(tree):
+15 |    if not isinstance(node,(ast.Import,ast.ImportFrom)): continue
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_cycles.py:13:59
+   |
+11 |  eager={n:set() for n in files}; potential={n:set() for n in files}
+12 |  for name,path in files.items():
+13 |   tree=ast.parse(path.read_text()); facts=mod.ExtraFacts(); facts.visit(tree)
+   |                                                           ^
+14 |   for node in ast.walk(tree):
+15 |    if not isinstance(node,(ast.Import,ast.ImportFrom)): continue
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_cycles.py:15:55
+   |
+13 |   tree=ast.parse(path.read_text()); facts=mod.ExtraFacts(); facts.visit(tree)
+14 |   for node in ast.walk(tree):
+15 |    if not isinstance(node,(ast.Import,ast.ImportFrom)): continue
+   |                                                       ^
+16 |    context=facts.import_context[node.lineno]
+17 |    if context['type_only']: continue
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_cycles.py:17:27
+   |
+15 |    if not isinstance(node,(ast.Import,ast.ImportFrom)): continue
+16 |    context=facts.import_context[node.lineno]
+17 |    if context['type_only']: continue
+   |                           ^
+18 |    if isinstance(node,ast.Import): targets=[a.name for a in node.names]
+19 |    else:
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_cycles.py:18:34
+   |
+16 |    context=facts.import_context[node.lineno]
+17 |    if context['type_only']: continue
+18 |    if isinstance(node,ast.Import): targets=[a.name for a in node.names]
+   |                                  ^
+19 |    else:
+20 |     parent=name if path.name=='__init__.py' else name.rsplit('.',1)[0]
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_cycles.py:27:29
+   |
+25 |     if target in files and target!=name:
+26 |      potential[name].add(target)
+27 |      if not context['local']: eager[name].add(target)
+   |                             ^
+28 |  out.append({'root':root,'eager_edges':sum(map(len,eager.values())),'eager_cycles':[c for c in mod.components(eager) if len(c)>1],'lar…
+29 | print(json.dumps(out,indent=2))
+   |
+
+E401 [*] Multiple imports on one line
+ --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_import_probe.py:1:1
+  |
+1 | import sys,json,asyncio
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+2 | from pathlib import Path
+3 | sys.path.insert(0,sys.argv[1]+'/src')
+  |
+help: Split imports
+
+F401 [*] `pathlib.Path` imported but unused
+ --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_import_probe.py:2:21
+  |
+1 | import sys,json,asyncio
+2 | from pathlib import Path
+  |                     ^^^^
+3 | sys.path.insert(0,sys.argv[1]+'/src')
+4 | from orchestrator.api import create_app
+  |
+help: Remove unused import: `pathlib.Path`
+
+F401 [*] `orchestrator.api.create_app` imported but unused
+ --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_import_probe.py:4:30
+  |
+2 | from pathlib import Path
+3 | sys.path.insert(0,sys.argv[1]+'/src')
+4 | from orchestrator.api import create_app
+  |                              ^^^^^^^^^^
+5 | from orchestrator.cli.main import cli
+6 | from orchestrator.runners import ToolDetector,get_registered_agent_runner_types,create_agent_runner
+  |
+help: Remove unused import: `orchestrator.api.create_app`
+
+F401 [*] `orchestrator.cli.main.cli` imported but unused
+ --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_import_probe.py:5:35
+  |
+3 | sys.path.insert(0,sys.argv[1]+'/src')
+4 | from orchestrator.api import create_app
+5 | from orchestrator.cli.main import cli
+  |                                   ^^^
+6 | from orchestrator.runners import ToolDetector,get_registered_agent_runner_types,create_agent_runner
+7 | from orchestrator.config import AgentRunnerType
+  |
+help: Remove unused import: `orchestrator.cli.main.cli`
+
+E402 Module level import not at top of file
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_import_probe.py:10:1
+   |
+ 8 | mods=sorted(m for m in sys.modules if m.startswith('orchestrator'))
+ 9 | helpers=[m for m in mods if any(x in m for x in ['reliable_plan_scenarios','joined_reliable_plan_driver','reliable_plan_qualification_…
+10 | from orchestrator.api.schemas.runs import GraphExecutionBudgetRequest
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+11 | from pydantic import ValidationError
+12 | matrix={}
+   |
+
+E402 Module level import not at top of file
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_import_probe.py:11:1
+   |
+ 9 | helpers=[m for m in mods if any(x in m for x in ['reliable_plan_scenarios','joined_reliable_plan_driver','reliable_plan_qualification_…
+10 | from orchestrator.api.schemas.runs import GraphExecutionBudgetRequest
+11 | from pydantic import ValidationError
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+12 | matrix={}
+13 | for v in [0,1,16,17,'1',1.0,True]:
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_import_probe.py:14:5
+   |
+12 | matrix={}
+13 | for v in [0,1,16,17,'1',1.0,True]:
+14 |  try: matrix[repr(v)]=GraphExecutionBudgetRequest(max_runner_starts=v).max_runner_starts
+   |     ^
+15 |  except ValidationError: matrix[repr(v)]='reject'
+16 | async def main():
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_import_probe.py:15:24
+   |
+13 | for v in [0,1,16,17,'1',1.0,True]:
+14 |  try: matrix[repr(v)]=GraphExecutionBudgetRequest(max_runner_starts=v).max_runner_starts
+15 |  except ValidationError: matrix[repr(v)]='reject'
+   |                        ^
+16 | async def main():
+17 |  options=await ToolDetector().detect_all()
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_import_probe.py:20:32
+   |
+18 |  created={}
+19 |  for t,conf in [(AgentRunnerType.CLI_SUBPROCESS,{'command':'claude'}),(AgentRunnerType.CODEX_SERVER,{})]:
+20 |   a=create_agent_runner(t,conf); created[t.value]=type(a).__name__
+   |                                ^
+21 |  print(json.dumps({'source':sys.argv[1],'module_count':len(mods),'eager_helpers':helpers,'registered':sorted(t.value for t in get_regi…
+22 | asyncio.run(main())
+   |
+
+E401 [*] Multiple imports on one line
+ --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_qualification_route.py:1:1
+  |
+1 | import asyncio,json,tempfile
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 | from pathlib import Path
+3 | from httpx import AsyncClient,ASGITransport
+  |
+help: Split imports
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_qualification_route.py:10:57
+   |
+ 8 | from tests.integration.test_reliable_plan_product_path_qualification import test_run_api_consumes_server_qualification_once_and_reject…
+ 9 | class RecordingClient(AsyncClient):
+10 |  def __init__(self,**kwargs): super().__init__(**kwargs); self.proof=[]
+   |                                                         ^
+11 |  async def post(self,url,**kwargs):
+12 |   r=await super().post(url,**kwargs)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_qualification_route.py:16:66
+   |
+14 |   return r
+15 | async def main():
+16 |  root=Path(tempfile.mkdtemp(prefix='qualification-route-proof-')); repos=root/'repos'; repos.mkdir(); repo=repos/'proof'; repo.mkdir()…
+   |                                                                  ^
+17 |  app=create_app(db_path=str(root/'proof.db'),global_config=GlobalConfig(paths=PathsConfig(repos_dir=str(repos),worktrees_dir=str(root/…
+18 |  async with RecordingClient(transport=ASGITransport(app=app),base_url='http://proof') as c:
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_qualification_route.py:16:86
+   |
+14 |   return r
+15 | async def main():
+16 |  root=Path(tempfile.mkdtemp(prefix='qualification-route-proof-')); repos=root/'repos'; repos.mkdir(); repo=repos/'proof'; repo.mkdir()…
+   |                                                                                      ^
+17 |  app=create_app(db_path=str(root/'proof.db'),global_config=GlobalConfig(paths=PathsConfig(repos_dir=str(repos),worktrees_dir=str(root/…
+18 |  async with RecordingClient(transport=ASGITransport(app=app),base_url='http://proof') as c:
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_qualification_route.py:16:101
+   |
+14 |   return r
+15 | async def main():
+16 |  root=Path(tempfile.mkdtemp(prefix='qualification-route-proof-')); repos=root/'repos'; repos.mkdir(); repo=repos/'proof'; repo.mkdir()…
+   |                                                                                                     ^
+17 |  app=create_app(db_path=str(root/'proof.db'),global_config=GlobalConfig(paths=PathsConfig(repos_dir=str(repos),worktrees_dir=str(root/…
+18 |  async with RecordingClient(transport=ASGITransport(app=app),base_url='http://proof') as c:
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_qualification_route.py:16:121
+   |
+14 |   return r
+15 | async def main():
+16 |  root=Path(tempfile.mkdtemp(prefix='qualification-route-proof-')); repos=root/'repos'; repos.mkdir(); repo=repos/'proof'; repo.mkdir()…
+   |                                                                                                                         ^
+17 |  app=create_app(db_path=str(root/'proof.db'),global_config=GlobalConfig(paths=PathsConfig(repos_dir=str(repos),worktrees_dir=str(root/…
+18 |  async with RecordingClient(transport=ASGITransport(app=app),base_url='http://proof') as c:
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_qualification_route.py:16:135
+   |
+14 | …
+15 | …
+16 | …epos=root/'repos'; repos.mkdir(); repo=repos/'proof'; repo.mkdir(); _init_repo(repo)
+   |                                                                    ^
+17 | …fig(paths=PathsConfig(repos_dir=str(repos),worktrees_dir=str(root/'worktrees')))); await init_db(app.state.engine)
+18 | …l='http://proof') as c:
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_qualification_route.py:17:150
+   |
+15 | …
+16 | …s'; repos.mkdir(); repo=repos/'proof'; repo.mkdir(); _init_repo(repo)
+17 | …Config(repos_dir=str(repos),worktrees_dir=str(root/'worktrees')))); await init_db(app.state.engine)
+   |                                                                    ^
+18 | …') as c:
+19 | …,repos,root/'worktrees',app),repo)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_qualification_route.py:20:56
+   |
+18 |  async with RecordingClient(transport=ASGITransport(app=app),base_url='http://proof') as c:
+19 |   await test_run_api_consumes_server_qualification_once_and_rejects_forgery((c,None,repos,root/'worktrees',app),repo)
+20 |   consumed=next(p for p in c.proof if p['status']==409); assert 'consumed' not in consumed['detail']
+   |                                                        ^
+21 |   causes=[]
+22 |   async with app.state.session_factory() as s:
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_qualification_route.py:25:8
+   |
+23 |    repository=ReliablePlanQualificationRepository(s)
+24 |    for operation in ['consume','require_bound']:
+25 |     try: await getattr(repository,operation)('rpq_missing','unbound-run')
+   |        ^
+26 |     except ReliablePlanQualificationReferenceError as e: causes.append({'operation':operation,'cause':e.cause,'message':str(e)})
+27 |    await repository.issue('rpq_fresh',{})
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_qualification_route.py:26:56
+   |
+24 |    for operation in ['consume','require_bound']:
+25 |     try: await getattr(repository,operation)('rpq_missing','unbound-run')
+26 |     except ReliablePlanQualificationReferenceError as e: causes.append({'operation':operation,'cause':e.cause,'message':str(e)})
+   |                                                        ^
+27 |    await repository.issue('rpq_fresh',{})
+28 |    try: await repository.require_bound('rpq_fresh','wrong-run')
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_qualification_route.py:28:7
+   |
+26 |     except ReliablePlanQualificationReferenceError as e: causes.append({'operation':operation,'cause':e.cause,'message':str(e)})
+27 |    await repository.issue('rpq_fresh',{})
+28 |    try: await repository.require_bound('rpq_fresh','wrong-run')
+   |       ^
+29 |    except ReliablePlanQualificationReferenceError as e: causes.append({'operation':'require_bound_existing','cause':e.cause,'message':…
+30 |   assert [p['cause'] for p in causes]==['unknown','unbound','unbound']
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-core-pass1-evidence/architecture_qualification_route.py:29:55
+   |
+27 |    await repository.issue('rpq_fresh',{})
+28 |    try: await repository.require_bound('rpq_fresh','wrong-run')
+29 |    except ReliablePlanQualificationReferenceError as e: causes.append({'operation':'require_bound_existing','cause':e.cause,'message':…
+   |                                                       ^
+30 |   assert [p['cause'] for p in causes]==['unknown','unbound','unbound']
+31 |   print(json.dumps({'route':c.proof,'repository':causes},indent=2))
+   |
+
+E401 [*] Multiple imports on one line
+ --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/binding.py:1:1
+  |
+1 | import hashlib,json,pathlib,sys
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 | r=pathlib.Path.cwd()
+3 | files=sorted(set(str(p.relative_to(r)) for base in ['src/orchestrator/graph_runtime','src/orchestrator/runners','src/orchestrator/graph…
+  |
+help: Split imports
+
+E401 [*] Multiple imports on one line
+ --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:1:1
+  |
+1 | import asyncio,json,tempfile,pathlib,hashlib,shutil
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 | from orchestrator.db import create_engine,create_session_factory,init_db
+3 | from orchestrator.graph import FakeClock,SequentialIdGenerator,execution_attempts_view,output_record_payloads_view,StoredArtifactRef,Bo…
+  |
+help: Split imports
+
+F401 [*] `orchestrator.graph.execution_attempts_view` imported but unused
+ --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:3:64
+  |
+1 | import asyncio,json,tempfile,pathlib,hashlib,shutil
+2 | from orchestrator.db import create_engine,create_session_factory,init_db
+3 | from orchestrator.graph import FakeClock,SequentialIdGenerator,execution_attempts_view,output_record_payloads_view,StoredArtifactRef,Bo…
+  |                                                                ^^^^^^^^^^^^^^^^^^^^^^^
+4 | from orchestrator.graph_runtime import GraphController,GraphDispatchExecutor,StaticGraphAgentFactory,GraphEventStore,GraphMcpExecutionR…
+5 | from orchestrator.graph_runtime.rejection_evidence import replay_decision_answer_receipt,resolve_orchestrator_source_root
+  |
+help: Remove unused import: `orchestrator.graph.execution_attempts_view`
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:11:18
+   |
+ 9 | from tests.integration.test_graph_decision_runtime import _init_repo,_ordered_work_result_seed_events,_events_for_runner,_handshake_an…
+10 | async def probe(root,mode):
+11 |  repo=root/'repo';_init_repo(repo);engine=create_engine(root/'state.db');await init_db(engine);sessions=create_session_factory(engine)…
+   |                  ^
+12 |  seeds=[e.model_copy(update={'run_id':run_id,'payload':{**e.payload,'run_id':run_id}}) for e in _events_for_runner(_ordered_work_resul…
+13 |  result=await controller.handle_command(run_id,0,'seed_compiled_events',{'events':seeds});assert not any(e.event_type=='command_reject…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:11:35
+   |
+ 9 | from tests.integration.test_graph_decision_runtime import _init_repo,_ordered_work_result_seed_events,_events_for_runner,_handshake_an…
+10 | async def probe(root,mode):
+11 |  repo=root/'repo';_init_repo(repo);engine=create_engine(root/'state.db');await init_db(engine);sessions=create_session_factory(engine)…
+   |                                   ^
+12 |  seeds=[e.model_copy(update={'run_id':run_id,'payload':{**e.payload,'run_id':run_id}}) for e in _events_for_runner(_ordered_work_resul…
+13 |  result=await controller.handle_command(run_id,0,'seed_compiled_events',{'events':seeds});assert not any(e.event_type=='command_reject…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:11:73
+   |
+ 9 | from tests.integration.test_graph_decision_runtime import _init_repo,_ordered_work_result_seed_events,_events_for_runner,_handshake_an…
+10 | async def probe(root,mode):
+11 |  repo=root/'repo';_init_repo(repo);engine=create_engine(root/'state.db');await init_db(engine);sessions=create_session_factory(engine)…
+   |                                                                         ^
+12 |  seeds=[e.model_copy(update={'run_id':run_id,'payload':{**e.payload,'run_id':run_id}}) for e in _events_for_runner(_ordered_work_resul…
+13 |  result=await controller.handle_command(run_id,0,'seed_compiled_events',{'events':seeds});assert not any(e.event_type=='command_reject…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:11:95
+   |
+ 9 | from tests.integration.test_graph_decision_runtime import _init_repo,_ordered_work_result_seed_events,_events_for_runner,_handshake_an…
+10 | async def probe(root,mode):
+11 |  repo=root/'repo';_init_repo(repo);engine=create_engine(root/'state.db');await init_db(engine);sessions=create_session_factory(engine)…
+   |                                                                                               ^
+12 |  seeds=[e.model_copy(update={'run_id':run_id,'payload':{**e.payload,'run_id':run_id}}) for e in _events_for_runner(_ordered_work_resul…
+13 |  result=await controller.handle_command(run_id,0,'seed_compiled_events',{'events':seeds});assert not any(e.event_type=='command_reject…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:11:135
+   |
+ 9 | …,_ordered_work_result_seed_events,_events_for_runner,_handshake_and,_tool_call,_turn_completed,ScriptedJsonRpcTransport
+10 | …
+11 | …db');await init_db(engine);sessions=create_session_factory(engine);clock=FakeClock();controller=GraphController(sessions,clock,Sequen…
+   |                                                                    ^
+12 | …'run_id':run_id}}) for e in _events_for_runner(_ordered_work_result_seed_events(include_semantic_output=False),AgentRunnerType.CODEX_…
+13 | …ts',{'events':seeds});assert not any(e.event_type=='command_rejected' for e in result.events)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:11:153
+   |
+ 9 | …ult_seed_events,_events_for_runner,_handshake_and,_tool_call,_turn_completed,ScriptedJsonRpcTransport
+10 | …
+11 | …(engine);sessions=create_session_factory(engine);clock=FakeClock();controller=GraphController(sessions,clock,SequentialIdGenerator(),…
+   |                                                                    ^
+12 | … for e in _events_for_runner(_ordered_work_result_seed_events(include_semantic_output=False),AgentRunnerType.CODEX_SERVER)]
+13 | …s});assert not any(e.event_type=='command_rejected' for e in result.events)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:11:240
+   |
+ 9 | …onRpcTransport
+10 | …
+11 | …roller(sessions,clock,SequentialIdGenerator(),auto_dispatch=False);run_id='identity-'+mode
+   |                                                                    ^
+12 | …alse),AgentRunnerType.CODEX_SERVER)]
+13 | …
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:13:90
+   |
+11 |  repo=root/'repo';_init_repo(repo);engine=create_engine(root/'state.db');await init_db(engine);sessions=create_session_factory(engine)…
+12 |  seeds=[e.model_copy(update={'run_id':run_id,'payload':{**e.payload,'run_id':run_id}}) for e in _events_for_runner(_ordered_work_resul…
+13 |  result=await controller.handle_command(run_id,0,'seed_compiled_events',{'events':seeds});assert not any(e.event_type=='command_reject…
+   |                                                                                          ^
+14 |  for command,payload in [('accept_run',{}),('start',{}),('schedule_tick',{'base_snapshot_id':'work-result-base','max_grants':1,'priori…
+15 |  item=next(i for i in result.outbox_items if i.kind=='agent_dispatch' and i.payload.get('node_id')=='worker-core');facts={}
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:14:182
+   |
+12 | …_ordered_work_result_seed_events(include_semantic_output=False),AgentRunnerType.CODEX_SERVER)]
+13 | …pe=='command_rejected' for e in result.events)
+14 | …x_grants':1,'priorities':{'worker-core':100},'lease_seconds':60})]:result=await controller.handle_command(run_id,result.projection_po…
+   |                                                                    ^
+15 | …facts={}
+16 | …
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:15:115
+   |
+13 |  result=await controller.handle_command(run_id,0,'seed_compiled_events',{'events':seeds});assert not any(e.event_type=='command_reject…
+14 |  for command,payload in [('accept_run',{}),('start',{}),('schedule_tick',{'base_snapshot_id':'work-result-base','max_grants':1,'priori…
+15 |  item=next(i for i in result.outbox_items if i.kind=='agent_dispatch' and i.payload.get('node_id')=='worker-core');facts={}
+   |                                                                                                                   ^
+16 |  class Runner:
+17 |   def __init__(self): self.agent=None
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:29:30
+   |
+27 |    # The callback belongs to the real leased dispatch; malicious identity is supplied only to the actual adapter.
+28 |    facts['dispatch_execution_id']=context.execution_id
+29 |    if mode=='wrong_execution':context=context.model_copy(update={'execution_id':'fabricated-execution'})
+   |                              ^
+30 |    else:
+31 |     clock.advance(100000)
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:41:25
+   |
+39 |    try:
+40 |     await self.agent.execute(context,on_checklist_update,on_submit,on_output,on_grade,on_agent_metadata,on_escalation)
+41 |    except Exception as e:facts['exception_type']=type(e).__name__;facts['exception']=str(e)
+   |                         ^
+42 |    facts['tool_response']=next((m for m in transport.sent if m.get('id')==7),None)
+43 |    return ExecutionResult(success=False,error='probe rejected stale/identity ingress')
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:41:66
+   |
+39 |    try:
+40 |     await self.agent.execute(context,on_checklist_update,on_submit,on_output,on_grade,on_agent_metadata,on_escalation)
+41 |    except Exception as e:facts['exception_type']=type(e).__name__;facts['exception']=str(e)
+   |                                                                  ^
+42 |    facts['tool_response']=next((m for m in transport.sent if m.get('id')==7),None)
+43 |    return ExecutionResult(success=False,error='probe rejected stale/identity ingress')
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:48:17
+   |
+46 |    return await self.agent.request_execution_close(request)
+47 |   async def cancel(self):
+48 |    if self.agent:await self.agent.cancel()
+   |                 ^
+49 |  runner=Runner()
+50 |  def build(*args,**kwargs):return runner
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:51:49
+   |
+49 |  runner=Runner()
+50 |  def build(*args,**kwargs):return runner
+51 |  store=FilesystemArtifactStore(root/'artifacts');executor=GraphDispatchExecutor(sessions,controller,StaticGraphAgentFactory(AgentRunne…
+   |                                                 ^
+52 |  await executor.dispatch(item);await executor.wait_for_all(timeout_seconds=10)
+53 |  async with sessions() as s:events=await GraphEventStore(s).read_run(run_id)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:52:31
+   |
+50 |  def build(*args,**kwargs):return runner
+51 |  store=FilesystemArtifactStore(root/'artifacts');executor=GraphDispatchExecutor(sessions,controller,StaticGraphAgentFactory(AgentRunne…
+52 |  await executor.dispatch(item);await executor.wait_for_all(timeout_seconds=10)
+   |                               ^
+53 |  async with sessions() as s:events=await GraphEventStore(s).read_run(run_id)
+54 |  projection=await controller.read_projection(run_id)
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:53:28
+   |
+51 |  store=FilesystemArtifactStore(root/'artifacts');executor=GraphDispatchExecutor(sessions,controller,StaticGraphAgentFactory(AgentRunne…
+52 |  await executor.dispatch(item);await executor.wait_for_all(timeout_seconds=10)
+53 |  async with sessions() as s:events=await GraphEventStore(s).read_run(run_id)
+   |                            ^
+54 |  projection=await controller.read_projection(run_id)
+55 |  forbidden=[e for e in events if e.event_type in ['runner_submission_staged','runner_execution_finalized','graph_patch_applied']];asse…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:55:130
+   |
+53 | …d_run(run_id)
+54 | …
+55 | …ssion_staged','runner_execution_finalized','graph_patch_applied']];assert not forbidden,forbidden
+   |                                                                    ^
+56 | …values() if r.record_type=='decision_answer'];assert not decisions
+57 | …e and (response.get('error') or response.get('result',{}).get('success') is False),facts
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:56:109
+   |
+54 |  projection=await controller.read_projection(run_id)
+55 |  forbidden=[e for e in events if e.event_type in ['runner_submission_staged','runner_execution_finalized','graph_patch_applied']];asse…
+56 |  decisions=[r for r in output_record_payloads_view(projection).values() if r.record_type=='decision_answer'];assert not decisions
+   |                                                                                                             ^
+57 |  response=facts.get('tool_response');assert response is not None and (response.get('error') or response.get('result',{}).get('success'…
+58 |  restarted=GraphController(sessions,clock,SequentialIdGenerator(),auto_dispatch=False);again=await restarted.read_projection(run_id);a…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:57:37
+   |
+55 |  forbidden=[e for e in events if e.event_type in ['runner_submission_staged','runner_execution_finalized','graph_patch_applied']];asse…
+56 |  decisions=[r for r in output_record_payloads_view(projection).values() if r.record_type=='decision_answer'];assert not decisions
+57 |  response=facts.get('tool_response');assert response is not None and (response.get('error') or response.get('result',{}).get('success'…
+   |                                     ^
+58 |  restarted=GraphController(sessions,clock,SequentialIdGenerator(),auto_dispatch=False);again=await restarted.read_projection(run_id);a…
+59 |  facts.update({'mode':mode,'forbidden_mutation_events':[],'decision_records':0,'durable_events':[{'event_type':e.event_type,'payload':…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:58:87
+   |
+56 |  decisions=[r for r in output_record_payloads_view(projection).values() if r.record_type=='decision_answer'];assert not decisions
+57 |  response=facts.get('tool_response');assert response is not None and (response.get('error') or response.get('result',{}).get('success'…
+58 |  restarted=GraphController(sessions,clock,SequentialIdGenerator(),auto_dispatch=False);again=await restarted.read_projection(run_id);a…
+   |                                                                                       ^
+59 |  facts.update({'mode':mode,'forbidden_mutation_events':[],'decision_records':0,'durable_events':[{'event_type':e.event_type,'payload':…
+60 |  receipt=next((e.payload.get('decision_answer_receipt_ref') for e in events if e.event_type=='decision_answer_rejected' and e.payload.…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:58:133
+   |
+56 | …ues() if r.record_type=='decision_answer'];assert not decisions
+57 | …nd (response.get('error') or response.get('result',{}).get('success') is False),facts
+58 | …auto_dispatch=False);again=await restarted.read_projection(run_id);assert projection.model_dump()==again.model_dump()
+   |                                                                    ^
+59 | …n_records':0,'durable_events':[{'event_type':e.event_type,'payload':e.payload} for e in events if e.event_type in ['command_rejected'…
+60 | …in events if e.event_type=='decision_answer_rejected' and e.payload.get('decision_answer_receipt_ref')),None)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:62:48
+   |
+60 |  receipt=next((e.payload.get('decision_answer_receipt_ref') for e in events if e.event_type=='decision_answer_rejected' and e.payload.…
+61 |  if receipt is not None:
+62 |   replay_engine=create_engine(root/'replay.db');await init_db(replay_engine)
+   |                                                ^
+63 |   try:
+64 |    replay=await replay_decision_answer_receipt(artifact_store=store,evidence_ref=StoredArtifactRef.model_validate(receipt),authorizati…
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:65:68
+   |
+63 |   try:
+64 |    replay=await replay_decision_answer_receipt(artifact_store=store,evidence_ref=StoredArtifactRef.model_validate(receipt),authorizati…
+65 |    facts['protected_receipt_replay']=replay.model_dump(mode='json');assert replay.original_status=='rejected'
+   |                                                                    ^
+66 |   except BoundaryValidationError as error:
+67 |    facts['protected_receipt_replay_error']={'type':type(error).__name__,'message':str(error)}
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:68:10
+   |
+66 |   except BoundaryValidationError as error:
+67 |    facts['protected_receipt_replay_error']={'type':type(error).__name__,'message':str(error)}
+68 |   finally:await replay_engine.dispose()
+   |          ^
+69 |  evidence=pathlib.Path.cwd()/'docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence'/'identity-artifacts…
+70 |  evidence.mkdir(parents=True,exist_ok=True)
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:74:54
+   |
+72 |  for path in (root/'artifacts').rglob('*'):
+73 |   if path.is_file():
+74 |    target=evidence/path.relative_to(root/'artifacts');target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(path,target);fac…
+   |                                                      ^
+75 |  await engine.dispose();return facts
+76 | async def main():
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:74:102
+   |
+72 |  for path in (root/'artifacts').rglob('*'):
+73 |   if path.is_file():
+74 |    target=evidence/path.relative_to(root/'artifacts');target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(path,target);fac…
+   |                                                                                                      ^
+75 |  await engine.dispose();return facts
+76 | async def main():
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:74:131
+   |
+72 | …
+73 | …
+74 | …ent.mkdir(parents=True,exist_ok=True);shutil.copyfile(path,target);facts['artifact_digests'][str(path.relative_to(root/'artifacts'))]…
+   |                                                                    ^
+75 | …
+76 | …
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:75:24
+   |
+73 |   if path.is_file():
+74 |    target=evidence/path.relative_to(root/'artifacts');target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(path,target);fac…
+75 |  await engine.dispose();return facts
+   |                        ^
+76 | async def main():
+77 |  results=[]
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:80:39
+   |
+78 |  with tempfile.TemporaryDirectory(prefix='independent-adapter-identity-') as d:
+79 |   for mode in ['wrong_execution','expired_lease']:
+80 |    root=pathlib.Path(d).resolve()/mode;root.mkdir();results.append(await probe(root,mode));print(json.dumps(results[-1],default=str),f…
+   |                                       ^
+81 |  pathlib.Path('/private/tmp/verifier-transport-identity.json').write_text(json.dumps(results,indent=2,default=str)+'\n')
+82 |  print(json.dumps(results,indent=2,default=str))
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:80:52
+   |
+78 |  with tempfile.TemporaryDirectory(prefix='independent-adapter-identity-') as d:
+79 |   for mode in ['wrong_execution','expired_lease']:
+80 |    root=pathlib.Path(d).resolve()/mode;root.mkdir();results.append(await probe(root,mode));print(json.dumps(results[-1],default=str),f…
+   |                                                    ^
+81 |  pathlib.Path('/private/tmp/verifier-transport-identity.json').write_text(json.dumps(results,indent=2,default=str)+'\n')
+82 |  print(json.dumps(results,indent=2,default=str))
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/identity.py:80:91
+   |
+78 |  with tempfile.TemporaryDirectory(prefix='independent-adapter-identity-') as d:
+79 |   for mode in ['wrong_execution','expired_lease']:
+80 |    root=pathlib.Path(d).resolve()/mode;root.mkdir();results.append(await probe(root,mode));print(json.dumps(results[-1],default=str),f…
+   |                                                                                           ^
+81 |  pathlib.Path('/private/tmp/verifier-transport-identity.json').write_text(json.dumps(results,indent=2,default=str)+'\n')
+82 |  print(json.dumps(results,indent=2,default=str))
+   |
+
+E401 [*] Multiple imports on one line
+ --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/process.py:1:1
+  |
+1 | import asyncio,json,sys,psutil
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 | from orchestrator.runners import RealStdioTransport
+3 | async def probe(mode):
+  |
+help: Split imports
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/process.py:10:42
+   |
+ 8 |   t=RealStdioTransport(p)
+ 9 |   if mode=='cancelled':
+10 |    closing=asyncio.create_task(t.close()); assert await p.stdout.readline()==b'TERM\n'; closing.cancel()
+   |                                          ^
+11 |    try: await closing
+12 |    except asyncio.CancelledError: pass
+   |
+
+E702 Multiple statements on one line (semicolon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/process.py:10:87
+   |
+ 8 |   t=RealStdioTransport(p)
+ 9 |   if mode=='cancelled':
+10 |    closing=asyncio.create_task(t.close()); assert await p.stdout.readline()==b'TERM\n'; closing.cancel()
+   |                                                                                       ^
+11 |    try: await closing
+12 |    except asyncio.CancelledError: pass
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/process.py:11:7
+   |
+ 9 |   if mode=='cancelled':
+10 |    closing=asyncio.create_task(t.close()); assert await p.stdout.readline()==b'TERM\n'; closing.cancel()
+11 |    try: await closing
+   |       ^
+12 |    except asyncio.CancelledError: pass
+13 |    else: raise AssertionError('cancellation was not propagated')
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/process.py:12:33
+   |
+10 |    closing=asyncio.create_task(t.close()); assert await p.stdout.readline()==b'TERM\n'; closing.cancel()
+11 |    try: await closing
+12 |    except asyncio.CancelledError: pass
+   |                                 ^
+13 |    else: raise AssertionError('cancellation was not propagated')
+14 |   else: await t.close()
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/process.py:13:8
+   |
+11 |    try: await closing
+12 |    except asyncio.CancelledError: pass
+13 |    else: raise AssertionError('cancellation was not propagated')
+   |        ^
+14 |   else: await t.close()
+15 |   assert p.returncode is not None and not psutil.pid_exists(p.pid)
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/process.py:14:7
+   |
+12 |    except asyncio.CancelledError: pass
+13 |    else: raise AssertionError('cancellation was not propagated')
+14 |   else: await t.close()
+   |       ^
+15 |   assert p.returncode is not None and not psutil.pid_exists(p.pid)
+16 |   print(json.dumps({'mode':mode,'pid':p.pid,'returncode':p.returncode,'pid_exists_after_close':False}))
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/process.py:18:26
+   |
+16 |   print(json.dumps({'mode':mode,'pid':p.pid,'returncode':p.returncode,'pid_exists_after_close':False}))
+17 |  finally:
+18 |   if p.returncode is None:p.kill()
+   |                          ^
+19 |   await p.wait()
+20 | async def main():
+   |
+
+E701 Multiple statements on one line (colon)
+  --> docs/reviews/architecture-recovery-implementation/verifier-transport-pass2-evidence/process.py:21:54
+   |
+19 |   await p.wait()
+20 | async def main():
+21 |  for m in ['cooperative','term_ignoring','cancelled']:await probe(m)
+   |                                                      ^
+22 | asyncio.run(main())
+   |
+
+Found 168 errors.
+[*] 19 fixable with the `--fix` option (1 hidden fix can be enabled with the `--unsafe-fixes` option).

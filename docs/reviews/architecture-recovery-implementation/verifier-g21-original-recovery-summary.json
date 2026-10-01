@@ -1,0 +1,138 @@
+{
+  "assertions": {
+    "activity200": true,
+    "actualBothWorkerMarkers": true,
+    "actualBothVerifierMarkers": true,
+    "s01Own": true,
+    "s02Own": true,
+    "s01ExcludesOther": true,
+    "s02ExcludesOther": true,
+    "sameSource": true,
+    "nodes_recovered200": true,
+    "graph_position_unchanged134": true,
+    "attempts_and_grades_recovered": true,
+    "loading_resolved": true
+  },
+  "initial_source_digests": {
+    "ui/src/components/detail/ActivityFeed.tsx": "18636f8b08c09fdc0040b2ec5852d7b4c940ad72bf0e747d268f0813ad2d7474",
+    "ui/src/components/detail/TaskDetailCard.tsx": "58fc76c468a28a05c9cf85b2d1e6c914476595c369099b255d1e91390e488be4",
+    "ui/src/components/dashboard/RunDetail.tsx": "fef6eeb973dd0854b1406263bb49fd66930491e1429a2548d9e12bc174b0a788",
+    "src/orchestrator/runners/output_batcher.py": "68f45c93475fb74e5395c30153c9f92fa100604060e3a298589dc69400d61902",
+    "src/orchestrator/graph_runtime/maintained_writers.py": "79e3fb0683ee8c2a5befdf4f04a4490069b31653b6111eb5f290f1aec8401642",
+    "src/orchestrator/graph_runtime/store.py": "c6f6443a2bf34b76c2f31db4cc6bb71a9d338aafefa358c6564151ca74648176",
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "5373aaf9343bc52dfdac480c9f5811f1be2aec3d1e7d1059b0d5aace141cd2c2",
+    "src/orchestrator/api/presenters/graph_steps.py": "f998ad013123f9dff33f9f8c711dcf8994a7e3127fc61d5a8c6cbaa2f776691f",
+    "src/orchestrator/api/app.py": "2fffbc9df29df34ac5570570409d10558ede79d1d41db4b97416cd424d10b837",
+    "src/orchestrator/api/routers/graph.py": "8152179607eaf2b16bab892788f6a1dbddc2acaafb6fdea7d68d50cf3fe45611"
+  },
+  "final_source_digests": {
+    "ui/src/components/detail/ActivityFeed.tsx": "18636f8b08c09fdc0040b2ec5852d7b4c940ad72bf0e747d268f0813ad2d7474",
+    "ui/src/components/detail/TaskDetailCard.tsx": "58fc76c468a28a05c9cf85b2d1e6c914476595c369099b255d1e91390e488be4",
+    "ui/src/components/dashboard/RunDetail.tsx": "fef6eeb973dd0854b1406263bb49fd66930491e1429a2548d9e12bc174b0a788",
+    "src/orchestrator/runners/output_batcher.py": "68f45c93475fb74e5395c30153c9f92fa100604060e3a298589dc69400d61902",
+    "src/orchestrator/graph_runtime/maintained_writers.py": "79e3fb0683ee8c2a5befdf4f04a4490069b31653b6111eb5f290f1aec8401642",
+    "src/orchestrator/graph_runtime/store.py": "c6f6443a2bf34b76c2f31db4cc6bb71a9d338aafefa358c6564151ca74648176",
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "5373aaf9343bc52dfdac480c9f5811f1be2aec3d1e7d1059b0d5aace141cd2c2",
+    "src/orchestrator/api/presenters/graph_steps.py": "f998ad013123f9dff33f9f8c711dcf8994a7e3127fc61d5a8c6cbaa2f776691f",
+    "src/orchestrator/api/app.py": "2fffbc9df29df34ac5570570409d10558ede79d1d41db4b97416cd424d10b837",
+    "src/orchestrator/api/routers/graph.py": "8152179607eaf2b16bab892788f6a1dbddc2acaafb6fdea7d68d50cf3fe45611"
+  },
+  "tasks": [
+    {
+      "pending_action_count": 0,
+      "id": "S-01",
+      "config_id": "S-01",
+      "title": "S-01",
+      "completed": true,
+      "tasks": [
+        {
+          "step_id": "S-01",
+          "task_region_id": "S-01/T-01",
+          "graph_state": "accepted",
+          "graph_progress_available": true,
+          "graph_disposition": null,
+          "graph_blockers": [],
+          "graph_node_states": {
+            "verifier-s-01-t-01": "completed",
+            "worker-s-01-t-01": "completed"
+          },
+          "available_actions": [],
+          "id": "T-01",
+          "config_id": "T-01",
+          "title": "S-01 actual duplicate",
+          "status": "completed",
+          "current_attempt": 1,
+          "max_attempts": 3,
+          "grade_summary": [
+            {
+              "grade": "A",
+              "priority": "critical"
+            }
+          ],
+          "attempts_summary": [
+            {
+              "attempt_num": 1,
+              "outcome": "passed"
+            }
+          ],
+          "pending_action_type": null,
+          "pending_clarification_count": 0,
+          "parent_task_id": null
+        }
+      ],
+      "has_approval_gate": false,
+      "approval_status": null,
+      "skipped": false,
+      "skip_reason": null,
+      "condition": null
+    },
+    {
+      "pending_action_count": 0,
+      "id": "S-02",
+      "config_id": "S-02",
+      "title": "S-02",
+      "completed": true,
+      "tasks": [
+        {
+          "step_id": "S-02",
+          "task_region_id": "S-02/T-01",
+          "graph_state": "accepted",
+          "graph_progress_available": true,
+          "graph_disposition": null,
+          "graph_blockers": [],
+          "graph_node_states": {
+            "verifier-s-02-t-01": "completed",
+            "worker-s-02-t-01": "completed"
+          },
+          "available_actions": [],
+          "id": "T-01",
+          "config_id": "T-01",
+          "title": "S-02 actual duplicate",
+          "status": "completed",
+          "current_attempt": 1,
+          "max_attempts": 3,
+          "grade_summary": [
+            {
+              "grade": "A",
+              "priority": "critical"
+            }
+          ],
+          "attempts_summary": [
+            {
+              "attempt_num": 1,
+              "outcome": "passed"
+            }
+          ],
+          "pending_action_type": null,
+          "pending_clarification_count": 0,
+          "parent_task_id": null
+        }
+      ],
+      "has_approval_gate": false,
+      "approval_status": null,
+      "skipped": false,
+      "skip_reason": null,
+      "condition": null
+    }
+  ]
+}

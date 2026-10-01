@@ -1,0 +1,7 @@
+process_exit failed pending retry_exhausted 3 3 SQL read-only 28
+different_words failed pending retry_exhausted 3 3 SQL read-only 28
+infra_retry pending pending None 1 3 SQL read-only 28
+typed_non_exhaustion pending pending None 1 3 SQL read-only 28
+active_replacement building in_progress None 4 5 SQL read-only 28
+pending_replacement pending pending None 4 5 SQL read-only 31
+accepted, recovery producer, and eight two-app GETs: PASS

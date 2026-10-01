@@ -1,0 +1,29 @@
+from pathlib import Path
+import ast
+p=Path('/private/tmp/verifier-v15-attempt5');source=Path('tests/unit/test_graph_commands.py').read_text();tree=ast.parse(source)
+names=['test_schedule_tick_fails_node_when_active_lease_expires_without_callback','test_callback_after_acknowledge_start_accepts_boundary','test_human_operator_can_repair_paused_graph_before_resume','test_paused_human_can_repair_exact_live_shaped_blocked_legacy_worker']
+parts=[]
+for name in names:
+ f=next(x for x in tree.body if isinstance(x,ast.FunctionDef) and x.name==name);s=ast.get_source_segment(source,f);s=s.replace(name,'independent_'+name)
+ extra="\n    return {'case':"+repr(name)+",'events':[e.model_dump(mode='json') for e in output]}"
+ if name==names[0]:
+  extra="""
+    prospective=projection_to_checkpoint(projected)['state']
+    emitted=next(e for e in output if e.event_type=='lease_granted')
+    lease_id=emitted.payload['lease_id']
+    assert emitted.position==-1
+    assert prospective['execution']['leases'][lease_id].get('grant_position') is None
+    canonical_events=[*events,*[e.model_copy(update={'position':len(events)+i}) for i,e in enumerate(output)]]
+    canonical=projection_to_checkpoint(_project(canonical_events))['state']
+    assert canonical['execution']['leases'][lease_id]['grant_position']>=0
+    return {'case':'prospective schedule and canonical materialization','events':[e.model_dump(mode='json') for e in output],'prospective':prospective,'canonical':canonical}
+"""
+ s+=extra;parts.append(s)
+header='''import json,hashlib
+from datetime import timedelta
+from pathlib import Path
+from orchestrator.graph import projection_to_checkpoint
+from tests.unit.test_graph_commands import FakeClock,_event,apply_command,_project,_default_context,SequentialIdGenerator,leases_view,node_state,_apply,_leased_lease_events,_callback_payload,PatchCommandContext,Actor,ActorKind,_live_shaped_blocked_legacy_repair
+'''
+footer="\nresults=["+','.join('independent_'+name+'()' for name in names)+"]\nprint(json.dumps({'scope':'Independently executed inspected public pure-command boundary copies; prospective emitted -1 remains unknown then explicit canonical positioning, human paused repair including live-shaped retained topology; no live API mutation','results':results,'source_digests':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in ['src/orchestrator/graph/projections.py','src/orchestrator/graph/projection_queries.py','tests/unit/test_graph_commands.py']}},indent=2))\n"
+(p/'pure-command-human-repair.py').write_text(header+'\n\n'.join(parts)+footer)

@@ -1,0 +1,32 @@
+
+[boundary-check] 0.139s | files_checked=236 ast_parsed=3
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+_____ test_checkpoint_rejects_finalized_attempt_without_phase_evidence[-1] _____
+
+generation = -1
+
+    @pytest.mark.parametrize('generation', [-1, 1])
+    def test_checkpoint_rejects_finalized_attempt_without_phase_evidence(generation: int) -> None:
+        """A valid checksum must not admit an impossible execution phase."""
+>       with pytest.raises((ValidationError, ProjectionCheckpointCodecError)):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE any of (<class 'pydantic_core._pydantic_core.ValidationError'>, <class 'orchestrator.graph.projection_codec.ProjectionCheckpointCodecError'>)
+
+tests/unit/test_graph_projection_codec.py:308: Failed
+_____ test_checkpoint_rejects_finalized_attempt_without_phase_evidence[1] ______
+
+generation = 1
+
+    @pytest.mark.parametrize('generation', [-1, 1])
+    def test_checkpoint_rejects_finalized_attempt_without_phase_evidence(generation: int) -> None:
+        """A valid checksum must not admit an impossible execution phase."""
+>       with pytest.raises((ValidationError, ProjectionCheckpointCodecError)):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE any of (<class 'pydantic_core._pydantic_core.ValidationError'>, <class 'orchestrator.graph.projection_codec.ProjectionCheckpointCodecError'>)
+
+tests/unit/test_graph_projection_codec.py:308: Failed
+=========================== short test summary info ============================
+FAILED tests/unit/test_graph_projection_codec.py::test_checkpoint_rejects_finalized_attempt_without_phase_evidence[-1]
+FAILED tests/unit/test_graph_projection_codec.py::test_checkpoint_rejects_finalized_attempt_without_phase_evidence[1]
+2 failed, 10 deselected in 0.29s

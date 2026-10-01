@@ -1,0 +1,40 @@
+
+> ui@0.0.0 test
+> vitest run src/components/detail/__tests__/ActivityFeed.dynamicIdentity.test.tsx
+
+
+ RUN  v4.1.5 /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui
+
+stderr | src/components/detail/__tests__/ActivityFeed.dynamicIdentity.test.tsx > binds generated node-owned activity and inspector buttons to logical task owners
+Encountered two children with the same key, `T-01`. Keys should be unique so that components maintain their identity across updates. Non-unique keys may cause children to be duplicated and/or omitted — the behavior is unsupported and could change in a future version.
+
+ ❯ src/components/detail/__tests__/ActivityFeed.dynamicIdentity.test.tsx (1 test | 1 failed) 34ms
+   × binds generated node-owned activity and inspector buttons to logical task owners 33ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/components/detail/__tests__/ActivityFeed.dynamicIdentity.test.tsx > binds generated node-owned activity and inspector buttons to logical task owners
+AssertionError: expected [ <p role="status" …(1)></p>, …(1) ] to have a length of +0 but got 2
+
+- Expected
++ Received
+
+- 0
++ 2
+
+ ❯ src/components/detail/__tests__/ActivityFeed.dynamicIdentity.test.tsx:23:93
+     21|     graphNodeTaskOwners={owners} onOpenGraphNode={nodeId => opened.pus…
+     22|   /></QueryClientProvider>);
+     23|   expect(screen.queryAllByText('Task ownership unavailable for this hi…
+       |                                                                                             ^
+     24|   const graphButtons = screen.getAllByRole('button', { name: 'graph: i…
+     25|   expect(graphButtons).toHaveLength(2);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  20:11:12
+   Duration  682ms (transform 134ms, setup 52ms, import 196ms, tests 34ms, environment 290ms)
+

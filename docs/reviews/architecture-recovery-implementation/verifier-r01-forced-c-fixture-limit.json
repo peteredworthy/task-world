@@ -1,0 +1,418 @@
+{
+  "fixture_root": "/private/tmp/verifier-r01-real-n6kv5s37",
+  "error_type": "TimeoutError",
+  "error": "",
+  "contexts": [
+    {
+      "kind": "worker",
+      "step_id": "S-01",
+      "task_id": "T-01",
+      "node_id": "worker-s-01-t-01",
+      "execution_id": "exec-8",
+      "prompt": "S-01 duplicate task\nwork_contract: {\"acceptance\": null, \"access_mode\": \"write\", \"bound_requirements\": [\"req-1: Requirement passes.\"], \"objective\": null, \"outputs\": [{\"direction\": \"output\", \"port\": \"candidate\", \"record_layers\": [\"output\", \"file_state\"], \"schema\": \"ImplementationCandidate\"}, {\"direction\": \"output\", \"port\": \"completion\", \"record_layers\": [\"graph_record\"], \"schema\": \"NodeCompletion\"}]}\nworker_authority: {\"allowed_actions\": [\"submit_records\", \"request_clarification\", \"raise_appeal\"], \"lease_generation\": 1, \"lease_id\": \"lease-7\", \"node_id\": \"worker-s-01-t-01\", \"resource_claims\": [{\"mode\": \"write\", \"paths\": [\".\"], \"scope\": \"repo\"}], \"worktree_path\": \"/private/tmp/verifier-r01-real-n6kv5s37/repo\"}\nProduce one implementation candidate.\nbound_evidence: {\"requirement_requirement-s-01-t-01-req-1\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"requirement-s-01-t-01-req-1\", \"record_kind\": \"graph_record\", \"record_payload\": {\"graph_position\": 9, \"port\": \"requirement\", \"producer_node_id\": \"requirement-s-01-t-01-req-1\", \"record_id\": \"requirement-s-01-t-01-req-1\", \"record_kind\": \"graph_record\", \"record_type\": \"requirement_record\", \"run_id\": \"compound-real\", \"schema\": \"RequirementRecord\", \"value\": {\"desc\": \"Requirement passes.\", \"id\": \"req-1\", \"source\": \"routine\", \"text\": \"Requirement passes.\", \"version\": \"initial\"}}, \"status\": \"accepted\"}], \"routine_snapshot\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"routine-snapshot-record\", \"record_kind\": \"graph_record\", \"record_payload\": {\"graph_position\": 4, \"port\": \"snapshot\", \"producer_node_id\": \"routine-snapshot\", \"record_id\": \"routine-snapshot-record\", \"record_kind\": \"graph_record\", \"record_type\": \"routine_snapshot\", \"run_id\": \"compound-real\", \"schema\": \"RoutineSnapshot\", \"value\": {\"cache_authority_hash\": \"839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7\", \"cache_authority_preimage\": \"{\\\"declarations\\\":[],\\\"scan_budget\\\":{\\\"max_bytes\\\":1073741824,\\\"max_entries\\\":10000},\\\"secret_entropy_threshold\\\":4.0,\\\"secret_name_patterns\\\":[\\\"*.pem\\\",\\\".env\\\",\\\".env*\\\",\\\"id_rsa\\\",\\\"id_rsa*\\\",\\\"*credentials*\\\"],\\\"tool_cache_patterns\\\":[\\\"__pycache__/**\\\",\\\"**/__pycache__/**\\\",\\\".pytest_cache/**\\\",\\\"**/.pytest_cache/**\\\",\\\".hypothesis/**\\\",\\\"**/.hypothesis/**\\\",\\\"node_modules/**\\\",\\\"**/node_modules/**\\\",\\\".ruff_cache/**\\\",\\\"**/.ruff_cache/**\\\",\\\".venv/**\\\",\\\"**/.venv/**\\\",\\\".mypy_cache/**\\\",\\\"**/.mypy_cache/**\\\",\\\".claude/**\\\",\\\"**/.claude/**\\\",\\\".worktree-manifest.json\\\"],\\\"version\\\":\\\"cache-authority-v1\\\"}\", \"cache_authority_version\": \"cache-authority-v1\", \"content_hash\": \"7b1ac62049dcc0d06c241e0c1d99b698beed06758f09c877b202ed813efc61d6\", \"name\": \"Compound real dispatch\", \"routine_id\": \"compound-real\", \"step_count\": 2, \"task_count\": 2}}, \"status\": \"accepted\"}]}",
+      "question_receipt": "{\"request_id\": \"graph-request-661c2e853b7a5b42dc8ce4a3\", \"status\": \"awaiting_user_input\", \"task_id\": \"T-01\"}"
+    },
+    {
+      "kind": "worker",
+      "step_id": "S-01",
+      "task_id": "T-01",
+      "node_id": "worker-s-01-t-01",
+      "execution_id": "exec-26",
+      "prompt": "S-01 duplicate task\nwork_contract: {\"acceptance\": null, \"access_mode\": \"write\", \"bound_requirements\": [\"req-1: Requirement passes.\"], \"objective\": null, \"outputs\": [{\"direction\": \"output\", \"port\": \"candidate\", \"record_layers\": [\"output\", \"file_state\"], \"schema\": \"ImplementationCandidate\"}, {\"direction\": \"output\", \"port\": \"completion\", \"record_layers\": [\"graph_record\"], \"schema\": \"NodeCompletion\"}]}\nworker_authority: {\"allowed_actions\": [\"submit_records\", \"request_clarification\", \"raise_appeal\"], \"lease_generation\": 2, \"lease_id\": \"lease-24\", \"node_id\": \"worker-s-01-t-01\", \"resource_claims\": [{\"mode\": \"write\", \"paths\": [\".\"], \"scope\": \"repo\"}], \"worktree_path\": \"/private/tmp/verifier-r01-real-n6kv5s37/repo\"}\nhuman_clarification_decisions: [{\"decision\": \"Independent answer S-01\", \"question\": \"Question belonging to S-01\", \"rationale\": \"\"}]\nProduce one implementation candidate.\nbound_evidence: {\"requirement_requirement-s-01-t-01-req-1\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"requirement-s-01-t-01-req-1\", \"record_kind\": \"graph_record\", \"record_payload\": {\"graph_position\": 9, \"port\": \"requirement\", \"producer_node_id\": \"requirement-s-01-t-01-req-1\", \"record_id\": \"requirement-s-01-t-01-req-1\", \"record_kind\": \"graph_record\", \"record_type\": \"requirement_record\", \"run_id\": \"compound-real\", \"schema\": \"RequirementRecord\", \"value\": {\"desc\": \"Requirement passes.\", \"id\": \"req-1\", \"source\": \"routine\", \"text\": \"Requirement passes.\", \"version\": \"initial\"}}, \"status\": \"accepted\"}], \"routine_snapshot\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"routine-snapshot-record\", \"record_kind\": \"graph_record\", \"record_payload\": {\"graph_position\": 4, \"port\": \"snapshot\", \"producer_node_id\": \"routine-snapshot\", \"record_id\": \"routine-snapshot-record\", \"record_kind\": \"graph_record\", \"record_type\": \"routine_snapshot\", \"run_id\": \"compound-real\", \"schema\": \"RoutineSnapshot\", \"value\": {\"cache_authority_hash\": \"839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7\", \"cache_authority_preimage\": \"{\\\"declarations\\\":[],\\\"scan_budget\\\":{\\\"max_bytes\\\":1073741824,\\\"max_entries\\\":10000},\\\"secret_entropy_threshold\\\":4.0,\\\"secret_name_patterns\\\":[\\\"*.pem\\\",\\\".env\\\",\\\".env*\\\",\\\"id_rsa\\\",\\\"id_rsa*\\\",\\\"*credentials*\\\"],\\\"tool_cache_patterns\\\":[\\\"__pycache__/**\\\",\\\"**/__pycache__/**\\\",\\\".pytest_cache/**\\\",\\\"**/.pytest_cache/**\\\",\\\".hypothesis/**\\\",\\\"**/.hypothesis/**\\\",\\\"node_modules/**\\\",\\\"**/node_modules/**\\\",\\\".ruff_cache/**\\\",\\\"**/.ruff_cache/**\\\",\\\".venv/**\\\",\\\"**/.venv/**\\\",\\\".mypy_cache/**\\\",\\\"**/.mypy_cache/**\\\",\\\".claude/**\\\",\\\"**/.claude/**\\\",\\\".worktree-manifest.json\\\"],\\\"version\\\":\\\"cache-authority-v1\\\"}\", \"cache_authority_version\": \"cache-authority-v1\", \"content_hash\": \"7b1ac62049dcc0d06c241e0c1d99b698beed06758f09c877b202ed813efc61d6\", \"name\": \"Compound real dispatch\", \"routine_id\": \"compound-real\", \"step_count\": 2, \"task_count\": 2}}, \"status\": \"accepted\"}]}"
+    },
+    {
+      "kind": "verifier",
+      "step_id": "S-01",
+      "task_id": "T-01",
+      "node_id": "verifier-s-01-t-01",
+      "execution_id": "exec-66",
+      "prompt": "Verify task region S-01/T-01.\nCandidate: candidate-s-01-t-01-1\nSemantic stage: None\nObjective: Produce one implementation candidate.\nAcceptance obligations: []\nRubric: [{\"id\": \"req-1\", \"text\": \"Does the candidate satisfy req-1?\"}]\nPerform an independent review using only the exact bound candidate/artifact and requirement evidence in the packet.\nFor plan_verification, grade the plan's coverage, feasibility, obligations, evidence, and downstream implementation plan. Do not require completed implementation or completed downstream tests.\n\nVerifier context packet:\n{\"acceptance_obligations\": [], \"bound_records\": {\"candidate_under_test\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"candidate-s-01-t-01-1\", \"record_kind\": \"output\", \"record_payload\": {\"attempt_number\": 2, \"candidate_id\": \"candidate-s-01-t-01-1\", \"file_state_record_id\": \"file-state-exec-26\", \"file_state_record_ids\": [\"file-state-exec-26\"], \"graph_position\": 82, \"port\": \"candidate\", \"producer_node_id\": \"worker-s-01-t-01\", \"provenance\": {\"file_state_record_ids\": [\"file-state-exec-26\"]}, \"record_id\": \"candidate-s-01-t-01-1\", \"record_kind\": \"output\", \"record_type\": \"candidate\", \"run_id\": \"compound-real\", \"schema\": \"ImplementationCandidate\", \"task_region_id\": \"S-01/T-01\", \"value\": {\"file_state_record_ids\": [\"file-state-exec-26\"]}}, \"status\": \"accepted\"}], \"file_state\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"file-state-exec-26\", \"record_kind\": \"file_state\", \"record_payload\": {\"base_snapshot_id\": \"routine-snapshot\", \"counts\": {\"ignored\": 0, \"rejected_paths\": 0, \"tracked\": 0, \"untracked\": 0}, \"git\": {\"commit_sha\": \"8d5ffd97e574283b0086924edb31d83dea518750\", \"no_commit_reason\": null, \"tree_sha\": \"473c42fad989de8954c4ed525acd639695c0a29e\"}, \"port\": \"file_state\", \"producer_node_id\": \"worker-s-01-t-01\", \"schema\": \"FileStateRecord\", \"snapshot_id\": \"a34d47fa0e39df6323fc953238d95e8f5f1c4a5a284928d4b1014aa60867c683\", \"tracked_paths\": [], \"untracked_paths\": [], \"verdict\": \"captured\"}, \"status\": \"accepted\"}], \"requirement_requirement-s-01-t-01-req-1\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"requirement-s-01-t-01-req-1\", \"record_kind\": \"graph_record\", \"record_payload\": {\"graph_position\": 9, \"port\": \"requirement\", \"producer_node_id\": \"requirement-s-01-t-01-req-1\", \"record_id\": \"requirement-s-01-t-01-req-1\", \"record_kind\": \"graph_record\", \"record_type\": \"requirement_record\", \"run_id\": \"compound-real\", \"schema\": \"RequirementRecord\", \"value\": {\"desc\": \"Requirement passes.\", \"id\": \"req-1\", \"source\": \"routine\", \"text\": \"Requirement passes.\", \"version\": \"initial\"}}, \"status\": \"accepted\"}], \"routine_snapshot\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"routine-snapshot-record\", \"record_kind\": \"graph_record\", \"record_payload\": {\"graph_position\": 4, \"port\": \"snapshot\", \"producer_node_id\": \"routine-snapshot\", \"record_id\": \"routine-snapshot-record\", \"record_kind\": \"graph_record\", \"record_type\": \"routine_snapshot\", \"run_id\": \"compound-real\", \"schema\": \"RoutineSnapshot\", \"value\": {\"cache_authority_hash\": \"839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7\", \"cache_authority_preimage\": \"{\\\"declarations\\\":[],\\\"scan_budget\\\":{\\\"max_bytes\\\":1073741824,\\\"max_entries\\\":10000},\\\"secret_entropy_threshold\\\":4.0,\\\"secret_name_patterns\\\":[\\\"*.pem\\\",\\\".env\\\",\\\".env*\\\",\\\"id_rsa\\\",\\\"id_rsa*\\\",\\\"*credentials*\\\"],\\\"tool_cache_patterns\\\":[\\\"__pycache__/**\\\",\\\"**/__pycache__/**\\\",\\\".pytest_cache/**\\\",\\\"**/.pytest_cache/**\\\",\\\".hypothesis/**\\\",\\\"**/.hypothesis/**\\\",\\\"node_modules/**\\\",\\\"**/node_modules/**\\\",\\\".ruff_cache/**\\\",\\\"**/.ruff_cache/**\\\",\\\".venv/**\\\",\\\"**/.venv/**\\\",\\\".mypy_cache/**\\\",\\\"**/.mypy_cache/**\\\",\\\".claude/**\\\",\\\"**/.claude/**\\\",\\\".worktree-manifest.json\\\"],\\\"version\\\":\\\"cache-authority-v1\\\"}\", \"cache_authority_version\": \"cache-authority-v1\", \"content_hash\": \"7b1ac62049dcc0d06c241e0c1d99b698beed06758f09c877b202ed813efc61d6\", \"name\": \"Compound real dispatch\", \"routine_id\": \"compound-real\", \"step_count\": 2, \"task_count\": 2}}, \"status\": \"accepted\"}]}, \"candidate_evidence\": {\"bound_candidate_or_artifact_record_ids\": [\"candidate-s-01-t-01-1\"]}, \"candidate_id\": \"candidate-s-01-t-01-1\", \"cited_evidence_records\": [], \"evaluated_record_citations\": {\"candidate_record_ids\": [\"candidate-s-01-t-01-1\"], \"evaluated_record_ids\": [\"requirement-s-01-t-01-req-1\", \"candidate-s-01-t-01-1\", \"file-state-exec-26\"], \"file_state_record_ids\": [\"file-state-exec-26\"], \"verification_report_record_ids\": [\"requirement-s-01-t-01-req-1\"]}, \"human_clarification_decisions\": [{\"decision\": \"Independent answer S-01\", \"question\": \"Question belonging to S-01\", \"rationale\": \"\"}], \"node_id\": \"verifier-s-01-t-01\", \"objective\": \"Produce one implementation candidate.\", \"required_report_schema\": {\"outcome_values\": [\"passed\", \"failed\"], \"port\": \"verification_report\", \"record_kind\": \"verification\", \"required_fields\": [\"candidate_id\", \"outcome\", \"value.outcome\", \"value.grades\", \"evidence.evaluated_record_ids\"], \"schema\": \"VerificationReport\"}, \"requirement_evidence\": {\"bound_requirement_ids\": [], \"bound_requirement_record_ids\": [\"requirement-s-01-t-01-req-1\"], \"resolved_requirements\": [\"req-1: Requirement passes.\"]}, \"requirements\": [\"req-1: Requirement passes.\"], \"rubric\": [{\"id\": \"req-1\", \"text\": \"Does the candidate satisfy req-1?\"}], \"semantic_schema_id\": null, \"semantic_schema_version\": null, \"semantic_stage\": null, \"task_region_id\": \"S-01/T-01\"}"
+    },
+    {
+      "kind": "worker",
+      "step_id": "S-02",
+      "task_id": "T-01",
+      "node_id": "worker-s-02-t-01",
+      "execution_id": "exec-120",
+      "prompt": "S-02 duplicate task\nwork_contract: {\"acceptance\": null, \"access_mode\": \"write\", \"bound_requirements\": [\"req-1: Requirement passes.\"], \"objective\": null, \"outputs\": [{\"direction\": \"output\", \"port\": \"candidate\", \"record_layers\": [\"output\", \"file_state\"], \"schema\": \"ImplementationCandidate\"}, {\"direction\": \"output\", \"port\": \"completion\", \"record_layers\": [\"graph_record\"], \"schema\": \"NodeCompletion\"}]}\nworker_authority: {\"allowed_actions\": [\"submit_records\", \"request_clarification\", \"raise_appeal\"], \"lease_generation\": 1, \"lease_id\": \"lease-119\", \"node_id\": \"worker-s-02-t-01\", \"resource_claims\": [{\"mode\": \"write\", \"paths\": [\".\"], \"scope\": \"repo\"}], \"worktree_path\": \"/private/tmp/verifier-r01-real-n6kv5s37/repo\"}\nProduce one implementation candidate.\nbound_evidence: {\"requirement_requirement-s-02-t-01-req-1\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"requirement-s-02-t-01-req-1\", \"record_kind\": \"graph_record\", \"record_payload\": {\"graph_position\": 23, \"port\": \"requirement\", \"producer_node_id\": \"requirement-s-02-t-01-req-1\", \"record_id\": \"requirement-s-02-t-01-req-1\", \"record_kind\": \"graph_record\", \"record_type\": \"requirement_record\", \"run_id\": \"compound-real\", \"schema\": \"RequirementRecord\", \"value\": {\"desc\": \"Requirement passes.\", \"id\": \"req-1\", \"source\": \"routine\", \"text\": \"Requirement passes.\", \"version\": \"initial\"}}, \"status\": \"accepted\"}], \"routine_snapshot\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"routine-snapshot-record\", \"record_kind\": \"graph_record\", \"record_payload\": {\"graph_position\": 4, \"port\": \"snapshot\", \"producer_node_id\": \"routine-snapshot\", \"record_id\": \"routine-snapshot-record\", \"record_kind\": \"graph_record\", \"record_type\": \"routine_snapshot\", \"run_id\": \"compound-real\", \"schema\": \"RoutineSnapshot\", \"value\": {\"cache_authority_hash\": \"839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7\", \"cache_authority_preimage\": \"{\\\"declarations\\\":[],\\\"scan_budget\\\":{\\\"max_bytes\\\":1073741824,\\\"max_entries\\\":10000},\\\"secret_entropy_threshold\\\":4.0,\\\"secret_name_patterns\\\":[\\\"*.pem\\\",\\\".env\\\",\\\".env*\\\",\\\"id_rsa\\\",\\\"id_rsa*\\\",\\\"*credentials*\\\"],\\\"tool_cache_patterns\\\":[\\\"__pycache__/**\\\",\\\"**/__pycache__/**\\\",\\\".pytest_cache/**\\\",\\\"**/.pytest_cache/**\\\",\\\".hypothesis/**\\\",\\\"**/.hypothesis/**\\\",\\\"node_modules/**\\\",\\\"**/node_modules/**\\\",\\\".ruff_cache/**\\\",\\\"**/.ruff_cache/**\\\",\\\".venv/**\\\",\\\"**/.venv/**\\\",\\\".mypy_cache/**\\\",\\\"**/.mypy_cache/**\\\",\\\".claude/**\\\",\\\"**/.claude/**\\\",\\\".worktree-manifest.json\\\"],\\\"version\\\":\\\"cache-authority-v1\\\"}\", \"cache_authority_version\": \"cache-authority-v1\", \"content_hash\": \"7b1ac62049dcc0d06c241e0c1d99b698beed06758f09c877b202ed813efc61d6\", \"name\": \"Compound real dispatch\", \"routine_id\": \"compound-real\", \"step_count\": 2, \"task_count\": 2}}, \"status\": \"accepted\"}]}",
+      "question_receipt": "{\"request_id\": \"graph-request-b478a9c254169c8fe61760e6\", \"status\": \"awaiting_user_input\", \"task_id\": \"T-01\"}"
+    },
+    {
+      "kind": "worker",
+      "step_id": "S-02",
+      "task_id": "T-01",
+      "node_id": "worker-s-02-t-01",
+      "execution_id": "exec-141",
+      "prompt": "S-02 duplicate task\nwork_contract: {\"acceptance\": null, \"access_mode\": \"write\", \"bound_requirements\": [\"req-1: Requirement passes.\"], \"objective\": null, \"outputs\": [{\"direction\": \"output\", \"port\": \"candidate\", \"record_layers\": [\"output\", \"file_state\"], \"schema\": \"ImplementationCandidate\"}, {\"direction\": \"output\", \"port\": \"completion\", \"record_layers\": [\"graph_record\"], \"schema\": \"NodeCompletion\"}]}\nworker_authority: {\"allowed_actions\": [\"submit_records\", \"request_clarification\", \"raise_appeal\"], \"lease_generation\": 2, \"lease_id\": \"lease-139\", \"node_id\": \"worker-s-02-t-01\", \"resource_claims\": [{\"mode\": \"write\", \"paths\": [\".\"], \"scope\": \"repo\"}], \"worktree_path\": \"/private/tmp/verifier-r01-real-n6kv5s37/repo\"}\nhuman_clarification_decisions: [{\"decision\": \"Independent answer S-02\", \"question\": \"Question belonging to S-02\", \"rationale\": \"\"}]\nProduce one implementation candidate.\nbound_evidence: {\"requirement_requirement-s-02-t-01-req-1\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"requirement-s-02-t-01-req-1\", \"record_kind\": \"graph_record\", \"record_payload\": {\"graph_position\": 23, \"port\": \"requirement\", \"producer_node_id\": \"requirement-s-02-t-01-req-1\", \"record_id\": \"requirement-s-02-t-01-req-1\", \"record_kind\": \"graph_record\", \"record_type\": \"requirement_record\", \"run_id\": \"compound-real\", \"schema\": \"RequirementRecord\", \"value\": {\"desc\": \"Requirement passes.\", \"id\": \"req-1\", \"source\": \"routine\", \"text\": \"Requirement passes.\", \"version\": \"initial\"}}, \"status\": \"accepted\"}], \"routine_snapshot\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"routine-snapshot-record\", \"record_kind\": \"graph_record\", \"record_payload\": {\"graph_position\": 4, \"port\": \"snapshot\", \"producer_node_id\": \"routine-snapshot\", \"record_id\": \"routine-snapshot-record\", \"record_kind\": \"graph_record\", \"record_type\": \"routine_snapshot\", \"run_id\": \"compound-real\", \"schema\": \"RoutineSnapshot\", \"value\": {\"cache_authority_hash\": \"839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7\", \"cache_authority_preimage\": \"{\\\"declarations\\\":[],\\\"scan_budget\\\":{\\\"max_bytes\\\":1073741824,\\\"max_entries\\\":10000},\\\"secret_entropy_threshold\\\":4.0,\\\"secret_name_patterns\\\":[\\\"*.pem\\\",\\\".env\\\",\\\".env*\\\",\\\"id_rsa\\\",\\\"id_rsa*\\\",\\\"*credentials*\\\"],\\\"tool_cache_patterns\\\":[\\\"__pycache__/**\\\",\\\"**/__pycache__/**\\\",\\\".pytest_cache/**\\\",\\\"**/.pytest_cache/**\\\",\\\".hypothesis/**\\\",\\\"**/.hypothesis/**\\\",\\\"node_modules/**\\\",\\\"**/node_modules/**\\\",\\\".ruff_cache/**\\\",\\\"**/.ruff_cache/**\\\",\\\".venv/**\\\",\\\"**/.venv/**\\\",\\\".mypy_cache/**\\\",\\\"**/.mypy_cache/**\\\",\\\".claude/**\\\",\\\"**/.claude/**\\\",\\\".worktree-manifest.json\\\"],\\\"version\\\":\\\"cache-authority-v1\\\"}\", \"cache_authority_version\": \"cache-authority-v1\", \"content_hash\": \"7b1ac62049dcc0d06c241e0c1d99b698beed06758f09c877b202ed813efc61d6\", \"name\": \"Compound real dispatch\", \"routine_id\": \"compound-real\", \"step_count\": 2, \"task_count\": 2}}, \"status\": \"accepted\"}]}"
+    },
+    {
+      "kind": "verifier",
+      "step_id": "S-02",
+      "task_id": "T-01",
+      "node_id": "verifier-s-02-t-01",
+      "execution_id": "exec-181",
+      "prompt": "Verify task region S-02/T-01.\nCandidate: candidate-s-02-t-01-1\nSemantic stage: None\nObjective: Produce one implementation candidate.\nAcceptance obligations: []\nRubric: [{\"id\": \"req-1\", \"text\": \"Does the candidate satisfy req-1?\"}]\nPerform an independent review using only the exact bound candidate/artifact and requirement evidence in the packet.\nFor plan_verification, grade the plan's coverage, feasibility, obligations, evidence, and downstream implementation plan. Do not require completed implementation or completed downstream tests.\n\nVerifier context packet:\n{\"acceptance_obligations\": [], \"bound_records\": {\"candidate_under_test\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"candidate-s-02-t-01-1\", \"record_kind\": \"output\", \"record_payload\": {\"attempt_number\": 2, \"candidate_id\": \"candidate-s-02-t-01-1\", \"file_state_record_id\": \"file-state-exec-141\", \"file_state_record_ids\": [\"file-state-exec-141\"], \"graph_position\": 160, \"port\": \"candidate\", \"producer_node_id\": \"worker-s-02-t-01\", \"provenance\": {\"file_state_record_ids\": [\"file-state-exec-141\"]}, \"record_id\": \"candidate-s-02-t-01-1\", \"record_kind\": \"output\", \"record_type\": \"candidate\", \"run_id\": \"compound-real\", \"schema\": \"ImplementationCandidate\", \"task_region_id\": \"S-02/T-01\", \"value\": {\"file_state_record_ids\": [\"file-state-exec-141\"]}}, \"status\": \"accepted\"}], \"file_state\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"file-state-exec-141\", \"record_kind\": \"file_state\", \"record_payload\": {\"base_snapshot_id\": \"routine-snapshot\", \"counts\": {\"ignored\": 0, \"rejected_paths\": 0, \"tracked\": 0, \"untracked\": 0}, \"git\": {\"commit_sha\": \"d6f4a60c6955dc37e2022b6d5da41190332ac42b\", \"no_commit_reason\": null, \"tree_sha\": \"473c42fad989de8954c4ed525acd639695c0a29e\"}, \"port\": \"file_state\", \"producer_node_id\": \"worker-s-02-t-01\", \"schema\": \"FileStateRecord\", \"snapshot_id\": \"94e5e7bd0e45eab60a0311156b3f9d8278a72442f9d7b5eb292a5ca9cba4d67d\", \"tracked_paths\": [], \"untracked_paths\": [], \"verdict\": \"captured\"}, \"status\": \"accepted\"}], \"requirement_requirement-s-02-t-01-req-1\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"requirement-s-02-t-01-req-1\", \"record_kind\": \"graph_record\", \"record_payload\": {\"graph_position\": 23, \"port\": \"requirement\", \"producer_node_id\": \"requirement-s-02-t-01-req-1\", \"record_id\": \"requirement-s-02-t-01-req-1\", \"record_kind\": \"graph_record\", \"record_type\": \"requirement_record\", \"run_id\": \"compound-real\", \"schema\": \"RequirementRecord\", \"value\": {\"desc\": \"Requirement passes.\", \"id\": \"req-1\", \"source\": \"routine\", \"text\": \"Requirement passes.\", \"version\": \"initial\"}}, \"status\": \"accepted\"}], \"routine_snapshot\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"routine-snapshot-record\", \"record_kind\": \"graph_record\", \"record_payload\": {\"graph_position\": 4, \"port\": \"snapshot\", \"producer_node_id\": \"routine-snapshot\", \"record_id\": \"routine-snapshot-record\", \"record_kind\": \"graph_record\", \"record_type\": \"routine_snapshot\", \"run_id\": \"compound-real\", \"schema\": \"RoutineSnapshot\", \"value\": {\"cache_authority_hash\": \"839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7\", \"cache_authority_preimage\": \"{\\\"declarations\\\":[],\\\"scan_budget\\\":{\\\"max_bytes\\\":1073741824,\\\"max_entries\\\":10000},\\\"secret_entropy_threshold\\\":4.0,\\\"secret_name_patterns\\\":[\\\"*.pem\\\",\\\".env\\\",\\\".env*\\\",\\\"id_rsa\\\",\\\"id_rsa*\\\",\\\"*credentials*\\\"],\\\"tool_cache_patterns\\\":[\\\"__pycache__/**\\\",\\\"**/__pycache__/**\\\",\\\".pytest_cache/**\\\",\\\"**/.pytest_cache/**\\\",\\\".hypothesis/**\\\",\\\"**/.hypothesis/**\\\",\\\"node_modules/**\\\",\\\"**/node_modules/**\\\",\\\".ruff_cache/**\\\",\\\"**/.ruff_cache/**\\\",\\\".venv/**\\\",\\\"**/.venv/**\\\",\\\".mypy_cache/**\\\",\\\"**/.mypy_cache/**\\\",\\\".claude/**\\\",\\\"**/.claude/**\\\",\\\".worktree-manifest.json\\\"],\\\"version\\\":\\\"cache-authority-v1\\\"}\", \"cache_authority_version\": \"cache-authority-v1\", \"content_hash\": \"7b1ac62049dcc0d06c241e0c1d99b698beed06758f09c877b202ed813efc61d6\", \"name\": \"Compound real dispatch\", \"routine_id\": \"compound-real\", \"step_count\": 2, \"task_count\": 2}}, \"status\": \"accepted\"}]}, \"candidate_evidence\": {\"bound_candidate_or_artifact_record_ids\": [\"candidate-s-02-t-01-1\"]}, \"candidate_id\": \"candidate-s-02-t-01-1\", \"cited_evidence_records\": [], \"evaluated_record_citations\": {\"candidate_record_ids\": [\"candidate-s-02-t-01-1\"], \"evaluated_record_ids\": [\"requirement-s-02-t-01-req-1\", \"candidate-s-02-t-01-1\", \"file-state-exec-141\"], \"file_state_record_ids\": [\"file-state-exec-141\"], \"verification_report_record_ids\": [\"requirement-s-02-t-01-req-1\"]}, \"human_clarification_decisions\": [{\"decision\": \"Independent answer S-02\", \"question\": \"Question belonging to S-02\", \"rationale\": \"\"}], \"node_id\": \"verifier-s-02-t-01\", \"objective\": \"Produce one implementation candidate.\", \"required_report_schema\": {\"outcome_values\": [\"passed\", \"failed\"], \"port\": \"verification_report\", \"record_kind\": \"verification\", \"required_fields\": [\"candidate_id\", \"outcome\", \"value.outcome\", \"value.grades\", \"evidence.evaluated_record_ids\"], \"schema\": \"VerificationReport\"}, \"requirement_evidence\": {\"bound_requirement_ids\": [], \"bound_requirement_record_ids\": [\"requirement-s-02-t-01-req-1\"], \"resolved_requirements\": [\"req-1: Requirement passes.\"]}, \"requirements\": [\"req-1: Requirement passes.\"], \"rubric\": [{\"id\": \"req-1\", \"text\": \"Does the candidate satisfy req-1?\"}], \"semantic_schema_id\": null, \"semantic_schema_version\": null, \"semantic_stage\": null, \"task_region_id\": \"S-02/T-01\"}"
+    }
+  ],
+  "http": [
+    {
+      "url": "resume",
+      "status": 202,
+      "body": {
+        "id": "compound-real",
+        "repo_name": "repo",
+        "status": "paused",
+        "available_actions": [
+          "cancel"
+        ],
+        "action_availability": {
+          "cancel": {
+            "available": true,
+            "required_inputs": []
+          }
+        },
+        "pending_action_count": 0,
+        "pending_action_step_id": null,
+        "pending_action_task_id": null,
+        "pending_action_type": null,
+        "pause_reason": "manual_pause",
+        "pause_kind": "operator",
+        "resume_warnings": [],
+        "resume_confirmation_required": false,
+        "last_error": null,
+        "is_graph_backed": true,
+        "execution_mode": "graph",
+        "routine_id": "compound-real",
+        "routine_sha": null,
+        "routine_source": null,
+        "routine_embedded": {
+          "id": "compound-real",
+          "name": "Compound real dispatch",
+          "description": null,
+          "inputs": [],
+          "steps": [
+            {
+              "id": "S-01",
+              "kind": null,
+              "file": null,
+              "title": "S-01",
+              "step_context": null,
+              "builder_agent": null,
+              "verifier_agent": null,
+              "gate": null,
+              "tasks": [
+                {
+                  "id": "T-01",
+                  "title": "S-01 duplicate task",
+                  "task_context": "Produce one implementation candidate.",
+                  "work_mode": "implementation",
+                  "complexity": "standard",
+                  "profile": null,
+                  "builder_agent": null,
+                  "verifier_agent": null,
+                  "available_tools": null,
+                  "mcp_servers": null,
+                  "model_overrides": null,
+                  "requirements": [
+                    {
+                      "id": "req-1",
+                      "desc": "Requirement passes.",
+                      "must": true,
+                      "priority": "critical"
+                    }
+                  ],
+                  "auto_verify": {
+                    "items": [],
+                    "tail_lines": 20
+                  },
+                  "accepted_baseline_failure_fingerprints": [],
+                  "acceptance_command_timeout_seconds": 180.0,
+                  "verifier": {
+                    "rubric": [
+                      {
+                        "id": "req-1",
+                        "text": "Does the candidate satisfy req-1?"
+                      }
+                    ],
+                    "submission_template": {
+                      "grade_scale": [
+                        "A",
+                        "B",
+                        "C",
+                        "D",
+                        "F"
+                      ],
+                      "require_reason_if_below": "A",
+                      "require_remediation_if_below": "B"
+                    }
+                  },
+                  "retry": {
+                    "max_attempts": 3
+                  },
+                  "artifacts": [],
+                  "implementation_paths": [],
+                  "context_from": [],
+                  "fan_out": null,
+                  "script": null
+                }
+              ],
+              "transitions": null,
+              "type": "standard",
+              "dry_run": null,
+              "child_routines": [],
+              "available_tools": null,
+              "mcp_servers": null,
+              "step_auto_verify": [],
+              "condition": null
+            },
+            {
+              "id": "S-02",
+              "kind": null,
+              "file": null,
+              "title": "S-02",
+              "step_context": null,
+              "builder_agent": null,
+              "verifier_agent": null,
+              "gate": null,
+              "tasks": [
+                {
+                  "id": "T-01",
+                  "title": "S-02 duplicate task",
+                  "task_context": "Produce one implementation candidate.",
+                  "work_mode": "implementation",
+                  "complexity": "standard",
+                  "profile": null,
+                  "builder_agent": null,
+                  "verifier_agent": null,
+                  "available_tools": null,
+                  "mcp_servers": null,
+                  "model_overrides": null,
+                  "requirements": [
+                    {
+                      "id": "req-1",
+                      "desc": "Requirement passes.",
+                      "must": true,
+                      "priority": "critical"
+                    }
+                  ],
+                  "auto_verify": {
+                    "items": [],
+                    "tail_lines": 20
+                  },
+                  "accepted_baseline_failure_fingerprints": [],
+                  "acceptance_command_timeout_seconds": 180.0,
+                  "verifier": {
+                    "rubric": [
+                      {
+                        "id": "req-1",
+                        "text": "Does the candidate satisfy req-1?"
+                      }
+                    ],
+                    "submission_template": {
+                      "grade_scale": [
+                        "A",
+                        "B",
+                        "C",
+                        "D",
+                        "F"
+                      ],
+                      "require_reason_if_below": "A",
+                      "require_remediation_if_below": "B"
+                    }
+                  },
+                  "retry": {
+                    "max_attempts": 3
+                  },
+                  "artifacts": [],
+                  "implementation_paths": [],
+                  "context_from": [],
+                  "fan_out": null,
+                  "script": null
+                }
+              ],
+              "transitions": null,
+              "type": "standard",
+              "dry_run": null,
+              "child_routines": [],
+              "available_tools": null,
+              "mcp_servers": null,
+              "step_auto_verify": [],
+              "condition": null
+            }
+          ],
+          "builder_agent": null,
+          "verifier_agent": null,
+          "execution_mode": "graph",
+          "agent_interaction_contract": null,
+          "env_files": [],
+          "clarifications": null,
+          "strict_validation": false,
+          "planner_generation_budget": 8,
+          "file_state_policy": null,
+          "semantic_artifact_schemas": []
+        },
+        "routine_path": null,
+        "routine_commit": null,
+        "parent_run_id": null,
+        "parent_slice_id": null,
+        "oversight_state": {},
+        "agent_runner_type": "codex_server",
+        "agent_runner_type_display": "Codex Server",
+        "agent_icon": "codex",
+        "agent_runner_config": {},
+        "verifier_model": null,
+        "worktree_enabled": true,
+        "worktree_path": "/private/tmp/verifier-r01-real-n6kv5s37/repo",
+        "worktree_relative_path": "/private/tmp/verifier-r01-real-n6kv5s37/repo",
+        "source_branch": "main",
+        "source_branch_sha": null,
+        "intended_seed_sha": null,
+        "merge_strategy": "squash",
+        "config": {},
+        "env_file_specs": [],
+        "env_source_dir": null,
+        "steps": [
+          {
+            "pending_action_count": 0,
+            "id": "S-01",
+            "config_id": "S-01",
+            "title": "S-01",
+            "completed": false,
+            "tasks": [
+              {
+                "step_id": "S-01",
+                "task_region_id": "S-01/T-01",
+                "graph_state": "pending",
+                "graph_progress_available": true,
+                "graph_blockers": [],
+                "graph_node_states": {
+                  "verifier-s-01-t-01": "planned",
+                  "worker-s-01-t-01": "planned"
+                },
+                "available_actions": [
+                  "cancel"
+                ],
+                "id": "T-01",
+                "config_id": "T-01",
+                "title": "S-01 duplicate task",
+                "status": "pending",
+                "current_attempt": 1,
+                "max_attempts": 3,
+                "grade_summary": [
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  }
+                ],
+                "attempts_summary": [],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              }
+            ],
+            "has_approval_gate": false,
+            "approval_status": null,
+            "skipped": false,
+            "skip_reason": null,
+            "condition": null
+          },
+          {
+            "pending_action_count": 0,
+            "id": "S-02",
+            "config_id": "S-02",
+            "title": "S-02",
+            "completed": false,
+            "tasks": [
+              {
+                "step_id": "S-02",
+                "task_region_id": "S-02/T-01",
+                "graph_state": "pending",
+                "graph_progress_available": true,
+                "graph_blockers": [],
+                "graph_node_states": {
+                  "verifier-s-02-t-01": "planned",
+                  "worker-s-02-t-01": "planned"
+                },
+                "available_actions": [
+                  "cancel"
+                ],
+                "id": "T-01",
+                "config_id": "T-01",
+                "title": "S-02 duplicate task",
+                "status": "pending",
+                "current_attempt": 1,
+                "max_attempts": 3,
+                "grade_summary": [
+                  {
+                    "grade": null,
+                    "priority": "critical"
+                  }
+                ],
+                "attempts_summary": [],
+                "pending_action_type": null,
+                "pending_clarification_count": 0,
+                "parent_task_id": null
+              }
+            ],
+            "has_approval_gate": false,
+            "approval_status": null,
+            "skipped": false,
+            "skip_reason": null,
+            "condition": null
+          }
+        ],
+        "graph_step_summary_available": true,
+        "current_step_index": 0,
+        "created_at": "2026-09-30T19:18:07.368449Z",
+        "updated_at": "2026-09-30T19:18:07.368463Z",
+        "started_at": null,
+        "completed_at": null,
+        "agent_runner_started_at": null,
+        "total_tokens_read": 0,
+        "total_tokens_write": 0,
+        "total_tokens_cache": 0,
+        "total_duration_ms": 0,
+        "total_num_actions": 0,
+        "token_usage_by_model": [],
+        "estimated_cost_usd": null,
+        "cost_disclaimer": null
+      }
+    },
+    {
+      "url": "/api/runs/compound-real/tasks/T-01/clarifications/graph-request-661c2e853b7a5b42dc8ce4a3/respond?step_id=S-01",
+      "serialized": "{\"answers\":[{\"question_id\":\"graph-question-661c2e853b7a5b42dc8ce4a3\",\"free_text\":\"Independent answer S-01\"}]}",
+      "status": 200,
+      "body": {
+        "success": true,
+        "new_status": "building",
+        "error": null
+      }
+    },
+    {
+      "url": "/api/runs/compound-real/tasks/T-01/clarifications/graph-request-b478a9c254169c8fe61760e6/respond?step_id=S-02",
+      "serialized": "{\"answers\":[{\"question_id\":\"graph-question-b478a9c254169c8fe61760e6\",\"free_text\":\"Independent answer S-02\"}]}",
+      "status": 200,
+      "body": {
+        "success": true,
+        "new_status": "building",
+        "error": null
+      }
+    }
+  ],
+  "grades": {
+    "S-01": 1,
+    "S-02": 1
+  },
+  "initial_source_digests": {
+    "src/orchestrator/graph_runtime/clarifications.py": "f45ff45f9a75912ff6581ed07fe5359a82742ed3874c0d9a7b281f76f5184022",
+    "src/orchestrator/graph_runtime/dispatch.py": "f27a531e860fcda20a88a944adc3883127adc2dd7dc670c02c0b110d169fad3d",
+    "src/orchestrator/graph_runtime/prompts.py": "e4082df49c5cf41fd64e71ec7f1701a8521d4b4634a97ea061f94cd28a4ec138",
+    "src/orchestrator/api/routers/clarifications.py": "b7c52d7c931e63d45d7bf3462fe311505d1da26db4b3033353bfb7ff15f708f4"
+  },
+  "final_source_digests": {
+    "src/orchestrator/graph_runtime/clarifications.py": "f45ff45f9a75912ff6581ed07fe5359a82742ed3874c0d9a7b281f76f5184022",
+    "src/orchestrator/graph_runtime/dispatch.py": "f27a531e860fcda20a88a944adc3883127adc2dd7dc670c02c0b110d169fad3d",
+    "src/orchestrator/graph_runtime/prompts.py": "e4082df49c5cf41fd64e71ec7f1701a8521d4b4634a97ea061f94cd28a4ec138",
+    "src/orchestrator/api/routers/clarifications.py": "b7c52d7c931e63d45d7bf3462fe311505d1da26db4b3033353bfb7ff15f708f4"
+  }
+}

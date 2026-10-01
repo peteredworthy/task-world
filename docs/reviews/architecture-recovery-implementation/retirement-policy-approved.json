@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "owner_message": "retire the legacy runs",
+  "approved_date": "2026-09-30",
+  "proposal": "retirement-policy-proposal.json",
+  "proposal_sha256": "4dd136648f1492946f39ea2465889e38824ea823f60d8373bdf458db29ece2df",
+  "policy_version": "architecture-recovery-2026-09-30-v1",
+  "criteria": "criteria-v8.md",
+  "criteria_sha256": "32008d2cd415663f0aedf7932afcc23fd50fc1f2b4e667183a3642b58a9cddb4",
+  "semantics": {
+    "exact_legacy_ids": 58,
+    "preserve_canonical_audit": true,
+    "hide_operational_readback": true,
+    "reject_start_resume": true,
+    "retain_branches_worktrees": true
+  },
+  "live_data_mutation": false
+}

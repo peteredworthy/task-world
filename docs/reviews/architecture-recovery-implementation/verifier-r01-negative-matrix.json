@@ -1,0 +1,63 @@
+{
+  "root": "/private/tmp/verifier-r01-negative-mla_xl_2",
+  "cases": [
+    {
+      "field": "run_id",
+      "error": {
+        "type": "ClarificationConflictError",
+        "message": "clarification ownership has no asking node"
+      },
+      "before_all_canonical_events": 8,
+      "after_all_canonical_events": 8
+    },
+    {
+      "field": "task_id",
+      "error": {
+        "type": "ClarificationConflictError",
+        "message": "clarification ownership does not match asking node"
+      },
+      "before_all_canonical_events": 8,
+      "after_all_canonical_events": 8
+    },
+    {
+      "field": "node_id",
+      "error": {
+        "type": "ClarificationConflictError",
+        "message": "clarification ownership has no asking node"
+      },
+      "before_all_canonical_events": 8,
+      "after_all_canonical_events": 8
+    },
+    {
+      "field": "execution_id",
+      "error": {
+        "type": "ClarificationConflictError",
+        "message": "clarification execution ownership does not match active lease"
+      },
+      "before_all_canonical_events": 8,
+      "after_all_canonical_events": 8
+    },
+    {
+      "field": "attempt_num",
+      "error": {
+        "type": "ClarificationConflictError",
+        "message": "clarification attempt ownership does not match asking node"
+      },
+      "before_all_canonical_events": 8,
+      "after_all_canonical_events": 8
+    },
+    {
+      "field": "step_id",
+      "error": {
+        "type": "ClarificationConflictError",
+        "message": "clarification ownership does not match asking node"
+      },
+      "before_all_canonical_events": 8,
+      "after_all_canonical_events": 8
+    }
+  ],
+  "source_digests": {
+    "src/orchestrator/graph_runtime/clarifications.py": "f45ff45f9a75912ff6581ed07fe5359a82742ed3874c0d9a7b281f76f5184022",
+    "src/orchestrator/graph_runtime/lifecycle_acceptance.py": "76e58e605985a57ab36428196be0963d1d9ed2a94f2d0579277659290f0c7efc"
+  }
+}

@@ -3,17 +3,19 @@ import { getStepState, stepBadgeClasses } from '../../lib/stepTimelineUtils';
 
 interface StepTimelineProps {
   steps: StepSummary[];
+  summaryAvailable?: boolean;
   currentStepIndex: number;
   pendingCount?: number;
-  onPendingClick?: () => void;
+  onPendingClick?: (step: StepSummary) => void;
 }
 
 export function StepTimeline({
   steps,
+  summaryAvailable = true,
   currentStepIndex,
-  pendingCount = 0,
   onPendingClick,
 }: StepTimelineProps) {
+  if (!summaryAvailable) return <p role="status" className="text-xs text-text-muted">Progress unavailable — waiting for graph readback</p>;
   if (steps.length === 0) return null;
 
   return (
@@ -23,7 +25,11 @@ export function StepTimeline({
           const total = step.tasks.length;
           const completed = step.tasks.filter(t => t.status === 'completed').length;
           const state = getStepState(step, i === currentStepIndex);
-          const showPending = pendingCount > 0 && i === currentStepIndex;
+          const pendingCount = step.pending_action_count ?? (
+            step.tasks.reduce((count, task) => count + (task.pending_clarification_count ?? (task.pending_action_type ? 1 : 0)), 0)
+            + (step.has_approval_gate && step.approval_status === 'pending' && !step.completed ? 1 : 0)
+          );
+          const showPending = pendingCount > 0;
           const isSkipped = step.skipped;
           const isPendingConditional = !step.completed && !isSkipped && step.condition?.when;
           const hasRepeatFor = step.condition?.repeat_for;
@@ -55,7 +61,7 @@ export function StepTimeline({
                         type="button"
                         onClick={(event) => {
                           event.stopPropagation();
-                          onPendingClick();
+                          onPendingClick(step);
                         }}
                         className="absolute top-0.5 right-0.5 inline-flex min-w-3.5 h-3.5 items-center justify-center rounded-full bg-status-paused text-[8px] font-bold text-bg-primary px-0.5 hover:bg-status-paused/80 transition-colors"
                         aria-label={`${pendingCount} pending action${pendingCount === 1 ? '' : 's'} - open now`}

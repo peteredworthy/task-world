@@ -1,12 +1,8 @@
-"""Registry-based agent detection.
+"""Detect supported runner tools and expose their configuration field contracts.
 
-Replaces the hardcoded detection/detector.py by providing both a registry-based
-framework (for future per-agent ``detect()`` / ``config_schema()`` registration)
-and the concrete ``ToolDetector`` class that performs the actual backend checks.
-
-``AGENT_CONFIG_FIELDS`` maps each ``AgentRunnerType`` to the set of valid
-config field names, used by the API layer to reject unknown keys at run creation
-time.
+ToolDetector performs concrete backend availability checks. Runner construction
+registration belongs to agent_factory.py; no separate detector registry is retained.
+AGENT_CONFIG_FIELDS constrains runner configuration accepted at run creation.
 """
 
 from __future__ import annotations
@@ -18,7 +14,7 @@ import shutil
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Protocol
+from typing import Any
 
 from orchestrator.config.enums import AgentRunnerType
 from orchestrator.runners.agents.claude_cli.config import (
@@ -40,57 +36,6 @@ AgentOption = AgentRunnerOption
 AgentQuota = AgentRunnerQuota
 
 logger = logging.getLogger(__name__)
-
-
-# ---------------------------------------------------------------------------
-# Registry-based framework (for future per-agent detector plug-ins)
-# ---------------------------------------------------------------------------
-
-
-class AgentDetector(Protocol):
-    """Protocol that agent runner config modules must satisfy for detection."""
-
-    def detect(self) -> AgentRunnerOption | list[AgentRunnerOption]: ...
-
-    def config_schema(self) -> list[AgentConfigField]: ...
-
-
-# Registry: AgentRunnerType -> detector instance or callable
-_DETECTORS: dict[AgentRunnerType, AgentDetector] = {}
-
-
-def register_detector(agent_runner_type: AgentRunnerType, detector: AgentDetector) -> None:
-    """Register a detector for an agent runner type."""
-    _DETECTORS[agent_runner_type] = detector
-    logger.debug("Registered detector for %s", agent_runner_type.value)
-
-
-def detect_all() -> list[AgentRunnerOption]:
-    """Run detection for all registered agent runner types."""
-    results: list[AgentRunnerOption] = []
-    for agent_runner_type, detector in _DETECTORS.items():
-        try:
-            result = detector.detect()
-            if isinstance(result, list):
-                results.extend(result)
-            else:
-                results.append(result)
-        except Exception:
-            logger.debug("Detection failed for %s", agent_runner_type.value, exc_info=True)
-    return results
-
-
-def get_config_schema(agent_runner_type: AgentRunnerType) -> list[AgentConfigField]:
-    """Get the config schema for a specific agent runner type."""
-    detector = _DETECTORS.get(agent_runner_type)
-    if detector is None:
-        return []
-    return detector.config_schema()
-
-
-def get_detector_registry() -> dict[AgentRunnerType, AgentDetector]:
-    """Return a copy of the detector registry (for inspection/testing)."""
-    return dict(_DETECTORS)
 
 
 # ---------------------------------------------------------------------------

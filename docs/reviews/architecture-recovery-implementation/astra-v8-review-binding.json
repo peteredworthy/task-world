@@ -1,0 +1,14 @@
+{
+  "criteria_file": "criteria-v8.md",
+  "criteria_sha256": "32008d2cd415663f0aedf7932afcc23fd50fc1f2b4e667183a3642b58a9cddb4",
+  "gate_manifests_equal": true,
+  "file_count": 1166,
+  "current_source_differences": [],
+  "probe_scope": "Independent fresh Astra final review, read-only source/tests, disposable state only",
+  "evidence": {
+    "astra-v8-dynamic-progress-probe.py": "1d7f4a7deefb91aa0c0f9b34c0aa7a45465eaf3211475a965eeabee448c54a07",
+    "astra-v8-dynamic-progress-result.json": "55dbe9ba1bd78039b5e34ae324ec3eb71edf9c26a528afb358292b56191dedac",
+    "astra-v8-dynamic-pending-probe.py": "7f1621e6e3e11f7ffdabd79d1a0d4675bc8fb965c4f49d7b2b4809b9af336eb4",
+    "astra-v8-dynamic-pending-result.json": "7cab617cd85ce7794e5bbd0e536066010988bd534156a7e0a2e27bc91a5d720e"
+  }
+}

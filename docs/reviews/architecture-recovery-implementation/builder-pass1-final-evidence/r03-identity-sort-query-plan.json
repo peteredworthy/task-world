@@ -1,0 +1,17 @@
+{
+  "query": "INSERT OR IGNORE INTO events_v2 (position, aggregate_id, event_type, timestamp, payload, version) SELECT facts.position, records.aggregate_id, records.event_type, records.timestamp, records.payload, facts.version FROM bootstrap_ordered_facts AS facts JOIN bootstrap_journal_records AS records ON records.sequence = facts.sequence ORDER BY facts.position",
+  "plan": [
+    [
+      6,
+      0,
+      214,
+      "SCAN facts USING INDEX sqlite_autoindex_bootstrap_ordered_facts_1"
+    ],
+    [
+      9,
+      0,
+      45,
+      "SEARCH records USING INTEGER PRIMARY KEY (rowid=?)"
+    ]
+  ]
+}

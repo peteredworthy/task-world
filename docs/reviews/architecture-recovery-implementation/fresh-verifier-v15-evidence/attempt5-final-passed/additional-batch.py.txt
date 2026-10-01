@@ -1,0 +1,10 @@
+from pathlib import Path
+import os,subprocess,json,tempfile
+root=Path('/private/tmp/verifier-v15-attempt5');workspace=Path(tempfile.mkdtemp(prefix='v15-independent-decision-v1-',dir='/private/tmp'))
+cases=[('pure-command-human-repair',['uv','run','--no-sync','python',str(root/'pure-command-human-repair.py')]),('prospective-candidate',['uv','run','--no-sync','python',str(root/'prospective-candidate.py')]),('historical-replay-api',['uv','run','--no-sync','python',str(root/'historical-replay-api.py')]),('deterministic-lifecycle',['uv','run','--no-sync','python','examples/recovery/deterministic_lifecycle.py','--workspace',str(workspace)])]
+results=[]
+for name,command in cases:
+ with (root/(name+'.json')).open('w') as stdout,(root/(name+'.log')).open('w') as stderr:
+  result=subprocess.run(command,stdout=stdout,stderr=stderr,env=os.environ.copy())
+ results.append({'case':name,'exit':result.returncode,'command':command});print(name,result.returncode,flush=True)
+(root/'additional-results.json').write_text(json.dumps({'results':results,'lifecycle_workspace':str(workspace)},indent=2));raise SystemExit(any(result['exit'] for result in results))

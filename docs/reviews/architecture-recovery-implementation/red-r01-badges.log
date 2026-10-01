@@ -1,0 +1,138 @@
+
+> ui@0.0.0 test
+> vitest run src/components/dashboard/__tests__/StepTimeline.test.tsx
+
+
+ RUN  v4.1.5 /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui
+
+ ❯ src/components/dashboard/__tests__/StepTimeline.test.tsx (16 tests | 1 failed) 214ms
+   × keeps simultaneous duplicate task questions scoped to each step badge and click 26ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/components/dashboard/__tests__/StepTimeline.test.tsx > keeps simultaneous duplicate task questions scoped to each step badge and click
+TestingLibraryElementError: Unable to find an accessible element with the role "button" and name "1 pending action - open now"
+
+Here are the accessible roles:
+
+  group:
+
+  Name "Step progress":
+  [36m<div[39m
+    [33maria-label[39m=[32m"Step progress"[39m
+    [33mclass[39m=[32m"flex items-center gap-1 flex-wrap"[39m
+    [33mrole[39m=[32m"group"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  img:
+
+  Name "Step 1: 0/1 tasks, active":
+  [36m<div[39m
+    [33maria-label[39m=[32m"Step 1: 0/1 tasks, active"[39m
+    [33mclass[39m=[32m"relative flex items-center justify-center rounded font-mono text-[10px] font-bold leading-none w-7 h-[22px] group/steptip bg-status-active text-white animate-pulse-glow"[39m
+    [33mrole[39m=[32m"img"[39m
+    [33mtabindex[39m=[32m"0"[39m
+  [36m/>[39m
+
+  Name "Step 2: 0/1 tasks, pending":
+  [36m<div[39m
+    [33maria-label[39m=[32m"Step 2: 0/1 tasks, pending"[39m
+    [33mclass[39m=[32m"relative flex items-center justify-center rounded font-mono text-[10px] font-bold leading-none w-7 h-[22px] group/steptip bg-transparent border border-border-hover text-text-muted"[39m
+    [33mrole[39m=[32m"img"[39m
+    [33mtabindex[39m=[32m"0"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  button:
+
+  Name "2 pending actions - open now":
+  [36m<button[39m
+    [33maria-label[39m=[32m"2 pending actions - open now"[39m
+    [33mclass[39m=[32m"absolute top-0.5 right-0.5 inline-flex min-w-3.5 h-3.5 items-center justify-center rounded-full bg-status-paused text-[8px] font-bold text-bg-primary px-0.5 hover:bg-status-paused/80 transition-colors"[39m
+    [33mtitle[39m=[32m"2 pending actions"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<div[39m
+      [33maria-label[39m=[32m"Step progress"[39m
+      [33mclass[39m=[32m"flex items-center gap-1 flex-wrap"[39m
+      [33mrole[39m=[32m"group"[39m
+    [36m>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"flex flex-col items-center gap-1"[39m
+      [36m>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"flex items-center gap-1"[39m
+        [36m>[39m
+          [36m<div[39m
+            [33maria-label[39m=[32m"Step 1: 0/1 tasks, active"[39m
+            [33mclass[39m=[32m"relative flex items-center justify-center rounded font-mono text-[10px] font-bold leading-none w-7 h-[22px] group/steptip bg-status-active text-white animate-pulse-glow"[39m
+            [33mrole[39m=[32m"img"[39m
+            [33mtabindex[39m=[32m"0"[39m
+          [36m>[39m
+            [0mS1[0m
+            [36m<div[39m
+              [33mclass[39m=[32m"absolute bottom-full left-1/2 -translate-x-1/2 mb-1 px-2 py-1 bg-bg-elevated border border-border rounded text-[10px] text-text-secondary whitespace-nowrap opacity-0 group-hover/steptip:opacity-100 pointer-events-none transition-opacity z-20"[39m
+            [36m>[39m
+              [0mStep 1: 0/1 tasks[0m
+            [36m</div>[39m
+            [36m<button[39m
+              [33maria-label[39m=[32m"2 pending actions - open now"[39m
+              [33mclass[39m=[32m"absolute top-0.5 right-0.5 inline-flex min-w-3.5 h-3.5 items-center justify-center rounded-full bg-status-paused text-[8px] font-bold text-bg-primary px-0.5 hover:bg-status-paused/80 transition-colors"[39m
+              [33mtitle[39m=[32m"2 pending actions"[39m
+              [33mtype[39m=[32m"button"[39m
+            [36m>[39m
+              [0m2[0m
+            [36m</button>[39m
+          [36m</div>[39m
+        [36m</div>[39m
+      [36m</div>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"flex flex-col items-center gap-1"[39m
+      [36m>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"flex items-center gap-1"[39m
+        [36m>[39m
+          [36m<div[39m
+            [33maria-label[39m=[32m"Step 2: 0/1 tasks, pending"[39m
+            [33mclass[39m=[32m"relative flex items-center justify-center rounded font-mono text-[10px] font-bold leading-none w-7 h-[22px] group/steptip bg-transparent border border-border-hover text-text-muted"[39m
+            [33mrole[39m=[32m"img"[39m
+            [33mtabindex[39m=[32m"0"[39m
+          [36m>[39m
+            [0mS2[0m
+            [36m<div[39m
+              [33mclass[39m=[32m"absolute bottom-full left-1/2 -translate-x-1/2 mb-1 px-2 py-1 bg-bg-elevated border border-border rounded text-[10px] text-text-secondary whitespace-nowrap opacity-0 group-hover/steptip:opacity-100 pointer-events-none transition-opacity z-20"[39m
+            [36m>[39m
+              [0mStep 2: 0/1 tasks[0m
+            [36m</div>[39m
+          [36m</div>[39m
+        [36m</div>[39m
+      [36m</div>[39m
+    [36m</div>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:109:15
+ ❯ src/components/dashboard/__tests__/StepTimeline.test.tsx:291:25
+    289|   render(<StepTimeline steps={steps} currentStepIndex={0} pendingCount…
+    290|     onPendingClick={(step: StepSummary) => { opened.push(step.id); }} …
+    291|   const badges = screen.getAllByRole('button', { name: '1 pending acti…
+       |                         ^
+    292|   expect(badges).toHaveLength(2);
+    293|   await userEvent.click(badges[1]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 15 passed (16)
+   Start at  14:24:31
+   Duration  1.17s (transform 59ms, setup 87ms, import 159ms, tests 214ms, environment 577ms)
+

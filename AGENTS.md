@@ -52,7 +52,9 @@ remains the permanent gate for producer and writer boundaries.
 
 **Never `cd` outside your working directory.** If you are running in a worktree (`worktrees/rNN/`), stay there. Do not `cd` to the main project root, parent directories, or sibling worktrees. All source files, `pyproject.toml`, and dependencies are available in the worktree — use `uv run` to access them.
 
-**Interact with the orchestrator via API calls only.** Do not modify server code or touch `orchestrator.db` directly. Use `curl` to the orchestrator's REST API endpoints. When the local server is not running, an agent may start it only with the user's explicit authorization.
+**Use the API for live orchestrator state.** Do not touch `orchestrator.db` directly. Use `curl` to the orchestrator's REST API endpoints. Agents may modify server code and start or restart the local server when needed to implement and verify requested work.
+
+Maintenance servers permit reads and run deletion only. `DELETE /api/runs/{id}?discard=true` requires `serve --maintenance`; it writes the normal `RunDeleted` tombstone, retains canonical history and artifacts, and does not apply graph cancellation or infer runner quiescence. Stop the normal server and its owned processes before starting maintenance mode; restart normally after cleanup.
 
 **Do not run git operations on the main working tree.** Git commands should only operate on the current worktree's branch. Never run `git stash`, `git checkout`, or `git reset` from the main project root.
 
@@ -78,6 +80,8 @@ uv run ruff format .
 
 # Server
 uv run orchestrator serve --reload
+# Administrative cleanup only: disables all execution and background recovery
+uv run orchestrator serve --maintenance
 
 # CLI
 uv run orchestrator routine list
@@ -101,7 +105,7 @@ User creates Run → Selects Agent Runner → Start (create worktree, acquire lo
 
 ### Agent Runners
 
-An **Agent Runner** is the execution backend that performs work inside a run's worktree. The user selects a runner when creating (or resuming) a run. Runners are discovered at runtime via `src/orchestrator/runners/agent_detector.py` (registry-based; each runner package self-registers) and exposed through `GET /api/agent-runners`.
+An **Agent Runner** is the execution backend that performs work inside a run's worktree. The user selects a runner when creating (or resuming) a run. Runners are discovered at runtime via `src/orchestrator/runners/agent_detector.py` (ToolDetector availability checks; agent_factory.py owns construction registration) and exposed through `GET /api/agent-runners`.
 
 Available runner types (`AgentRunnerType` enum in `src/orchestrator/config/enums.py`):
 
@@ -257,7 +261,7 @@ database deletion/recreation.
 
 **Event sourcing for recovery.** SQL events are canonical for normal writes. JSONL is a secondary sink and an empty-DB bootstrap source; reconstruct from history on startup.
 
-**Graph projections are grouped and deeply immutable.** Schema-23 `GraphProjection`
+**Graph projections are grouped and deeply immutable.** Schema-25 `GraphProjection`
 uses frozen Pydantic groups, `FrozenMap` dynamic indexes, recursively frozen JSON,
 and tuples for ordered values. Reducers must never mutate a reachable value:
 create replacement models with `model_copy(update={...})` and persistent maps with

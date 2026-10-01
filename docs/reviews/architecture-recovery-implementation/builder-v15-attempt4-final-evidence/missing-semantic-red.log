@@ -1,0 +1,18 @@
+
+[boundary-check] 0.344s | files_checked=238 ast_parsed=3
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+_ test_missing_current_semantic_report_fact_is_explicitly_ambiguous[candidate_record_id] _
+tests/unit/test_graph_projection_replay_equivalence.py:1308: in test_missing_current_semantic_report_fact_is_explicitly_ambiguous
+    assert authority.ambiguous is True
+E   AssertionError: assert False is True
+E    +  where False = TaskVerificationAuthority(candidate_id='shared', candidate_position=6, candidate_work_position=5, candidate_node_id='new-worker', candidate_record_id='new-record', report_position=None, report_id=None, node_id=None, ambiguous=False).ambiguous
+_ test_missing_current_semantic_report_fact_is_explicitly_ambiguous[position] __
+tests/unit/test_graph_projection_replay_equivalence.py:1308: in test_missing_current_semantic_report_fact_is_explicitly_ambiguous
+    assert authority.ambiguous is True
+E   AssertionError: assert False is True
+E    +  where False = TaskVerificationAuthority(candidate_id='shared', candidate_position=6, candidate_work_position=5, candidate_node_id='n...date_record_id='new-record', report_position=None, report_id='current-report', node_id='new-verifier', ambiguous=False).ambiguous
+=========================== short test summary info ============================
+FAILED tests/unit/test_graph_projection_replay_equivalence.py::test_missing_current_semantic_report_fact_is_explicitly_ambiguous[candidate_record_id]
+FAILED tests/unit/test_graph_projection_replay_equivalence.py::test_missing_current_semantic_report_fact_is_explicitly_ambiguous[position]
+2 failed in 0.42s

@@ -11,12 +11,20 @@ export interface AttemptOutcome {
 }
 
 export interface TaskSummary {
+  step_id?: string;
+  task_region_id?: string;
+  graph_state?: string;
+  graph_progress_available?: boolean;
+  graph_disposition?: string | null;
+  graph_blockers?: string[];
+  graph_node_states?: Record<string, string | null>;
+  available_actions?: string[];
   id: string;
   config_id: string;
   title: string;
   status: TaskStatus;
   current_attempt: number;
-  max_attempts: number;
+  max_attempts: number | null;
   grade_summary: GradeSummaryItem[];
   attempts_summary: AttemptOutcome[];
   pending_action_type: 'clarification' | 'approval' | null;
@@ -25,6 +33,7 @@ export interface TaskSummary {
 }
 
 export interface StepSummary {
+  pending_action_count?: number;
   id: string;
   config_id: string;
   title: string;
@@ -117,6 +126,10 @@ export interface ParentOversightState {
 }
 
 export interface RunResponse {
+  graph_step_summary_available?: boolean;
+  pause_kind?: "operator" | "awaiting_input" | "system_shutdown" | "system_fault" | "blocked" | null;
+  resume_warnings?: string[];
+  resume_confirmation_required?: boolean;
   id: string;
   repo_name: string;
   execution_mode: 'graph' | 'legacy';
@@ -127,6 +140,7 @@ export interface RunResponse {
     required_inputs: Array<'agent_runner'>;
   }>;
   pending_action_count?: number | null;
+  pending_action_step_id?: string | null;
   pending_action_task_id?: string | null;
   pending_action_type?: 'clarification' | 'approval' | null;
   pause_reason: string | null;
@@ -315,6 +329,7 @@ export interface GraphPatchAttemptsPage {
 }
 
 export interface GraphProjectionResponse {
+  partial?: boolean;
   run_id: string;
   event_count: number;
   run_state: string | null;
@@ -467,6 +482,8 @@ export interface RecordGraphDecisionResponse {
 }
 
 export interface NodeDetailResponse {
+  truncated?: boolean;
+  graph_position?: number | null;
   run_id: string;
   node_id: string;
   kind: string | null;

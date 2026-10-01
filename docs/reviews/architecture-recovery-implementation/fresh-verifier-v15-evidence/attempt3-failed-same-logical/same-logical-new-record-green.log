@@ -1,0 +1,16 @@
+Traceback (most recent call last):
+  File "/private/tmp/verifier-v15/same-logical-new-record.py", line 31, in <module>
+    asyncio.run(main())
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/private/tmp/verifier-v15/same-logical-new-record.py", line 21, in main
+    assert (t['current_attempt'],t['max_attempts'],t['grade_summary'][0]['grade'])==(2,5,None),t
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'step_id': 'step-1', 'task_region_id': 'step-1/task-1', 'graph_state': 'blocked_environment', 'graph_progress_available': True, 'graph_disposition': None, 'graph_blockers': [], 'graph_node_states': {'current-worker': 'running', 'old-verifier': 'completed', 'old-worker': 'completed'}, 'available_actions': ['pause', 'cancel'], 'id': 'task-1', 'config_id': 'task-1', 'title': 'Do one thing', 'status': 'failed', 'current_attempt': 9, 'max_attempts': 9, 'grade_summary': [{'grade': 'A', 'priority': 'critical'}], 'attempts_summary': [{'attempt_num': 2, 'outcome': None}, {'attempt_num': 3, 'outcome': None}, {'attempt_num': 9, 'outcome': 'passed'}], 'pending_action_type': None, 'pending_clarification_count': 0, 'parent_task_id': None}

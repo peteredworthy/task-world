@@ -1,0 +1,669 @@
+{
+  "root": "/private/tmp/validator-v10-browser-ozjluu2t",
+  "before": {
+    "id": "v10-dynamic-pending",
+    "repo_name": "graph-api-manual-repo-v10-dynamic-pending",
+    "status": "stopping",
+    "available_actions": [
+      "cancel"
+    ],
+    "action_availability": {
+      "cancel": {
+        "available": true,
+        "required_inputs": []
+      }
+    },
+    "pending_action_count": 0,
+    "pending_action_step_id": null,
+    "pending_action_task_id": null,
+    "pending_action_type": null,
+    "pause_reason": null,
+    "pause_kind": null,
+    "resume_warnings": [],
+    "resume_confirmation_required": false,
+    "last_error": null,
+    "is_graph_backed": true,
+    "execution_mode": "graph",
+    "routine_id": "graph-api-test",
+    "routine_sha": null,
+    "routine_source": null,
+    "routine_embedded": {
+      "id": "planner-run",
+      "name": "Planner run",
+      "description": null,
+      "inputs": [],
+      "steps": [
+        {
+          "id": "plan",
+          "kind": "planner",
+          "file": null,
+          "title": "Plan",
+          "step_context": null,
+          "builder_agent": null,
+          "verifier_agent": null,
+          "gate": null,
+          "tasks": [],
+          "transitions": null,
+          "type": "standard",
+          "dry_run": null,
+          "child_routines": [],
+          "available_tools": null,
+          "mcp_servers": null,
+          "step_auto_verify": [],
+          "condition": null
+        }
+      ],
+      "builder_agent": null,
+      "verifier_agent": null,
+      "execution_mode": "graph",
+      "agent_interaction_contract": null,
+      "env_files": [],
+      "clarifications": null,
+      "strict_validation": false,
+      "planner_generation_budget": 8,
+      "file_state_policy": null,
+      "semantic_artifact_schemas": []
+    },
+    "routine_path": null,
+    "routine_commit": null,
+    "parent_run_id": null,
+    "parent_slice_id": null,
+    "oversight_state": {},
+    "agent_runner_type": null,
+    "agent_runner_type_display": "No Agent Runner",
+    "agent_icon": "none",
+    "agent_runner_config": {},
+    "verifier_model": null,
+    "worktree_enabled": true,
+    "worktree_path": null,
+    "worktree_relative_path": null,
+    "source_branch": "main",
+    "source_branch_sha": null,
+    "intended_seed_sha": null,
+    "merge_strategy": "squash",
+    "config": {},
+    "env_file_specs": [],
+    "env_source_dir": null,
+    "steps": [
+      {
+        "pending_action_count": 0,
+        "id": "plan",
+        "config_id": "plan",
+        "title": "Plan",
+        "completed": false,
+        "tasks": [
+          {
+            "step_id": "generated-a",
+            "task_region_id": "generated-a/T-01",
+            "graph_state": "in_progress",
+            "graph_progress_available": true,
+            "graph_disposition": null,
+            "graph_blockers": [],
+            "graph_node_states": {
+              "worker-generated-a": "running"
+            },
+            "available_actions": [
+              "cancel"
+            ],
+            "id": "T-01",
+            "config_id": "T-01",
+            "title": "T-01",
+            "status": "building",
+            "current_attempt": 2,
+            "max_attempts": 5,
+            "grade_summary": [],
+            "attempts_summary": [
+              {
+                "attempt_num": 2,
+                "outcome": null
+              }
+            ],
+            "pending_action_type": null,
+            "pending_clarification_count": 0,
+            "parent_task_id": null
+          },
+          {
+            "step_id": "generated-b",
+            "task_region_id": "generated-b/T-01",
+            "graph_state": "in_progress",
+            "graph_progress_available": true,
+            "graph_disposition": null,
+            "graph_blockers": [],
+            "graph_node_states": {
+              "worker-generated-b": "running"
+            },
+            "available_actions": [
+              "cancel"
+            ],
+            "id": "T-01",
+            "config_id": "T-01",
+            "title": "T-01",
+            "status": "building",
+            "current_attempt": 2,
+            "max_attempts": 5,
+            "grade_summary": [],
+            "attempts_summary": [
+              {
+                "attempt_num": 2,
+                "outcome": null
+              }
+            ],
+            "pending_action_type": null,
+            "pending_clarification_count": 0,
+            "parent_task_id": null
+          },
+          {
+            "step_id": "generated-exhausted",
+            "task_region_id": "generated-exhausted/EX",
+            "graph_state": "pending",
+            "graph_progress_available": true,
+            "graph_disposition": "retry_exhausted",
+            "graph_blockers": [
+              "max_attempts_exhausted"
+            ],
+            "graph_node_states": {
+              "worker-exhausted": "failed"
+            },
+            "available_actions": [
+              "cancel"
+            ],
+            "id": "EX",
+            "config_id": "EX",
+            "title": "EX",
+            "status": "failed",
+            "current_attempt": 3,
+            "max_attempts": 3,
+            "grade_summary": [],
+            "attempts_summary": [
+              {
+                "attempt_num": 3,
+                "outcome": null
+              }
+            ],
+            "pending_action_type": null,
+            "pending_clarification_count": 0,
+            "parent_task_id": null
+          },
+          {
+            "step_id": "generated-revision",
+            "task_region_id": "generated-revision/REV",
+            "graph_state": "needs_revision",
+            "graph_progress_available": true,
+            "graph_disposition": null,
+            "graph_blockers": [
+              "REVISION REASON OWNED"
+            ],
+            "graph_node_states": {
+              "verifier-revision": "completed",
+              "worker-revision": "completed"
+            },
+            "available_actions": [
+              "cancel"
+            ],
+            "id": "REV",
+            "config_id": "REV",
+            "title": "REV",
+            "status": "failed",
+            "current_attempt": 2,
+            "max_attempts": 4,
+            "grade_summary": [],
+            "attempts_summary": [
+              {
+                "attempt_num": 2,
+                "outcome": "failed"
+              }
+            ],
+            "pending_action_type": null,
+            "pending_clarification_count": 0,
+            "parent_task_id": null
+          }
+        ],
+        "has_approval_gate": false,
+        "approval_status": null,
+        "skipped": false,
+        "skip_reason": null,
+        "condition": null
+      }
+    ],
+    "graph_step_summary_available": true,
+    "current_step_index": 0,
+    "created_at": "2026-10-01T00:19:08.809174Z",
+    "updated_at": "2026-10-01T00:19:08.809179Z",
+    "started_at": null,
+    "completed_at": null,
+    "agent_runner_started_at": null,
+    "total_tokens_read": 0,
+    "total_tokens_write": 0,
+    "total_tokens_cache": 0,
+    "total_duration_ms": 0,
+    "total_num_actions": 0,
+    "token_usage_by_model": [],
+    "estimated_cost_usd": null,
+    "cost_disclaimer": null
+  },
+  "after": {
+    "id": "v10-dynamic-pending",
+    "repo_name": "graph-api-manual-repo-v10-dynamic-pending",
+    "status": "stopping",
+    "available_actions": [
+      "cancel"
+    ],
+    "action_availability": {
+      "cancel": {
+        "available": true,
+        "required_inputs": []
+      }
+    },
+    "pending_action_count": 0,
+    "pending_action_step_id": null,
+    "pending_action_task_id": null,
+    "pending_action_type": null,
+    "pause_reason": null,
+    "pause_kind": null,
+    "resume_warnings": [],
+    "resume_confirmation_required": false,
+    "last_error": null,
+    "is_graph_backed": true,
+    "execution_mode": "graph",
+    "routine_id": "graph-api-test",
+    "routine_sha": null,
+    "routine_source": null,
+    "routine_embedded": {
+      "id": "planner-run",
+      "name": "Planner run",
+      "description": null,
+      "inputs": [],
+      "steps": [
+        {
+          "id": "plan",
+          "kind": "planner",
+          "file": null,
+          "title": "Plan",
+          "step_context": null,
+          "builder_agent": null,
+          "verifier_agent": null,
+          "gate": null,
+          "tasks": [],
+          "transitions": null,
+          "type": "standard",
+          "dry_run": null,
+          "child_routines": [],
+          "available_tools": null,
+          "mcp_servers": null,
+          "step_auto_verify": [],
+          "condition": null
+        }
+      ],
+      "builder_agent": null,
+      "verifier_agent": null,
+      "execution_mode": "graph",
+      "agent_interaction_contract": null,
+      "env_files": [],
+      "clarifications": null,
+      "strict_validation": false,
+      "planner_generation_budget": 8,
+      "file_state_policy": null,
+      "semantic_artifact_schemas": []
+    },
+    "routine_path": null,
+    "routine_commit": null,
+    "parent_run_id": null,
+    "parent_slice_id": null,
+    "oversight_state": {},
+    "agent_runner_type": null,
+    "agent_runner_type_display": "No Agent Runner",
+    "agent_icon": "none",
+    "agent_runner_config": {},
+    "verifier_model": null,
+    "worktree_enabled": true,
+    "worktree_path": null,
+    "worktree_relative_path": null,
+    "source_branch": "main",
+    "source_branch_sha": null,
+    "intended_seed_sha": null,
+    "merge_strategy": "squash",
+    "config": {},
+    "env_file_specs": [],
+    "env_source_dir": null,
+    "steps": [
+      {
+        "pending_action_count": 0,
+        "id": "plan",
+        "config_id": "plan",
+        "title": "Plan",
+        "completed": false,
+        "tasks": [
+          {
+            "step_id": "generated-a",
+            "task_region_id": "generated-a/T-01",
+            "graph_state": "in_progress",
+            "graph_progress_available": true,
+            "graph_disposition": null,
+            "graph_blockers": [],
+            "graph_node_states": {
+              "worker-generated-a": "running"
+            },
+            "available_actions": [
+              "cancel"
+            ],
+            "id": "T-01",
+            "config_id": "T-01",
+            "title": "T-01",
+            "status": "building",
+            "current_attempt": 2,
+            "max_attempts": 5,
+            "grade_summary": [],
+            "attempts_summary": [
+              {
+                "attempt_num": 2,
+                "outcome": null
+              }
+            ],
+            "pending_action_type": null,
+            "pending_clarification_count": 0,
+            "parent_task_id": null
+          },
+          {
+            "step_id": "generated-b",
+            "task_region_id": "generated-b/T-01",
+            "graph_state": "in_progress",
+            "graph_progress_available": true,
+            "graph_disposition": null,
+            "graph_blockers": [],
+            "graph_node_states": {
+              "worker-generated-b": "running"
+            },
+            "available_actions": [
+              "cancel"
+            ],
+            "id": "T-01",
+            "config_id": "T-01",
+            "title": "T-01",
+            "status": "building",
+            "current_attempt": 2,
+            "max_attempts": 5,
+            "grade_summary": [],
+            "attempts_summary": [
+              {
+                "attempt_num": 2,
+                "outcome": null
+              }
+            ],
+            "pending_action_type": null,
+            "pending_clarification_count": 0,
+            "parent_task_id": null
+          },
+          {
+            "step_id": "generated-exhausted",
+            "task_region_id": "generated-exhausted/EX",
+            "graph_state": "pending",
+            "graph_progress_available": true,
+            "graph_disposition": "retry_exhausted",
+            "graph_blockers": [
+              "max_attempts_exhausted"
+            ],
+            "graph_node_states": {
+              "worker-exhausted": "failed"
+            },
+            "available_actions": [
+              "cancel"
+            ],
+            "id": "EX",
+            "config_id": "EX",
+            "title": "EX",
+            "status": "failed",
+            "current_attempt": 3,
+            "max_attempts": 3,
+            "grade_summary": [],
+            "attempts_summary": [
+              {
+                "attempt_num": 3,
+                "outcome": null
+              }
+            ],
+            "pending_action_type": null,
+            "pending_clarification_count": 0,
+            "parent_task_id": null
+          },
+          {
+            "step_id": "generated-revision",
+            "task_region_id": "generated-revision/REV",
+            "graph_state": "needs_revision",
+            "graph_progress_available": true,
+            "graph_disposition": null,
+            "graph_blockers": [
+              "REVISION REASON OWNED"
+            ],
+            "graph_node_states": {
+              "verifier-revision": "completed",
+              "worker-revision": "completed"
+            },
+            "available_actions": [
+              "cancel"
+            ],
+            "id": "REV",
+            "config_id": "REV",
+            "title": "REV",
+            "status": "failed",
+            "current_attempt": 2,
+            "max_attempts": 4,
+            "grade_summary": [],
+            "attempts_summary": [
+              {
+                "attempt_num": 2,
+                "outcome": "failed"
+              }
+            ],
+            "pending_action_type": null,
+            "pending_clarification_count": 0,
+            "parent_task_id": null
+          }
+        ],
+        "has_approval_gate": false,
+        "approval_status": null,
+        "skipped": false,
+        "skip_reason": null,
+        "condition": null
+      }
+    ],
+    "graph_step_summary_available": true,
+    "current_step_index": 0,
+    "created_at": "2026-10-01T00:19:08.809174Z",
+    "updated_at": "2026-10-01T00:19:08.809179Z",
+    "started_at": null,
+    "completed_at": null,
+    "agent_runner_started_at": null,
+    "total_tokens_read": 0,
+    "total_tokens_write": 0,
+    "total_tokens_cache": 0,
+    "total_duration_ms": 0,
+    "total_num_actions": 0,
+    "token_usage_by_model": [],
+    "estimated_cost_usd": null,
+    "cost_disclaimer": null
+  },
+  "requests": [
+    {
+      "owner": "generated-a",
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "request": {
+              "id": "request-generated-a",
+              "run_id": "v10-dynamic-pending",
+              "task_id": "T-01",
+              "step_id": "generated-a",
+              "node_id": "worker-generated-a",
+              "execution_id": "exec-generated-a",
+              "attempt_num": 2,
+              "questions": [
+                {
+                  "id": "question-generated-a",
+                  "question": "Which generated-a?",
+                  "context": "",
+                  "options": [],
+                  "question_type": "free_text",
+                  "allow_other": true,
+                  "required": true,
+                  "min": null,
+                  "max": null,
+                  "placeholder": null
+                }
+              ],
+              "created_at": "2026-10-01T00:19:08.980859Z",
+              "responded_at": "2026-10-01T00:19:38.648058Z"
+            },
+            "response": {
+              "answers": [
+                {
+                  "question_id": "question-generated-a",
+                  "selected_option": null,
+                  "free_text": "ANSWER GENERATED A",
+                  "selected_options": null,
+                  "skipped": false,
+                  "skip_reason": null
+                }
+              ],
+              "skipped": false,
+              "skip_reason": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "owner": "generated-b",
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "request": {
+              "id": "request-generated-b",
+              "run_id": "v10-dynamic-pending",
+              "task_id": "T-01",
+              "step_id": "generated-b",
+              "node_id": "worker-generated-b",
+              "execution_id": "exec-generated-b",
+              "attempt_num": 2,
+              "questions": [
+                {
+                  "id": "question-generated-b",
+                  "question": "Which generated-b?",
+                  "context": "",
+                  "options": [],
+                  "question_type": "free_text",
+                  "allow_other": true,
+                  "required": true,
+                  "min": null,
+                  "max": null,
+                  "placeholder": null
+                }
+              ],
+              "created_at": "2026-10-01T00:19:09.068557Z",
+              "responded_at": "2026-10-01T00:19:40.983225Z"
+            },
+            "response": {
+              "answers": [
+                {
+                  "question_id": "question-generated-b",
+                  "selected_option": null,
+                  "free_text": "ANSWER GENERATED B",
+                  "selected_options": null,
+                  "skipped": false,
+                  "skip_reason": null
+                }
+              ],
+              "skipped": false,
+              "skip_reason": null
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "answered_events": [
+    {
+      "event_id": "clarification-answer:request-generated-a",
+      "run_id": "v10-dynamic-pending",
+      "position": 15,
+      "event_type": "clarification_answered",
+      "schema_version": 1,
+      "actor": {
+        "kind": "human",
+        "id": "user",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "request-generated-a",
+      "correlation_id": "request-generated-a",
+      "timestamp": "2026-10-01T00:19:38.648058Z",
+      "payload": {
+        "request_id": "request-generated-a",
+        "node_id": "worker-generated-a",
+        "task_id": "T-01",
+        "step_id": "generated-a",
+        "answers": [
+          {
+            "question_id": "question-generated-a",
+            "selected_option": null,
+            "free_text": "ANSWER GENERATED A",
+            "selected_options": null,
+            "skipped": false,
+            "skip_reason": null,
+            "answered_by": "user",
+            "answered_at": "2026-10-01T00:19:38.635446Z"
+          }
+        ],
+        "decisions": [
+          {
+            "question": "Which generated-a?",
+            "decision": "ANSWER GENERATED A",
+            "rationale": ""
+          }
+        ]
+      }
+    },
+    {
+      "event_id": "clarification-answer:request-generated-b",
+      "run_id": "v10-dynamic-pending",
+      "position": 16,
+      "event_type": "clarification_answered",
+      "schema_version": 1,
+      "actor": {
+        "kind": "human",
+        "id": "user",
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "request-generated-b",
+      "correlation_id": "request-generated-b",
+      "timestamp": "2026-10-01T00:19:40.983225Z",
+      "payload": {
+        "request_id": "request-generated-b",
+        "node_id": "worker-generated-b",
+        "task_id": "T-01",
+        "step_id": "generated-b",
+        "answers": [
+          {
+            "question_id": "question-generated-b",
+            "selected_option": null,
+            "free_text": "ANSWER GENERATED B",
+            "selected_options": null,
+            "skipped": false,
+            "skip_reason": null,
+            "answered_by": "user",
+            "answered_at": "2026-10-01T00:19:40.979684Z"
+          }
+        ],
+        "decisions": [
+          {
+            "question": "Which generated-b?",
+            "decision": "ANSWER GENERATED B",
+            "rationale": ""
+          }
+        ]
+      }
+    }
+  ]
+}

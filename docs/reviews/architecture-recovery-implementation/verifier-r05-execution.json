@@ -1,0 +1,79 @@
+{
+  "result": "actual signal consumer dispatched runner",
+  "dispatch_order": [
+    "worker"
+  ],
+  "prompts": [
+    {
+      "task_id": "T-01",
+      "execution_id": "exec-5",
+      "prompt": "Awaiting input task\nwork_contract: {\"acceptance\": null, \"access_mode\": \"write\", \"objective\": null, \"outputs\": [{\"direction\": \"output\", \"port\": \"candidate\", \"record_layers\": [\"output\", \"file_state\"], \"schema\": \"ImplementationCandidate\"}, {\"direction\": \"output\", \"port\": \"completion\", \"record_layers\": [\"graph_record\"], \"schema\": \"NodeCompletion\"}]}\nworker_authority: {\"allowed_actions\": [\"submit_records\", \"request_clarification\", \"raise_appeal\"], \"lease_generation\": 1, \"lease_id\": \"lease-4\", \"node_id\": \"worker-s-01-t-01\", \"resource_claims\": [{\"mode\": \"write\", \"paths\": [\".\"], \"scope\": \"repo\"}], \"worktree_path\": \"/private/tmp/verifier-r05-2g6100o6/verifier-awaiting_input\"}\nhuman_clarification_decisions: [{\"decision\": \"(skipped): Operator confirmed resume without answering\", \"question\": \"Which implementation?\", \"rationale\": \"\"}]\nbound_evidence: {\"routine_snapshot\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"routine-snapshot-record\", \"record_kind\": \"graph_record\", \"record_payload\": {\"graph_position\": 4, \"port\": \"snapshot\", \"producer_node_id\": \"routine-snapshot\", \"record_id\": \"routine-snapshot-record\", \"record_kind\": \"graph_record\", \"record_type\": \"routine_snapshot\", \"run_id\": \"verifier-awaiting_input\", \"schema\": \"RoutineSnapshot\", \"value\": {\"cache_authority_hash\": \"839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7\", \"cache_authority_preimage\": \"{\\\"declarations\\\":[],\\\"scan_budget\\\":{\\\"max_bytes\\\":1073741824,\\\"max_entries\\\":10000},\\\"secret_entropy_threshold\\\":4.0,\\\"secret_name_patterns\\\":[\\\"*.pem\\\",\\\".env\\\",\\\".env*\\\",\\\"id_rsa\\\",\\\"id_rsa*\\\",\\\"*credentials*\\\"],\\\"tool_cache_patterns\\\":[\\\"__pycache__/**\\\",\\\"**/__pycache__/**\\\",\\\".pytest_cache/**\\\",\\\"**/.pytest_cache/**\\\",\\\".hypothesis/**\\\",\\\"**/.hypothesis/**\\\",\\\"node_modules/**\\\",\\\"**/node_modules/**\\\",\\\".ruff_cache/**\\\",\\\"**/.ruff_cache/**\\\",\\\".venv/**\\\",\\\"**/.venv/**\\\",\\\".mypy_cache/**\\\",\\\"**/.mypy_cache/**\\\",\\\".claude/**\\\",\\\"**/.claude/**\\\",\\\".worktree-manifest.json\\\"],\\\"version\\\":\\\"cache-authority-v1\\\"}\", \"cache_authority_version\": \"cache-authority-v1\", \"content_hash\": \"82be4a0728349f291f89947c83d77377eaa956fd0e23a40cffdee22629906ff4\", \"name\": \"Resume proof\", \"routine_id\": \"resume-proof\", \"step_count\": 1, \"task_count\": 1}}, \"status\": \"accepted\"}]}"
+    }
+  ],
+  "events": [
+    {
+      "position": 8,
+      "type": "run_lifecycle_changed",
+      "payload": {
+        "command_type": "accept_run",
+        "from_state": "draft",
+        "to_state": "queued",
+        "trigger": "accept_run_command_accepted"
+      }
+    },
+    {
+      "position": 9,
+      "type": "run_lifecycle_changed",
+      "payload": {
+        "command_type": "start",
+        "from_state": "queued",
+        "to_state": "active",
+        "trigger": "start_command_accepted"
+      }
+    },
+    {
+      "position": 11,
+      "type": "run_lifecycle_changed",
+      "payload": {
+        "command_type": "pause",
+        "from_state": "active",
+        "to_state": "pausing",
+        "trigger": "awaiting_user_input",
+        "lifecycle_obligation_id": "signal:24"
+      }
+    },
+    {
+      "position": 12,
+      "type": "run_lifecycle_changed",
+      "payload": {
+        "pause_kind": "awaiting_input",
+        "command_type": "pause",
+        "from_state": "pausing",
+        "to_state": "paused",
+        "trigger": "awaiting_user_input",
+        "lifecycle_obligation_id": "signal:24"
+      }
+    },
+    {
+      "position": 16,
+      "type": "run_lifecycle_changed",
+      "payload": {
+        "command_type": "resume",
+        "from_state": "paused",
+        "to_state": "resuming",
+        "trigger": "signal:69",
+        "continuation_request_id": "ac951e66-9152-4cac-91bf-471082095a2e"
+      }
+    },
+    {
+      "position": 17,
+      "type": "run_lifecycle_changed",
+      "payload": {
+        "command_type": "resume",
+        "from_state": "resuming",
+        "to_state": "active",
+        "trigger": "resume_command_accepted"
+      }
+    }
+  ]
+}

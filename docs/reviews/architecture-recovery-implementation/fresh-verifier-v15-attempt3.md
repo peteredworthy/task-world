@@ -1,0 +1,17 @@
+# Fresh verifier v15 — attempt 3 FAIL, correction required
+
+Immutable criteria-v15 SHA-256 remains `7e506c17c7026768212c09c09019d46018b0c4e8d3de83de59c6d6558eef9482`. Before/after source maps contain **961 identical files**; binding includes the new projection models, reducer, query, codec and callback sources. No source/tests/criteria/ledger/Git/live/paid-model edits were made by this verifier. Formal corrective pass attempt4 is required; this is not full-task acceptance.
+
+## Independent supported-modern failure
+
+A fresh disposable production GraphController worker callback accepts a genuinely newer candidate record `current-candidate` from current-worker2/max5, with logical candidate_id `old-candidate`. The old worker3/verifier9 A report belongs to earlier work and exact record `old-candidate`. After a current environmental check, actual public API is available **current9/max9/A**, with the old verifier9 passed outcome. Expected current2/max5/gradeNone and no current accepted outcome from that obsolete report. The direct expected-value assertion exits1. This is supported candidate callback admission, not the previously rejected modern verifier literal-binding alias payload.
+
+A separate characterization run retains the failing expected-value test and collects API/full-node and both-owner rebuild receipts without asserting the defect as acceptance. The incorrect metadata is replay stable; callback_accepted events and exact stamped provenance are recorded. Executable script texts, original red traceback, characterization JSON, both source manifests and bindings are durable under `fresh-verifier-v15-evidence/attempt3-failed-same-logical`.
+
+## Partial controls and fixture limits
+
+The 48-program first frozen batch preserves raw results in `batch-frozen3.log`. Core G30, actual unequal verifier/worker counters, current failed/passed late generic carrier controls, current exhaustion/late-output, accepted real cycle, ready reuse, oldcache7/8 no repair, paired unique/reused unbound historical work, and real fanout controls executed successfully. A separate trusted reused same-attempt generation2 modern candidate callback control passes. No raw script exit substitutes for the failed exact product assertion above.
+
+Five exploratory draft failures are preserved and are fixture corrections, not established production defects: typed candidate lacked required candidate_id and summary; ordinary AnalysisSummary used an unsupported record_type; direct GraphProjection model_dump cannot serialize FrozenMap (use its public codec); prior missing/malformed producer controls targeted the now-obsolete late old carrier instead of the new current authority record. These controls need corrected supported shapes/boundaries in the next frozen rerun. No repository test was changed or suppressed.
+
+Attempt2's independent FAIL and earlier preliminary passing205 regressions/24 SSR receipts remain preserved separately. Actual RunBoard SSR from the independently collected failing API shows obsolete A and Attempt9 of9; the raw HTML and TypeScript are preserved. Final attempt3 acceptance was not reached, so no final focused suite or broad new SSR pass is claimed. Other original17 requirements/21 findings remain in scope, with earlier receipts attributed to their verifiers/root. Docker/container scope remains explicitly unproven under the original environment allowance. Final full gates and another fresh Astra Medium review remain necessary.

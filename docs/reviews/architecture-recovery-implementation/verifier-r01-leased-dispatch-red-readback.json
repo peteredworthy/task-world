@@ -1,0 +1,1069 @@
+{
+  "fixture_root": "/private/tmp/verifier-r01-real-axxzh4pz",
+  "run": {
+    "status": 200,
+    "body": {
+      "id": "compound-real",
+      "repo_name": "repo",
+      "status": "paused",
+      "available_actions": [
+        "resume",
+        "cancel"
+      ],
+      "action_availability": {
+        "resume": {
+          "available": true,
+          "required_inputs": []
+        },
+        "cancel": {
+          "available": true,
+          "required_inputs": []
+        }
+      },
+      "pending_action_count": 0,
+      "pending_action_step_id": null,
+      "pending_action_task_id": null,
+      "pending_action_type": null,
+      "pause_reason": "graph_blocked",
+      "pause_kind": "blocked",
+      "resume_warnings": [],
+      "resume_confirmation_required": false,
+      "last_error": "graph quiescent with non-terminal node(s): verifier-s-02-t-01=blocked: recovery_authorization_required:failure-verifier-s-02-t-01-lease-162",
+      "is_graph_backed": true,
+      "execution_mode": "graph",
+      "routine_id": "compound-real",
+      "routine_sha": null,
+      "routine_source": null,
+      "routine_embedded": {
+        "id": "compound-real",
+        "name": "Compound real dispatch",
+        "description": null,
+        "inputs": [],
+        "steps": [
+          {
+            "id": "S-01",
+            "kind": null,
+            "file": null,
+            "title": "S-01",
+            "step_context": null,
+            "builder_agent": null,
+            "verifier_agent": null,
+            "gate": null,
+            "tasks": [
+              {
+                "id": "T-01",
+                "title": "S-01 duplicate task",
+                "task_context": "Produce one implementation candidate.",
+                "work_mode": "implementation",
+                "complexity": "standard",
+                "profile": null,
+                "builder_agent": null,
+                "verifier_agent": null,
+                "available_tools": null,
+                "mcp_servers": null,
+                "model_overrides": null,
+                "requirements": [
+                  {
+                    "id": "req-1",
+                    "desc": "Requirement passes.",
+                    "must": true,
+                    "priority": "critical"
+                  }
+                ],
+                "auto_verify": {
+                  "items": [],
+                  "tail_lines": 20
+                },
+                "accepted_baseline_failure_fingerprints": [],
+                "acceptance_command_timeout_seconds": 180.0,
+                "verifier": {
+                  "rubric": [
+                    {
+                      "id": "req-1",
+                      "text": "Does the candidate satisfy req-1?"
+                    }
+                  ],
+                  "submission_template": {
+                    "grade_scale": [
+                      "A",
+                      "B",
+                      "C",
+                      "D",
+                      "F"
+                    ],
+                    "require_reason_if_below": "A",
+                    "require_remediation_if_below": "B"
+                  }
+                },
+                "retry": {
+                  "max_attempts": 3
+                },
+                "artifacts": [],
+                "implementation_paths": [],
+                "context_from": [],
+                "fan_out": null,
+                "script": null
+              }
+            ],
+            "transitions": null,
+            "type": "standard",
+            "dry_run": null,
+            "child_routines": [],
+            "available_tools": null,
+            "mcp_servers": null,
+            "step_auto_verify": [],
+            "condition": null
+          },
+          {
+            "id": "S-02",
+            "kind": null,
+            "file": null,
+            "title": "S-02",
+            "step_context": null,
+            "builder_agent": null,
+            "verifier_agent": null,
+            "gate": null,
+            "tasks": [
+              {
+                "id": "T-01",
+                "title": "S-02 duplicate task",
+                "task_context": "Produce one implementation candidate.",
+                "work_mode": "implementation",
+                "complexity": "standard",
+                "profile": null,
+                "builder_agent": null,
+                "verifier_agent": null,
+                "available_tools": null,
+                "mcp_servers": null,
+                "model_overrides": null,
+                "requirements": [
+                  {
+                    "id": "req-1",
+                    "desc": "Requirement passes.",
+                    "must": true,
+                    "priority": "critical"
+                  }
+                ],
+                "auto_verify": {
+                  "items": [],
+                  "tail_lines": 20
+                },
+                "accepted_baseline_failure_fingerprints": [],
+                "acceptance_command_timeout_seconds": 180.0,
+                "verifier": {
+                  "rubric": [
+                    {
+                      "id": "req-1",
+                      "text": "Does the candidate satisfy req-1?"
+                    }
+                  ],
+                  "submission_template": {
+                    "grade_scale": [
+                      "A",
+                      "B",
+                      "C",
+                      "D",
+                      "F"
+                    ],
+                    "require_reason_if_below": "A",
+                    "require_remediation_if_below": "B"
+                  }
+                },
+                "retry": {
+                  "max_attempts": 3
+                },
+                "artifacts": [],
+                "implementation_paths": [],
+                "context_from": [],
+                "fan_out": null,
+                "script": null
+              }
+            ],
+            "transitions": null,
+            "type": "standard",
+            "dry_run": null,
+            "child_routines": [],
+            "available_tools": null,
+            "mcp_servers": null,
+            "step_auto_verify": [],
+            "condition": null
+          }
+        ],
+        "builder_agent": null,
+        "verifier_agent": null,
+        "execution_mode": "graph",
+        "agent_interaction_contract": null,
+        "env_files": [],
+        "clarifications": null,
+        "strict_validation": false,
+        "planner_generation_budget": 8,
+        "file_state_policy": null,
+        "semantic_artifact_schemas": []
+      },
+      "routine_path": null,
+      "routine_commit": null,
+      "parent_run_id": null,
+      "parent_slice_id": null,
+      "oversight_state": {},
+      "agent_runner_type": "codex_server",
+      "agent_runner_type_display": "Codex Server",
+      "agent_icon": "codex",
+      "agent_runner_config": {},
+      "verifier_model": null,
+      "worktree_enabled": true,
+      "worktree_path": "/private/tmp/verifier-r01-real-axxzh4pz/repo",
+      "worktree_relative_path": "/private/tmp/verifier-r01-real-axxzh4pz/repo",
+      "source_branch": "main",
+      "source_branch_sha": null,
+      "intended_seed_sha": null,
+      "merge_strategy": "squash",
+      "config": {},
+      "env_file_specs": [],
+      "env_source_dir": null,
+      "steps": [
+        {
+          "pending_action_count": 0,
+          "id": "S-01",
+          "config_id": "S-01",
+          "title": "S-01",
+          "completed": true,
+          "tasks": [
+            {
+              "step_id": "S-01",
+              "task_region_id": "S-01/T-01",
+              "graph_state": "accepted",
+              "graph_progress_available": true,
+              "graph_blockers": [],
+              "graph_node_states": {
+                "verifier-s-01-t-01": "completed",
+                "worker-s-01-t-01": "completed"
+              },
+              "available_actions": [
+                "resume",
+                "cancel"
+              ],
+              "id": "T-01",
+              "config_id": "T-01",
+              "title": "S-01 duplicate task",
+              "status": "completed",
+              "current_attempt": 2,
+              "max_attempts": 3,
+              "grade_summary": [
+                {
+                  "grade": null,
+                  "priority": "critical"
+                }
+              ],
+              "attempts_summary": [],
+              "pending_action_type": null,
+              "pending_clarification_count": 0,
+              "parent_task_id": null
+            }
+          ],
+          "has_approval_gate": false,
+          "approval_status": null,
+          "skipped": false,
+          "skip_reason": null,
+          "condition": null
+        },
+        {
+          "pending_action_count": 0,
+          "id": "S-02",
+          "config_id": "S-02",
+          "title": "S-02",
+          "completed": false,
+          "tasks": [
+            {
+              "step_id": "S-02",
+              "task_region_id": "S-02/T-01",
+              "graph_state": "pending",
+              "graph_progress_available": true,
+              "graph_blockers": [
+                "missing_health_evidence_or_changed_recovery_action"
+              ],
+              "graph_node_states": {
+                "verifier-s-02-t-01": "blocked",
+                "worker-s-02-t-01": "completed"
+              },
+              "available_actions": [
+                "resume",
+                "cancel"
+              ],
+              "id": "T-01",
+              "config_id": "T-01",
+              "title": "S-02 duplicate task",
+              "status": "pending",
+              "current_attempt": 2,
+              "max_attempts": 3,
+              "grade_summary": [
+                {
+                  "grade": null,
+                  "priority": "critical"
+                }
+              ],
+              "attempts_summary": [],
+              "pending_action_type": null,
+              "pending_clarification_count": 0,
+              "parent_task_id": null
+            }
+          ],
+          "has_approval_gate": false,
+          "approval_status": null,
+          "skipped": false,
+          "skip_reason": null,
+          "condition": null
+        }
+      ],
+      "graph_step_summary_available": true,
+      "current_step_index": 1,
+      "created_at": "2026-09-30T19:11:10.810123Z",
+      "updated_at": "2026-09-30T19:11:10.810139Z",
+      "started_at": null,
+      "completed_at": null,
+      "agent_runner_started_at": null,
+      "total_tokens_read": 0,
+      "total_tokens_write": 0,
+      "total_tokens_cache": 0,
+      "total_duration_ms": 0,
+      "total_num_actions": 0,
+      "token_usage_by_model": [],
+      "estimated_cost_usd": null,
+      "cost_disclaimer": null
+    }
+  },
+  "histories": {
+    "S-01": [
+      {
+        "request_id": "graph-request-661c2e853b7a5b42dc8ce4a3",
+        "node_id": "worker-s-01-t-01",
+        "task_id": "T-01",
+        "step_id": "S-01",
+        "execution_id": "exec-8",
+        "attempt_num": 1,
+        "questions": [
+          {
+            "id": "graph-question-661c2e853b7a5b42dc8ce4a3",
+            "question": "Question belonging to S-01",
+            "context": "",
+            "options": [],
+            "question_type": "free_text",
+            "allow_other": true,
+            "required": true,
+            "min": null,
+            "max": null,
+            "placeholder": "Enter your answer"
+          }
+        ],
+        "requested_at": "2026-01-01T00:00:00+00:00",
+        "answers": [
+          {
+            "question_id": "graph-question-661c2e853b7a5b42dc8ce4a3",
+            "selected_option": null,
+            "free_text": "Independent answer S-01",
+            "selected_options": null,
+            "skipped": false,
+            "skip_reason": null,
+            "answered_by": "user",
+            "answered_at": "2026-09-30T19:11:12.352864Z"
+          }
+        ],
+        "decisions": [
+          {
+            "question": "Question belonging to S-01",
+            "decision": "Independent answer S-01",
+            "rationale": ""
+          }
+        ],
+        "responded_at": "2026-09-30T19:11:12.354198+00:00"
+      }
+    ],
+    "S-02": [
+      {
+        "request_id": "graph-request-4807f167770ef632631afa0c",
+        "node_id": "worker-s-02-t-01",
+        "task_id": "T-01",
+        "step_id": "S-02",
+        "execution_id": "exec-103",
+        "attempt_num": 1,
+        "questions": [
+          {
+            "id": "graph-question-4807f167770ef632631afa0c",
+            "question": "Question belonging to S-02",
+            "context": "",
+            "options": [],
+            "question_type": "free_text",
+            "allow_other": true,
+            "required": true,
+            "min": null,
+            "max": null,
+            "placeholder": "Enter your answer"
+          }
+        ],
+        "requested_at": "2026-01-01T00:00:00+00:00",
+        "answers": [
+          {
+            "question_id": "graph-question-4807f167770ef632631afa0c",
+            "selected_option": null,
+            "free_text": "Independent answer S-02",
+            "selected_options": null,
+            "skipped": false,
+            "skip_reason": null,
+            "answered_by": "user",
+            "answered_at": "2026-09-30T19:11:17.727265Z"
+          }
+        ],
+        "decisions": [
+          {
+            "question": "Question belonging to S-02",
+            "decision": "Independent answer S-02",
+            "rationale": ""
+          }
+        ],
+        "responded_at": "2026-09-30T19:11:17.729030+00:00"
+      }
+    ]
+  },
+  "events": [
+    {
+      "position": 1,
+      "type": "node_created",
+      "payload": {
+        "run_id": "compound-real",
+        "node_id": "root",
+        "kind": "root",
+        "role": "run_root",
+        "state": "completed",
+        "outputs": [
+          {
+            "port": "run_context",
+            "direction": "output",
+            "schema": "RunContext",
+            "record_layers": [
+              "graph_record"
+            ]
+          },
+          {
+            "port": "routine_snapshot",
+            "direction": "output",
+            "schema": "RoutineSnapshot",
+            "record_layers": [
+              "graph_record"
+            ]
+          }
+        ],
+        "routine": {
+          "id": "compound-real",
+          "name": "Compound real dispatch"
+        },
+        "run_context_record": {
+          "record_type": "run_context",
+          "record_id": "run-context",
+          "record_kind": "graph_record",
+          "producer_node_id": "root",
+          "port": "run_context",
+          "schema": "RunContext",
+          "value": {
+            "routine_id": "compound-real",
+            "routine_name": "Compound real dispatch",
+            "planner_generation_budget": null
+          }
+        },
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "position": 3,
+      "type": "node_created",
+      "payload": {
+        "run_id": "compound-real",
+        "node_id": "routine-snapshot",
+        "kind": "artifact",
+        "role": "routine_snapshot",
+        "state": "completed",
+        "outputs": [
+          {
+            "port": "snapshot",
+            "direction": "output",
+            "schema": "RoutineSnapshot",
+            "record_layers": [
+              "graph_record"
+            ]
+          },
+          {
+            "port": "semantic_schema_declaration",
+            "direction": "output",
+            "schema": "SemanticSchemaDeclaration",
+            "record_layers": [
+              "graph_record"
+            ],
+            "required": false
+          }
+        ],
+        "routine_snapshot_record": {
+          "record_type": "routine_snapshot",
+          "record_id": "routine-snapshot-record",
+          "record_kind": "graph_record",
+          "producer_node_id": "routine-snapshot",
+          "port": "snapshot",
+          "schema": "RoutineSnapshot",
+          "value": {
+            "routine_id": "compound-real",
+            "name": "Compound real dispatch",
+            "description": null,
+            "content_hash": "7b1ac62049dcc0d06c241e0c1d99b698beed06758f09c877b202ed813efc61d6",
+            "source_path": null,
+            "source_ref": null,
+            "step_count": 2,
+            "task_count": 2,
+            "builder_agent": null,
+            "verifier_agent": null,
+            "dynamic_feature": null,
+            "cache_authority_preimage": "{\"declarations\":[],\"scan_budget\":{\"max_bytes\":1073741824,\"max_entries\":10000},\"secret_entropy_threshold\":4.0,\"secret_name_patterns\":[\"*.pem\",\".env\",\".env*\",\"id_rsa\",\"id_rsa*\",\"*credentials*\"],\"tool_cache_patterns\":[\"__pycache__/**\",\"**/__pycache__/**\",\".pytest_cache/**\",\"**/.pytest_cache/**\",\".hypothesis/**\",\"**/.hypothesis/**\",\"node_modules/**\",\"**/node_modules/**\",\".ruff_cache/**\",\"**/.ruff_cache/**\",\".venv/**\",\"**/.venv/**\",\".mypy_cache/**\",\"**/.mypy_cache/**\",\".claude/**\",\"**/.claude/**\",\".worktree-manifest.json\"],\"version\":\"cache-authority-v1\"}",
+            "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+            "cache_authority_version": "cache-authority-v1"
+          }
+        },
+        "snapshot": {
+          "routine_id": "compound-real",
+          "name": "Compound real dispatch",
+          "description": null,
+          "content_hash": "7b1ac62049dcc0d06c241e0c1d99b698beed06758f09c877b202ed813efc61d6",
+          "source_path": null,
+          "source_ref": null,
+          "step_count": 2,
+          "task_count": 2,
+          "builder_agent": null,
+          "verifier_agent": null,
+          "dynamic_feature": null,
+          "cache_authority_preimage": "{\"declarations\":[],\"scan_budget\":{\"max_bytes\":1073741824,\"max_entries\":10000},\"secret_entropy_threshold\":4.0,\"secret_name_patterns\":[\"*.pem\",\".env\",\".env*\",\"id_rsa\",\"id_rsa*\",\"*credentials*\"],\"tool_cache_patterns\":[\"__pycache__/**\",\"**/__pycache__/**\",\".pytest_cache/**\",\"**/.pytest_cache/**\",\".hypothesis/**\",\"**/.hypothesis/**\",\"node_modules/**\",\"**/node_modules/**\",\".ruff_cache/**\",\"**/.ruff_cache/**\",\".venv/**\",\"**/.venv/**\",\".mypy_cache/**\",\"**/.mypy_cache/**\",\".claude/**\",\"**/.claude/**\",\".worktree-manifest.json\"],\"version\":\"cache-authority-v1\"}",
+          "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7",
+          "cache_authority_version": "cache-authority-v1"
+        },
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "position": 5,
+      "type": "node_created",
+      "payload": {
+        "run_id": "compound-real",
+        "node_id": "worker-s-01-t-01",
+        "kind": "worker",
+        "role": "builder",
+        "state": "planned",
+        "task_region_id": "S-01/T-01",
+        "attempt_number": 1,
+        "candidate_id": "candidate-s-01-t-01-1",
+        "base_snapshot_selection": "run_baseline",
+        "authority": {
+          "allowed_actions": [
+            "submit_records",
+            "request_clarification",
+            "raise_appeal"
+          ],
+          "resource_claims": [
+            {
+              "mode": "write",
+              "scope": "repo",
+              "paths": [
+                "."
+              ]
+            }
+          ]
+        },
+        "inputs": [
+          {
+            "port": "routine_snapshot",
+            "direction": "input",
+            "schema": "RoutineSnapshot",
+            "required": true
+          }
+        ],
+        "outputs": [
+          {
+            "port": "candidate",
+            "direction": "output",
+            "schema": "ImplementationCandidate",
+            "record_layers": [
+              "output",
+              "file_state"
+            ]
+          },
+          {
+            "port": "completion",
+            "direction": "output",
+            "schema": "NodeCompletion",
+            "record_layers": [
+              "graph_record"
+            ]
+          }
+        ],
+        "access_mode": "write",
+        "acceptance_commands": [],
+        "acceptance_command_timeout_seconds": 180.0,
+        "accepted_baseline_failure_fingerprints": [],
+        "effect_contract": "effectful_write",
+        "artifacts": [],
+        "available_tools": null,
+        "builder_agent": null,
+        "complexity": "standard",
+        "execution_id": "exec-worker-s-01-t-01-1",
+        "fan_out": null,
+        "max_attempts": 3,
+        "mcp_servers": [],
+        "profile": null,
+        "step_id": "S-01",
+        "step_index": 0,
+        "task_context": "Produce one implementation candidate.",
+        "task_id": "T-01",
+        "task_index": 0,
+        "title": "S-01 duplicate task",
+        "work_mode": "implementation",
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "position": 8,
+      "type": "node_created",
+      "payload": {
+        "run_id": "compound-real",
+        "node_id": "requirement-s-01-t-01-req-1",
+        "kind": "requirement",
+        "role": "requirement",
+        "state": "completed",
+        "requirement": {
+          "id": "req-1",
+          "text": "Requirement passes.",
+          "desc": "Requirement passes.",
+          "priority": "critical",
+          "source": "routine",
+          "version": "initial",
+          "must": true
+        },
+        "outputs": [
+          {
+            "port": "requirement",
+            "direction": "output",
+            "schema": "RequirementRecord",
+            "record_layers": [
+              "graph_record"
+            ]
+          }
+        ],
+        "requirement_record": {
+          "record_type": "requirement_record",
+          "record_id": "requirement-s-01-t-01-req-1",
+          "record_kind": "graph_record",
+          "producer_node_id": "requirement-s-01-t-01-req-1",
+          "port": "requirement",
+          "schema": "RequirementRecord",
+          "value": {
+            "id": "req-1",
+            "text": "Requirement passes.",
+            "desc": "Requirement passes.",
+            "priority": "critical",
+            "source": "routine",
+            "version": "initial",
+            "must": true
+          }
+        },
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "position": 12,
+      "type": "node_created",
+      "payload": {
+        "run_id": "compound-real",
+        "node_id": "verifier-s-01-t-01",
+        "kind": "verifier",
+        "role": "verifier",
+        "state": "planned",
+        "task_region_id": "S-01/T-01",
+        "attempt_number": 1,
+        "base_snapshot_selection": "candidate_under_test",
+        "authority": {
+          "allowed_actions": [
+            "submit_records",
+            "raise_appeal"
+          ],
+          "resource_claims": [
+            {
+              "mode": "read",
+              "scope": "repo",
+              "paths": [
+                "."
+              ]
+            }
+          ]
+        },
+        "inputs": [
+          {
+            "port": "routine_snapshot",
+            "direction": "input",
+            "schema": "RoutineSnapshot",
+            "required": true
+          },
+          {
+            "port": "candidate_under_test",
+            "direction": "input",
+            "schema": "ImplementationCandidate",
+            "required": true
+          }
+        ],
+        "outputs": [
+          {
+            "port": "verification_report",
+            "direction": "output",
+            "schema": "VerificationReport",
+            "record_layers": [
+              "output",
+              "graph_record"
+            ]
+          }
+        ],
+        "execution_id": "exec-verifier-s-01-t-01-1",
+        "max_attempts": 3,
+        "objective": "Produce one implementation candidate.",
+        "rubric": [
+          {
+            "id": "req-1",
+            "text": "Does the candidate satisfy req-1?"
+          }
+        ],
+        "submission_template": {
+          "grade_scale": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "F"
+          ],
+          "require_reason_if_below": "A",
+          "require_remediation_if_below": "B"
+        },
+        "verifier_agent": null,
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "position": 19,
+      "type": "node_created",
+      "payload": {
+        "run_id": "compound-real",
+        "node_id": "worker-s-02-t-01",
+        "kind": "worker",
+        "role": "builder",
+        "state": "planned",
+        "task_region_id": "S-02/T-01",
+        "attempt_number": 1,
+        "candidate_id": "candidate-s-02-t-01-1",
+        "base_snapshot_selection": "run_baseline",
+        "authority": {
+          "allowed_actions": [
+            "submit_records",
+            "request_clarification",
+            "raise_appeal"
+          ],
+          "resource_claims": [
+            {
+              "mode": "write",
+              "scope": "repo",
+              "paths": [
+                "."
+              ]
+            }
+          ]
+        },
+        "inputs": [
+          {
+            "port": "routine_snapshot",
+            "direction": "input",
+            "schema": "RoutineSnapshot",
+            "required": true
+          }
+        ],
+        "outputs": [
+          {
+            "port": "candidate",
+            "direction": "output",
+            "schema": "ImplementationCandidate",
+            "record_layers": [
+              "output",
+              "file_state"
+            ]
+          },
+          {
+            "port": "completion",
+            "direction": "output",
+            "schema": "NodeCompletion",
+            "record_layers": [
+              "graph_record"
+            ]
+          }
+        ],
+        "access_mode": "write",
+        "acceptance_commands": [],
+        "acceptance_command_timeout_seconds": 180.0,
+        "accepted_baseline_failure_fingerprints": [],
+        "effect_contract": "effectful_write",
+        "artifacts": [],
+        "available_tools": null,
+        "builder_agent": null,
+        "complexity": "standard",
+        "execution_id": "exec-worker-s-02-t-01-1",
+        "fan_out": null,
+        "max_attempts": 3,
+        "mcp_servers": [],
+        "profile": null,
+        "step_id": "S-02",
+        "step_index": 1,
+        "task_context": "Produce one implementation candidate.",
+        "task_id": "T-01",
+        "task_index": 0,
+        "title": "S-02 duplicate task",
+        "work_mode": "implementation",
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "position": 22,
+      "type": "node_created",
+      "payload": {
+        "run_id": "compound-real",
+        "node_id": "requirement-s-02-t-01-req-1",
+        "kind": "requirement",
+        "role": "requirement",
+        "state": "completed",
+        "requirement": {
+          "id": "req-1",
+          "text": "Requirement passes.",
+          "desc": "Requirement passes.",
+          "priority": "critical",
+          "source": "routine",
+          "version": "initial",
+          "must": true
+        },
+        "outputs": [
+          {
+            "port": "requirement",
+            "direction": "output",
+            "schema": "RequirementRecord",
+            "record_layers": [
+              "graph_record"
+            ]
+          }
+        ],
+        "requirement_record": {
+          "record_type": "requirement_record",
+          "record_id": "requirement-s-02-t-01-req-1",
+          "record_kind": "graph_record",
+          "producer_node_id": "requirement-s-02-t-01-req-1",
+          "port": "requirement",
+          "schema": "RequirementRecord",
+          "value": {
+            "id": "req-1",
+            "text": "Requirement passes.",
+            "desc": "Requirement passes.",
+            "priority": "critical",
+            "source": "routine",
+            "version": "initial",
+            "must": true
+          }
+        },
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "position": 26,
+      "type": "node_created",
+      "payload": {
+        "run_id": "compound-real",
+        "node_id": "verifier-s-02-t-01",
+        "kind": "verifier",
+        "role": "verifier",
+        "state": "planned",
+        "task_region_id": "S-02/T-01",
+        "attempt_number": 1,
+        "base_snapshot_selection": "candidate_under_test",
+        "authority": {
+          "allowed_actions": [
+            "submit_records",
+            "raise_appeal"
+          ],
+          "resource_claims": [
+            {
+              "mode": "read",
+              "scope": "repo",
+              "paths": [
+                "."
+              ]
+            }
+          ]
+        },
+        "inputs": [
+          {
+            "port": "routine_snapshot",
+            "direction": "input",
+            "schema": "RoutineSnapshot",
+            "required": true
+          },
+          {
+            "port": "candidate_under_test",
+            "direction": "input",
+            "schema": "ImplementationCandidate",
+            "required": true
+          }
+        ],
+        "outputs": [
+          {
+            "port": "verification_report",
+            "direction": "output",
+            "schema": "VerificationReport",
+            "record_layers": [
+              "output",
+              "graph_record"
+            ]
+          }
+        ],
+        "execution_id": "exec-verifier-s-02-t-01-1",
+        "max_attempts": 3,
+        "objective": "Produce one implementation candidate.",
+        "rubric": [
+          {
+            "id": "req-1",
+            "text": "Does the candidate satisfy req-1?"
+          }
+        ],
+        "submission_template": {
+          "grade_scale": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "F"
+          ],
+          "require_reason_if_below": "A",
+          "require_remediation_if_below": "B"
+        },
+        "verifier_agent": null,
+        "cache_authority_hash": "839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7"
+      }
+    },
+    {
+      "position": 52,
+      "type": "clarification_requested",
+      "payload": {
+        "request_id": "graph-request-661c2e853b7a5b42dc8ce4a3",
+        "node_id": "worker-s-01-t-01",
+        "task_id": "T-01",
+        "step_id": "S-01",
+        "execution_id": "exec-8",
+        "attempt_num": 1,
+        "questions": [
+          {
+            "id": "graph-question-661c2e853b7a5b42dc8ce4a3",
+            "question": "Question belonging to S-01",
+            "context": "",
+            "options": [],
+            "question_type": "free_text",
+            "allow_other": true,
+            "required": true,
+            "min": null,
+            "max": null,
+            "placeholder": "Enter your answer"
+          }
+        ]
+      }
+    },
+    {
+      "position": 55,
+      "type": "clarification_answered",
+      "payload": {
+        "request_id": "graph-request-661c2e853b7a5b42dc8ce4a3",
+        "node_id": "worker-s-01-t-01",
+        "task_id": "T-01",
+        "step_id": "S-01",
+        "answers": [
+          {
+            "question_id": "graph-question-661c2e853b7a5b42dc8ce4a3",
+            "selected_option": null,
+            "free_text": "Independent answer S-01",
+            "selected_options": null,
+            "skipped": false,
+            "skip_reason": null,
+            "answered_by": "user",
+            "answered_at": "2026-09-30T19:11:12.352864Z"
+          }
+        ],
+        "decisions": [
+          {
+            "question": "Question belonging to S-01",
+            "decision": "Independent answer S-01",
+            "rationale": ""
+          }
+        ]
+      }
+    },
+    {
+      "position": 122,
+      "type": "clarification_requested",
+      "payload": {
+        "request_id": "graph-request-4807f167770ef632631afa0c",
+        "node_id": "worker-s-02-t-01",
+        "task_id": "T-01",
+        "step_id": "S-02",
+        "execution_id": "exec-103",
+        "attempt_num": 1,
+        "questions": [
+          {
+            "id": "graph-question-4807f167770ef632631afa0c",
+            "question": "Question belonging to S-02",
+            "context": "",
+            "options": [],
+            "question_type": "free_text",
+            "allow_other": true,
+            "required": true,
+            "min": null,
+            "max": null,
+            "placeholder": "Enter your answer"
+          }
+        ]
+      }
+    },
+    {
+      "position": 125,
+      "type": "clarification_answered",
+      "payload": {
+        "request_id": "graph-request-4807f167770ef632631afa0c",
+        "node_id": "worker-s-02-t-01",
+        "task_id": "T-01",
+        "step_id": "S-02",
+        "answers": [
+          {
+            "question_id": "graph-question-4807f167770ef632631afa0c",
+            "selected_option": null,
+            "free_text": "Independent answer S-02",
+            "selected_options": null,
+            "skipped": false,
+            "skip_reason": null,
+            "answered_by": "user",
+            "answered_at": "2026-09-30T19:11:17.727265Z"
+          }
+        ],
+        "decisions": [
+          {
+            "question": "Question belonging to S-02",
+            "decision": "Independent answer S-02",
+            "rationale": ""
+          }
+        ]
+      }
+    }
+  ],
+  "source_digests": {
+    "src/orchestrator/graph_runtime/dispatch.py": "d7e5a7dc8ee7a038c17a59436043d9d56beba2e82ebf49d8e35671053b93ab50",
+    "src/orchestrator/graph_runtime/clarifications.py": "b09c13d5557881a78cf797098fee30f7dbe4b561c2f4b2a36f828e71d60d85e9",
+    "src/orchestrator/graph/projection_queries.py": "6c0bded53f9fb3e26bb79fd4c325f8631ca5c714bdb79ef71d6b7666625065e9"
+  }
+}

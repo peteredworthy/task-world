@@ -33,6 +33,7 @@ from orchestrator.api.deps import (
     get_session_factory,
     get_test_runner,
     get_workflow_service,
+    get_maintenance_mode,
 )
 from orchestrator.envfiles.resolution import resolve_env_specs
 from orchestrator.git import BranchStatus, dirty_paths, get_head_tree
@@ -87,6 +88,7 @@ from orchestrator.graph_runtime import (
     GraphEventStore,
     GraphReadModelUnavailable,
     GraphRunLifecycleService,
+    GraphTaskProgressValue,
     GraphRunLifecycleView,
     read_graph_lifecycle_view,
     consume_reliable_plan_qualification,
@@ -95,6 +97,7 @@ from orchestrator.graph_runtime import (
     sealed_reliable_plan_run_authorization,
 )
 from orchestrator.db import ReliablePlanQualificationReferenceError
+from orchestrator.graph_runtime import GraphResumeConfirmationRequiredError
 from orchestrator.graph_runtime.store import GRAPH_AGGREGATE_PREFIX, graph_aggregate_id
 from orchestrator.db import commit_with_event_outbox
 from orchestrator.config import RoutineNotFoundError, discover_routines
@@ -409,6 +412,7 @@ def _run_to_response(
     graph_task_states: dict[str, str] | None = None,
     graph_node_states: dict[str, str] | None = None,
     graph_step_summary_available: bool = True,
+    graph_task_progress: dict[str, GraphTaskProgressValue] | None = None,
 ) -> RunResponse:
     """Convert domain Run to API response."""
     # Parse routine config if available for gate information
@@ -429,6 +433,8 @@ def _run_to_response(
             node_states=graph_node_states or {},
             pending_actions=graph_pending_actions or [],
             run_status=graph_lifecycle.status,
+            task_progress=graph_task_progress,
+            available_actions=list(graph_lifecycle.available_actions),
         )
         if graph_step_summary_available
         else []
@@ -471,10 +477,16 @@ def _run_to_response(
         repo_name=run.repo_name,
         status=graph_lifecycle.status,
         pause_reason=graph_lifecycle.pause_reason,
+        pause_kind=graph_lifecycle.pause_kind,
+        resume_warnings=list(graph_lifecycle.resume_warnings),
+        resume_confirmation_required=bool(graph_pending_actions),
         available_actions=available_actions,
         action_availability=action_availability,
         pending_action_count=(
             len(graph_pending_actions) if graph_pending_actions is not None else None
+        ),
+        pending_action_step_id=(
+            str(graph_pending_actions[0]["step_id"]) if graph_pending_actions else None
         ),
         pending_action_task_id=(
             str(graph_pending_actions[0]["task_id"]) if graph_pending_actions else None
@@ -557,6 +569,9 @@ async def _graph_run_to_response(
         graph_pending_actions=await service.get_pending_actions(run.id),
         graph_task_states=task_states,
         graph_node_states=node_states,
+        graph_task_progress=await service.task_progress(run.id)
+        if graph_step_summary_available
+        else {},
         graph_step_summary_available=graph_step_summary_available,
     )
 
@@ -768,7 +783,7 @@ async def create_run(
                 skeleton_id=skeleton_id,
             )
         except ReliablePlanQualificationReferenceError as exc:
-            status_code = 409 if "consumed" in str(exc) else 422
+            status_code = {"consumed": 409, "unknown": 422, "unbound": 422}[exc.cause]
             raise HTTPException(status_code=status_code, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -1085,13 +1100,19 @@ async def resume_run(
             detail="Graph resume supports only the continue strategy; reset_worktree is a legacy operation",
         )
 
-    run = await graph_service.resume_run(
-        run_id,
-        agent_runner_type=agent_runner_type,
-        agent_runner_config=agent_runner_config,
-        resume_strategy=resume_strategy,
-        operator_request_id=str(uuid4()),
-    )
+    try:
+        run = await graph_service.resume_run(
+            run_id,
+            agent_runner_type=agent_runner_type,
+            agent_runner_config=agent_runner_config,
+            resume_strategy=resume_strategy,
+            operator_request_id=str(uuid4()),
+            confirm_skip_clarifications=request.confirm_skip_clarifications if request else False,
+        )
+    except GraphResumeConfirmationRequiredError as error:
+        raise HTTPException(
+            status_code=409, detail={"confirmation_required": True, "warning": str(error)}
+        ) from error
     view = await read_graph_lifecycle_view(session, run_id)
     return await _graph_run_to_response(
         run, graph_service, is_graph_backed=view.run_state is not None
@@ -1103,8 +1124,15 @@ async def delete_run(
     run_id: str,
     service: Annotated[WorkflowService, Depends(get_workflow_service)],
     session: Annotated[AsyncSession, Depends(get_session)],
+    maintenance_mode: Annotated[bool, Depends(get_maintenance_mode)],
+    discard: bool = Query(default=False),
 ) -> None:
-    """Delete a run."""
+    """Delete a run; discard requires an execution-disabled maintenance server."""
+    if discard:
+        if not maintenance_mode:
+            raise HTTPException(status_code=409, detail="Discard requires serve --maintenance")
+        await service.discard_run(run_id)
+        return
     # Fetch run to check status
     await service.get_run(run_id)
 

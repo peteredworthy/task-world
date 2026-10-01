@@ -1,0 +1,64 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_____ test_duplicate_step_local_tasks_ask_answer_and_replay_independently ______
+
+tmp_path = PosixPath('/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/pytest-of-peter/pytest-6784/test_duplicate_step_local_task0')
+
+    @pytest.mark.graph_qualification
+    async def test_duplicate_step_local_tasks_ask_answer_and_replay_independently(tmp_path):
+        routine = RoutineConfig(id="compound", name="Compound", steps=[
+            StepConfig(id=step, title=step, tasks=[TaskConfig(id="T-01", title=step)]) for step in ("S-01", "S-02")
+        ])
+        events = compile_routine(routine, FakeClock(), SequentialIdGenerator(), run_id="compound")
+        workers = [event.payload for event in events if event.event_type == "node_created" and event.payload.get("kind") == "worker"]
+        engine = create_engine(str(tmp_path / "compound.db"))
+        await init_db(engine)
+        factory = create_session_factory(engine)
+        queue = SignalQueue(InMemorySignalTransport())
+        now = datetime(2026, 9, 30, tzinfo=UTC)
+        try:
+            async with factory() as session:
+                await GraphEventStore(session).append_events("compound", 0, events)
+                await session.commit()
+            for index, worker in enumerate(workers):
+                async with factory() as session:
+>                   await request_graph_clarification(session, queue, run_id="compound", node_id=worker["node_id"], task_id="T-01", step_id=worker["step_id"], execution_id=worker["execution_id"], attempt_num=1, request_id=f"request-{index}", questions=[ClarificationQuestion(id="q", question=worker["step_id"], question_type="free_text")], requested_at=now)
+
+tests/integration/test_architecture_recovery_identity.py:31: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+session = <orchestrator.db.access.connection._ResilientAsyncSession object at 0x10cd39c70>
+signal_queue = <orchestrator.workflow.signals.signals.SignalQueue object at 0x10e4578f0>
+
+    async def request_graph_clarification(
+        session: AsyncSession,
+        signal_queue: SignalQueue,
+        *,
+        run_id: str,
+        node_id: str,
+        task_id: str,
+        step_id: str | None,
+        execution_id: str,
+        attempt_num: int,
+        request_id: str,
+        questions: list[ClarificationQuestion],
+        requested_at: datetime,
+    ) -> ClarificationRequest:
+        """Stage the question event and its pause signal in one transaction."""
+        validate_clarification_questions(questions)
+        store = GraphEventStore(session)
+        projection, _, position = await store.load_projection_with_tail(
+            run_id, persist_checkpoint=False
+        )
+        pending = pending_clarification_for_task(projection, task_id)
+        if pending is not None:
+            if pending.node_id != node_id or pending.execution_id != execution_id:
+>               raise ClarificationConflictError(
+                    f"task {task_id} already has a pending clarification from another execution"
+                )
+E               orchestrator.workflow.clarifications.ClarificationConflictError: task T-01 already has a pending clarification from another execution
+
+src/orchestrator/graph_runtime/clarifications.py:120: ClarificationConflictError
+=========================== short test summary info ============================
+FAILED tests/integration/test_architecture_recovery_identity.py::test_duplicate_step_local_tasks_ask_answer_and_replay_independently
+1 failed in 0.28s

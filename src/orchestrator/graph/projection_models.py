@@ -231,6 +231,8 @@ class NodeSpecProjection(ProjectionModel):
 
 
 class NodeRuntimeProjection(ProjectionModel):
+    work_started_position: StrictInt | None = Field(default=None, ge=0)
+    previous_work_position: StrictInt | None = Field(default=None, ge=0)
     state: StrictStr | None = None
     attempt_number: StrictInt | None = None
     candidate_id: StrictStr | None = None
@@ -254,6 +256,8 @@ class NodeProjection(ProjectionModel):
 
 
 class CandidateValue(ProjectionModel):
+    producer_record_id: StrictStr | None = None
+    producer_work_position: StrictInt | None = Field(default=None, ge=0)
     candidate_id: StrictStr
     attempt_number: StrictInt
     position: StrictInt
@@ -496,6 +500,8 @@ class RecoveryNodeIndexValue(ProjectionModel):
 
 
 class VerificationResultValue(ProjectionModel):
+    candidate_record_id: StrictStr | None = None
+    position: StrictInt | None = Field(default=None, ge=-1)
     node_id: StrictStr
     record_id: StrictStr
     candidate_id: StrictStr | None = None
@@ -627,6 +633,7 @@ class SupportEvidenceValue(ProjectionModel):
 
 
 class LeaseValue(ProjectionModel):
+    grant_position: StrictInt | None = Field(default=None, ge=0)
     lease_id: StrictStr
     state: Literal["active", "suspended", "revoked", "expired", "released"]
     node_id: StrictStr | None = None
@@ -728,7 +735,7 @@ class ExecutionAttemptValue(ProjectionModel):
     ]
     node_id: StrictStr
     lease_id: StrictStr
-    lease_generation: StrictInt
+    lease_generation: StrictInt = Field(ge=0)
     execution_started_at: datetime | None = None
     execution_deadline_at: datetime | None = None
     execution_budget_seconds: StrictInt | None = None
@@ -820,6 +827,41 @@ class ExecutionAttemptValue(ProjectionModel):
     continuation_commit_sha: StrictStr | None = None
     continuation_tree_sha: StrictStr | None = None
     decision_answer_rejections: tuple[DecisionAnswerRejectionValue, ...] = ()
+
+    @model_validator(mode="after")
+    def phase_evidence_is_complete(self) -> "ExecutionAttemptValue":
+        """Checkpoint state must carry the phase evidence canonical replay retains.
+
+        Legacy inline payloads and staged-to-finalized histories remain valid;
+        a completion witness is required only for the witnessed phase.
+        """
+        required = ["baseline_snapshot_id", "baseline_tree_sha", "baseline_boundary_hash"]
+        if self.state in {"submission_staged", "completion_witnessed", "finalized"}:
+            required += [
+                "idempotency_key",
+                "payload_hash",
+                "staged_snapshot_id",
+                "staged_tree_sha",
+                "staged_boundary_hash",
+            ]
+            if self.payload is None and self.payload_ref is None:
+                raise ValueError(
+                    "staged execution requires an inline payload or artifact reference"
+                )
+        if self.state in {"completion_witnessed", "finalized"}:
+            required += ["final_snapshot_id", "final_tree_sha", "final_boundary_hash"]
+        if self.state == "completion_witnessed":
+            required += ["runner_return_kind"]
+        if self.state in {"recovery_requested", "recovered"}:
+            required += ["recovery_id", "recovery_reason"]
+        if self.state == "recovered":
+            required += ["recovery_proof_hash"]
+        missing = [field for field in required if getattr(self, field) is None]
+        if missing:
+            raise ValueError(
+                f"{self.state} execution is missing phase evidence: {', '.join(missing)}"
+            )
+        return self
 
     @field_validator(
         "baseline_entries",

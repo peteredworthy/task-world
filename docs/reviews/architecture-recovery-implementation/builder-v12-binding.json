@@ -1,0 +1,29 @@
+{
+  "criteria_sha256": "ee842c94014fc4e30e153a7acc1843d76da42841746829425b47d5a78e8f21ac",
+  "source_sha256": {
+    "src/orchestrator/api/app.py": "99ebaee3aea4e905f0cb3c98caafb50e809eb4ae43196d40dd9aa6cde2bcc09b",
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "3d4bd56f60643286291c84e845260fd20e7f217e682bdf7424fc8fe6cf6489de",
+    "src/orchestrator/graph_runtime/maintained_writers.py": "7042e64067a8b62ceee7c05eea86d396a66d31c2a052a845a91703222b707172",
+    "src/orchestrator/graph_runtime/store.py": "7f6c83d349a607fb9711fdc5d4313654fb755fcd28ff3d0216c38eb81436df93",
+    "tests/integration/test_graph_api.py": "fc869decaa19d73d4be1f3170e8dbbebf1a127addc30e40f570aff2aee3755cf",
+    "tests/integration/test_route_cache_isolation.py": "d47d377099f2f4bdc045e2a1cb3d1c177145c3232bd041da2eff4d780598a9a4"
+  },
+  "status": "implemented-awaiting-independent-validation",
+  "G25_G26": "builder-v11-report.md and retained five red behavioral API counterexamples; progress source unchanged",
+  "G27_red": "builder-v12-cache-red.log:2 real two-app GET assertions returned first_app_nonce_123 instead of second_app_nonce_456",
+  "G27_fix": "Clone cached APIRoute; per-app dependency_overrides_provider and fresh FastAPI ASGI handler; compiled topology/response field reuse preserved",
+  "regression": [
+    "builder-v12-cache-focused.log:6 passed",
+    "builder-v12-pyright.log:0errors",
+    "builder-v12-ruff.log:passed",
+    "builder-v12-cache-readmodel-green.log:142passed incl complete original failing combination and final74 API cases"
+  ],
+  "failed_checks_retained": [
+    "builder-v11-readmodel-regression.log:135passed/1crashbarrier failure, reproduced in builder-v11-crash-isolation.log and fixed asG27",
+    "builder-v12-cache-green.log:first implementation used wrong Starlette wrapper, missing FastAPI request exitstacks; corrected to FastAPI routing wrapper"
+  ],
+  "pending": [
+    "Independent validator actualAPI/RunBoard/real both exhaustion producer/replay/cache ownership proofs",
+    "Root final required gates and fresh Astra full-target review"
+  ]
+}

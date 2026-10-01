@@ -1,0 +1,9 @@
+from pathlib import Path
+root=Path('/private/tmp/verifier-v15')
+source=Path('/private/tmp/astra-v14')
+for name in ['higher-old-budget','lower-old-budget','higher-old-exhausted','higher-old-active','higher-old-ready','higher-old-passed','grade-budget','revision-ready','producer','pending','late-output','reused','same-candidate-producer','reused-verifier-producer','missing-report','ambiguous-authority','malformed-authority','historical-ambiguity','bounded-101','route-isolation']:
+ (root/(name+'.py')).write_text((source/(name+'.py')).read_text())
+s=(source/'higher-old-budget.py').read_text()
+s=s.replace("'node_id':'verifier','kind':'verifier','role':'verifier','state':'completed','task_region_id':region,'attempt_number':2", "'node_id':'verifier','kind':'verifier','role':'verifier','state':'completed','task_region_id':region,'attempt_number':1")
+s=s.replace("'node_id':'verifier','kind':'verifier','role':'verifier','state':'running','task_region_id':region,'attempt_number':2", "'node_id':'verifier','kind':'verifier','role':'verifier','state':'running','task_region_id':region,'attempt_number':1")
+(root/'different-current-counter.py').write_text(s)

@@ -1,0 +1,11 @@
+import {createElement} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/node_modules/react/index.js';
+import {renderToStaticMarkup} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/node_modules/react-dom/server.node.js';
+import {RunBoard} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/src/components/dashboard/RunBoard';
+import {readFileSync} from 'node:fs';
+const results=[];
+for (const name of ['higher-old-budget','lower-old-budget','higher-old-active','higher-old-ready','higher-old-passed']) {
+ const r=JSON.parse(readFileSync('/private/tmp/astra-v14/'+name+'.json','utf8')).results[0];
+ const html=renderToStaticMarkup(createElement(RunBoard,{runId:r.body.id,steps:r.body.steps,currentStepIndex:0}));
+ results.push({name,html,showsCurrentC:html.includes('>C<'),showsCorrectBudget:html.includes('Attempt 2 of 5'),showsHistoricalBudget:html.includes('Attempt 3 of 3')});
+}
+console.log(JSON.stringify({scope:'Actual RunBoard SSR from real API readback, not browser interaction',results},null,2));

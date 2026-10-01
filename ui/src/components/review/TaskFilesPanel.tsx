@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { GraphTaskDetails } from "../detail/GraphTaskDetails";
 import { useTask } from '../../hooks/useApi';
 import { useTaskDiffFiles } from '../../hooks/useReview';
 import { DiffDialog } from './DiffDialog';
@@ -26,7 +27,7 @@ function TaskCard({
   onViewDiff: (filePath: string, taskRef: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const { data: taskDetail } = useTask(runId, task.id);
+  const { data: taskDetail } = useTask(runId, task.id, task.step_id);
 
   // Use the last attempt's commit range
   const lastAttempt = taskDetail?.attempts
@@ -42,6 +43,8 @@ function TaskCard({
     taskRef ? runId : undefined,
     taskRef,
   );
+
+  if (taskDetail?.graph_detail) return <GraphTaskDetails runId={runId} taskId={task.id} stepId={task.step_id} />;
 
   const fileCount = files?.length ?? 0;
   const collapseByDefault = fileCount > FILE_COLLAPSE_THRESHOLD;
@@ -173,7 +176,7 @@ export function TaskFilesPanel({ runId, run }: TaskFilesPanelProps) {
           <div className="flex flex-col gap-2">
             {allTasks.map((task) => (
               <TaskCard
-                key={task.id}
+                key={task.task_region_id ?? `${task.step_id}/${task.id}`}
                 runId={runId}
                 task={task}
                 onViewDiff={handleViewDiff}

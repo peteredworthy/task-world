@@ -1,0 +1,42 @@
+[
+  {
+    "event_id": "event061a96e5-d0b9-4bf2-98b2-026e0b9b000f",
+    "run_id": "actual-compound-output",
+    "position": 133,
+    "event_type": "output_record_accepted",
+    "schema_version": 1,
+    "actor": {
+      "kind": "controller",
+      "id": null,
+      "node_id": null,
+      "role": null
+    },
+    "causation_id": "complete",
+    "correlation_id": null,
+    "timestamp": "2026-01-01T00:00:00Z",
+    "payload": {
+      "record_type": "completion_decision",
+      "provenance": {
+        "source": "lifecycle_complete"
+      },
+      "record_id": "completion-decision4c29adea-05d9-4af5-9b5e-1580a92a5125",
+      "record_kind": "output",
+      "producer_node_id": "run_lifecycle",
+      "port": "completion_decision",
+      "schema": "CompletionDecision",
+      "value": {
+        "status": "passed",
+        "blockers": []
+      },
+      "producer_port": "completion_decision",
+      "schema_version": 1,
+      "run_id": "actual-compound-output",
+      "created_at": "2026-01-01T00:00:00+00:00",
+      "graph_position": 133,
+      "payload": {
+        "status": "passed",
+        "blockers": []
+      }
+    }
+  }
+]

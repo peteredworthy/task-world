@@ -1,0 +1,2 @@
+from pathlib import Path
+p=Path('/private/tmp/verifier-v15');s=(p/'render.ts').read_text();start=s.index("for(const name of [");end=s.index(']) {',start);s=s[:start]+"for(const name of ['late-current-report'"+s[end:];(p/'render-late-current.ts').write_text(s)

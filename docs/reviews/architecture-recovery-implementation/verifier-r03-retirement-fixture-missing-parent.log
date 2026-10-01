@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/private/tmp/verifier-r03-retirement/controls.py", line 13, in <module>
+    for name in ['audit','retire-only']:_init_repo(ROOT/'repos'/name)
+                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/tests/integration/test_graph_run_driver.py", line 409, in _init_repo
+    path.mkdir()
+  File "/Users/peter/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/pathlib.py", line 1311, in mkdir
+    os.mkdir(self, mode)
+FileNotFoundError: [Errno 2] No such file or directory: '/private/tmp/verifier-r03-retirement/repos/audit'

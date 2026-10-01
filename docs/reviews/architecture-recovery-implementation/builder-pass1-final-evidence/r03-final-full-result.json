@@ -1,0 +1,95 @@
+{
+  "corpus_files": 176,
+  "corpus_bytes": 62438079954,
+  "canonical_events": [
+    117956,
+    1,
+    117956
+  ],
+  "run_dispositions": [
+    [
+      null,
+      "completed",
+      1
+    ],
+    [
+      null,
+      "paused",
+      1
+    ],
+    [
+      "cli_subprocess",
+      "cancelled",
+      3
+    ],
+    [
+      "cli_subprocess",
+      "completed",
+      13
+    ],
+    [
+      "cli_subprocess",
+      "failed",
+      1
+    ],
+    [
+      "cli_subprocess",
+      "paused",
+      2
+    ],
+    [
+      "codex_server",
+      "cancelled",
+      20
+    ],
+    [
+      "codex_server",
+      "completed",
+      29
+    ],
+    [
+      "codex_server",
+      "draft",
+      8
+    ],
+    [
+      "codex_server",
+      "failed",
+      8
+    ],
+    [
+      "codex_server",
+      "paused",
+      8
+    ],
+    [
+      "retired",
+      "failed",
+      1
+    ],
+    [
+      "retired",
+      "paused",
+      1
+    ]
+  ],
+  "retired_runs": [
+    [
+      "0be2ef52-51bb-45c7-b205-472205315c67",
+      "failed",
+      "retired"
+    ],
+    [
+      "faa36935-84da-47eb-ad72-3dbbd03cc1ab",
+      "paused",
+      "retired"
+    ]
+  ],
+  "rss_peak_bytes": 1769078784,
+  "python_peak_bytes": null,
+  "largest_record_bytes": 56095346,
+  "batch_source_byte_limit": 1048576,
+  "orm_replay_events_per_batch": 1,
+  "elapsed_seconds": 550.209244000027,
+  "status": "restored-policy-unchanged"
+}

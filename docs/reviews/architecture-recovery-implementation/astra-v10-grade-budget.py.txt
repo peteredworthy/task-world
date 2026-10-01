@@ -1,0 +1,26 @@
+import asyncio,json,tempfile
+from pathlib import Path
+from httpx import AsyncClient,ASGITransport
+from orchestrator.api import create_app
+from orchestrator.db import create_engine,init_db,RunModel
+from orchestrator.graph_runtime import GraphEventStore
+from tests.integration.test_graph_api import _save_manual_graph_run,_event,_routine,_verification_report_accepted
+async def main():
+ root=Path(tempfile.mkdtemp(prefix='validator-v10-grades-',dir='/private/tmp'));db=root/'probe.db';engine=create_engine(str(db));await init_db(engine);app=create_app(db_path=str(db),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[]);run='v10-grade-budget';await _save_manual_graph_run(app,run)
+ async with app.state.session_factory() as s:
+  row=await s.get(RunModel,run);row.routine_embedded=_routine().model_dump(mode='json',by_alias=True)
+  events=[_event('run_lifecycle_changed',{'to_state':'active'}),_event('node_created',{'node_id':'worker','kind':'worker','state':'completed','task_region_id':'step-1/task-1','attempt_number':2,'max_attempts':5}),_event('output_record_accepted',{'record_id':'candidate','record_kind':'output','producer_node_id':'worker','port':'candidate','schema':'ImplementationCandidate','task_region_id':'step-1/task-1','attempt_number':2,'value':{'summary':'retained candidate'}}),_event('node_created',{'node_id':'verifier','kind':'verifier','state':'completed','task_region_id':'step-1/task-1','attempt_number':2,'max_attempts':3}),_verification_report_accepted(node_id='verifier',candidate_id='candidate',record_id='report',outcome='failed',value={'outcome':'failed','grades':[{'requirement_id':'req-1','grade':'C'}]})]
+  await GraphEventStore(s).append_events(run,0,events);await s.commit()
+ async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as c:
+  first=(await c.get('/api/runs/'+run)).json()['steps'][0]['tasks'][0]
+  assert first['current_attempt']==2 and first['max_attempts']==5 and first['grade_summary'][0]['grade']=='C'
+  async with app.state.session_factory() as s:
+   store=GraphEventStore(s);await store.append_events(run,await store.current_position(run),[_event('node_state_changed',{'node_id':'verifier','new_state':'running','attempt_number':3})]);await s.commit()
+  current=(await c.get('/api/runs/'+run)).json()['steps'][0]['tasks'][0]
+  assert current['current_attempt']==3 and current['max_attempts']==3 and current['grade_summary'][0]['grade'] is None
+  async with app.state.session_factory() as s:
+   store=GraphEventStore(s);await store.rebuild_read_models(run);await store.rebuild_archival_views(run);await s.commit()
+  rebuilt=(await c.get('/api/runs/'+run)).json()['steps'][0]['tasks'][0];assert current==rebuilt
+  print(json.dumps({'root':str(root),'scope':'Historical accepted carriers -> actual run API, mixed worker/verifier same/current attempt policy and grade provenance; not modern generated planner identity proof.','first':first,'current':current,'rebuilt':rebuilt},indent=2))
+ await engine.dispose()
+asyncio.run(main())

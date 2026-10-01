@@ -1,0 +1,28 @@
+from pathlib import Path
+p=Path('/private/tmp/verifier-v15');s=(p/'higher-old-budget.py').read_text();s=s.replace('import asyncio,json,tempfile,hashlib','import asyncio,json,tempfile,hashlib,copy\nfrom pydantic import ValidationError\nfrom orchestrator.graph import GraphProjection,task_verification_authority_view')
+needle="  async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as client:"
+block='''  async with app.state.session_factory() as semantic_session:
+   projection,_,_=await GraphEventStore(semantic_session).load_projection_with_tail(run,persist_checkpoint=False)
+  authority=task_verification_authority_view(projection)[region]
+  assert authority.candidate_id==candidate and authority.node_id=='verifier'
+  serialized=projection.model_dump(mode='json');semantic_results=[]
+  missing=copy.deepcopy(serialized)
+  for item in missing['tasks'][region]['candidates']:
+   if item['candidate_id']==candidate:item.pop('producer_work_position')
+  absent=task_verification_authority_view(GraphProjection.model_validate(missing))[region]
+  assert absent.ambiguous and absent.candidate_id is None
+  semantic_results.append({'case':'missing canonical candidate producing work','authority':absent.model_dump(mode='json')})
+  for field in ['candidate','node','lease']:
+   for value in ['invalid',True,-1]:
+    bad=copy.deepcopy(serialized)
+    if field=='candidate':
+     for item in bad['tasks'][region]['candidates']:
+      if item['candidate_id']==candidate:item['producer_work_position']=value
+    elif field=='node':bad['nodes']['worker']['runtime']['work_started_position']=value
+    else:bad['execution']['leases']['verifier-lease']['grant_position']=value
+    try:GraphProjection.model_validate(bad)
+    except ValidationError as error:semantic_results.append({'case':field,'value':value,'errors':error.errors(include_url=False)})
+    else:raise AssertionError((field,value,'malformed canonical provenance accepted'))
+'''
+s=s.replace(needle,block+needle).replace("'case':case,'status':", "'semantic_results':semantic_results,'case':case,'status':")
+(p/'semantic-facts.py').write_text(s)

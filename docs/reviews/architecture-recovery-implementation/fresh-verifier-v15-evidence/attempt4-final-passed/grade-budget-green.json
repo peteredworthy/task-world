@@ -1,0 +1,132 @@
+{
+  "root": "/private/tmp/validator-v10-grades-a_cnu7et",
+  "scope": "Historical accepted carriers -> actual run API, mixed worker/verifier same/current attempt policy and grade provenance; not modern generated planner identity proof.",
+  "first": {
+    "step_id": "step-1",
+    "task_region_id": "step-1/task-1",
+    "graph_state": "pending",
+    "graph_progress_available": true,
+    "graph_disposition": null,
+    "graph_blockers": [
+      "current revision reason",
+      "current failed requirement"
+    ],
+    "graph_node_states": {
+      "verifier": "completed",
+      "worker": "completed"
+    },
+    "available_actions": [
+      "pause",
+      "cancel"
+    ],
+    "id": "task-1",
+    "config_id": "task-1",
+    "title": "Do one thing",
+    "status": "pending",
+    "current_attempt": 2,
+    "max_attempts": 5,
+    "grade_summary": [
+      {
+        "grade": "C",
+        "priority": "critical"
+      }
+    ],
+    "attempts_summary": [
+      {
+        "attempt_num": 2,
+        "outcome": "failed"
+      }
+    ],
+    "pending_action_type": null,
+    "pending_clarification_count": 0,
+    "parent_task_id": null
+  },
+  "current": {
+    "step_id": "step-1",
+    "task_region_id": "step-1/task-1",
+    "graph_state": "pending",
+    "graph_progress_available": true,
+    "graph_disposition": null,
+    "graph_blockers": [
+      "current revision reason",
+      "current failed requirement"
+    ],
+    "graph_node_states": {
+      "verifier": "running",
+      "worker": "completed"
+    },
+    "available_actions": [
+      "pause",
+      "cancel"
+    ],
+    "id": "task-1",
+    "config_id": "task-1",
+    "title": "Do one thing",
+    "status": "pending",
+    "current_attempt": 3,
+    "max_attempts": 3,
+    "grade_summary": [
+      {
+        "grade": null,
+        "priority": "critical"
+      }
+    ],
+    "attempts_summary": [
+      {
+        "attempt_num": 2,
+        "outcome": "failed"
+      },
+      {
+        "attempt_num": 3,
+        "outcome": null
+      }
+    ],
+    "pending_action_type": null,
+    "pending_clarification_count": 0,
+    "parent_task_id": null
+  },
+  "rebuilt": {
+    "step_id": "step-1",
+    "task_region_id": "step-1/task-1",
+    "graph_state": "pending",
+    "graph_progress_available": true,
+    "graph_disposition": null,
+    "graph_blockers": [
+      "current revision reason",
+      "current failed requirement"
+    ],
+    "graph_node_states": {
+      "verifier": "running",
+      "worker": "completed"
+    },
+    "available_actions": [
+      "pause",
+      "cancel"
+    ],
+    "id": "task-1",
+    "config_id": "task-1",
+    "title": "Do one thing",
+    "status": "pending",
+    "current_attempt": 3,
+    "max_attempts": 3,
+    "grade_summary": [
+      {
+        "grade": null,
+        "priority": "critical"
+      }
+    ],
+    "attempts_summary": [
+      {
+        "attempt_num": 2,
+        "outcome": "failed"
+      },
+      {
+        "attempt_num": 3,
+        "outcome": null
+      }
+    ],
+    "pending_action_type": null,
+    "pending_clarification_count": 0,
+    "parent_task_id": null
+  }
+}

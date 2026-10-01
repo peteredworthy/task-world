@@ -1,0 +1,13 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+__ test_new_worker_candidate_record_does_not_inherit_reused_logical_id_report __
+tests/integration/test_graph_progress_retry_ownership.py:936: in test_new_worker_candidate_record_does_not_inherit_reused_logical_id_report
+    assert (t["current_attempt"], t["max_attempts"], t["grade_summary"][0]["grade"]) == (
+E   AssertionError: {'attempts_summary': [{'attempt_num': 2, 'outcome': None}, {'attempt_num': 3, 'outcome': None}, {'attempt_num': 9, 'outcome': 'passed'}], 'available_actions': ['pause', 'cancel'], 'config_id': 'task-1', 'current_attempt': 9, ...}
+E   assert (9, 9, 'A') == (2, 5, None)
+E     
+E     At index 0 diff: 9 != 2
+E     Use -v to get more diff
+=========================== short test summary info ============================
+FAILED tests/integration/test_graph_progress_retry_ownership.py::test_new_worker_candidate_record_does_not_inherit_reused_logical_id_report
+1 failed in 0.65s

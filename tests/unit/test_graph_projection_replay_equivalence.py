@@ -31,6 +31,10 @@ from orchestrator.graph import (
     recovery_proof_hash,
     SequentialIdGenerator,
     task_states_view,
+    task_verification_authority_view,
+    candidate_producing_work_positions_view,
+    node_payload_view,
+    project_leases,
 )
 from orchestrator.graph_runtime import (
     CrashBarrierObservation,
@@ -911,3 +915,568 @@ def test_generated_valid_event_sequences_have_equivalent_replay_paths(
         checkpoint = projection_to_checkpoint(prefix)
         restored = projection_from_checkpoint(deepcopy(checkpoint))
         assert _fold(restored, stream[split:]) == full
+
+
+@pytest.mark.parametrize("late_kind", ["candidate", "fan_out_inputs"])
+def test_late_output_retains_exact_old_lease_incarnation_at_every_split(late_kind: str) -> None:
+    def record(
+        record_id: str, lease_id: str, execution_id: str, generation: int, kind: str
+    ) -> dict[str, object]:
+        return {
+            "record_id": record_id,
+            "record_kind": "output",
+            "record_type": kind,
+            "producer_node_id": "worker",
+            "port": "candidate" if kind == "candidate" else "reader_output",
+            "schema": "ImplementationCandidate" if kind == "candidate" else "FanOutInputs",
+            "candidate_id": record_id,
+            "task_region_id": "region",
+            "attempt_number": 1,
+            "value": {"summary": record_id},
+            "provenance": {
+                "producer_lease_id": lease_id,
+                "producer_execution_id": execution_id,
+                "producer_lease_generation": generation,
+            },
+        }
+
+    stream = [
+        graph_event(
+            "node_created",
+            {
+                "node_id": "worker",
+                "state": "running",
+                "attempt_number": 1,
+                "task_region_id": "region",
+            },
+            position=0,
+        ),
+        graph_event(
+            "lease_granted",
+            {
+                "lease_id": "old-lease",
+                "node_id": "worker",
+                "execution_id": "old-execution",
+                "generation": 1,
+                "expires_at": "2026-01-01T00:05:00Z",
+            },
+            position=1,
+        ),
+        graph_event(
+            "lease_granted",
+            {
+                "lease_id": "new-lease",
+                "node_id": "worker",
+                "execution_id": "new-execution",
+                "generation": 2,
+                "expires_at": "2026-01-01T00:05:00Z",
+            },
+            position=2,
+        ),
+        graph_event(
+            "output_record_accepted",
+            record("current", "new-lease", "new-execution", 2, "candidate"),
+            position=3,
+        ),
+        graph_event(
+            "output_record_accepted",
+            record("late-old", "old-lease", "old-execution", 1, late_kind),
+            position=4,
+        ),
+    ]
+    full = fold_events(stream)
+    assert task_verification_authority_view(full)["region"].candidate_id == "current"
+    assert candidate_producing_work_positions_view(full) == {"current": 2, "late-old": 1}
+    before_late = fold_events(stream[:-1])
+    incremental_late = reduce_event(before_late, stream[-1])
+    assert incremental_late.nodes is before_late.nodes
+    assert incremental_late.execution is before_late.execution
+    assert incremental_late.governance is before_late.governance
+    for split in range(len(stream) + 1):
+        prefix = fold_events(stream[:split])
+        restored = projection_from_checkpoint(deepcopy(projection_to_checkpoint(prefix)))
+        for rebuilt in [fold_events(stream[split:], prefix), fold_events(stream[split:], restored)]:
+            assert rebuilt == full
+            assert task_verification_authority_view(rebuilt) == task_verification_authority_view(
+                full
+            )
+            assert candidate_producing_work_positions_view(rebuilt) == {"current": 2, "late-old": 1}
+
+
+def test_old_schema24_checkpoint_is_rejected_for_causal_provenance() -> None:
+    checkpoint = deepcopy(projection_to_checkpoint(initial_projection()))
+    checkpoint["schema_version"] = 24
+    with pytest.raises(ValueError, match="unsupported projection checkpoint schema 24"):
+        projection_from_checkpoint(checkpoint)
+
+
+@pytest.mark.parametrize("reused", [False, True])
+def test_unbound_same_attempt_historical_candidate_requires_unique_work_incarnation(
+    reused: bool,
+) -> None:
+    stream = [
+        graph_event(
+            "node_created",
+            {
+                "node_id": "historical",
+                "state": "running",
+                "attempt_number": 1,
+                "task_region_id": "region",
+            },
+            position=1,
+        )
+    ]
+    if reused:
+        stream.extend(
+            [
+                graph_event(
+                    "node_state_changed",
+                    {"node_id": "historical", "new_state": "ready", "attempt_number": 1},
+                    position=2,
+                ),
+                graph_event(
+                    "node_state_changed",
+                    {"node_id": "historical", "new_state": "running", "attempt_number": 1},
+                    position=3,
+                ),
+            ]
+        )
+    stream.append(
+        graph_event(
+            "output_record_accepted",
+            {
+                "record_id": "unbound",
+                "record_kind": "output",
+                "record_type": "candidate",
+                "producer_node_id": "historical",
+                "port": "candidate",
+                "schema": "ImplementationCandidate",
+                "candidate_id": "unbound",
+                "task_region_id": "region",
+                "attempt_number": 1,
+                "value": {"summary": "historical output without execution identity"},
+            },
+            position=4,
+        )
+    )
+    full = fold_events(stream)
+    authority = task_verification_authority_view(full)["region"]
+    assert authority.ambiguous is reused
+    assert authority.candidate_id == (None if reused else "unbound")
+    assert candidate_producing_work_positions_view(full)["unbound"] == (None if reused else 1)
+    for split in range(len(stream) + 1):
+        prefix = fold_events(stream[:split])
+        restored = projection_from_checkpoint(deepcopy(projection_to_checkpoint(prefix)))
+        assert fold_events(stream[split:], prefix) == full
+        assert fold_events(stream[split:], restored) == full
+
+
+def test_new_proven_same_candidate_incarnation_replaces_prior_owner() -> None:
+    stream = [
+        graph_event(
+            "node_created",
+            {
+                "node_id": "worker",
+                "state": "running",
+                "attempt_number": 1,
+                "task_region_id": "region",
+            },
+            position=0,
+        ),
+        graph_event(
+            "lease_granted",
+            {
+                "lease_id": "lease1",
+                "node_id": "worker",
+                "execution_id": "execution1",
+                "generation": 1,
+                "expires_at": "2026-01-01T00:05:00Z",
+            },
+            position=1,
+        ),
+    ]
+
+    def output(
+        record_id: str, lease: str, execution: str, generation: int, position: int
+    ) -> EventEnvelope:
+        return graph_event(
+            "output_record_accepted",
+            {
+                "record_id": record_id,
+                "record_kind": "output",
+                "record_type": "candidate",
+                "producer_node_id": "worker",
+                "port": "candidate",
+                "schema": "ImplementationCandidate",
+                "candidate_id": "shared",
+                "task_region_id": "region",
+                "attempt_number": 1,
+                "value": {"summary": record_id},
+                "provenance": {
+                    "producer_lease_id": lease,
+                    "producer_execution_id": execution,
+                    "producer_lease_generation": generation,
+                },
+            },
+            position=position,
+        )
+
+    stream.extend(
+        [
+            output("first-record", "lease1", "execution1", 1, 2),
+            graph_event(
+                "lease_granted",
+                {
+                    "lease_id": "lease2",
+                    "node_id": "worker",
+                    "execution_id": "execution2",
+                    "generation": 2,
+                    "expires_at": "2026-01-01T00:05:00Z",
+                },
+                position=3,
+            ),
+            output("second-record", "lease2", "execution2", 2, 4),
+            output("late-first-record", "lease1", "execution1", 1, 5),
+        ]
+    )
+    full = fold_events(stream)
+    authority = task_verification_authority_view(full)["region"]
+    assert (authority.candidate_record_id, authority.candidate_work_position) == (
+        "second-record",
+        3,
+    )
+    for split in range(len(stream) + 1):
+        prefix = fold_events(stream[:split])
+        restored = projection_from_checkpoint(deepcopy(projection_to_checkpoint(prefix)))
+        assert fold_events(stream[split:], prefix) == full
+        assert fold_events(stream[split:], restored) == full
+
+
+def _exact_record_verification_stream() -> list[EventEnvelope]:
+    def candidate(record_id: str, producer: str) -> dict[str, object]:
+        return {
+            "record_id": record_id,
+            "record_kind": "output",
+            "record_type": "candidate",
+            "producer_node_id": producer,
+            "port": "candidate",
+            "schema": "ImplementationCandidate",
+            "candidate_id": "shared",
+            "task_region_id": "region",
+            "attempt_number": 1,
+            "value": {"summary": record_id},
+        }
+
+    def report(record_id: str, producer: str, candidate_id: str, outcome: str) -> dict[str, object]:
+        return {
+            "record_id": record_id,
+            "record_kind": "verification",
+            "record_type": "verification_report",
+            "producer_node_id": producer,
+            "port": "verification_report",
+            "schema": "VerificationReport",
+            "candidate_id": candidate_id,
+            "task_region_id": "region",
+            "outcome": outcome,
+            "value": {"outcome": outcome, "grades": []},
+        }
+
+    def verdict(
+        record_id: str, producer: str, candidate_id: str, outcome: str
+    ) -> dict[str, object]:
+        return {
+            "verifier_node_id": producer,
+            "record_id": record_id,
+            "candidate_id": candidate_id,
+            "task_region_id": "region",
+            "value": {"outcome": outcome},
+        }
+
+    data = [
+        (
+            "node_created",
+            {
+                "node_id": "old-worker",
+                "state": "running",
+                "task_region_id": "region",
+                "attempt_number": 1,
+            },
+        ),
+        ("output_record_accepted", candidate("old-record", "old-worker")),
+        (
+            "node_created",
+            {
+                "node_id": "old-verifier",
+                "kind": "verifier",
+                "state": "running",
+                "task_region_id": "region",
+                "attempt_number": 9,
+            },
+        ),
+        ("output_record_accepted", report("old-report", "old-verifier", "shared", "passed")),
+        ("verification_passed", verdict("old-report", "old-verifier", "shared", "passed")),
+        (
+            "node_created",
+            {
+                "node_id": "new-worker",
+                "state": "running",
+                "task_region_id": "region",
+                "attempt_number": 1,
+            },
+        ),
+        ("output_record_accepted", candidate("new-record", "new-worker")),
+        ("output_record_accepted", report("late-old-report", "old-verifier", "shared", "passed")),
+        ("verification_passed", verdict("late-old-report", "old-verifier", "shared", "passed")),
+        (
+            "node_created",
+            {
+                "node_id": "new-verifier",
+                "kind": "verifier",
+                "state": "running",
+                "task_region_id": "region",
+                "attempt_number": 1,
+            },
+        ),
+        (
+            "edge_created",
+            {
+                "edge_id": "current-edge",
+                "from_node_id": "new-worker",
+                "from_port": "candidate",
+                "to_node_id": "new-verifier",
+                "to_port": "candidate_under_test",
+                "edge_type": "data",
+                "binding_mode": "all",
+            },
+        ),
+        (
+            "input_bound",
+            {
+                "edge_id": "current-edge",
+                "to_node_id": "new-verifier",
+                "to_port": "candidate_under_test",
+                "record_ids": ["new-record"],
+                "bound_at_position": 0,
+            },
+        ),
+        (
+            "output_record_accepted",
+            report("current-report", "new-verifier", "new-record", "failed"),
+        ),
+        ("verification_failed", verdict("current-report", "new-verifier", "new-record", "failed")),
+    ]
+    stream = [graph_event(kind, payload, position=i) for i, (kind, payload) in enumerate(data)]
+    return stream
+
+
+def test_exact_record_verification_ownership_survives_reused_logical_id_at_every_split() -> None:
+    stream = _exact_record_verification_stream()
+    after_old = fold_events(stream[:5])
+    assert task_verification_authority_view(after_old)["region"].report_id == "old-report"
+    after_new = fold_events(stream[:9])
+    authority = task_verification_authority_view(after_new)["region"]
+    assert (authority.candidate_record_id, authority.report_id, authority.node_id) == (
+        "new-record",
+        None,
+        None,
+    )
+    assert authority.ambiguous is False
+    full = fold_events(stream)
+    authority = task_verification_authority_view(full)["region"]
+    assert (authority.candidate_record_id, authority.report_id, authority.node_id) == (
+        "new-record",
+        "current-report",
+        "new-verifier",
+    )
+    assert task_states_view(full)["region"] == "needs_revision"
+    for split in range(len(stream) + 1):
+        prefix = fold_events(stream[:split])
+        restored = projection_from_checkpoint(deepcopy(projection_to_checkpoint(prefix)))
+        for rebuilt in [fold_events(stream[split:], prefix), fold_events(stream[split:], restored)]:
+            assert rebuilt == full
+            assert task_verification_authority_view(rebuilt) == task_verification_authority_view(
+                full
+            )
+            assert task_states_view(rebuilt)["region"] == "needs_revision"
+
+
+@pytest.mark.parametrize("missing_field", ["candidate_record_id", "position"])
+def test_missing_current_semantic_report_fact_is_explicitly_ambiguous(missing_field: str) -> None:
+    full = fold_events(_exact_record_verification_stream())
+    serialized = projection_to_checkpoint(full)["state"]
+    serialized["verification"]["failed_results_by_record_id"]["current-report"].pop(missing_field)
+    missing = type(full).model_validate(serialized)
+    authority = task_verification_authority_view(missing)["region"]
+    assert authority.ambiguous is True
+    assert authority.report_id is None
+    assert authority.node_id is None
+
+
+@pytest.mark.parametrize(
+    "field,value", [("candidate_record_id", 3), ("position", "later"), ("position", -2)]
+)
+def test_malformed_current_semantic_report_fact_rejects_public_projection(
+    field: str, value: object
+) -> None:
+    full = fold_events(_exact_record_verification_stream())
+    serialized = projection_to_checkpoint(full)["state"]
+    serialized["verification"]["failed_results_by_record_id"]["current-report"][field] = value
+    with pytest.raises(ValidationError):
+        type(full).model_validate(serialized)
+
+
+@pytest.mark.parametrize("event_kind", ["node_created", "node_state_changed", "lease_granted"])
+def test_prospective_events_do_not_invent_negative_work_provenance(event_kind: str) -> None:
+    prefix = fold_events(
+        [
+            graph_event(
+                "node_created",
+                {"node_id": "worker", "state": "planned", "task_region_id": "region"},
+                position=0,
+            )
+        ]
+    )
+    payloads = {
+        "node_created": {"node_id": "new-worker", "state": "running", "task_region_id": "region"},
+        "node_state_changed": {"node_id": "worker", "new_state": "running"},
+        "lease_granted": {
+            "node_id": "worker",
+            "lease_id": "draft-lease",
+            "generation": 1,
+            "execution_id": "draft-execution",
+            "expires_at": "2026-01-01T00:05:00Z",
+        },
+    }
+    draft = reduce_event(prefix, graph_event(event_kind, payloads[event_kind], position=-1))
+    serialized = projection_to_checkpoint(draft)["state"]
+    node_id = "new-worker" if event_kind == "node_created" else "worker"
+    assert serialized["nodes"][node_id].get("runtime", {}).get("work_started_position") is None
+    if event_kind == "lease_granted":
+        assert serialized["execution"]["leases"]["draft-lease"].get("grant_position") is None
+
+
+def test_public_node_and_lease_adapters_do_not_expose_internal_work_facts() -> None:
+    full = fold_events(
+        [
+            graph_event(
+                "node_created",
+                {"node_id": "worker", "state": "running", "task_region_id": "region"},
+                position=0,
+            ),
+            graph_event(
+                "lease_granted",
+                {
+                    "node_id": "worker",
+                    "lease_id": "lease1",
+                    "generation": 1,
+                    "execution_id": "execution1",
+                    "expires_at": "2026-01-01T00:05:00Z",
+                },
+                position=1,
+            ),
+            graph_event(
+                "lease_granted",
+                {
+                    "node_id": "worker",
+                    "lease_id": "lease2",
+                    "generation": 2,
+                    "execution_id": "execution2",
+                    "expires_at": "2026-01-01T00:05:00Z",
+                },
+                position=2,
+            ),
+        ]
+    )
+    state = projection_to_checkpoint(full)["state"]
+    assert state["nodes"]["worker"]["runtime"]["work_started_position"] == 2
+    assert state["nodes"]["worker"]["runtime"]["previous_work_position"] == 1
+    payload = node_payload_view(full, "worker")
+    assert payload is not None
+    assert "work_started_position" not in payload
+    assert "previous_work_position" not in payload
+    assert all(
+        "grant_position" not in lease for lease in project_leases([], projection=full).values()
+    )
+
+
+def test_literal_historical_verification_survives_precreated_node_order_at_every_split() -> None:
+    data = [
+        (
+            "node_created",
+            {
+                "node_id": "verifier",
+                "kind": "verifier",
+                "state": "completed",
+                "task_region_id": "region",
+            },
+        ),
+        (
+            "node_created",
+            {
+                "node_id": "worker",
+                "kind": "worker",
+                "state": "completed",
+                "task_region_id": "region",
+            },
+        ),
+        (
+            "output_record_accepted",
+            {
+                "record_id": "candidate",
+                "record_kind": "output",
+                "record_type": "candidate",
+                "producer_node_id": "worker",
+                "candidate_id": "candidate",
+                "task_region_id": "region",
+                "attempt_number": 1,
+                "value": {"summary": "retained historical work"},
+            },
+        ),
+        (
+            "output_record_accepted",
+            {
+                "record_id": "report",
+                "record_kind": "verification",
+                "record_type": "verification_report",
+                "producer_node_id": "verifier",
+                "candidate_id": "candidate",
+                "outcome": "passed",
+                "value": {"outcome": "passed", "grades": []},
+            },
+        ),
+        (
+            "verification_passed",
+            {
+                "verifier_node_id": "verifier",
+                "candidate_id": "candidate",
+                "record_id": "report",
+                "task_region_id": "region",
+                "value": {"outcome": "passed"},
+            },
+        ),
+        (
+            "file_state_accepted",
+            {
+                "record_id": "file",
+                "record_kind": "file_state",
+                "record_type": "file_state",
+                "producer_node_id": "worker",
+                "candidate_id": "candidate",
+                "task_region_id": "region",
+                "snapshot_id": "snapshot",
+                "base_snapshot_id": "base",
+                "verdict": "captured",
+                "paths": [],
+            },
+        ),
+    ]
+    stream = [graph_event(kind, payload, position=i) for i, (kind, payload) in enumerate(data)]
+    full = fold_events(stream)
+    assert task_states_view(full)["region"] == "accepted"
+    assert task_verification_authority_view(full)["region"].report_id == "report"
+    for split in range(len(stream) + 1):
+        prefix = fold_events(stream[:split])
+        restored = projection_from_checkpoint(deepcopy(projection_to_checkpoint(prefix)))
+        for rebuilt in [fold_events(stream[split:], prefix), fold_events(stream[split:], restored)]:
+            assert rebuilt == full
+            assert task_states_view(rebuilt)["region"] == "accepted"

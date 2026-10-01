@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Literal
 
+from orchestrator.config import RunnerStartLimit
+
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
 
@@ -21,7 +23,7 @@ class GraphExecutionBudget(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    max_runner_starts: StrictInt = Field(ge=1, le=16)
+    max_runner_starts: RunnerStartLimit
 
 
 class RepeatedRunFailure(BaseModel):
@@ -59,3 +61,4 @@ class RunEffortAccounting(BaseModel):
     repeated_failures: tuple[RepeatedRunFailure, ...] = ()
     run_allowance_configured: StrictBool = False
     remaining_run_allowance: StrictInt | None = None
+    runner_start_limit: StrictInt | None = Field(default=None, ge=1, le=16)

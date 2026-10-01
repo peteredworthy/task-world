@@ -1,0 +1,16 @@
+{
+  "criteria_version": 3,
+  "criteria_sha256": "a600d9ff725ec8e657105b4fa883ff7f605b9fa6d9758dbd5e2c0bd0e0f9f05a",
+  "head": "f86279751f862dece78d26a4b99095e4dca4d061",
+  "tracked_diff_sha256": "9e024102a105e380c866e9192f683e248a6471421000e3c2f9d634cea7c25acb",
+  "files": {
+    "src/orchestrator/graph_runtime/dispatch.py": "d7e5a7dc8ee7a038c17a59436043d9d56beba2e82ebf49d8e35671053b93ab50",
+    "src/orchestrator/graph_runtime/decision_submission.py": "77d6a0dbef26ed79eac77f6d366692b75c5e8d7dfd79811681612e1a03e1ae77",
+    "src/orchestrator/graph_runtime/general_submission.py": "f8b9cfc059fe885900d2ba2b524edd75dad24b31d2c40f33d29ccf5d2cb126df",
+    "src/orchestrator/api/deps.py": "6d6c5bb7bb5dca9a7a0295b3fb07579546ff1f05b9e0ae47a10a1876e96f7ba3",
+    "src/orchestrator/api/__init__.py": "a28bcfe88cd743b2bdf134a5f6ac8dd645a54cac334c3b64a9c72e3e24a09be2",
+    "tests/integration/test_graph_decision_runtime.py": "a792d68b17692c2253a2123e817f4a4362da19bb67b132d88df91a8180e625db",
+    "tests/unit/test_make_graph_runner.py": "a9e40d30c1ba56d07242d3de319fcea9a6b1ce64e30632045e33dd1972ee683c",
+    "tests/integration/test_graph_general_rejection_redelivery.py": "a41783ec9454535304df37666fa62ab7e381ba1ea688f5175c589a221257d256"
+  }
+}

@@ -1,0 +1,65 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-9.0.2, pluggy-1.6.0
+rootdir: /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world
+configfile: pyproject.toml
+plugins: anyio-4.9.0, libtmux-0.53.0, xdist-3.8.0, timeout-2.4.0, hypothesis-6.156.1, asyncio-1.3.0, testmon-2.2.0
+timeout: 30.0s
+timeout method: signal
+timeout func_only: False
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=module, asyncio_default_test_loop_scope=function
+collected 6 items / 5 deselected / 1 selected
+
+tests/integration/test_graph_activity_stream.py F                        [100%]
+
+=================================== FAILURES ===================================
+____ test_completed_graph_retains_node_detail_attempts_and_canonical_grades ____
+
+file_db = (<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x10f4529d0>, async_sessionmaker(class_='_ResilientAsyncSession', bind=<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x10f4529d0>, autoflush=True, expire_on_commit=False))
+tmp_path = PosixPath('/private/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/pytest-of-peter/pytest-6891/test_completed_graph_retains_n0')
+
+    @pytest.mark.graph_qualification
+    async def test_completed_graph_retains_node_detail_attempts_and_canonical_grades(
+        file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
+        tmp_path: Path,
+    ) -> None:
+        """Canonical lifecycle completion does not invalidate unrelated archived worker/verifier owners."""
+        _, factory = file_db
+        repo = tmp_path / "repo-completed-detail"
+        _init_repo(repo)
+        run_id = "completed-node-detail"
+        await _create_run(factory, _routine(), run_id=run_id, repo=repo)
+        contexts: list[GraphDispatchContext] = []
+        driver = _driver(factory, repo=repo, agents={"worker": OutputAgent([]), "verifier": OutputAgent([], grade="A")}, on_agent_output=None, dispatch_contexts=contexts)
+        outcome = await driver.run(run_id)
+        assert outcome.completed
+        async with factory() as session:
+            store = GraphEventStore(session)
+            events = await store.read_run(run_id)
+            assert any(event.event_type == "output_record_accepted" and event.payload.get("producer_node_id") == "run_lifecycle" and event.payload.get("schema") == "CompletionDecision" for event in events)
+            await store.rebuild_archival_views(run_id)
+            await store.ensure_read_models(run_id)
+            await session.commit()
+        app = create_app(db_path=str(tmp_path / "graph-activity.db"), spawn_agents=False, artifact_project_root=tmp_path / "isolated-artifacts")
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            for context in contexts:
+                if context.node_kind not in {"worker", "verifier"}:
+                    continue
+                response = await client.get(f"/api/runs/{run_id}/graph/nodes/{context.node_id}?payload_mode=full")
+                assert response.status_code == 200, response.text
+                assert response.json()["state"] == "completed"
+            response = await client.get(f"/api/runs/{run_id}")
+            assert response.status_code == 200
+            task = response.json()["steps"][0]["tasks"][0]
+            assert task["graph_progress_available"]
+            assert task["current_attempt"] == 1
+            assert task["attempts_summary"] == [{"attempt_num": 1, "outcome": "passed"}]
+>           assert task["grade_summary"][0]["grade"] == "A"
+E           AssertionError: assert None == 'A'
+
+tests/integration/test_graph_activity_stream.py:799: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  orchestrator.runners.profiles.resolution:resolution.py:75 Agent 'Builder' referenced in config does not exist in the database.
+WARNING  orchestrator.runners.profiles.resolution:resolution.py:75 Agent 'Verifier' referenced in config does not exist in the database.
+=========================== short test summary info ============================
+FAILED tests/integration/test_graph_activity_stream.py::test_completed_graph_retains_node_detail_attempts_and_canonical_grades
+======================= 1 failed, 5 deselected in 4.30s ========================

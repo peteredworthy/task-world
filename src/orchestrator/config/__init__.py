@@ -1,5 +1,7 @@
 """Configuration models and enums."""
 
+from orchestrator.config.budgets import RunnerStartLimit
+from orchestrator.config.pause import PauseKind, pause_kind_for_reason
 from orchestrator.config.enums import (
     AgentRunnerType,
     ChecklistStatus,
@@ -71,6 +73,9 @@ from orchestrator.config.routines import (
 )
 
 __all__ = [
+    "RunnerStartLimit",
+    "PauseKind",
+    "pause_kind_for_reason",
     "AgentInteractionContract",
     "AgentRunnerType",
     "ExecutionMode",

@@ -1,0 +1,2854 @@
+{
+  "criteria_version": "v15",
+  "criteria_sha256": "7e506c17c7026768212c09c09019d46018b0c4e8d3de83de59c6d6558eef9482",
+  "requirements": [
+    {
+      "id": "R01",
+      "findings": [
+        "UI-IDENTITY-03"
+      ],
+      "acceptance_criteria": "criteria-v15.md: R01",
+      "status": "validated",
+      "current_evidence": [
+        {
+          "id": "UI-IDENTITY-03",
+          "name": "Bare task IDs collapse distinct step/task clarification owners",
+          "status": "CONTRADICTED",
+          "symptom": "Two tasks in different steps with the same task ID cannot independently ask a pending question.",
+          "why": "A fresh disposable probe compiled S-01/T-01 and S-02/T-01 into distinct worker nodes, persisted the graph to real SQLite, and called the production clarification writer. The first request succeeded. The second raised ClarificationConflictError because lookup uses T-01 alone. Answer carry-forward uses the same bare key, and pending badges also match by it. The probe covers the writer boundary, not a running agent or browser.",
+          "missing": "Are task IDs required to be run-global unique? If yes, where is the enforced validation boundary; if no, should clarification ownership and task summaries key by task_region_id?",
+          "paths": [
+            "GET run response graph projection -> RunResponse.steps[].tasks[].id; graph state lookup key remains the compound task region.",
+            "Routine compilation -> node_created payload -> graph projection/event API.",
+            "Clarification staging/responding and dispatch decision injection use this query against graph projection.",
+            "Graph runner clarification request -> projection lookup -> conflict or existing request; operator answer -> lookup of pending clarification.",
+            "Leased graph node -> dispatch context -> clarification decisions available to runner.",
+            "Graph pending clarification read -> run response pending action -> UI task badges/navigation.",
+            "Graph event pages -> ActivityFeed task-to-node navigation.",
+            "GraphPanel event/activity join for displaying latest agent output by node."
+          ],
+          "evidence": [
+            {
+              "path": "src/orchestrator/api/presenters/graph_steps.py",
+              "line": 43,
+              "end": 57,
+              "symbol": "graph_step_summaries",
+              "note": "",
+              "snippet": "  43      for step in routine.steps:\n  44          tasks: list[TaskSummary] = []\n  45          for task in step.tasks:\n  46              region_id = f\"{step.id}/{task.id}\"\n  47              known_regions.add(region_id)\n  48              tasks.append(\n  49                  TaskSummary(\n  50                      id=task.id,\n  51                      config_id=task.id,\n  52                      title=task.title,\n  53                      status=_task_status(task_states.get(region_id)),\n  54                      current_attempt=0,\n  55                      max_attempts=task.retry.max_attempts,\n  56                      grade_summary=[\n  57                          GradeSummaryItem(priority=requirement.priority.value)",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph/compiler.py",
+              "line": 726,
+              "end": 737,
+              "symbol": "worker node compilation",
+              "note": "",
+              "snippet": " 726                  \"node_id\": worker_id,\n 727                  \"kind\": \"worker\",\n 728                  \"state\": \"planned\",\n 729                  \"role\": role,\n 730                  \"task_region_id\": task_region_id,\n 731                  \"attempt_number\": 1,\n 732                  \"candidate_id\": candidate_id,\n 733                  \"base_snapshot_selection\": \"run_baseline\",\n 734                  \"execution_id\": f\"exec-{worker_id}-1\",\n 735                  \"step_id\": step.id,\n 736                  \"step_index\": step_index,\n 737                  \"task_id\": task.id,",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph/projection_queries.py",
+              "line": 71,
+              "end": 85,
+              "symbol": "clarifications_for_task; pending_clarification_for_task",
+              "note": "",
+              "snippet": "  71  def clarifications_for_task(\n  72      projection: GraphProjection, task_id: str\n  73  ) -> tuple[ClarificationValue, ...]:\n  74      \"\"\"Return the question history owned by one routine task.\"\"\"\n  75      return tuple(\n  76          sorted(\n  77              (\n  78                  value\n  79                  for value in projection.governance.clarifications_by_id.values()\n  80                  if value.task_id == task_id\n  81              ),\n  82              key=lambda value: (value.requested_at, value.request_id),\n  83          )\n  84      )\n  85  ",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph_runtime/clarifications.py",
+              "line": 117,
+              "end": 131,
+              "symbol": "request clarification; respond to clarification",
+              "note": "",
+              "snippet": " 117      pending = pending_clarification_for_task(projection, task_id)\n 118      if pending is not None:\n 119          if pending.node_id != node_id or pending.execution_id != execution_id:\n 120              raise ClarificationConflictError(\n 121                  f\"task {task_id} already has a pending clarification from another execution\"\n 122              )\n 123          return ClarificationRequest(\n 124              id=pending.request_id,\n 125              run_id=run_id,\n 126              task_id=task_id,\n 127              attempt_num=pending.attempt_num,\n 128              questions=[\n 129                  ClarificationQuestion.model_validate(question.model_dump(mode=\"json\"))\n 130                  for question in pending.questions\n 131              ],",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph_runtime/dispatch.py",
+              "line": 1067,
+              "end": 1077,
+              "symbol": "dispatch task clarification decisions",
+              "note": "",
+              "snippet": "1067          config_task_id = node_payload.get(\"task_id\")\n1068          task_region_id = node_payload.get(\"task_region_id\")\n1069          if config_task_id is None and isinstance(task_region_id, str):\n1070              region_parts = task_region_id.split(\"/\", 1)\n1071              if len(region_parts) == 2:\n1072                  config_task_id = region_parts[1]\n1073          runtime_task_id = config_task_id if isinstance(config_task_id, str) else None\n1074          clarification_decisions = (\n1075              clarification_decisions_for_task(projection, runtime_task_id)\n1076              if runtime_task_id is not None\n1077              else ()",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph_runtime/lifecycle_service.py",
+              "line": 219,
+              "end": 233,
+              "symbol": "get_pending_actions",
+              "note": "",
+              "snippet": " 219      async def get_pending_actions(self, run_id: str) -> list[dict[str, Any]]:\n 220          \"\"\"Read graph clarification actions in the existing API response shape.\"\"\"\n 221          return [\n 222              {\n 223                  \"task_id\": item.task_id,\n 224                  \"step_id\": item.step_id or item.task_id,\n 225                  \"action_type\": \"clarification\",\n 226                  \"is_gate_approval\": False,\n 227                  \"clarification_request\": {\n 228                      \"id\": item.request_id,\n 229                      \"run_id\": run_id,\n 230                      \"task_id\": item.task_id,\n 231                      \"attempt_num\": item.attempt_num,\n 232                      \"questions\": [question.model_dump(mode=\"json\") for question in item.questions],\n 233                      \"created_at\": item.requested_at,",
+              "exists": true
+            },
+            {
+              "path": "ui/src/components/dashboard/RunDetail.tsx",
+              "line": 155,
+              "end": 165,
+              "symbol": "graphTaskNodeIds",
+              "note": "",
+              "snippet": " 155    const graphTaskNodeIds = useMemo(() => {\n 156      const byTaskId: Record<string, string> = {};\n 157      for (const event of graphEvents) {\n 158        if (event.event_type !== 'node_created') continue;\n 159        const nodeId = event.payload.node_id;\n 160        const kind = event.payload.kind;\n 161        if (typeof nodeId !== 'string' || (kind !== 'worker' && kind !== 'verifier')) continue;\n 162        for (const key of ['task_id', 'task_region_id']) {\n 163          const taskKey = event.payload[key];\n 164          if (typeof taskKey === 'string' && !(taskKey in byTaskId)) {\n 165            byTaskId[taskKey] = nodeId;",
+              "exists": true
+            },
+            {
+              "path": "ui/src/components/GraphPanel.tsx",
+              "line": 286,
+              "end": 300,
+              "symbol": "nodeActivity",
+              "note": "",
+              "snippet": " 286    const nodeActivity = useMemo(() => {\n 287      const nodeTaskKeys = new Map<string, Set<string>>();\n 288      for (const event of events) {\n 289        if (event.event_type !== 'node_created') continue;\n 290        const nodeId = event.payload.node_id;\n 291        if (typeof nodeId !== 'string') continue;\n 292        const keys = new Set<string>([nodeId]);\n 293        for (const field of ['task_id', 'task_region_id']) {\n 294          const value = event.payload[field];\n 295          if (typeof value === 'string' && value.length > 0) keys.add(value);\n 296        }\n 297        nodeTaskKeys.set(nodeId, keys);\n 298      }\n 299  \n 300      const latestByNode = new Map<string, string>();",
+              "exists": true
+            },
+            {
+              "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/identity-probe.json",
+              "line": 1,
+              "end": 6,
+              "symbol": "Independent compiled-graph / SQLite probe",
+              "note": "{\n  \"boundary\": \"RoutineConfig -> compile_routine -> GraphEventStore -> request_graph_clarification\",\n  \"workers\": [\n    {\n      \"node_id\": \"worker-s-01-t-01\",\n      \"step_id\": \"S-01\",\n      \"task_id\": \"T-01\",\n      \"task_region_id\": \"S-01/T-01\",\n      \"execution_id\": \"exec-worker-s-01-t-01-1\"\n    },\n    {\n      \"node_id\": \"worker-s-02-t-01\",\n      \"step_id\": \"S-02\",\n      \"task_id\": \"T-01\",\n      \"task_region_id\": \"S-02/T-01\",\n      \"execution_id\": \"exec-worker-s-02-t-01-1\"\n    }\n  ],\n  \"limitations\": \"Direct production writer with a compiled graph and real SQLite. No runner lease/callback, HTTP UI path, paid model or live database is exercised. Signal dependency is a real in-memory transport.\",\n  \"request_1\": \"accepted\",\n  \"request_2\": {\n    \"error_type\": \"ClarificationConflictError\",\n    \"message\": \"task T-01 already has a pending clarification from another execution\"\n  },\n  \"result\": \"Distinct step/task regions with the same bare task ID share the pending-clarification key.\"\n}",
+              "snippet": "",
+              "exists": true
+            }
+          ]
+        }
+      ],
+      "remaining_gap": "Assigned G22/G23 dynamic progress and compound presentation corrections independentlygreen. Wholeacceptance awaits nextfreshAstra review; declared/dynamic/historical proof scopes remain distinct.",
+      "regression_evidence": [
+        "red-r01.log: second step-local T-01 rejected at production clarification writer before fix",
+        "green-r01.log: builder regression evidence, independently unverified"
+      ],
+      "product_proof": [
+        "Independent real browser exact step-query answer POSTs200 for S01/T01 and S02/T01; scoped histories200 isolate questions/answers/executions; S02/S01 deep links select correct modal.",
+        "Independent real leased driver control: both compound T01 owners ask, exact API answers200, resumed builders and fresh verifiers receive only own answer at attempt2, both tasks/run completed, canonical read-model deletion/rebuild replay_equal=true, before/after source digests equal. Full evidence primary verifier pending save."
+      ],
+      "validation_records": [
+        {
+          "criteria_version": "v7",
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "source_binding": [
+            "final-gate4-source-before.json",
+            "final-gate4-source-after.json"
+          ],
+          "regression_result": "Finalrequiredfullgatepass6265Python/99qualification/506UI;finalpyright/ruff/format/permanentchecks pass",
+          "regression_evidence": [
+            "final-make-test4.log",
+            "final-pyright4.log",
+            "final-ruff4.log",
+            "final-format4.log"
+          ],
+          "product_evidence": [
+            "verifier-r01-leased-control.json",
+            "verifier-r01-negative-matrix.json",
+            "verifier-r01-fresh-replay.json",
+            "verifier-g17-compound-green-summary.json",
+            "builder-pass1-final-evidence/g19-historical-owner-green.log"
+          ],
+          "limits": "Product receipts have their own recorded source digests and scopes; final whole gate is regression evidence, not substitute product proof. Final Astra review has not run."
+        },
+        {
+          "criteria_sha256": "13a9c0710cd68f3da51378b6b062edb18ce85ee3f29e221229517f44a4410736",
+          "procedure": "Fresh independent realGraphRunDriver scripted generatedplanning, canonical APIactive/revision/exhaustion/mixedbudgetgrades/unavailable/rebuild andbrowserbadge/answerPOST/inspector/activity isolation, realReactreconciliation",
+          "observed": "Allassignedcriteria independentlygreen; actualtwoanswerPOST200, bothfullnode200,7isolationassertions true,3retrydisplayassertions true;500ownedsourcedigestsidentical; fullgate8green1171unchangedfiles",
+          "evidence": [
+            "validator-dynamic-v10-final.md",
+            "validator-dynamic-v10-evidence/validator-v10-binding-start.json",
+            "validator-dynamic-v10-evidence/validator-v10-binding-end.json",
+            "final-make-test8.log"
+          ],
+          "source_binding": [
+            "final-gate8-source-before.json",
+            "final-gate8-source-after.json"
+          ]
+        }
+      ],
+      "final_evidence_index": [
+        "verifier-r01-leased-control.json",
+        "verifier-r01-negative-matrix.json",
+        "verifier-r01-fresh-replay.json",
+        "verifier-g17-compound-green-summary.json",
+        "builder-pass1-final-evidence/g19-historical-owner-green.log",
+        "builder-dynamic-v10.md",
+        "builder-dynamic-v10-evidence/source-proof.json",
+        "validator-dynamic-v10-final.md",
+        "validator-dynamic-v10-evidence/validator-v10-inspector-result.json",
+        "validator-dynamic-v10-evidence/validator-v10-dashboard-inspector-result.json"
+      ]
+    },
+    {
+      "id": "R02",
+      "findings": [
+        "STRUCT-08"
+      ],
+      "acceptance_criteria": "criteria-v15.md: R02",
+      "status": "validated",
+      "current_evidence": [
+        {
+          "id": "STRUCT-08",
+          "name": "Current task-detail controls still request retired endpoints",
+          "status": "OBSERVED",
+          "symptom": "Expanding a task card or opening its prompt can issue a request to an API endpoint that no longer exists.",
+          "why": "TaskDetailCard still calls useTask when expanded, and InspectorPanel does so for its selected task. The hooks use api.getTask/getTaskPrompt URLs under /api/runs/{run_id}/tasks/{task_id}. The backend removal intentionally deleted those routes. An independent real ASGI route probe returned 404 for both URLs and verified neither route pattern is registered. The graph node-detail API is live, but the retained task UI still has the old request path. D4 explicitly defers UI rework, so the transition is intentional and its user-visible contract is unfinished.",
+          "missing": "D4 establishes the deferred UI migration. Recover the task-detail information and actions that operators still need before replacing or retiring these controls.",
+          "paths": [
+            "Expanded TaskDetailCard -> useTask -> api.getTask",
+            "InspectorPanel -> task detail/prompt hooks",
+            "TaskFilesPanel -> useTask"
+          ],
+          "evidence": [
+            {
+              "path": "ui/src/components/detail/TaskDetailCard.tsx",
+              "line": 497,
+              "end": 519,
+              "symbol": "Expanded task detail query",
+              "note": "",
+              "snippet": " 497  export function TaskDetailCard({\n 498    taskId,\n 499    taskTitle,\n 500    stepTitle,\n 501    graphTaskState,\n 502    graphNodeId,\n 503    onOpenGraphNode,\n 504    status,\n 505    events,\n 506    gradeSummary,\n 507    attemptsSummary,\n 508    runId,\n 509    stepTasks,\n 510  }: TaskDetailCardProps) {\n 511    const [expanded, setExpanded] = useState(false);\n 512    const [showForceAcceptDialog, setShowForceAcceptDialog] = useState(false);\n 513    const { data: detail, isLoading } = useTask(runId, expanded ? taskId : undefined);\n 514    const { data: clarificationHistory, error: historyError } = useClarificationHistory(\n 515      runId,\n 516      taskId,\n 517    );\n 518  \n 519    const attemptCount = attemptsSummary.length;",
+              "exists": true
+            },
+            {
+              "path": "ui/src/hooks/useApi.ts",
+              "line": 446,
+              "end": 454,
+              "symbol": "useTask",
+              "note": "",
+              "snippet": " 446  export function useTask(runId: string, taskId: string | undefined) {\n 447    return useQuery({\n 448      queryKey: ['task', runId, taskId],\n 449      queryFn: () => api.getTask(runId, taskId!),\n 450      enabled: !!taskId,\n 451      refetchInterval: 10000,\n 452    });\n 453  }\n 454  ",
+              "exists": true
+            },
+            {
+              "path": "ui/src/api/client.ts",
+              "line": 480,
+              "end": 494,
+              "symbol": "Retained task and prompt requests",
+              "note": "",
+              "snippet": " 480    getTask(runId: string, taskId: string): Promise<TaskDetailResponse> {\n 481      return fetchApi('/api/runs/' + runId + '/tasks/' + taskId);\n 482    },\n 483  \n 484    startTask(runId: string, taskId: string): Promise<TransitionResponse> {\n 485      return fetchApi('/api/runs/' + runId + '/tasks/' + taskId + '/start', { method: 'POST' });\n 486    },\n 487  \n 488    submitTask(runId: string, taskId: string): Promise<TransitionResponse> {\n 489      return fetchApi('/api/runs/' + runId + '/tasks/' + taskId + '/submit', { method: 'POST' });\n 490    },\n 491  \n 492    getTaskPrompt(runId: string, taskId: string): Promise<PromptResponse> {\n 493      return fetchApi('/api/runs/' + runId + '/tasks/' + taskId + '/prompt');\n 494    },",
+              "exists": true
+            },
+            {
+              "path": "ui/src/components/detail/InspectorPanel.tsx",
+              "line": 337,
+              "end": 343,
+              "symbol": "Inspector task detail query",
+              "note": "",
+              "snippet": " 337  export function InspectorPanel({ task, runId, onClose }: InspectorPanelProps) {\n 338    const { data: detail, isLoading } = useTask(runId, task.id);\n 339    const { data: runData } = useRun(runId);\n 340    const { data: activityData } = useActivity(runId);\n 341    const { data: clarificationHistory, error: historyError } = useClarificationHistory(\n 342      runId,\n 343      task.id,",
+              "exists": true
+            },
+            {
+              "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/route-probe.json",
+              "line": 1,
+              "end": 6,
+              "symbol": "Real ASGI route probe",
+              "note": "{\n  \"method\": \"Real create_app ASGI router, no lifespan or live database. GET requests mirror api.getTask/getTaskPrompt URL construction. Route patterns also checked, so a missing run cannot explain the missing endpoint.\",\n  \"results\": [\n    {\n      \"url\": \"/api/runs/probe/tasks/T-01\",\n      \"http_status\": 404,\n      \"body\": {\n        \"detail\": \"Not Found\"\n      },\n      \"registered_pattern\": false,\n      \"pattern\": \"/api/runs/{run_id}/tasks/{task_id}\"\n    },\n    {\n      \"url\": \"/api/runs/probe/tasks/T-01/prompt\",\n      \"http_status\": 404,\n      \"body\": {\n        \"detail\": \"Not Found\"\n      },\n      \"registered_pattern\": false,\n      \"pattern\": \"/api/runs/{run_id}/tasks/{task_id}/prompt\"\n    }\n  ]\n}",
+              "snippet": "",
+              "exists": true
+            }
+          ]
+        }
+      ],
+      "remaining_gap": "Assigned G22/G23 dynamic progress and compound presentation corrections independentlygreen. Wholeacceptance awaits nextfreshAstra review; declared/dynamic/historical proof scopes remain distinct.",
+      "regression_evidence": [],
+      "product_proof": [
+        "Independent current real inspector node200 at anchored44 displays src/app.py modified/source and tmp/output.log test_artifact; actual released lease exposed G12 incorrect ownership text. Full pagination/coherence and final source validation remain.",
+        "Independent actual late-page inspector six assertions pass: T080 absent first page, cursor followed, target node200, correct execution displayed, all page/node positions coherent and equal source digests."
+      ],
+      "validation_records": [
+        "verifier-pass1-evidence.json",
+        {
+          "criteria_version": "v7",
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "source_binding": [
+            "final-gate4-source-before.json",
+            "final-gate4-source-after.json"
+          ],
+          "regression_result": "Finalrequiredfullgatepass6265Python/99qualification/506UI;finalpyright/ruff/format/permanentchecks pass",
+          "regression_evidence": [
+            "final-make-test4.log",
+            "final-pyright4.log",
+            "final-ruff4.log",
+            "final-format4.log"
+          ],
+          "product_evidence": [
+            "r02-field-source-matrix.md",
+            "verifier-r02-inspector-final-green-summary.json",
+            "verifier-r02-coherence-browser.json",
+            "verifier-r02-late-browser.json"
+          ],
+          "limits": "Product receipts have their own recorded source digests and scopes; final whole gate is regression evidence, not substitute product proof. Final Astra review has not run."
+        },
+        {
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "procedure": "Fresh genuinely leased compound completed run and original broken completed history reopened under normal application lifespan, actual API and browser",
+          "expected": "Full node reads200, attempt1 passed/A and progress available, loading resolved, exact compound output ownership, canonical history unchanged",
+          "observed": "Fresh16 and original-history12 assertions true; normal startup repairs old missing cache; source digests unchanged",
+          "evidence": [
+            "verifier-g21-normal-green-summary.json",
+            "verifier-g21-original-recovery-summary.json"
+          ],
+          "source_binding": "final-gate5-source-before.json"
+        },
+        {
+          "criteria_sha256": "13a9c0710cd68f3da51378b6b062edb18ce85ee3f29e221229517f44a4410736",
+          "procedure": "Fresh independent realGraphRunDriver scripted generatedplanning, canonical APIactive/revision/exhaustion/mixedbudgetgrades/unavailable/rebuild andbrowserbadge/answerPOST/inspector/activity isolation, realReactreconciliation",
+          "observed": "Allassignedcriteria independentlygreen; actualtwoanswerPOST200, bothfullnode200,7isolationassertions true,3retrydisplayassertions true;500ownedsourcedigestsidentical; fullgate8green1171unchangedfiles",
+          "evidence": [
+            "validator-dynamic-v10-final.md",
+            "validator-dynamic-v10-evidence/validator-v10-binding-start.json",
+            "validator-dynamic-v10-evidence/validator-v10-binding-end.json",
+            "final-make-test8.log"
+          ],
+          "source_binding": [
+            "final-gate8-source-before.json",
+            "final-gate8-source-after.json"
+          ]
+        }
+      ],
+      "final_evidence_index": [
+        "r02-field-source-matrix.md",
+        "verifier-r02-inspector-final-green-summary.json",
+        "verifier-r02-coherence.json",
+        "verifier-r02-late-browser.json",
+        "verifier-g21-normal-green-summary.json",
+        "verifier-g21-original-recovery-summary.json",
+        "builder-dynamic-v10.md",
+        "builder-dynamic-v10-evidence/source-proof.json",
+        "validator-dynamic-v10-final.md",
+        "validator-dynamic-v10-evidence/validator-v10-inspector-result.json",
+        "validator-dynamic-v10-evidence/validator-v10-dashboard-inspector-result.json"
+      ]
+    },
+    {
+      "id": "R03",
+      "findings": [
+        "LIFE-03"
+      ],
+      "acceptance_criteria": "criteria-v15.md: R03",
+      "status": "validated",
+      "current_evidence": [
+        {
+          "id": "LIFE-03",
+          "name": "Empty-database restore can re-ingest history that cleanup retired",
+          "status": "OBSERVED",
+          "symptom": "A database rebuild or empty events_v2 table can ingest records for deleted legacy runs from retained history segments, putting retired aggregates back into the event store and potentially rebuilding retired run projections.",
+          "why": "The app calls bootstrap_from_jsonl whenever the server starts outside maintenance mode. The bootstrap returns only when events_v2 is already nonempty; otherwise it discovers archived segments and the active journal, parses all valid formats, and inserts every accepted record without a run-retirement or D1 filter. The cleanup script deletes DB records/events but does not edit journals. The removal ledger documents 663 active-journal entries for deleted legacy run IDs and says archived segments were not audited.",
+          "missing": "D10 answers branch/worktree retention, not journal restore. Should bootstrap exclude D1-retired legacy aggregates, or should the canonical recovery journal be compacted/replaced with the post-cleanup event set before an empty-database restore is supported?",
+          "paths": [
+            "normal API lifespan -> resolve_default_journal_path -> bootstrap_from_jsonl",
+            "bootstrap_from_jsonl -> discover_journal_segments -> parse/insert into events_v2 -> RunStateProjector rebuild",
+            "one-time cleanup_legacy_run_data.py removes database events and rows only"
+          ],
+          "evidence": [
+            {
+              "path": "src/orchestrator/api/app.py",
+              "line": 333,
+              "end": 338,
+              "symbol": "_lifespan_core",
+              "note": "",
+              "snippet": " 333      # JSONL bootstrap for empty-DB startup: seeds events_v2 and rebuilds\n 334      # projections from history.jsonl if the table is empty.  No-op for\n 335      # in-memory DBs (journal_path will be None) and on subsequent restarts\n 336      # (events_v2 non-empty).\n 337      from orchestrator.db import bootstrap_from_jsonl\n 338      from orchestrator.db import (",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/db/bootstrap.py",
+              "line": 136,
+              "end": 141,
+              "symbol": "bootstrap_from_jsonl",
+              "note": "",
+              "snippet": " 136      # Guard: skip if events_v2 already has data\n 137      count_result = await session.execute(select(func.count()).select_from(EventV2Model))\n 138      if (count_result.scalar_one() or 0) > 0:\n 139          logger.info(\"bootstrap_from_jsonl: events_v2 is non-empty, skipping bootstrap\")\n 140          return\n 141  ",
+              "exists": true
+            },
+            {
+              "path": "scripts/cleanup_legacy_run_data.py",
+              "line": 130,
+              "end": 135,
+              "symbol": "cleanup",
+              "note": "",
+              "snippet": " 130  \n 131  \n 132  def cleanup(connection: sqlite3.Connection) -> dict[str, int]:\n 133      \"\"\"Delete retired rows atomically, preserving all run git worktrees and branches.\"\"\"\n 134      before = inventory(connection)\n 135      existing_violations = connection.execute(\"PRAGMA foreign_key_check\").fetchall()",
+              "exists": true
+            },
+            {
+              "path": "docs/reviews/architecture-recovery-2026-09-27/removal-ledger.md",
+              "line": 1752,
+              "end": 1757,
+              "symbol": "Wave 8g retained journal note",
+              "note": "",
+              "snippet": "1752  checks, zero active leases, and zero pending outbox messages. Wave 8f's full\n1753  gate remains the code gate: 6,235 Python tests passed with five skips, 71\n1754  graph qualification cases, 502 UI tests, zero Pyright errors, and clean Ruff\n1755  and pre-commit checks.\n1756  \n1757  The service remains stopped. Its main-checkout code has not yet incorporated",
+              "exists": true
+            }
+          ]
+        }
+      ],
+      "remaining_gap": "No component gap identified beyond the current fresh-review G22/G23 correction pass and subsequent mandatory clean review; see explicit per-row coverage limits.",
+      "regression_evidence": [
+        "red-r03-memory.log",
+        "r03-streaming-result.log"
+      ],
+      "product_proof": [
+        "Final full176file62,438,079,954byte copied restore550.209s,117956events, peak nativeRSS1,769,078,784; independent same38graphIDs/all190deletions absent/58legacy unchanged/currentbootstrap+registry SHA equal. r03-final-full-root-verification.json.",
+        "Current immutable policy: fullcopied117956event/96RunRow database all58 detail/start/resume404, all38graph detail200, repeatedpopulatedbootstrap2x canonical/RunRowsunchanged; fresh96 originalRunCreated carrier bootstrap/repeat exact58/38. Newlegacy+graphIDcollision+pagination/liveness/repostats+Gitretention controls allgreen. Priorfull62GBfreshbootstrap ownerdigests unchanged; no secondfullfreshrestore claim."
+      ],
+      "validation_records": [
+        {
+          "criteria_version": "v7",
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "source_binding": [
+            "final-gate4-source-before.json",
+            "final-gate4-source-after.json"
+          ],
+          "regression_result": "Finalrequiredfullgatepass6265Python/99qualification/506UI;finalpyright/ruff/format/permanentchecks pass",
+          "regression_evidence": [
+            "final-make-test4.log",
+            "final-pyright4.log",
+            "final-ruff4.log",
+            "final-format4.log"
+          ],
+          "product_evidence": [
+            "r03-final-full-root-verification.json",
+            "r03-full-disposition-root.json",
+            "builder-pass1-final-evidence/",
+            "retirement-policy-proposal.json"
+          ],
+          "limits": "Product receipts have their own recorded source digests and scopes; final whole gate is regression evidence, not substitute product proof. Final Astra review has not run."
+        },
+        {
+          "criteria_sha256": "32008d2cd415663f0aedf7932afcc23fd50fc1f2b4e667183a3642b58a9cddb4",
+          "source_binding": [
+            "final-gate6-source-before.json",
+            "final-gate6-source-after.json"
+          ],
+          "procedure": "ActualAPI fullcopiedcorpus174 retiredrequests+38 graphdetail; repeatedbootstrap; fresh originalcreationcarriers; injectedrealGit/SQLite controls",
+          "expected": "Exact58 retired operationally, all38graphsretained, auditstable, unrelatedlegacy/modecollision survive",
+          "observed": "Allrequests expected404/200; canonical/eventbytes/aggregatecounts+physicalRunRowsunchanged; all8controlassertions true",
+          "evidence": [
+            "verifier-r03-retirement-summary.json",
+            "verifier-r03-retirement-full-result.json",
+            "verifier-r03-retirement-controls-result.json"
+          ]
+        },
+        {
+          "criteria_sha256": "13a9c0710cd68f3da51378b6b062edb18ce85ee3f29e221229517f44a4410736",
+          "procedure": "Repeat real58retired and38retainedAPIread/admission cases onfreshCOWfullcopiedDB afterG22/G23 sourcecorrection; repeatedpopulatedbootstrap and96creationcarrierfreshbootstrap",
+          "observed": "All174retiredrequests404;38graphdetail200; unchanged117956canonicalevents/96physicalRunRows; freshsubsetrepeatstable;sourceequal;62.292seconds",
+          "evidence": [
+            "root-v10-retirement-refresh.json",
+            "root-v10-retirement-refresh.log"
+          ],
+          "source_binding": "final-gate8-source-before.json"
+        },
+        {
+          "criteria": "criteria-v11.md (R03 unchanged in v12)",
+          "proof": "root-v11-retirement-refresh.json",
+          "observed": "58 retired/174404;38graphs200;117956events/96auditrows unchanged;repeatstable;sourceequal"
+        },
+        {
+          "criteria": "criteria-v13.md",
+          "proof": "root-v13-retirement-refresh.json",
+          "observed": "174404/38graph200;117956events96auditrows unchanged;repeatstable;sourceequal"
+        },
+        {
+          "criteria": "criteria-v14.md",
+          "proof": "root-v14-retirement-refresh.json",
+          "observed": "174404/38graph200;117956events96auditrows unchanged;repeatstable;sourceequal"
+        },
+        {
+          "criteria": "criteria-v15.md",
+          "criteria_sha256": "7e506c17c7026768212c09c09019d46018b0c4e8d3de83de59c6d6558eef9482",
+          "proof": "root-v15-attempt5-retirement-refresh.json",
+          "procedure": "Fresh COW full copied DB plus repeated full populated bootstrap and separately labeled bounded96 original creation-carrier fresh DB; actual API/repository surfaces",
+          "observed": "All174 retired detail/start/resume404,38graphdetail200;117956canonicalevents/96physicalauditrows unchanged; repeatstable;sourceequal20files/25.421sec",
+          "source_binding": "final-gate15-source-after.json",
+          "limits": "Original complete176-file/62GB fresh restore retains its original binding; current refresh is full populated corpus plus bounded fresh creation controls, not a second whole corpus fresh restoration."
+        }
+      ],
+      "final_evidence_index": [
+        "r03-final-full-root-verification.json",
+        "r03-full-disposition-root.json",
+        "builder-pass1-final-evidence/",
+        "retirement-policy-proposal.json",
+        "retirement-policy-approved.json",
+        "root-retirement-manifest-check.json",
+        "builder-r03-retirement-source-proof.json",
+        "verifier-r03-retirement-summary.json",
+        "verifier-r03-retirement-full-result.json",
+        "verifier-r03-retirement-controls-result.json",
+        "verifier-r03-retirement-report.md",
+        "root-v10-retirement-refresh.json",
+        "root-v10-retirement-refresh.log",
+        "root-v11-retirement-refresh.json",
+        "root-v13-retirement-refresh.json",
+        "root-v14-retirement-refresh.json",
+        "root-v15-attempt5-retirement-refresh.json",
+        "root-v15-attempt5-retirement-refresh.py.txt",
+        "root-v15-attempt5-retirement-refresh.log"
+      ],
+      "owner_resolution": "Approved 2026-09-30: exact58 legacy manifest retained as canonical audit, excluded from operational queries; branch/worktree retention unchanged."
+    },
+    {
+      "id": "R04",
+      "findings": [
+        "UI-IDENTITY-05"
+      ],
+      "acceptance_criteria": "criteria-v15.md: R04",
+      "status": "validated",
+      "current_evidence": [
+        {
+          "id": "UI-IDENTITY-05",
+          "name": "Graph progress loses retry and revision meaning in task summaries",
+          "status": "OBSERVED",
+          "symptom": "The compatibility summary shape feeds current UI predicates that expect legacy attempt counts and outcomes, but the graph presenter supplies constants/empty summaries. The graph lifecycle can independently classify failed graph nodes while this compatibility task-row heuristic remains false. Status collapsing also hides needs_revision versus blocked failure reasons in the run task summary. Duplicate task IDs across steps are not rejected by the inspected Pydantic models; because canonical task row IDs serialize only task.id, consumers that key by id can collide, though the inspected RunBoard keys include step/task context and behavior must be checked per consumer.",
+          "why": "The compatibility summary shape feeds current UI predicates that expect legacy attempt counts and outcomes, but the graph presenter supplies constants/empty summaries. The graph lifecycle can independently classify failed graph nodes while this compatibility task-row heuristic remains false. Status collapsing also hides needs_revision versus blocked failure reasons in the run task summary. Duplicate task IDs across steps are not rejected by the inspected Pydantic models; because canonical task row IDs serialize only task.id, consumers that key by id can collide, though the inspected RunBoard keys include step/task context and behavior must be checked per consumer.",
+          "missing": "Should graph run summaries expose graph-authoritative attempt/revision detail for legacy UI consumers, or should those consumers use graph node/lifecycle evidence and suppress legacy attempt heuristics?",
+          "paths": [
+            "Graph state projection -> GET run response compatibility steps/tasks -> Dashboard RunBoard, RunDetail, ActivityFeed.",
+            "RunDetail calls isRunStuck for the stuck banner; graph compatibility summaries provide current_attempt=0, so graph rows cannot satisfy its attempt threshold.",
+            "Dashboard expanded run card; graph summary fields leave retry history undisplayed.",
+            "Routine schema boundary used by both the graph compiler and graph_steps presenter."
+          ],
+          "evidence": [
+            {
+              "path": "src/orchestrator/api/presenters/graph_steps.py",
+              "line": 10,
+              "end": 24,
+              "symbol": "_task_status; graph_step_summaries",
+              "note": "",
+              "snippet": "  10  def _task_status(state: str | None) -> str:\n  11      return {\n  12          \"accepted\": \"completed\",\n  13          \"in_progress\": \"building\",\n  14          \"needs_revision\": \"failed\",\n  15          \"blocked_invalid_test\": \"failed\",\n  16          \"blocked_environment\": \"failed\",\n  17      }.get(state or \"\", \"pending\")\n  18  \n  19  \n  20  def _planner_node_id(step_id: str) -> str:\n  21      stem = re.sub(r\"[^a-zA-Z0-9_.-]+\", \"-\", step_id.strip()).strip(\"-._\").lower()\n  22      return f\"planner-{stem or 'item'}\"\n  23  \n  24  ",
+              "exists": true
+            },
+            {
+              "path": "ui/src/lib/runStuck.ts",
+              "line": 3,
+              "end": 8,
+              "symbol": "isRunStuck",
+              "note": "",
+              "snippet": "   3  export function isRunStuck(run: RunResponse): { stuck: boolean; failedTask: string | null } {\n   4    if (run.status !== 'active') return { stuck: false, failedTask: null };\n   5    for (const step of run.steps) {\n   6      const failed = step.tasks.find(\n   7        t => !t.parent_task_id && t.status === 'failed' && t.current_attempt >= t.max_attempts,\n   8      );",
+              "exists": true
+            },
+            {
+              "path": "ui/src/components/dashboard/RunBoard.tsx",
+              "line": 52,
+              "end": 66,
+              "symbol": "TaskCard",
+              "note": "",
+              "snippet": "  52          {task.current_attempt > 1 && (\n  53            <span className=\"text-text-muted font-mono text-[10px] shrink-0\">\n  54              x{task.current_attempt}\n  55            </span>\n  56          )}\n  57        </div>\n  58        {task.grade_summary.length > 0 && (\n  59          <div className=\"mt-1\">\n  60            <CompactGradeRow grades={task.grade_summary} />\n  61          </div>\n  62        )}\n  63        {task.attempts_summary.length > 1 ? (\n  64          <div className=\"mt-1 space-y-0.5\">\n  65            {task.attempts_summary.map(att => {\n  66              let displayLabel: string | null = null;",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/config/models.py",
+              "line": 270,
+              "end": 284,
+              "symbol": "TaskConfig; StepConfig; RoutineConfig",
+              "note": "",
+              "snippet": " 270  class TaskConfig(BaseModel):\n 271      \"\"\"A task within a step.\"\"\"\n 272  \n 273      id: str\n 274      title: str\n 275      task_context: str = \"\"\n 276      work_mode: Literal[\"implementation\", \"oversight\"] = \"implementation\"\n 277      complexity: Complexity = Complexity.STANDARD\n 278      profile: ModelProfile | None = None\n 279      builder_agent: str | None = None\n 280      verifier_agent: str | None = None\n 281      available_tools: list[str] | None = None\n 282      mcp_servers: list[\"MCPServerConfig\"] | None = None\n 283      model_overrides: dict[str, dict[str, str]] | None = None\n 284      requirements: list[RequirementConfig] = Field(default_factory=lambda: [])",
+              "exists": true
+            }
+          ]
+        }
+      ],
+      "remaining_gap": "No remaining ordinary-pass gap; fresh whole-target Astra review still required.",
+      "regression_evidence": [],
+      "product_proof": [
+        "verifier-r04-matrix.py.txt/json + restarted API/browser evidence: revision/environment/invalid/active/exhausted all actual cards with correct attempt2/3 or3/3, known report failure versus unknown outcome, explicit exhausted reason/node failure, equal source digests. Historical canonical readback fixture; no modern admission or full semantic revision claim.",
+        "Final criteria15 attempt5 independent current-family/exact-record/phase-local/report/provisional/repair/retained-replay proof:54 programs,50 actual RunBoard renderings, actual no-model production completed HTTP readback; exact expected values and source bindings retained."
+      ],
+      "validation_records": [
+        {
+          "criteria_version": "v7",
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "source_binding": [
+            "final-gate4-source-before.json",
+            "final-gate4-source-after.json"
+          ],
+          "regression_result": "Finalrequiredfullgatepass6265Python/99qualification/506UI;finalpyright/ruff/format/permanentchecks pass",
+          "regression_evidence": [
+            "final-make-test4.log",
+            "final-pyright4.log",
+            "final-ruff4.log",
+            "final-format4.log"
+          ],
+          "product_evidence": [
+            "verifier-r04-matrix.json",
+            "verifier-r04-browser.json",
+            "verifier-r04-outcome-history-green.json",
+            "verifier-r04-outcome-live-green.json",
+            "builder-pass1-final-evidence/r04-budget-restart.json"
+          ],
+          "limits": "Product receipts have their own recorded source digests and scopes; final whole gate is regression evidence, not substitute product proof. Final Astra review has not run."
+        },
+        {
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "procedure": "Fresh genuinely leased compound completed run and original broken completed history reopened under normal application lifespan, actual API and browser",
+          "expected": "Full node reads200, attempt1 passed/A and progress available, loading resolved, exact compound output ownership, canonical history unchanged",
+          "observed": "Fresh16 and original-history12 assertions true; normal startup repairs old missing cache; source digests unchanged",
+          "evidence": [
+            "verifier-g21-normal-green-summary.json",
+            "verifier-g21-original-recovery-summary.json"
+          ],
+          "source_binding": "final-gate5-source-before.json"
+        },
+        {
+          "criteria_sha256": "13a9c0710cd68f3da51378b6b062edb18ce85ee3f29e221229517f44a4410736",
+          "procedure": "Fresh independent realGraphRunDriver scripted generatedplanning, canonical APIactive/revision/exhaustion/mixedbudgetgrades/unavailable/rebuild andbrowserbadge/answerPOST/inspector/activity isolation, realReactreconciliation",
+          "observed": "Allassignedcriteria independentlygreen; actualtwoanswerPOST200, bothfullnode200,7isolationassertions true,3retrydisplayassertions true;500ownedsourcedigestsidentical; fullgate8green1171unchangedfiles",
+          "evidence": [
+            "validator-dynamic-v10-final.md",
+            "validator-dynamic-v10-evidence/validator-v10-binding-start.json",
+            "validator-dynamic-v10-evidence/validator-v10-binding-end.json",
+            "final-make-test8.log"
+          ],
+          "source_binding": [
+            "final-gate8-source-before.json",
+            "final-gate8-source-after.json"
+          ]
+        },
+        {
+          "criteria": "criteria-v12.md",
+          "sha256": "ee842c94014fc4e30e153a7acc1843d76da42841746829425b47d5a78e8f21ac",
+          "proof": "fresh-verifier-v12.md",
+          "regression": "final-make-test9.log",
+          "binding": "final-gate9-source-after.json"
+        },
+        {
+          "criteria": "criteria-v13.md",
+          "criteria_sha256": "298b60d2550d0ae5d758a1becfa8ad8a189ea278e5556a0d4797a53e6af8d17f",
+          "proof": "fresh-verifier-v13.md",
+          "regression": "final-make-test10.log",
+          "source_binding": "final-gate10-source-after.json"
+        },
+        {
+          "criteria": "criteria-v14.md",
+          "criteria_sha256": "169b04d992d9dd7f4668dd8e9f1ac0782f9221918f5d69957a45e5fd1037fa9c",
+          "proof": "fresh-verifier-v14.md",
+          "regression": "final-make-test11.log",
+          "source_binding": "final-gate11-source-after.json"
+        },
+        {
+          "criteria": "criteria-v15.md",
+          "criteria_sha256": "7e506c17c7026768212c09c09019d46018b0c4e8d3de83de59c6d6558eef9482",
+          "attempt": 5,
+          "procedure": "Independent exact producer/API/full-node/both maintenance owners/50 actual RunBoard renders plus provisional commands/human repair/lease adapters/retained July4/no-model production lifecycle with actual HTTP readback",
+          "expected": "Current exact record/incarnation determines retry metadata, grade/outcome/reasons; old history and provisional absent positions cannot claim current authority; valid repair/public adapters/historical replay preserved",
+          "observed": "54 current programs and50 renders passed;931 affected tests passed; no-model actual public completed/exactcandidate/7finalized/zeroactiveleases/processes/outbox; frozen builder966 and independent961 hashes match. Fullgate6403default/134qualification/511UI and1025pureclosure passed. Cleanup stderr limitation explicitly retained.",
+          "proof": "fresh-verifier-v15-attempt5-final.md",
+          "source_binding": [
+            "fresh-verifier-v15-attempt5-final-binding.json",
+            "final-gate15-source-before.json",
+            "final-gate15-source-after.json"
+          ],
+          "regression": "final-make-test15.log",
+          "limits": "Historical fixtures separated from actual accepted callbacks; literal alias rejection preserved; no paid model reliability or error-free DB cleanup claim."
+        }
+      ],
+      "final_evidence_index": [
+        "verifier-r04-matrix.json",
+        "verifier-r04-browser.json",
+        "verifier-r04-outcome-history-green.json",
+        "verifier-r04-outcome-live-green.json",
+        "verifier-core-pass1-evidence/core-budget-restart.json",
+        "verifier-g21-normal-green-summary.json",
+        "verifier-g21-original-recovery-summary.json",
+        "builder-dynamic-v10.md",
+        "builder-dynamic-v10-evidence/source-proof.json",
+        "validator-dynamic-v10-final.md",
+        "validator-dynamic-v10-evidence/validator-v10-inspector-result.json",
+        "validator-dynamic-v10-evidence/validator-v10-dashboard-inspector-result.json",
+        "fresh-verifier-v12.md",
+        "builder-v12-binding.json",
+        "final-make-test9.log",
+        "final-gate9-source-after.json",
+        "fresh-verifier-v13.md",
+        "builder-v13-binding.json",
+        "final-make-test10.log",
+        "final-gate10-source-after.json",
+        "fresh-verifier-v14.md",
+        "builder-v14-binding.json",
+        "final-make-test11.log",
+        "final-gate11-source-after.json",
+        "final-projection-closure11.log",
+        "fresh-verifier-v15-attempt5-final.md",
+        "fresh-verifier-v15-attempt5-final-binding.json",
+        "fresh-verifier-v15-evidence/attempt5-final-passed/",
+        "builder-v15-attempt5-report.md",
+        "builder-v15-attempt5-binding.json",
+        "final-make-test15.log",
+        "final-gate15-source-after.json",
+        "final-projection-closure15.log"
+      ]
+    },
+    {
+      "id": "R05",
+      "findings": [
+        "LIFE-02"
+      ],
+      "acceptance_criteria": "criteria-v15.md: R05",
+      "status": "validated",
+      "current_evidence": [
+        {
+          "id": "LIFE-02",
+          "name": "The agreed pause behavior is not yet represented in the API contract",
+          "status": "CONTRADICTED",
+          "symptom": "New pause triggers can be sent as arbitrary strings, and resume does not return the D7 warning/confirmation behavior for an unanswered clarification or unchanged blocked run.",
+          "why": "The service writes the caller-supplied reason into a PAUSE signal. The view later recovers that trigger from run_lifecycle_changed and presents it as pause_reason. Resume admission is based on available_actions and sends an identified operator signal, but the current request and response path contains no pause_kind, warning, or unanswered-clarification confirmation field.",
+          "missing": "D7 already chose Option C. Does the API need a typed pause_kind plus explicit warning/confirmation response fields before the implementation is considered complete, especially when resume would skip an unanswered clarification?",
+          "paths": [
+            "POST /api/runs/{id}/pause -> GraphRunLifecycleService.pause_run -> PAUSE signal -> graph lifecycle event",
+            "POST /api/runs/{id}/resume -> GraphRunLifecycleService.resume_run -> RESUME signal",
+            "read_graph_lifecycle_view -> RunResponse.pause_reason"
+          ],
+          "evidence": [
+            {
+              "path": "src/orchestrator/graph_runtime/lifecycle_service.py",
+              "line": 95,
+              "end": 100,
+              "symbol": "GraphRunLifecycleService.pause_run",
+              "note": "",
+              "snippet": "  95      async def pause_run(\n  96          self, run_id: str, reason: str = \"manual_pause\", error_detail: str | None = None\n  97      ) -> Run:\n  98          run = await self.get_run(run_id)\n  99          view = await self.lifecycle_view(run_id)\n 100          if \"pause\" not in view.available_actions:",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph_runtime/lifecycle_service.py",
+              "line": 122,
+              "end": 127,
+              "symbol": "GraphRunLifecycleService.resume_run",
+              "note": "",
+              "snippet": " 122      async def resume_run(\n 123          self,\n 124          run_id: str,\n 125          *,\n 126          agent_runner_type: AgentRunnerType | None = None,\n 127          agent_runner_config: dict[str, object] | None = None,",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph_runtime/lifecycle_view.py",
+              "line": 326,
+              "end": 331,
+              "symbol": "read_graph_lifecycle_view",
+              "note": "",
+              "snippet": " 326          pause_reason=(pause_diagnostics[0] or \"graph_paused\") if status == \"paused\" else None,\n 327          last_error=visible_error,\n 328          pending_stop=pending_stop,\n 329          pending_activation=pending_activation,\n 330          finalization_receipt=finalization_receipt,\n 331          available_actions=actions,",
+              "exists": true
+            },
+            {
+              "path": "docs/reviews/architecture-recovery-2026-09-27/DECISIONS.md",
+              "line": 252,
+              "end": 257,
+              "symbol": "D7",
+              "note": "",
+              "snippet": " 252  ### D7 \u2014 pause kinds (Option C)\n 253  \n 254  - Introduce a typed `pause_kind`: `operator | awaiting_input | system_shutdown | system_fault | blocked`. The detailed trigger stays as display text.\n 255  - Server shutdown still auto-resumes on restart.\n 256  - Remove the `parent_*` values from `CLARIFICATION_PAUSE_REASONS`.\n 257  ",
+              "exists": true
+            }
+          ]
+        }
+      ],
+      "remaining_gap": "No component gap identified beyond the current fresh-review G22/G23 correction pass and subsequent mandatory clean review; see explicit per-row coverage limits.",
+      "regression_evidence": [
+        "red-r05.log",
+        "r05-confirmation-latest.log"
+      ],
+      "product_proof": [
+        "verifier-r05-modern.py.txt/json + browser evidence: actual leased compound questions pause/drain, consumer stop, modal requires confirmation, Escape0POST, exact confirmed skip202, reconstructed UUID driver/consumer consumes durable request, both builder/verifier prompts skipped, both tasks/run complete, canonical rebuild equal, source hashes equal."
+      ],
+      "validation_records": [
+        {
+          "criteria_version": "v7",
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "source_binding": [
+            "final-gate4-source-before.json",
+            "final-gate4-source-after.json"
+          ],
+          "regression_result": "Finalrequiredfullgatepass6265Python/99qualification/506UI;finalpyright/ruff/format/permanentchecks pass",
+          "regression_evidence": [
+            "final-make-test4.log",
+            "final-pyright4.log",
+            "final-ruff4.log",
+            "final-format4.log"
+          ],
+          "product_evidence": [
+            "verifier-r05-modern.json",
+            "verifier-r05-modern-browser.json",
+            "verifier-r05-shutdown-first-owned-process.json",
+            "verifier-r05-shutdown-fresh-owned-process.json",
+            "verifier-r05-shutdown-negatives.log"
+          ],
+          "limits": "Product receipts have their own recorded source digests and scopes; final whole gate is regression evidence, not substitute product proof. Final Astra review has not run."
+        }
+      ],
+      "final_evidence_index": [
+        "verifier-r05-modern.json",
+        "verifier-r05-modern-browser.json",
+        "verifier-r05-shutdown-first-owned-process.json",
+        "verifier-r05-shutdown-fresh-owned-process.json",
+        "verifier-r05-shutdown-negatives.log"
+      ]
+    },
+    {
+      "id": "R06",
+      "findings": [
+        "UI-IDENTITY-01",
+        "UI-IDENTITY-04"
+      ],
+      "acceptance_criteria": "criteria-v15.md: R06",
+      "status": "validated",
+      "current_evidence": [
+        {
+          "id": "UI-IDENTITY-01",
+          "name": "Stopping still stops activity polling in one UI path",
+          "status": "CONTRADICTED",
+          "symptom": "Activity stops refreshing while a run is still stopping. The list slows to 60 seconds while detail keeps polling every 10 seconds.",
+          "why": "The UI shares a terminal set containing stopping with useActivity and useRuns, while useRun and the backend exclude it. This produces different refresh policies for the same run. D3 already says stopping means in progress. D4 defers UI work, so this is known migration exposure rather than an unanswered product rule.",
+          "missing": "D3 answers the meaning of stopping and D4 defers UI work. Record which final events must remain visible during the planned graph UI migration.",
+          "paths": [
+            "Dashboard run list -> useRuns; run detail -> useRun; run activity -> useActivity. A stopping run is considered terminal for list/activity refresh but remains polled by detail query.",
+            "Canonical backend status semantics used as comparison for UI polling behavior."
+          ],
+          "evidence": [
+            {
+              "path": "ui/src/hooks/useApi.ts",
+              "line": 24,
+              "end": 38,
+              "symbol": "TERMINAL_STATUSES; useRuns; useRun; useActivity",
+              "note": "",
+              "snippet": "  24  const TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled', 'stopping']);\n  25  \n  26  /** Graph owners may briefly lag their authority stream; obsolete positions never will recover. */\n  27  export function retryGraphRead(failureCount: number, error: unknown): boolean {\n  28    if (isExpectedGraphPositionMismatch(error)) return false;\n  29    return isRetryableGraphReadError(error) && failureCount < 3;\n  30  }\n  31  \n  32  export function useRuns(params?: { status?: string; repo_name?: string; limit?: number }) {\n  33    return useQuery({\n  34      queryKey: ['runs', params],\n  35      queryFn: () => api.listRuns(params),\n  36      placeholderData: keepPreviousData,\n  37      refetchInterval: (query) => {\n  38        const runs = query.state.data?.runs;",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/config/enums.py",
+              "line": 20,
+              "end": 25,
+              "symbol": "TERMINAL_RUN_STATUSES",
+              "note": "",
+              "snippet": "  20  # Statuses from which a run can never leave (except the operator reopen edge\n  21  # for FAILED graph runs; CANCELLED has no reopen path \u2014 the graph kernel\n  22  # treats cancelled as strictly terminal).\n  23  TERMINAL_RUN_STATUSES: frozenset[RunStatus] = frozenset(\n  24      {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED}\n  25  )",
+              "exists": true
+            }
+          ]
+        },
+        {
+          "id": "UI-IDENTITY-04",
+          "name": "The API reports unavailable summaries while the UI shows empty space",
+          "status": "OBSERVED",
+          "symptom": "The backend distinguishes unavailable step summaries from a valid empty set with a boolean, but the UI type omits that boolean and StepTimeline silently renders nothing. A user can therefore see missing progress without learning that the graph read model was unavailable. This is distinct from graph health/evidence APIs that already expose complete/partial/unavailable status.",
+          "why": "The backend distinguishes unavailable step summaries from a valid empty set with a boolean, but the UI type omits that boolean and StepTimeline silently renders nothing. A user can therefore see missing progress without learning that the graph read model was unavailable. This is distinct from graph health/evidence APIs that already expose complete/partial/unavailable status.",
+          "missing": "Should the run view display an explicit unavailable state when graph_step_summary_available is false, and should the UI type require this API field?",
+          "paths": [
+            "Graph run read model unavailable -> assembled run response.",
+            "GET run API -> RunResponse.graph_step_summary_available and steps.",
+            "API response contract.",
+            "Typed frontend API consumption.",
+            "RunCard/RunDetail render path receives empty steps and shows no timeline or unavailable explanation."
+          ],
+          "evidence": [
+            {
+              "path": "src/orchestrator/api/routers/runs.py",
+              "line": 547,
+              "end": 561,
+              "symbol": "_graph_run_to_response",
+              "note": "",
+              "snippet": " 547      graph_step_summary_available = True\n 548      try:\n 549          task_states, node_states = await service.summary_states(run.id)\n 550      except GraphReadModelUnavailable as exc:\n 551          logger.debug(\"Graph step summary unavailable for run %s: %s\", run.id, exc)\n 552          task_states, node_states = {}, {}\n 553          graph_step_summary_available = False\n 554      return _run_to_response(\n 555          run,\n 556          is_graph_backed=is_graph_backed,\n 557          graph_lifecycle=view,\n 558          graph_pending_actions=await service.get_pending_actions(run.id),\n 559          graph_task_states=task_states,\n 560          graph_node_states=node_states,\n 561          graph_step_summary_available=graph_step_summary_available,",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/api/routers/runs.py",
+              "line": 426,
+              "end": 440,
+              "symbol": "_run_to_response",
+              "note": "",
+              "snippet": " 426      steps = (\n 427          graph_step_summaries(\n 428              routine_config,\n 429              task_states=graph_task_states or {},\n 430              node_states=graph_node_states or {},\n 431              pending_actions=graph_pending_actions or [],\n 432              run_status=graph_lifecycle.status,\n 433          )\n 434          if graph_step_summary_available\n 435          else []\n 436      )\n 437  \n 438      metrics = compute_run_metrics(run)\n 439      token_usage_schemas = [token_usage_to_schema(u) for u in metrics.token_usage_by_model]\n 440  ",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/api/schemas/runs.py",
+              "line": 192,
+              "end": 194,
+              "symbol": "RunResponse",
+              "note": "",
+              "snippet": " 192      steps: list[StepSummary] = []\n 193      graph_step_summary_available: bool = True\n 194      current_step_index: int = 0",
+              "exists": true
+            },
+            {
+              "path": "ui/src/types/runs.ts",
+              "line": 119,
+              "end": 125,
+              "symbol": "RunResponse",
+              "note": "",
+              "snippet": " 119  export interface RunResponse {\n 120    id: string;\n 121    repo_name: string;\n 122    execution_mode: 'graph' | 'legacy';\n 123    status: RunStatus | 'finalizing' | 'finalization_failed' | 'blocked';\n 124    available_actions?: string[] | null;\n 125    action_availability?: Record<string, {",
+              "exists": true
+            },
+            {
+              "path": "ui/src/components/dashboard/StepTimeline.tsx",
+              "line": 17,
+              "end": 18,
+              "symbol": "StepTimeline",
+              "note": "",
+              "snippet": "  17    if (steps.length === 0) return null;\n  18  ",
+              "exists": true
+            }
+          ]
+        }
+      ],
+      "remaining_gap": "No component gap identified beyond the current fresh-review G22/G23 correction pass and subsequent mandatory clean review; see explicit per-row coverage limits.",
+      "regression_evidence": [
+        "red-r06.log",
+        "green-r06.log"
+      ],
+      "product_proof": [
+        "Independent source-bound component proof: see verifier-pass1-partial-results.md and verifier-<row>-probe/browser evidence."
+      ],
+      "validation_records": [
+        "verifier-pass1-partial-results.md",
+        {
+          "criteria_version": "v7",
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "source_binding": [
+            "final-gate4-source-before.json",
+            "final-gate4-source-after.json"
+          ],
+          "regression_result": "Finalrequiredfullgatepass6265Python/99qualification/506UI;finalpyright/ruff/format/permanentchecks pass",
+          "regression_evidence": [
+            "final-make-test4.log",
+            "final-pyright4.log",
+            "final-ruff4.log",
+            "final-format4.log"
+          ],
+          "product_evidence": [
+            "verifier-r06-final-green.json",
+            "verifier-g17-compound-green-summary.json"
+          ],
+          "limits": "Product receipts have their own recorded source digests and scopes; final whole gate is regression evidence, not substitute product proof. Final Astra review has not run."
+        }
+      ],
+      "final_evidence_index": [
+        "verifier-r06-final-green.json",
+        "verifier-g17-compound-green-summary.json"
+      ]
+    },
+    {
+      "id": "R07",
+      "findings": [
+        "STRUCT-02"
+      ],
+      "acceptance_criteria": "criteria-v15.md: R07",
+      "status": "validated",
+      "current_evidence": [
+        {
+          "id": "STRUCT-02",
+          "name": "A narrow submission port still carries the executor's private contract",
+          "status": "OBSERVED",
+          "symptom": "Changing a private execution field can break submission coordination outside the executor's apparent interface.",
+          "why": "_DecisionSubmissionRuntimeAdapter accepts executor: Any and accesses private locks, baselines, controller, artifact store, session factory, crash barrier and operations. The adapter's 29 methods do not give those resources independent ownership. General submission has a different injected adapter, so visually similar seams expose different coupling. An extraction can preserve this hidden dependency even while reducing file size.",
+          "missing": "Recover which operations own lock acquisition, durable admission, acknowledgment retries and cleanup before moving private executor state.",
+          "paths": [
+            "GraphDispatchExecutor decision callback registration",
+            "ExecutionSubmissionCoordinator decision and successor submission"
+          ],
+          "evidence": [
+            {
+              "path": "src/orchestrator/graph_runtime/dispatch.py",
+              "line": 1661,
+              "end": 1703,
+              "symbol": "_DecisionSubmissionRuntimeAdapter",
+              "note": "",
+              "snippet": "1661  class _DecisionSubmissionRuntimeAdapter:\n1662      \"\"\"Narrow decision-submission port backed by the dispatch infrastructure.\"\"\"\n1663  \n1664      def __init__(self, executor: Any) -> None:\n1665          self._executor = executor\n1666  \n1667      @property\n1668      def worktree_execution_lock(self) -> asyncio.Lock:\n1669          return self._executor._worktree_execution_lock\n1670  \n1671      @property\n1672      def file_state_baselines(self) -> dict[str, WorktreeFileStateBaseline]:\n1673          return self._executor._file_state_baselines\n1674  \n1675      @property\n1676      def controller(self) -> GraphController:\n1677          return self._executor._controller\n1678  \n1679      @property\n1680      def artifact_store(self) -> ArtifactStore:\n1681          return self._executor._artifact_store\n1682  \n1683      @property\n1684      def session_factory(self) -> async_sessionmaker[AsyncSession]:\n1685          return self._executor._session_factory\n1686  \n1687      @property\n1688      def crash_barrier(self) -> CrashBarrier:\n1689          return self._executor._crash_barrier\n1690  \n1691      async def read_submission_acknowledgement(\n1692          self, context: GraphDispatchContext\n1693      ) -> SubmissionAcknowledgement | None:\n1694          return await self._executor._read_submission_acknowledgement(context)\n1695  \n1696      async def resolve_staged_callback_payload(\n1697          self, run_id: str, execution_id: str, *, worktree_lock_held: bool\n1698      ) -> dict[str, Any]:\n1699          return await self._executor._completion.resolve_staged_payload(\n1700              run_id, execution_id, worktree_lock_held=worktree_lock_held\n1701          )\n1702  \n1703      async def run_worktree_boundary(",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph_runtime/dispatch.py",
+              "line": 1820,
+              "end": 1849,
+              "symbol": "_GeneralSubmissionRuntimeAdapter",
+              "note": "",
+              "snippet": "1820  class _GeneralSubmissionRuntimeAdapter:\n1821      \"\"\"Narrow general/advisory submission port backed by dispatch services.\"\"\"\n1822  \n1823      def __init__(\n1824          self,\n1825          *,\n1826          worktree_execution_lock: asyncio.Lock,\n1827          file_state_baselines: dict[str, WorktreeFileStateBaseline],\n1828          artifact_store: ArtifactStore,\n1829          read_submission_acknowledgement: Callable[\n1830              [GraphDispatchContext], Awaitable[SubmissionAcknowledgement | None]\n1831          ],\n1832          resolve_staged_callback_payload: Callable[..., Awaitable[dict[str, Any]]],\n1833          current_position: Callable[[str], Awaitable[int]],\n1834          read_projection: Callable[[str], Awaitable[GraphProjection]],\n1835          run_worktree_boundary: Callable[..., Awaitable[Any]],\n1836          handle_command_retry_stale: Callable[..., Awaitable[Any]],\n1837          record_close_delivery: Callable[..., Awaitable[RunnerExecutionCloseDelivery | None]],\n1838          load_submission_gate_baseline: Callable[\n1839              [GraphDispatchContext], Awaitable[SubmissionGateBaseline]\n1840          ],\n1841          persist_submission_gate_failure: Callable[..., Awaitable[str | None]],\n1842          persist_submission_gate_audit: Callable[..., Awaitable[str]],\n1843          crash_barrier: CrashBarrier,\n1844          utcnow: Callable[[], datetime],\n1845          submit_override: Callable[\n1846              [GraphDispatchContext, list[Any], list[dict[str, object]] | None],\n1847              Awaitable[SubmissionAcknowledgement | None],\n1848          ]\n1849          | None = None,",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph_runtime/general_submission.py",
+              "line": 101,
+              "end": 119,
+              "symbol": "SubmissionState protocol",
+              "note": "",
+              "snippet": " 101  class SubmissionState(Protocol):\n 102      grades: list[tuple[str, str, str | None]]\n 103      submitted_callback: bool\n 104      submission_acknowledgement: SubmissionAcknowledgement | None\n 105      first_submission_rejection_category: SubmissionRejectionCategory | None\n 106      first_submission_rejection_detail: str | None\n 107      submission_rejection_categories: set[SubmissionRejectionCategory]\n 108      latest_submission_rejection: SubmissionAcknowledgement | None\n 109      decision_answer_budget_exhausted: bool\n 110      graph_patch_submitted: bool\n 111      graph_patch_accepted: bool\n 112      graph_successor_accepted: bool\n 113      graph_finalization_accepted: bool\n 114      close_delivery: RunnerExecutionCloseDelivery | None\n 115  \n 116      async def stop_runner_after_noncorrectable_rejection(\n 117          self, acknowledgement: SubmissionAcknowledgement\n 118      ) -> RunnerExecutionCloseDelivery | None: ...\n 119  ",
+              "exists": true
+            }
+          ]
+        }
+      ],
+      "remaining_gap": null,
+      "regression_evidence": [],
+      "product_proof": [],
+      "validation_records": [
+        {
+          "criteria_version": "v7",
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "source_binding": [
+            "final-gate4-source-before.json",
+            "final-gate4-source-after.json"
+          ],
+          "regression_result": "Finalrequiredfullgatepass6265Python/99qualification/506UI;finalpyright/ruff/format/permanentchecks pass",
+          "regression_evidence": [
+            "final-make-test4.log",
+            "final-pyright4.log",
+            "final-ruff4.log",
+            "final-format4.log"
+          ],
+          "product_evidence": [
+            "auxiliary-builder-pass1.md",
+            "verifier-transport-pass2.md",
+            "final-submission-transport-checks.log",
+            "final-nested-gate-correction.log"
+          ],
+          "limits": "Product receipts have their own recorded source digests and scopes; final whole gate is regression evidence, not substitute product proof. Final Astra review has not run."
+        },
+        {
+          "criteria": "criteria-v12.md",
+          "sha256": "ee842c94014fc4e30e153a7acc1843d76da42841746829425b47d5a78e8f21ac",
+          "proof": "fresh-verifier-v12.md",
+          "regression": "final-make-test9.log",
+          "binding": "final-gate9-source-after.json"
+        }
+      ],
+      "final_evidence_index": [
+        "auxiliary-builder-pass1.md",
+        "verifier-transport-pass2.md",
+        "final-submission-transport-checks.log",
+        "final-nested-gate-correction.log",
+        "fresh-verifier-v12.md",
+        "builder-v12-binding.json",
+        "final-make-test9.log",
+        "final-gate9-source-after.json"
+      ]
+    },
+    {
+      "id": "R08",
+      "findings": [
+        "STRUCT-01"
+      ],
+      "acceptance_criteria": "criteria-v15.md: R08",
+      "status": "validated",
+      "current_evidence": [
+        {
+          "id": "STRUCT-01",
+          "name": "Package APIs spread import effects across the runtime",
+          "status": "DERIVED",
+          "symptom": "Moving an export or helper can alter imports for unrelated API, runner, or recovery flows.",
+          "why": "The potential import graph has a 64-module strongly connected component after excluding type-only imports. Only five modules form the largest eager component, so many of the larger cycle edges are deferred. Package barrels expose broad APIs and import their implementations. A local extraction can change initialization order or side effects without changing the helper's signature. This is structural evidence of modification risk, not a reproduced import failure.",
+          "missing": "Which exports need initialization side effects, and which imports can change order without altering factory registration or public behavior?",
+          "paths": [
+            "API create_app and dependency factories",
+            "CLI main and run commands",
+            "graph_runtime dispatch, store and recovery imports"
+          ],
+          "evidence": [
+            {
+              "path": "src/orchestrator/graph/__init__.py",
+              "line": 1,
+              "end": 6,
+              "symbol": "Public graph API",
+              "note": "AST: 635 names in __all__, 45 distinct importing production modules.",
+              "snippet": "   1  \"\"\"Pure Pydantic execution graph models.\"\"\"\n   2  \n   3  from orchestrator.graph.clock import FakeClock, SequentialIdGenerator\n   4  from orchestrator.graph.command_types import Clock, IdGenerator\n   5  from orchestrator.graph._error_rendering import safe_validation_diagnostics, safe_validation_path\n   6  from orchestrator.graph.boundary_types import (",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph_runtime/__init__.py",
+              "line": 145,
+              "end": 153,
+              "symbol": "Qualification scenario exports",
+              "note": "",
+              "snippet": " 145  from orchestrator.graph_runtime.reliable_plan_scenarios import (\n 146      ReliablePlanJoinedCaseRun,\n 147      ReliablePlanProductPathRunner,\n 148      ReliablePlanQualificationRun,\n 149      ReliablePlanScenarioAssertionError,\n 150      qualify_reliable_plan_joined_run,\n 151      run_reliable_plan_joined_cases,\n 152      run_reliable_plan_product_path_scenarios,\n 153  )",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/workflow/__init__.py",
+              "line": 336,
+              "end": 363,
+              "symbol": "__getattr__",
+              "note": "",
+              "snippet": " 336  def __getattr__(name: str) -> Any:  # noqa: ANN401\n 337      if name == \"GraphRunDriver\":\n 338          from orchestrator.workflow.graph_driver import GraphRunDriver\n 339  \n 340          return GraphRunDriver\n 341      if name == \"GraphRunFinalizer\":\n 342          from orchestrator.workflow.graph_finalization import GraphRunFinalizer\n 343  \n 344          return GraphRunFinalizer\n 345      if name == \"GraphRunOutcome\":\n 346          from orchestrator.graph import GraphRunOutcome\n 347  \n 348          return GraphRunOutcome\n 349      if name in {\"WorkflowService\", \"find_step_config\", \"find_task_config\"}:\n 350          from orchestrator.workflow.service import (\n 351              WorkflowService,\n 352              find_step_config,\n 353              find_task_config,\n 354          )\n 355  \n 356          values = {\n 357              \"WorkflowService\": WorkflowService,\n 358              \"find_step_config\": find_step_config,\n 359              \"find_task_config\": find_task_config,\n 360          }\n 361          return values[name]\n 362      raise AttributeError(f\"module {__name__!r} has no attribute {name!r}\")",
+              "exists": true
+            },
+            {
+              "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/structure-summary.json",
+              "line": 1,
+              "end": 6,
+              "symbol": "Current dependency extraction",
+              "note": "Deterministic import edges, type-only exclusion, potential/eager SCCs and source-level edge evidence. Large JSON is available as a sidecar.",
+              "snippet": "",
+              "exists": true
+            }
+          ]
+        }
+      ],
+      "remaining_gap": null,
+      "regression_evidence": [],
+      "product_proof": [
+        "Independent fresh process/real HTTP/durable command/restart evidence: verifier-core-pass1-evidence and row procedure in verifier-core-pass1.md.",
+        "Root real TCP normal create_app lifespan startup and graceful shutdown, disposable empty SQLite/artifacts: health/runner discovery/run list200; relevant source hashes equal. normal-startup-probe.py and normal-startup-evidence.json."
+      ],
+      "validation_records": [
+        "verifier-pass1-evidence.json",
+        "verifier-core-pass1.md",
+        {
+          "criteria_version": "v7",
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "source_binding": [
+            "final-gate4-source-before.json",
+            "final-gate4-source-after.json"
+          ],
+          "regression_result": "Finalrequiredfullgatepass6265Python/99qualification/506UI;finalpyright/ruff/format/permanentchecks pass",
+          "regression_evidence": [
+            "final-make-test4.log",
+            "final-pyright4.log",
+            "final-ruff4.log",
+            "final-format4.log"
+          ],
+          "product_evidence": [
+            "verifier-core-pass1.md",
+            "normal-startup-evidence.json",
+            "normal-startup-final.log"
+          ],
+          "limits": "Product receipts have their own recorded source digests and scopes; final whole gate is regression evidence, not substitute product proof. Final Astra review has not run."
+        },
+        {
+          "criteria": "criteria-v12.md",
+          "sha256": "ee842c94014fc4e30e153a7acc1843d76da42841746829425b47d5a78e8f21ac",
+          "proof": "fresh-verifier-v12.md",
+          "regression": "final-make-test9.log",
+          "binding": "final-gate9-source-after.json"
+        }
+      ],
+      "final_evidence_index": [
+        "verifier-core-pass1.md",
+        "normal-startup-evidence.json",
+        "normal-startup-final.log",
+        "fresh-verifier-v12.md",
+        "builder-v12-binding.json",
+        "final-make-test9.log",
+        "final-gate9-source-after.json"
+      ]
+    },
+    {
+      "id": "R09",
+      "findings": [
+        "STRUCT-04"
+      ],
+      "acceptance_criteria": "criteria-v15.md: R09",
+      "status": "validated",
+      "current_evidence": [
+        {
+          "id": "STRUCT-04",
+          "name": "HTTP conflict semantics still depend on error wording",
+          "status": "OBSERVED",
+          "symptom": "Editing an exception message can change an API response from conflict to invalid input.",
+          "why": "The create-run route chooses 409 if the exception text contains consumed, otherwise 422. A single exception type covers multiple causes and the cause is recovered from prose. Clients depend on the resulting status, so wording becomes a hidden API contract. Recorded D5 already chose typed errors.",
+          "missing": "D5 answers the intended direction. Recover each existing cause/status mapping before replacing text classification.",
+          "paths": [
+            "POST /api/runs with reliable_plan_qualification_reference"
+          ],
+          "evidence": [
+            {
+              "path": "src/orchestrator/api/routers/runs.py",
+              "line": 765,
+              "end": 775,
+              "symbol": "Qualification reference error classification",
+              "note": "",
+              "snippet": " 765              facts = await consume_reliable_plan_qualification(\n 766                  session,\n 767                  reference=reference,\n 768                  run_id=run.id,\n 769                  skeleton_id=skeleton_id,\n 770              )\n 771          except ReliablePlanQualificationReferenceError as exc:\n 772              status_code = 409 if \"consumed\" in str(exc) else 422\n 773              raise HTTPException(status_code=status_code, detail=str(exc)) from exc\n 774          except ValueError as exc:\n 775              raise HTTPException(status_code=422, detail=str(exc)) from exc",
+              "exists": true
+            },
+            {
+              "path": "docs/reviews/architecture-recovery-2026-09-27/DECISIONS.md",
+              "line": 15,
+              "end": 16,
+              "symbol": "D5 typed errors",
+              "note": "",
+              "snippet": "  15  | D5 | **Drop the dead code** found in F9. **Give errors types** instead of classifying them by message text (F13). | F9, F13 |\n  16  | D6 | **Review the 144 broad `except` handlers** to decide whether each handles the exception correctly or buries it. | F13 |",
+              "exists": true
+            }
+          ]
+        }
+      ],
+      "remaining_gap": "No component gap identified beyond the current fresh-review G22/G23 correction pass and subsequent mandatory clean review; see explicit per-row coverage limits.",
+      "regression_evidence": [],
+      "product_proof": [
+        "Independent fresh process/real HTTP/durable command/restart evidence: verifier-core-pass1-evidence and row procedure in verifier-core-pass1.md."
+      ],
+      "validation_records": [
+        "verifier-core-pass1.md",
+        {
+          "criteria_version": "v7",
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "source_binding": [
+            "final-gate4-source-before.json",
+            "final-gate4-source-after.json"
+          ],
+          "regression_result": "Finalrequiredfullgatepass6265Python/99qualification/506UI;finalpyright/ruff/format/permanentchecks pass",
+          "regression_evidence": [
+            "final-make-test4.log",
+            "final-pyright4.log",
+            "final-ruff4.log",
+            "final-format4.log"
+          ],
+          "product_evidence": [
+            "verifier-core-pass1.md",
+            "root-final-qualification-route.log"
+          ],
+          "limits": "Product receipts have their own recorded source digests and scopes; final whole gate is regression evidence, not substitute product proof. Final Astra review has not run."
+        }
+      ],
+      "final_evidence_index": [
+        "verifier-core-pass1.md",
+        "root-final-qualification-route.log"
+      ]
+    },
+    {
+      "id": "R10",
+      "findings": [
+        "STRUCT-07",
+        "CONTRACT-03",
+        "CONTRACT-04"
+      ],
+      "acceptance_criteria": "criteria-v15.md: R10",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "id": "STRUCT-07",
+          "name": "A base-URL test proves wiring without proving a reachable MCP endpoint",
+          "status": "OBSERVED",
+          "symptom": "The test can pass while a subprocess still receives a URL it cannot use.",
+          "why": "Two unit tests replace GraphRunDriver, use MagicMock/AsyncMock factories, and assert a partial's keyword field. They prove value forwarding, not process networking, mounted MCP routing or agent completion. This is useful local evidence but cannot close the cross-process behavior described in the file's regression comment. The explicit no-mocking instruction also disagrees with these tests.",
+          "missing": "Find or add independent evidence that the exact configured URL is reachable from each supported runner transport on a nondefault port. This pass has not proved that all such evidence is absent.",
+          "paths": [
+            "make_graph_runner -> GraphRunDriver runtime builder -> scoped MCP configuration -> runner process"
+          ],
+          "evidence": [
+            {
+              "path": "tests/unit/test_make_graph_runner.py",
+              "line": 13,
+              "end": 44,
+              "symbol": "Mocked factories and driver replacement",
+              "note": "",
+              "snippet": "  13  from unittest.mock import AsyncMock, MagicMock, patch\n  14  \n  15  from orchestrator.api.deps import make_graph_runner\n  16  \n  17  \n  18  async def test_make_graph_runner_threads_base_url_into_runtime_builder() -> None:\n  19      \"\"\"base_url passed to make_graph_runner ends up in the runtime_builder partial.\"\"\"\n  20      session_factory = MagicMock()\n  21      service_factory = AsyncMock()\n  22  \n  23      run_callback = make_graph_runner(\n  24          session_factory,\n  25          service_factory,\n  26          base_url=\"http://localhost:9999\",\n  27      )\n  28  \n  29      captured_kwargs: dict[str, Any] = {}\n  30  \n  31      class _FakeDriver:\n  32          def __init__(self, *args: Any, **kwargs: Any) -> None:\n  33              captured_kwargs.update(kwargs)\n  34  \n  35          async def run(self, run_id: str) -> None:\n  36              return None\n  37  \n  38      with patch(\"orchestrator.workflow.graph_driver.GraphRunDriver\", _FakeDriver):\n  39          await run_callback(\"run-1\")\n  40  \n  41      runtime_builder = captured_kwargs[\"runtime_builder\"]\n  42      assert runtime_builder.keywords[\"base_url\"] == \"http://localhost:9999\"\n  43  \n  44  ",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/api/app.py",
+              "line": 622,
+              "end": 635,
+              "symbol": "Lifespan vs no-lifespan factory distinction",
+              "note": "",
+              "snippet": " 622      # executor) have a usable factory even in tests that skip the lifespan.\n 623      # The lifespan will replace this with a fully-configured factory that includes\n 624      # any signal_transport override injected by tests after create_app() returns.\n 625      from orchestrator.api.deps import make_service_factory as _make_sf\n 626  \n 627      app.state.service_factory = _make_sf(\n 628          connection_manager=app.state.connection_manager,\n 629          lock_manager=app.state.lock_manager,\n 630          global_config=global_cfg,\n 631          env_lifecycle=app.state.env_lifecycle,\n 632          artifact_gc=app.state.artifact_gc,\n 633      )\n 634  \n 635      # In-memory tests without a repository can exercise graph lifecycle wiring.",
+              "exists": true
+            },
+            {
+              "path": "docs/dynamic-graph/testing-methodology-ledger-2026-09-24.md",
+              "line": 15,
+              "end": 18,
+              "symbol": "T04 process boundary proof gap",
+              "note": "",
+              "snippet": "  15  | T04 | Critical interactions must be tested at the owning product boundary using real Git, SQLite, processes, and API validation. | Reproduce one-grant cache starvation, verifier prompt, post-exit writer, wrong-tree evidence, and check setup/result combinations through driver or execution paths. | Deterministic cases are in the required suite; process-dependent cases run where host capabilities exist. | Partial: driver and process-containment cases are required, but CLI graph work remains unsupported and no accepted successor is exercised while a detached writer is alive. |\n  16  | T05 | UI behavior tests and backend tests must both run in the shared project gate and CI. | A clean checkout installs dependencies and runs the UI decision tests plus backend qualification. | CI workflow and local target invoke those tests; a missing UI install fails rather than silently skipping. | Implemented and locally validated: `make test-ui` passed 490 tests with lint/typecheck; `make test` and pre-commit require it. The new CI workflow is structurally checked but has not run remotely. |\n  17  | T06 | Assertions must express intended behavior rather than preserving an implementation defect. | Each corrected review finding has a red behavioral counterexample and a verifier checks an actual request, run, or artifact; deliberately wrong outcomes fail a focused test. | A reviewer can trace each accepted behavior to its case and gate. | Partial: the check-success assertion, post-exit characterization name, and exact-checkout isolation test were corrected. Not every original finding has a deliberate negative control. |\n  18  | T07 | Slow and timing tests must run under a documented supported load and report flaky cases explicitly. | Replay limits pass serially; unrelated slow cases are inventoried and either made deterministic or kept as a separate reported audit. | Gate uses serial timing and never mistakes a passing selected subset for the entire slow tier. | Partial: serial qualification includes a 250\u21921000 region scale-ratio check and existing replay parity; the broad slow tier and remote CI timing remain unproven. |",
+              "exists": true
+            }
+          ]
+        },
+        {
+          "id": "CONTRACT-03",
+          "name": "Restart recovery proves the reported runner root is gone, while detached descendants remain outside the runner contract",
+          "status": "OBSERVED",
+          "symptom": "After a process-owning runner exits or the server restarts, a detached child can continue writing the shared worktree even when the exact PID recorded for the runner root is gone. A later restore or successor execution could then race that writer unless the runner contract rules out this behavior or ownership expands to cover it.",
+          "why": "The worktree is shared across graph execution, submission snapshots, and recovery restores. A process identity for one root PID and an awaited local execute task do not mechanically prove that every child capable of writing is gone. The code and tests explicitly delimit this case, so this is a known contract boundary and acceptance-proof gap, not evidence that supported runners currently violate their contract.",
+          "missing": "Must a runner be considered quiescent only after every process it can leave capable of writing the worktree has exited, including descendants that detach from its reported root?",
+          "paths": [
+            "Runner cancellation and local owner quiescence",
+            "Restart-time execution reconciliation",
+            "Runner recovery and worktree restore",
+            "Subsequent scheduling against the same run worktree"
+          ],
+          "evidence": [
+            {
+              "path": "src/orchestrator/runners/types.py",
+              "line": 267,
+              "end": 272,
+              "symbol": "RunnerRuntimeObservationCapability",
+              "note": "The host_process capability promises a reported PID bound to create-time and command identity and says the runner must join its owned process before a successful execute return; detached children outside that ownership are explicitly excluded.",
+              "snippet": " 267      ``host_process`` promises a PID callback that can be bound to create-time\n 268      and command identity. The runner must join its owned process before a\n 269      successful execute return; detached children outside that ownership are\n 270      not covered by this capability.\n 271      ``non_process_owning`` is for in-process adapters whose work is joined by\n 272      the executor. ``unsupported`` names an unowned process boundary (for",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph_runtime/dispatch.py",
+              "line": 2477,
+              "end": 2482,
+              "symbol": "GraphDispatchExecutor._ensure_previous_writer_gone",
+              "note": "The method joins a current-runtime task or injected owner registry, then loads the last persisted PID identity and force-signals it only if that exact identity is alive. A missing/stale identity does not establish descendant-tree quiescence.",
+              "snippet": "2477      async def _ensure_previous_writer_gone(self, run_id: str, execution_id: str) -> None:\n2478          \"\"\"Make sure no earlier runner for this execution can still write.\n2479  \n2480          In this runtime a runner is its ``execute()`` task, so wait for the\n2481          local owner to finish. A runner from a previous server process died\n2482          with it; if the process it reported is somehow still alive, stop it.",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph_runtime/process_ownership.py",
+              "line": 68,
+              "end": 73,
+              "symbol": "observe_runner_process / RunnerOwnedProcessRegistry._quiesce_execution",
+              "note": "Process inspection is PID/create-time/command specific; in-process cancellation joins the runner wrapper and cancel callback before releasing the worktree owner, and fails closed on timeout. The durable process observation is not a process-tree identity.",
+              "snippet": "  68  def runner_process_identity_is_alive(identity: RunnerProcessIdentity) -> bool:\n  69      \"\"\"Return whether the exact PID/create-time/command identity still exists.\"\"\"\n  70      observed = read_runner_process_identity(identity.pid)\n  71      return observed == identity\n  72  \n  73  ",
+              "exists": true
+            },
+            {
+              "path": "tests/integration/test_graph_liveness_reconciliation.py",
+              "line": 1642,
+              "end": 1647,
+              "symbol": "test_reaped_reported_host_root_is_recoverable_after_crash",
+              "note": "The integration characterization launches a real root subprocess that detaches a real writer into a new session, observes the writer still appending after the root exits, records the root PID identity, then calls the private ensure boundary. It asserts no recovery-completed, completion-witnessed, or finalized event was written by that call. This proves the identity mismatch scenario exists and classifies it outside contract; it does not prove a later accepted successor remains isolated from the writer.",
+              "snippet": "1642  async def test_reaped_reported_host_root_is_recoverable_after_crash(\n1643      tmp_path: Path,\n1644  ) -> None:\n1645      \"\"\"A real prior PID observation cannot prove a detached writer is gone.\"\"\"\n1646      engine = create_engine(tmp_path / \"graph-runner-child-loss.db\")\n1647      await init_db(engine)",
+              "exists": true
+            },
+            {
+              "path": "docs/dynamic-graph/testing-methodology-ledger-2026-09-24.md",
+              "line": 15,
+              "end": 20,
+              "symbol": "T04 current state",
+              "note": "The ledger explicitly says no accepted successor is exercised while a detached writer is alive.",
+              "snippet": "  15  | T04 | Critical interactions must be tested at the owning product boundary using real Git, SQLite, processes, and API validation. | Reproduce one-grant cache starvation, verifier prompt, post-exit writer, wrong-tree evidence, and check setup/result combinations through driver or execution paths. | Deterministic cases are in the required suite; process-dependent cases run where host capabilities exist. | Partial: driver and process-containment cases are required, but CLI graph work remains unsupported and no accepted successor is exercised while a detached writer is alive. |\n  16  | T05 | UI behavior tests and backend tests must both run in the shared project gate and CI. | A clean checkout installs dependencies and runs the UI decision tests plus backend qualification. | CI workflow and local target invoke those tests; a missing UI install fails rather than silently skipping. | Implemented and locally validated: `make test-ui` passed 490 tests with lint/typecheck; `make test` and pre-commit require it. The new CI workflow is structurally checked but has not run remotely. |\n  17  | T06 | Assertions must express intended behavior rather than preserving an implementation defect. | Each corrected review finding has a red behavioral counterexample and a verifier checks an actual request, run, or artifact; deliberately wrong outcomes fail a focused test. | A reviewer can trace each accepted behavior to its case and gate. | Partial: the check-success assertion, post-exit characterization name, and exact-checkout isolation test were corrected. Not every original finding has a deliberate negative control. |\n  18  | T07 | Slow and timing tests must run under a documented supported load and report flaky cases explicitly. | Replay limits pass serially; unrelated slow cases are inventoried and either made deterministic or kept as a separate reported audit. | Gate uses serial timing and never mistakes a passing selected subset for the entire slow tier. | Partial: serial qualification includes a 250\u21921000 region scale-ratio check and existing replay parity; the broad slow tier and remote CI timing remain unproven. |\n  19  \n  20  ## Working method",
+              "exists": true
+            }
+          ]
+        },
+        {
+          "id": "CONTRACT-04",
+          "name": "Runner ingress tests and graph command tests prove different halves of submission acceptance",
+          "status": "OBSERVED",
+          "symptom": "A change can keep a runner's JSON-RPC submit call and advertised schema working while the graph command rejects the same payload for frozen decision authority, execution identity, cache authority, or lifecycle reasons; a runner-transport test with a capture-only callback would still pass.",
+          "why": "The runner contract controls what a model may submit, while the graph command owns durable authorization and semantic acceptance. Both layers have valid distinct responsibilities, but their tests are not interchangeable. An adapter-facing success assertion alone can hide a payload that the actual controller refuses; treating it as full product proof would leave a regression blind spot.",
+          "missing": "Does the exact submit payload accepted by each active runner adapter have a paired proof that the graph command durably accepts or rejects it for the intended reason?",
+          "paths": [
+            "Codex Server JSON-RPC submit tool ingress",
+            "Graph dispatch submit callback",
+            "StageRunnerSubmission command and durable event acceptance"
+          ],
+          "evidence": [
+            {
+              "path": "src/orchestrator/runners/submission.py",
+              "line": 86,
+              "end": 91,
+              "symbol": "submission_tool_input_schema / validate_submission_arguments / submission_prompt_instruction",
+              "note": "A SubmissionContract generates the adapter-facing JSON Schema and prompt instruction; local argument validation uses that schema.",
+              "snippet": "  86  def submission_tool_input_schema(contract: SubmissionContract | None) -> dict[str, Any]:\n  87      \"\"\"Return the single canonical JSON Schema for the ``submit`` tool.\"\"\"\n  88      if contract is None or not contract.requires_arguments:\n  89          return {\"type\": \"object\", \"properties\": {}}\n  90      output_properties: dict[str, Any] = {}\n  91      required_outputs: list[str] = []",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph/commands/boundary.py",
+              "line": 541,
+              "end": 546,
+              "symbol": "handle_stage_runner_submission",
+              "note": "The durable command separately checks attempt and lease identity, canonical payload digest/ref, cache authority, execution admission and deadline, retry idempotency, and decision-envelope applicability. These are graph-side acceptance obligations, not duplicated JSON Schema checks.",
+              "snippet": " 541  def handle_stage_runner_submission(\n 542      invocation: CommandInvocation,\n 543      payload: StageRunnerSubmissionCommand,\n 544  ) -> list[EventEnvelope]:\n 545      projection = invocation.projection\n 546      events = invocation.events",
+              "exists": true
+            },
+            {
+              "path": "tests/integration/test_codex_dynamic_tool_receipts.py",
+              "line": 64,
+              "end": 69,
+              "symbol": "ScriptedJsonRpcTransport / test_codex_decision_ingress_invokes_callback_for_command_parser_fallbacks",
+              "note": "The test traverses Codex JSON-RPC ingress and uses a real injected transport implementation, but its on_submit callback only appends the invocation and returns a scripted durable-staged acknowledgement. It proves adapter transport and argument delivery, not graph command acceptance.",
+              "snippet": "  64          self.sent.append(message)\n  65  \n  66      async def recv(self) -> dict[str, Any]:\n  67          if not self._messages:\n  68              raise EOFError(\"script exhausted\")\n  69          return self._messages.pop(0)",
+              "exists": true
+            },
+            {
+              "path": "tests/unit/test_graph_runner_boundary_commands.py",
+              "line": 614,
+              "end": 619,
+              "symbol": "execution_admission matrix / checkpoint restart replay",
+              "note": "The unit boundary test checks actor, lease, lifecycle, and exact-receipt admission using real projections. The graph integration test checks durable attempt replay across restart. These prove graph-side behavior separately; the inspected Codex ingress test does not join both boundaries in one case.",
+              "snippet": " 614  def test_execution_admission_matrix_uses_attempt_lease_actor_and_deadline() -> None:\n 615      projection = _staged_projection()\n 616      actor = Actor(kind=ActorKind.AGENT, node_id=\"node\")\n 617      common = {\n 618          \"actor\": actor,\n 619          \"execution_id\": \"exec\",",
+              "exists": true
+            }
+          ]
+        }
+      ],
+      "remaining_gap": "Supported deterministic CLI/Codex/OpenHands adapter, durable acceptance/receipt/restart/process proofs retained. Docker image/container lifecycle/MCP scope remain explicitly unproven under the specification unavailable-environment allowance; no all-runner or paid model reliability claim. Fresh final whole-target review pending.",
+      "regression_evidence": [],
+      "product_proof": [
+        "Independent5 real owned Codex root/Agent tests pass; cooperative/ignoreTERM/cancel/consumer cleanup/typed error propagation. No detached/model claim.",
+        "Independent root exact wrong-execution Codex adapter rejects without staging/decision, protected receipt public isolated replay reproduces execution_admission rejection, restart equal; canonical expiry rejects with no authorized receipt. Owned source hashes equal,10receipt/redelivery tests pass. root-g13-verification/.",
+        "Root actual OpenHandsAgent executes injected owned conversation thread with installed SDK create_mcp_tools at exact configured nondefault TCP URL; undeclared tool denied, accepted+duplicate submit produces exactlyone decision, durable staged/finalized, threadfinished/pause observed, fresh physical DB engine public projection_to_checkpoint equal. openhands-adapter-probe.py/evidence/log/source hashes. No model call; preliminary direct model_dump unsupported records corrected to public codec, not product defect."
+      ],
+      "validation_records": [
+        {
+          "criteria_version": "v7",
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "source_binding": [
+            "final-gate4-source-before.json",
+            "final-gate4-source-after.json"
+          ],
+          "regression_result": "Finalrequiredfullgatepass6265Python/99qualification/506UI;finalpyright/ruff/format/permanentchecks pass",
+          "regression_evidence": [
+            "final-make-test4.log",
+            "final-pyright4.log",
+            "final-ruff4.log",
+            "final-format4.log"
+          ],
+          "product_evidence": [
+            "verifier-transport-pass2.md",
+            "root-g13-verification/",
+            "openhands-adapter-evidence.json",
+            "final-submission-transport-checks.log"
+          ],
+          "limits": "Product receipts have their own recorded source digests and scopes; final whole gate is regression evidence, not substitute product proof. Final Astra review has not run."
+        }
+      ],
+      "final_evidence_index": [
+        "verifier-transport-pass2.md",
+        "root-g13-verification/",
+        "openhands-adapter-evidence.json",
+        "final-submission-transport-checks.log"
+      ]
+    },
+    {
+      "id": "R11",
+      "findings": [
+        "LIFE-01"
+      ],
+      "acceptance_criteria": "criteria-v15.md: R11",
+      "status": "validated",
+      "current_evidence": [
+        {
+          "id": "LIFE-01",
+          "name": "Completed-run decision admission relies on the surrounding invariants",
+          "status": "DERIVED",
+          "symptom": "A future change to completion invariants could expose a missing local completed-state guard.",
+          "why": "record_decision rejects failed/cancelled runs but omits completed, unlike recorded D11. Independent pure production-command probes found that complete rejects open decision nodes with pending_node, and decisions on completed targets reject as terminal. Thus the local omission exists, but a normally reachable completed/open-decision counterexample was not demonstrated. Do not broaden callback rejection: D2 deliberately permits late read-only evidence.",
+          "missing": "D11 already specifies rejection. Confirm the invariant-dependent protection remains under future completion changes and pin the local admission contract. No new product answer is needed.",
+          "paths": [
+            "Graph command dispatch -> _apply_record_decision -> approval_decision_recorded / authority_decision_recorded / oversight_decision_recorded",
+            "Graph runner callback validation -> validate_callback"
+          ],
+          "evidence": [
+            {
+              "path": "src/orchestrator/graph/commands/callbacks.py",
+              "line": 2124,
+              "end": 2129,
+              "symbol": "_apply_record_decision",
+              "note": "",
+              "snippet": "2124      run_state = query_run_state(projection)\n2125      if run_state in {\"cancelled\", \"failed\"}:\n2126          return [command_rejected(make_event, \"record_decision\", f\"terminal run: {run_state}\")]\n2127  \n2128      event_payload: dict[str, Any] = {\n2129          \"decision_type\": decision_type,",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph/callbacks.py",
+              "line": 63,
+              "end": 68,
+              "symbol": "_TERMINAL_RUN_STATES / validate_callback",
+              "note": "",
+              "snippet": "  63  _TERMINAL_RUN_STATES = {\"cancelled\", \"failed\"}\n  64  \n  65  \n  66  def validate_callback(\n  67      request: CallbackRequest,\n  68      projection: GraphProjection,",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph/projections.py",
+              "line": 3798,
+              "end": 3803,
+              "symbol": "_iter_final_invariant_blockers",
+              "note": "",
+              "snippet": "3798          node_state = node.runtime.state\n3799          if (\n3800              node_state is None\n3801              or node_id in blocked_node_ids\n3802              or node_state not in pending_states\n3803              or node.spec.kind == \"final_gate\"",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph/commands/lifecycle.py",
+              "line": 436,
+              "end": 441,
+              "symbol": "_apply_lifecycle_command",
+              "note": "",
+              "snippet": " 436          if command_type == \"complete\" and current_state == \"active\"\n 437          else False\n 438      )\n 439      blockers = (\n 440          tuple(final_invariant_blockers_for_events(events, projection))\n 441          if command_type == \"complete\"",
+              "exists": true
+            },
+            {
+              "path": "docs/reviews/architecture-recovery-2026-09-27/DECISIONS.md",
+              "line": 278,
+              "end": 283,
+              "symbol": "D11",
+              "note": "",
+              "snippet": " 278  ### D11 \u2014 completed is final for decisions\n 279  \n 280  - Reject `record_decision` when the run state is `completed`.\n 281  - Keep accepting late non-mutating runner callbacks (D2).\n 282  - Rename the callback-rejection sets and pin both behaviors with tests.\n 283  ",
+              "exists": true
+            }
+          ]
+        }
+      ],
+      "remaining_gap": "No component gap identified beyond the current fresh-review G22/G23 correction pass and subsequent mandatory clean review; see explicit per-row coverage limits.",
+      "regression_evidence": [],
+      "product_proof": [
+        "Independent fresh process/real HTTP/durable command/restart evidence: verifier-core-pass1-evidence and row procedure in verifier-core-pass1.md."
+      ],
+      "validation_records": [
+        "verifier-core-pass1.md",
+        {
+          "criteria_version": "v7",
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "source_binding": [
+            "final-gate4-source-before.json",
+            "final-gate4-source-after.json"
+          ],
+          "regression_result": "Finalrequiredfullgatepass6265Python/99qualification/506UI;finalpyright/ruff/format/permanentchecks pass",
+          "regression_evidence": [
+            "final-make-test4.log",
+            "final-pyright4.log",
+            "final-ruff4.log",
+            "final-format4.log"
+          ],
+          "product_evidence": [
+            "verifier-core-pass1.md",
+            "root-final-core-probe.log"
+          ],
+          "limits": "Product receipts have their own recorded source digests and scopes; final whole gate is regression evidence, not substitute product proof. Final Astra review has not run."
+        }
+      ],
+      "final_evidence_index": [
+        "verifier-core-pass1.md",
+        "root-final-core-probe.log"
+      ]
+    },
+    {
+      "id": "R12",
+      "findings": [
+        "STRUCT-03",
+        "LIFE-05"
+      ],
+      "acceptance_criteria": "criteria-v15.md: R12",
+      "status": "validated",
+      "current_evidence": [
+        {
+          "id": "STRUCT-03",
+          "name": "Runner detection has a convincing unused registry beside the live detector",
+          "status": "ORPHANED",
+          "symptom": "A new runner integration can register with the wrong detector mechanism and never appear in the product.",
+          "why": "agent_detector.py defines register_detector, detect_all and a module registry, but source searches find no registration calls or consumers of that module-level detect_all. API and CLI instantiate ToolDetector and call its async detect_all, which explicitly appends OpenHands, CLI and Codex checks. Factory registration is a third, live mechanism used for construction. Similar names and registry-oriented documentation can cause an agent to wire functionality into the wrong path.",
+          "missing": "No in-repository detector-registry consumer or registration is present. External plugin consumers are not inventoried.",
+          "paths": [
+            "GET /api/agent-runners -> ToolDetector.detect_all",
+            "CLI agents -> ToolDetector.detect_all",
+            "create_agent -> agent_factory registry"
+          ],
+          "evidence": [
+            {
+              "path": "src/orchestrator/runners/agent_detector.py",
+              "line": 45,
+              "end": 94,
+              "symbol": "Unused AgentDetector registry",
+              "note": "",
+              "snippet": "  45  # ---------------------------------------------------------------------------\n  46  # Registry-based framework (for future per-agent detector plug-ins)\n  47  # ---------------------------------------------------------------------------\n  48  \n  49  \n  50  class AgentDetector(Protocol):\n  51      \"\"\"Protocol that agent runner config modules must satisfy for detection.\"\"\"\n  52  \n  53      def detect(self) -> AgentRunnerOption | list[AgentRunnerOption]: ...\n  54  \n  55      def config_schema(self) -> list[AgentConfigField]: ...\n  56  \n  57  \n  58  # Registry: AgentRunnerType -> detector instance or callable\n  59  _DETECTORS: dict[AgentRunnerType, AgentDetector] = {}\n  60  \n  61  \n  62  def register_detector(agent_runner_type: AgentRunnerType, detector: AgentDetector) -> None:\n  63      \"\"\"Register a detector for an agent runner type.\"\"\"\n  64      _DETECTORS[agent_runner_type] = detector\n  65      logger.debug(\"Registered detector for %s\", agent_runner_type.value)\n  66  \n  67  \n  68  def detect_all() -> list[AgentRunnerOption]:\n  69      \"\"\"Run detection for all registered agent runner types.\"\"\"\n  70      results: list[AgentRunnerOption] = []\n  71      for agent_runner_type, detector in _DETECTORS.items():\n  72          try:\n  73              result = detector.detect()\n  74              if isinstance(result, list):\n  75                  results.extend(result)\n  76              else:\n  77                  results.append(result)\n  78          except Exception:\n  79              logger.debug(\"Detection failed for %s\", agent_runner_type.value, exc_info=True)\n  80      return results\n  81  \n  82  \n  83  def get_config_schema(agent_runner_type: AgentRunnerType) -> list[AgentConfigField]:\n  84      \"\"\"Get the config schema for a specific agent runner type.\"\"\"\n  85      detector = _DETECTORS.get(agent_runner_type)\n  86      if detector is None:\n  87          return []\n  88      return detector.config_schema()\n  89  \n  90  \n  91  def get_detector_registry() -> dict[AgentRunnerType, AgentDetector]:\n  92      \"\"\"Return a copy of the detector registry (for inspection/testing).\"\"\"\n  93      return dict(_DETECTORS)\n  94  ",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/runners/agent_detector.py",
+              "line": 359,
+              "end": 381,
+              "symbol": "Live ToolDetector.detect_all",
+              "note": "",
+              "snippet": " 359      async def detect_all(self) -> list[AgentRunnerOption]:\n 360          \"\"\"Detect all available agent backends and attach cached quota info.\n 361  \n 362          Detection results (available backends, model lists) are cached for\n 363          ``detection_cache_ttl`` seconds (default 300) because the underlying\n 364          checks spawn subprocesses and make network calls that can take 10-20s.\n 365          Quota information is refreshed independently via its own cache.\n 366          \"\"\"\n 367          now = time.monotonic()\n 368          if (\n 369              self._detection_cache is None\n 370              or (now - self._detection_cached_at) >= self._detection_cache_ttl\n 371          ):\n 372              options: list[AgentRunnerOption] = []\n 373              options.append(self._detect_openhands_local())\n 374              options.append(await self._detect_openhands_docker())\n 375              options.extend(self._detect_cli_tools())\n 376              options.append(self._detect_codex_server())\n 377              self._detection_cache = options\n 378              self._detection_cached_at = now\n 379  \n 380          return await self._attach_quotas(self._detection_cache)\n 381  ",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/api/routers/runners.py",
+              "line": 180,
+              "end": 187,
+              "symbol": "Live runner discovery route",
+              "note": "",
+              "snippet": " 180  \n 181  @router.get(\"\", response_model=list[AgentRunnerOption])\n 182  async def list_agent_runners(\n 183      detector: Annotated[ToolDetector, Depends(get_tool_detector)],\n 184  ) -> list[AgentRunnerOption]:\n 185      \"\"\"List available agent runner backends.\"\"\"\n 186      return await detector.detect_all()\n 187  ",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/runners/agents/__init__.py",
+              "line": 17,
+              "end": 35,
+              "symbol": "Dynamic factory discovery",
+              "note": "",
+              "snippet": "  17  def discover() -> None:\n  18      \"\"\"Import all agent sub-packages to trigger their register() calls.\n  19  \n  20      Packages that fail to import (e.g. missing optional dependencies)\n  21      are silently skipped -- the agent simply won't be registered.\n  22      \"\"\"\n  23      package = importlib.import_module(__name__)\n  24      for info in pkgutil.iter_modules(package.__path__):\n  25          if info.ispkg:\n  26              try:\n  27                  importlib.import_module(f\"{__name__}.{info.name}\")\n  28                  logger.debug(\"Discovered agent package: %s\", info.name)\n  29              except Exception:\n  30                  logger.debug(\n  31                      \"Skipped agent package %s (import failed)\",\n  32                      info.name,\n  33                      exc_info=True,\n  34                  )",
+              "exists": true
+            }
+          ]
+        },
+        {
+          "id": "LIFE-05",
+          "name": "A legacy finalization example has no identified consumer",
+          "status": "ORPHANED",
+          "symptom": "A maintainer editing prompt construction can mistake a legacy finalization example for the current graph contract and revive behavior already retired under D5.",
+          "why": "The helper definition remains at graph_runtime/prompts.py:2179. A bounded exact-identifier search across Python source, tests, and scripts found only the definition; the cached AST index has no import or call reference from another definition/module. Occurrences in recovery docs are inventory/removal instructions. No dynamic lookup using the exact helper name was found in scanned code. External consumers are outside repository evidence.",
+          "missing": "D5 already directs dead-code removal. Is this helper part of any supported external Python API consumed outside this repository? No in-repo static or exact-name dynamic consumer was found.",
+          "paths": [
+            "No confirmed runtime entry path; maintenance/refactoring surface only"
+          ],
+          "evidence": [
+            {
+              "path": "src/orchestrator/graph_runtime/prompts.py",
+              "line": 2179,
+              "end": 2184,
+              "symbol": "legacy_reliable_plan_finalization_example",
+              "note": "",
+              "snippet": "2179  def legacy_reliable_plan_finalization_example(\n2180      packet: dict[str, Any],\n2181      context: GraphDispatchContext,\n2182  ) -> dict[str, Any]:\n2183      declared_batch_ids = _reliable_plan_declared_batch_ids(context)\n2184      batch_verifiers: dict[str, str] = {}",
+              "exists": true
+            },
+            {
+              "path": "docs/reviews/architecture-recovery-2026-09-27/README.md",
+              "line": 182,
+              "end": 187,
+              "symbol": "F9 detection evidence",
+              "note": "",
+              "snippet": " 182  - **Scope:** LATENT RISK \u00b7 **Confidence:** HIGH \u00b7 **Status:** ORPHANED (verified by grep + git)\n 183  - **Detection evidence** (`evidence/ghost_paths.md`):\n 184    - `WorkflowService._pause_child_run`, `_cancel_child_run`, `_resolved_child_run_ids`, `_is_oversight_parent_run`, `_max_child_runs_for_parent` have zero callers. Their call sites were removed in `ad3f374c1` \"retire the parent/child oversight layer\" (2026-06-14), but the bodies remain in `service.py`, which had 30 commits in 90 days.\n 185      - Don't confuse them with the **live** per-task `work_mode == \"oversight\"` prompt gating.\n 186    - `graph_runtime/prompts.py:2176` `legacy_reliable_plan_finalization_example` (183 lines, zero references) sits in a file with 18 commits in the last 60 days.\n 187    - 13 zero-caller methods sit in hot files, e.g. `GraphEventStore.read_run_summaries_from_events`, `read_current_materialized_view`, `ensure_read_models`, `replace_run_usage_read_model`; `WorkflowService.wait_for_run_terminal`; `RunRepository.lock_run_for_coordination`; `GraphDispatchExecutor._submit_callback`. Dynamic dispatch was not ruled out; UNKNOWN residual.",
+              "exists": true
+            }
+          ]
+        }
+      ],
+      "remaining_gap": "No component gap identified beyond the current fresh-review G22/G23 correction pass and subsequent mandatory clean review; see explicit per-row coverage limits.",
+      "regression_evidence": [],
+      "product_proof": [],
+      "validation_records": [
+        "verifier-core-pass1.md",
+        {
+          "criteria_version": "v7",
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "source_binding": [
+            "final-gate4-source-before.json",
+            "final-gate4-source-after.json"
+          ],
+          "regression_result": "Finalrequiredfullgatepass6265Python/99qualification/506UI;finalpyright/ruff/format/permanentchecks pass",
+          "regression_evidence": [
+            "final-make-test4.log",
+            "final-pyright4.log",
+            "final-ruff4.log",
+            "final-format4.log"
+          ],
+          "product_evidence": [
+            "verifier-core-pass1.md",
+            "normal-startup-evidence.json",
+            "AGENTS.md",
+            "../../ARCHITECTURE.md"
+          ],
+          "limits": "Product receipts have their own recorded source digests and scopes; final whole gate is regression evidence, not substitute product proof. Final Astra review has not run."
+        }
+      ],
+      "final_evidence_index": [
+        "verifier-core-pass1.md",
+        "normal-startup-evidence.json",
+        "../../../AGENTS.md",
+        "../../ARCHITECTURE.md"
+      ]
+    },
+    {
+      "id": "R13",
+      "findings": [
+        "CONTRACT-01"
+      ],
+      "acceptance_criteria": "criteria-v15.md: R13",
+      "status": "validated",
+      "current_evidence": [
+        {
+          "id": "CONTRACT-01",
+          "name": "Runner-start ceiling is declared in two live validation models",
+          "status": "OBSERVED",
+          "symptom": "Changing the permitted runner-start range in one boundary can make a run pass API creation and then pause when the graph driver reads its stored configuration, or can reject a value the runtime would accept.",
+          "why": "The same numeric policy boundary exists in two separately maintained Pydantic models on sequential live paths. A policy change must update both; otherwise accepted persisted input and runtime interpretation disagree. Current values agree and the durable counter/enforcement path is singular, so this is a maintenance hazard rather than a present behavior defect.",
+          "missing": "Which boundary owns the reviewed upper limit for graph runner starts when the API and stored-run reader both validate it?",
+          "paths": [
+            "POST run creation schema validation",
+            "GraphRunDriver stored-config validation",
+            "GraphRunDriver pre-schedule allowance enforcement"
+          ],
+          "evidence": [
+            {
+              "path": "src/orchestrator/api/schemas/runs.py",
+              "line": 33,
+              "end": 38,
+              "symbol": "GraphExecutionBudgetRequest.max_runner_starts",
+              "note": "The API request schema independently declares StrictInt with ge=1, le=16. CreateRunRequest validates the config value through this request model.",
+              "snippet": "  33  class GraphExecutionBudgetRequest(ApiModel):\n  34      \"\"\"Strict optional runner-start cap for a graph-backed run.\"\"\"\n  35  \n  36      model_config = {\"extra\": \"forbid\"}\n  37  \n  38      max_runner_starts: StrictInt = Field(ge=1, le=16)",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph_runtime/run_budget.py",
+              "line": 15,
+              "end": 20,
+              "symbol": "GraphExecutionBudget.max_runner_starts",
+              "note": "The persisted runtime readback model independently declares StrictInt with ge=1, le=16 and extra=forbid.",
+              "snippet": "  15  class GraphExecutionBudget(BaseModel):\n  16      \"\"\"Opt-in runner-start ceiling for a bounded graph evaluation run.\n  17  \n  18      Values may lower the evaluation-card ceiling, but cannot raise it. Ordinary\n  19      runs omit this object and retain their existing behavior.\n  20      \"\"\"",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/workflow/graph_driver.py",
+              "line": 536,
+              "end": 541,
+              "symbol": "GraphRunDriver.run / drive_to_quiescence",
+              "note": "The driver validates stored config again and applies the runner-start ceiling before the next scheduling pass using canonical run-effort accounting. This is an active runtime policy path, not a duplicate counter implementation.",
+              "snippet": " 536              return GraphRunOutcome(\n 537                  run_id=run_id,\n 538                  run_state=initial_graph_state,\n 539                  completed=False,\n 540                  blocked_reason=f\"graph lifecycle is {initial_graph_state}\",\n 541              )",
+              "exists": true
+            },
+            {
+              "path": "tests/unit/test_api_runs_validation.py",
+              "line": 140,
+              "end": 145,
+              "symbol": "API budget bounds and configured runner-start behavior",
+              "note": "The request bound and runtime exhaustion behavior have separate tests. The integration case uses the real driver and SQLite-backed graph state, then observes exactly 16 baselines and a blocked seventeenth start.",
+              "snippet": " 140  def test_graph_execution_budget_accepts_strict_bounds() -> None:\n 141      request = CreateRunRequest(\n 142          routine_id=\"dynamic-graph-feature\",\n 143          repo_name=\"proj\",\n 144          branch=\"main\",\n 145          config={",
+              "exists": true
+            }
+          ]
+        }
+      ],
+      "remaining_gap": "No component gap identified beyond the current fresh-review G22/G23 correction pass and subsequent mandatory clean review; see explicit per-row coverage limits.",
+      "regression_evidence": [],
+      "product_proof": [
+        "Independent fresh process/real HTTP/durable command/restart evidence: verifier-core-pass1-evidence and row procedure in verifier-core-pass1.md."
+      ],
+      "validation_records": [
+        "verifier-core-pass1.md",
+        {
+          "criteria_version": "v7",
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "source_binding": [
+            "final-gate4-source-before.json",
+            "final-gate4-source-after.json"
+          ],
+          "regression_result": "Finalrequiredfullgatepass6265Python/99qualification/506UI;finalpyright/ruff/format/permanentchecks pass",
+          "regression_evidence": [
+            "final-make-test4.log",
+            "final-pyright4.log",
+            "final-ruff4.log",
+            "final-format4.log"
+          ],
+          "product_evidence": [
+            "verifier-core-pass1.md",
+            "root-final-core-probe.log",
+            "builder-pass1-final-evidence/r04-budget-restart.json"
+          ],
+          "limits": "Product receipts have their own recorded source digests and scopes; final whole gate is regression evidence, not substitute product proof. Final Astra review has not run."
+        }
+      ],
+      "final_evidence_index": [
+        "verifier-core-pass1.md",
+        "root-final-core-probe.log",
+        "verifier-core-pass1-evidence/core-budget-restart.json"
+      ]
+    },
+    {
+      "id": "A01",
+      "findings": [
+        "STRUCT-05"
+      ],
+      "acceptance_criteria": "criteria-v15.md: A01",
+      "status": "validated",
+      "current_evidence": [
+        {
+          "id": "STRUCT-05",
+          "name": "Whole projections are broad dependencies, with no proven identity-only replacement",
+          "status": "DERIVED",
+          "symptom": "Simple rule tests often need a large graph fixture, making the rule's actual inputs difficult to see.",
+          "why": "The AST finds GraphProjection parameters in 395 production functions. In 244 parameter occurrences there is no direct attribute or subscript access, but those functions may pass the projection to public queries that read real state. That does not establish identity-only consumption. The projection is deeply immutable and has no ORM lazy loading. Narrow input facts might clarify some rules, but replacing the projection with a reference solely on these counts would remove needed state.",
+          "missing": "For each candidate function, follow query calls to recover the actual group/field reads. No entity-identity-only percentage is established.",
+          "paths": [
+            "Pure graph command predicates",
+            "Public projection queries",
+            "Graph scheduling, completion and recovery policy"
+          ],
+          "evidence": [
+            {
+              "path": "src/orchestrator/graph/projection_models.py",
+              "line": 1,
+              "end": 6,
+              "symbol": "Immutable projection groups",
+              "note": "This is an in-memory immutable state value, not a hydrated ORM entity.",
+              "snippet": "   1  \"\"\"Schema-14 immutable models owned by the permanent graph projection.\n   2  \n   3  Production reducers construct these frozen grouped models directly. Conversion\n   4  at event and checkpoint boundaries prevents mutable transport payloads from\n   5  becoming reachable projected state.\n   6  \"\"\"",
+              "exists": true
+            },
+            {
+              "path": "docs/reviews/architecture-recovery-2026-09-29/analysis/structure-summary.json",
+              "line": 1,
+              "end": 6,
+              "symbol": "object_parameters inventory",
+              "note": "397 GraphProjection parameter occurrences across 395 functions; 244 have no direct attribute/subscript access. Indirect public-query reads are not counted as identity-only.",
+              "snippet": "",
+              "exists": true
+            }
+          ]
+        }
+      ],
+      "remaining_gap": "No component gap identified beyond the current fresh-review G22/G23 correction pass and subsequent mandatory clean review; see explicit per-row coverage limits.",
+      "regression_evidence": [],
+      "product_proof": [
+        "Independent source-bound component proof: see verifier-pass1-partial-results.md and verifier-<row>-probe/browser evidence."
+      ],
+      "validation_records": [
+        "verifier-pass1-partial-results.md",
+        {
+          "criteria_version": "v7",
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "source_binding": [
+            "final-gate4-source-before.json",
+            "final-gate4-source-after.json"
+          ],
+          "regression_result": "Finalrequiredfullgatepass6265Python/99qualification/506UI;finalpyright/ruff/format/permanentchecks pass",
+          "regression_evidence": [
+            "final-make-test4.log",
+            "final-pyright4.log",
+            "final-ruff4.log",
+            "final-format4.log"
+          ],
+          "product_evidence": [
+            "additional-disposition-analysis-v1.md",
+            "verifier-pass1-ordinary-report.md",
+            "final-projection-checks.log"
+          ],
+          "limits": "Product receipts have their own recorded source digests and scopes; final whole gate is regression evidence, not substitute product proof. Final Astra review has not run."
+        }
+      ],
+      "final_evidence_index": [
+        "additional-disposition-analysis-v1.md",
+        "verifier-pass1-ordinary-report.md",
+        "final-projection-checks.log"
+      ]
+    },
+    {
+      "id": "A02",
+      "findings": [
+        "STRUCT-06"
+      ],
+      "acceptance_criteria": "criteria-v15.md: A02",
+      "status": "validated",
+      "current_evidence": [
+        {
+          "id": "STRUCT-06",
+          "name": "Terminal-node membership is copied while node transitions remain distributed",
+          "status": "DERIVED",
+          "symptom": "Adding a node state can update transition producers while leaving readers with an old interpretation of finished work.",
+          "why": "The exact terminal-node set completed/failed/cancelled/retired appears in eleven AST set literals across seven production modules. They agree today. Run lifecycle has a central transition table, while node progress is emitted by scheduling, callback, record and boundary commands. Consumers make context-specific decisions, so identical current sets are not sufficient evidence that all callers should share one helper.",
+          "missing": "Document which node transitions and terminal meanings apply to each consumer. The eleven sets currently agree; no active set disagreement is established.",
+          "paths": [
+            "Scheduler admission and retirement",
+            "Callback/decision admission",
+            "Projection-derived readiness",
+            "Prompt input selection"
+          ],
+          "evidence": [
+            {
+              "path": "src/orchestrator/graph/commands/lifecycle.py",
+              "line": 35,
+              "end": 52,
+              "symbol": "Run lifecycle transition table",
+              "note": "",
+              "snippet": "  35  \n  36  \n  37  RUN_LIFECYCLE_TRANSITIONS: dict[str, dict[str, str]] = {\n  38      \"accept_run\": {\"draft\": \"queued\"},\n  39      \"start\": {\"queued\": \"active\"},\n  40      \"pause\": {\"active\": \"pausing\", \"pausing\": \"paused\"},\n  41      # failed -> resuming is the operator reopen edge: it is only legal for a\n  42      # human/operator actor (enforced in _apply_lifecycle_command), so a driver\n  43      # or agent cannot silently un-fail a run. Added after the W2/W4\n  44      # recovery_planner_no_successor false positives (2026-07-04) left runs\n  45      # terminally failed with no kernel-legal recovery path.\n  46      \"resume\": {\"paused\": \"resuming\", \"resuming\": \"active\", \"failed\": \"resuming\"},\n  47      \"cancel\": {\n  48          \"queued\": \"cancelled\",\n  49          \"active\": \"cancelling\",\n  50          \"paused\": \"cancelling\",\n  51          \"cancelling\": \"cancelled\",\n  52      },",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph/callbacks.py",
+              "line": 62,
+              "end": 64,
+              "symbol": "Terminal-node set",
+              "note": "",
+              "snippet": "  62  _TERMINAL_NODE_STATES = {\"completed\", \"failed\", \"cancelled\", \"retired\"}\n  63  _TERMINAL_RUN_STATES = {\"cancelled\", \"failed\"}\n  64  ",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph/commands/callbacks.py",
+              "line": 2118,
+              "end": 2126,
+              "symbol": "Decision node admission",
+              "note": "",
+              "snippet": "2118      node_state = node_states_view(projection).get(node_id)\n2119      if node_state in {\"completed\", \"failed\", \"cancelled\", \"retired\"}:\n2120          return [\n2121              command_rejected(make_event, \"record_decision\", f\"terminal target node: {node_state}\")\n2122          ]\n2123  \n2124      run_state = query_run_state(projection)\n2125      if run_state in {\"cancelled\", \"failed\"}:\n2126          return [command_rejected(make_event, \"record_decision\", f\"terminal run: {run_state}\")]",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph_runtime/prompts.py",
+              "line": 1397,
+              "end": 1409,
+              "symbol": "Prompt terminal-node membership",
+              "note": "",
+              "snippet": "1397      terminal_states = {\"completed\", \"failed\", \"cancelled\", \"retired\"}\n1398  \n1399      for edge_id, edge in sorted(edges_view(projection).items()):\n1400          if not edge.required:\n1401              continue\n1402          if edge.from_node_id != context.node_id:\n1403              continue\n1404          if edge.from_port != \"classified_gap\" and edge.to_port != \"classified_gap\":\n1405              continue\n1406          to_node_id = edge.to_node_id\n1407          to_port = edge.to_port\n1408          if node_states_view(projection).get(to_node_id) in terminal_states:\n1409              continue",
+              "exists": true
+            }
+          ]
+        }
+      ],
+      "remaining_gap": "No component gap identified beyond the current fresh-review G22/G23 correction pass and subsequent mandatory clean review; see explicit per-row coverage limits.",
+      "regression_evidence": [],
+      "product_proof": [
+        "Independent source-bound component proof: see verifier-pass1-partial-results.md and verifier-<row>-probe/browser evidence."
+      ],
+      "validation_records": [
+        "verifier-pass1-partial-results.md",
+        {
+          "criteria_version": "v7",
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "source_binding": [
+            "final-gate4-source-before.json",
+            "final-gate4-source-after.json"
+          ],
+          "regression_result": "Finalrequiredfullgatepass6265Python/99qualification/506UI;finalpyright/ruff/format/permanentchecks pass",
+          "regression_evidence": [
+            "final-make-test4.log",
+            "final-pyright4.log",
+            "final-ruff4.log",
+            "final-format4.log"
+          ],
+          "product_evidence": [
+            "additional-disposition-analysis-v1.md",
+            "verifier-pass1-ordinary-report.md"
+          ],
+          "limits": "Product receipts have their own recorded source digests and scopes; final whole gate is regression evidence, not substitute product proof. Final Astra review has not run."
+        }
+      ],
+      "final_evidence_index": [
+        "additional-disposition-analysis-v1.md",
+        "verifier-pass1-ordinary-report.md"
+      ]
+    },
+    {
+      "id": "A03",
+      "findings": [
+        "CONTRACT-02"
+      ],
+      "acceptance_criteria": "criteria-v15.md: A03",
+      "status": "validated",
+      "current_evidence": [
+        {
+          "id": "CONTRACT-02",
+          "name": "Execution-attempt state is a permissive flat record; transition guards carry the lifecycle invariant",
+          "status": "DERIVED",
+          "symptom": "A developer reading ExecutionAttemptValue alone cannot tell which snapshot, timestamps, recovery receipt, or completion fields must accompany each state. A future producer or checkpoint path can build a shape-valid state combination that normal event transitions would not produce.",
+          "why": "The durable transition rules are distributed between a broad record schema and reducer/command guards. Normal production commands and event replay guard the state changes, so the inspected evidence does not establish a current invalid-state bug. The residual risk is that new checkpoint producers, direct model construction, or new reducers may rely on the Pydantic model as if it encoded lifecycle invariants when it only encodes field types and frozen containers.",
+          "missing": "For each persisted attempt state, which evidence fields must be present before the state is considered valid, including for checkpoint readback?",
+          "paths": [
+            "Graph command acceptance and projection reduction",
+            "Graph event replay and checkpoint load",
+            "Execution-attempt readback in graph dispatch and recovery"
+          ],
+          "evidence": [
+            {
+              "path": "src/orchestrator/graph/projection_models.py",
+              "line": 719,
+              "end": 724,
+              "symbol": "ExecutionAttemptValue",
+              "note": "One Literal state field enumerates six states, followed by a large set of mostly optional nullable fields and default-empty sequences for baseline, staged submission, completion, recovery, and finalization evidence. No model-level cross-field validator appears in this class; its validators freeze collections and JSON payloads.",
+              "snippet": " 719  class ExecutionAttemptValue(ProjectionModel):\n 720      execution_id: StrictStr\n 721      state: Literal[\n 722          \"baseline_captured\",\n 723          \"submission_staged\",\n 724          \"completion_witnessed\",",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph/projections.py",
+              "line": 2828,
+              "end": 2833,
+              "symbol": "_reduce_runner_execution / handle_stage_runner_submission",
+              "note": "Canonical replay and command acceptance do enforce transitions: a staged submission requires an existing baseline with matching node/lease identity, and a repeated submission must match retained receipt fields. These guards prevent treating the model's permissive shape as proof that a transition is valid.",
+              "snippet": "2828          budget_seconds = payload.execution_budget_seconds\n2829          if budget_seconds is not None:\n2830              baseline_data[\"execution_started_at\"] = event.timestamp\n2831              baseline_data[\"execution_deadline_at\"] = event.timestamp + timedelta(\n2832                  seconds=budget_seconds\n2833              )",
+              "exists": true
+            },
+            {
+              "path": "tests/unit/test_graph_runner_boundary_commands.py",
+              "line": 614,
+              "end": 619,
+              "symbol": "execution admission, budget expiry, recovery replay cases",
+              "note": "Representative pure tests exercise real immutable projections, command application, event reduction, duplicate/replay behavior, and identity/deadline admission. They provide reducer-level behavioral evidence, not merely assertions about private call order.",
+              "snippet": " 614  def test_execution_admission_matrix_uses_attempt_lease_actor_and_deadline() -> None:\n 615      projection = _staged_projection()\n 616      actor = Actor(kind=ActorKind.AGENT, node_id=\"node\")\n 617      common = {\n 618          \"actor\": actor,\n 619          \"execution_id\": \"exec\",",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph_runtime/store.py",
+              "line": 4308,
+              "end": 4313,
+              "symbol": "projection_from_checkpoint_row",
+              "note": "Checkpoint load checks envelope position, checksum, and terminal metadata, then validates the serialized projection shape. It does not re-run event transition history from that checkpoint row.",
+              "snippet": "4308  def projection_from_checkpoint_row(row: GraphProjectionCheckpointModel) -> GraphProjection:\n4309      raw_projection = row.envelope\n4310      envelope = ProjectionCheckpointEnvelope.model_validate(raw_projection)\n4311      if envelope.position != row.position:\n4312          raise ValueError(\"projection checkpoint position does not match its owner row position\")\n4313      if envelope.checksum != row.checksum:",
+              "exists": true
+            }
+          ]
+        }
+      ],
+      "remaining_gap": "No component gap identified beyond the current fresh-review G22/G23 correction pass and subsequent mandatory clean review; see explicit per-row coverage limits.",
+      "regression_evidence": [
+        "red-a03.log",
+        "Independent codec/integrity/every-split/runner-boundary selection187passed"
+      ],
+      "product_proof": [
+        "Public checkpoint rejects G02 and six valid phases/legacy carriers round-trip; verifier-a03-probe.json",
+        "Independent public checkpoint loader rejects45 phase-field omissions with valid recomputed checksum; six phases and legacy+3 modern artifact-reference carriers round-trip."
+      ],
+      "validation_records": [
+        "verifier-pass1-partial-results.md",
+        "verifier-a03-phase-fields.json",
+        "verifier-a03-probe.json",
+        {
+          "criteria_version": "v7",
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "source_binding": [
+            "final-gate4-source-before.json",
+            "final-gate4-source-after.json"
+          ],
+          "regression_result": "Finalrequiredfullgatepass6265Python/99qualification/506UI;finalpyright/ruff/format/permanentchecks pass",
+          "regression_evidence": [
+            "final-make-test4.log",
+            "final-pyright4.log",
+            "final-ruff4.log",
+            "final-format4.log"
+          ],
+          "product_evidence": [
+            "additional-disposition-analysis-v1.md",
+            "verifier-pass1-ordinary-report.md",
+            "final-projection-checks.log"
+          ],
+          "limits": "Product receipts have their own recorded source digests and scopes; final whole gate is regression evidence, not substitute product proof. Final Astra review has not run."
+        }
+      ],
+      "final_evidence_index": [
+        "additional-disposition-analysis-v1.md",
+        "verifier-pass1-ordinary-report.md",
+        "final-projection-checks.log"
+      ]
+    },
+    {
+      "id": "A04",
+      "findings": [
+        "LIFE-04"
+      ],
+      "acceptance_criteria": "criteria-v15.md: A04",
+      "status": "validated",
+      "current_evidence": [
+        {
+          "id": "LIFE-04",
+          "name": "A historical row marker still affects failed-run explanations",
+          "status": "OBSERVED",
+          "symptom": "A test fixture or old persisted row can still change the visible last_error text for a failed graph run even though current lifecycle state is event-sourced and new operator resumes use identified signals.",
+          "why": "For failed state, lifecycle_view loads RunModel.status/pause_reason and checks for graph_operator_reopen. When present it replaces the event-derived failure reason with a compatibility message. The 2026-09-27 review says production writers were removed and only tests still set this marker, so this is retained historical readback rather than a current writer path.",
+          "missing": "Should the historical graph_operator_reopen row read be removed after the retained data/backfill window closes, or is compatibility for old failed-run rows still required?",
+          "paths": [
+            "GET /api/runs/{id} and list readback through read_graph_lifecycle_view",
+            "Failed graph run visible last_error construction"
+          ],
+          "evidence": [
+            {
+              "path": "src/orchestrator/graph_runtime/lifecycle_view.py",
+              "line": 153,
+              "end": 158,
+              "symbol": "read_graph_lifecycle_view",
+              "note": "",
+              "snippet": " 153      if health.event_count == 0 or state == \"failed\":\n 154          historical_row = (\n 155              await session.execute(\n 156                  select(RunModel.status, RunModel.pause_reason).where(RunModel.id == run_id)\n 157              )\n 158          ).one_or_none()",
+              "exists": true
+            },
+            {
+              "path": "src/orchestrator/graph_runtime/lifecycle_view.py",
+              "line": 164,
+              "end": 169,
+              "symbol": "historical_reopen_marker",
+              "note": "",
+              "snippet": " 164      historical_reopen_marker = (\n 165          state == \"failed\"\n 166          and historical_row is not None\n 167          and historical_row.pause_reason == \"graph_operator_reopen\"\n 168      )\n 169  ",
+              "exists": true
+            },
+            {
+              "path": "docs/reviews/architecture-recovery-2026-09-27/README.md",
+              "line": 17,
+              "end": 22,
+              "symbol": "What changed since the 25 Sep review",
+              "note": "",
+              "snippet": "  17  | 25 Sep finding | Current state | Evidence |\n  18  |---|---|---|\n  19  | Graph drive loop's `_still_active()` reads workflow `RunStatus` | **Resolved.** Reads graph projection `query_run_state` | `workflow/graph_driver.py:789` (OBSERVED) |\n  20  | Graph signal effects and `SignalProcessed` not atomic | **Resolved for graph.** `GraphLifecycleSignalAcceptor` appends obligation + `SignalProcessed` in one append, then one commit. **Still non-atomic for legacy**, per the code's own comment | `workflow/signals/consumer.py:1181`, `graph_runtime/lifecycle_acceptance.py` (OBSERVED) |\n  21  | Reopen marker in `pause_reason` | **Writer removed; reader kept.** `lifecycle_view.py:167` still branches on `\"graph_operator_reopen\"`. Only 4 test fixtures write it | see F2 |\n  22  | Generic `UpdateRunStatusCommand` | Now policed by a 2,091-line AST checker, not by types | see F6 |",
+              "exists": true
+            }
+          ]
+        }
+      ],
+      "remaining_gap": "No component gap identified beyond the current fresh-review G22/G23 correction pass and subsequent mandatory clean review; see explicit per-row coverage limits.",
+      "regression_evidence": [],
+      "product_proof": [
+        "Independent source-bound component proof: see verifier-pass1-partial-results.md and verifier-<row>-probe/browser evidence."
+      ],
+      "validation_records": [
+        "verifier-pass1-partial-results.md",
+        {
+          "criteria_version": "v7",
+          "criteria_sha256": "a12ebf5299bbdd6140fc53823c43e308d00ea370775502b87cb0fe7e921108b1",
+          "source_binding": [
+            "final-gate4-source-before.json",
+            "final-gate4-source-after.json"
+          ],
+          "regression_result": "Finalrequiredfullgatepass6265Python/99qualification/506UI;finalpyright/ruff/format/permanentchecks pass",
+          "regression_evidence": [
+            "final-make-test4.log",
+            "final-pyright4.log",
+            "final-ruff4.log",
+            "final-format4.log"
+          ],
+          "product_evidence": [
+            "additional-disposition-analysis-v1.md",
+            "verifier-pass1-ordinary-report.md"
+          ],
+          "limits": "Product receipts have their own recorded source digests and scopes; final whole gate is regression evidence, not substitute product proof. Final Astra review has not run."
+        }
+      ],
+      "final_evidence_index": [
+        "additional-disposition-analysis-v1.md",
+        "verifier-pass1-ordinary-report.md"
+      ]
+    }
+  ],
+  "baseline": "baseline-validation.json",
+  "discoveries": [
+    {
+      "id": "G01",
+      "requirement": "R03",
+      "observation": "Actual full copied corpus corrected parser/ORM probe processed175archives+active; parser RSS1.12GB/Python432MB stable, but native SQL window sorting full payloads grewRSS5GB and disposable free disk dropped30.47\u219217.22GB in90s. Byte parser alone does not bound whole restore. Guard/interrupt and identity-only sort repair required.",
+      "status": "validated",
+      "source": "src/orchestrator/db/bootstrap.py; db/access/jsonl_outbox.py",
+      "evidence": "r03-final-full-root-verification.json; r03-full-disposition-root.json; builder-pass1-final-evidence/: all176 copied journals restore117956events/96runs in550.209s, peakRSS1769078784bytes, repeat bootstrap unchanged; owner retirement policy still pending."
+    },
+    {
+      "id": "G02",
+      "requirement": "A03",
+      "status": "validated",
+      "evidence": "additional-disposition-analysis-v1.md",
+      "observation": "Public checkpoint accepts finalized attempt generation -1 without phase evidence; canonical production reachability not established."
+    },
+    {
+      "id": "G03",
+      "requirement": "R01",
+      "status": "validated",
+      "observation": "Production writer accepts supplied S-02 ownership from S-01 asking node; direct boundary proven, runner reachability not established.",
+      "evidence": "verifier-pass1-evidence.json"
+    },
+    {
+      "id": "G04",
+      "requirement": "R06",
+      "status": "validated",
+      "observation": "Real detail UI lacks explicit unavailable summary; stopping final activity/digest appears stale, cause not yet established.",
+      "evidence": "verifier-pass1-evidence.json"
+    },
+    {
+      "id": "G05",
+      "requirement": "R02",
+      "status": "validated",
+      "observation": "Retained review selector calls removed task API and GraphPanel/archival hooks call removed raw graph API.",
+      "evidence": "verifier-pass1-evidence.json"
+    },
+    {
+      "id": "G06",
+      "requirement": "R10",
+      "status": "validated",
+      "observation": "New real CLI scope test reproducibly times out in combined stable suite; Codex transport close root join gap requires actual red probe.",
+      "evidence": "/private/tmp/architecture-submission-pass1-stable.log"
+    },
+    {
+      "id": "G07",
+      "requirement": "R10",
+      "status": "validated",
+      "observation": "Real TERM-ignoring owned Codex app-server root remains alive after transport close returns.",
+      "evidence": "test_codex_owned_process.py independent5passed at agent digest25d24aff98c8a2251c942f839dc925be746d9d8c8a9ab18accc1f9fb91900b16; final combined gates pending"
+    },
+    {
+      "id": "G08",
+      "requirement": "R01",
+      "status": "validated",
+      "observation": "StepTimeline attaches run-wide count to currentstep and ownerless callback; real duplicate T01 browser shows S1badge2/S2none.",
+      "evidence": "verifier-pass1-evidence.json; StepTimeline.tsx"
+    },
+    {
+      "id": "G09",
+      "requirement": "R04",
+      "status": "validated",
+      "observation": "Budget16 counter/allowance survive restart/no new runner, but public GET stopping nullreason and digest omits exhaustion; drivergeneric ready-node block conceals durable budget condition.",
+      "evidence": "verifier-core-pass1-evidence/core-budget-restart.json"
+    },
+    {
+      "id": "G10",
+      "requirement": "R01",
+      "status": "validated",
+      "observation": "Direct modern public writer accepts plannedS02/fabricated execution absent lease; normal dispatch outer guard exists, no exploit claimed.",
+      "evidence": "gap-review-pass1.md pending persistence; /private/tmp/gap-r01-probe.py"
+    },
+    {
+      "id": "G11",
+      "requirement": "R01",
+      "status": "validated",
+      "observation": "Real leased S01 clarification pause/resume creates attempt2; after S02 answer, second verifier outbox rejects ambiguous bareT01owner. Original forcedC fixture lacked recoveryplanner after identity fix; no completed semantic revision loop inferred.",
+      "evidence": "Independent successful leased both-owner attempt2 builder/verifier control completed and canonical replay equal; source-bound primary report pending save, final combined gates pending."
+    },
+    {
+      "id": "G12",
+      "requirement": "R02",
+      "status": "validated",
+      "observation": "Actual positive inspector readback completed worker/verifier has last lease.state released, but UI truthy lease object claims current agent ownership.",
+      "evidence": "Primary actual positive inspector released lease no false Current lease owner text; source hashes equal; final gates pending."
+    },
+    {
+      "id": "G13",
+      "requirement": "R10",
+      "status": "validated",
+      "observation": "Actual Codex wrong-execution rejection saves protected receipt, but public replay_decision_answer_receipt cannot reproduce rejected status because compiler replay lacks admission-stage identity rejection.",
+      "evidence": "verifier-transport-pass2.md; verifier-transport-pass2-evidence/identity.py,json,log and g13-source.json; protected wrong-execution receipt SHA34be240aedb271d759bf05437f5c5c455c51455fdb3e343e6c84021397af0609; independent root-g13-verification exact adapter/public replay green, 10receipt/redelivery tests, owned before/after source hashes equal; final gates pending"
+    },
+    {
+      "id": "G14",
+      "requirement": "R06",
+      "status": "validated",
+      "observation": "Actual modern leased clarification resume with reconstructed consumer concurrently GET run throws uncaught GraphReadModelUnavailable missing_or_stale and HTTP500 rather than explicit bounded unavailable response.",
+      "evidence": "Primary transient500 observation not reproduced finalmodernrun and initialJSON overwritten by fixtureduplicateIDs; no complete independent source-bound500proof claim. Fullgate final-make-test.log deliberate stale-summary readback uncaught GraphReadModelUnavailable is retained exact regression failure."
+    },
+    {
+      "id": "G15",
+      "requirement": "R05",
+      "status": "validated",
+      "observation": "Genuine leased worker publicconsumer stop drains into system_shutdown; freshconsumer and actual run_graph_startup_recovery_once omit paused shutdown run, leaves paused/server_shutdown and no new context.",
+      "evidence": "verifier-r05-shutdown-first-owned-process; verifier-r05-shutdown-fresh-owned-process; verifier-r05-shutdown-current-binding: supported production shared registry/quiescence hooks, two fresh UV processes, paused200 to completed without operator resume, new worker/verifier context, source digests stable."
+    },
+    {
+      "id": "G16",
+      "requirement": "R05",
+      "status": "fixture-limitation-resolved",
+      "observation": "Fresh OS-process realUTC/UUID component probe conflict reproduced, but its custom consumer/driver omitted production shared process registry/quiescence hooks. Supported production defect classification pending correctly wired rerun; no source repair applied from unsupported context.",
+      "evidence": "Supported production-wired two-process probe completes. The conflict only occurs in the custom fixture that omits shared registry/quiescence hooks; retained diagnostic evidence, no supported defect established and no workaround added."
+    },
+    {
+      "id": "G17",
+      "requirement": "R06",
+      "status": "validated",
+      "observation": "R02 task-detail migration discards activity events. Actual production OutputBatcher node-owned final AgentOutput is present in activity200 but absent from entire real browser feed and expanded task. Compound task IDs must not leak activity when restoring display.",
+      "evidence": [
+        "verifier-g17-actual-output-browser.json",
+        "verifier-g17-compound-green-summary.json",
+        "verifier-r06-final-green.json",
+        "final-make-test4.log"
+      ]
+    },
+    {
+      "id": "G18",
+      "requirement": "R02",
+      "status": "validated",
+      "observation": "Full required UI gate reports missing retained task header status/grade/attempt metadata and inspector candidate/input views after graph detail migration. Obsolete raw-anchor and explicit confirmation payload fixtures also need supported-contract updates.",
+      "evidence": [
+        "final-make-test2.log",
+        "verifier-r02-inspector-final-green-summary.json",
+        "final-make-test4.log"
+      ]
+    },
+    {
+      "id": "G19",
+      "requirement": "R01",
+      "status": "validated",
+      "observation": "Historical activity unique runtime task ID treated ambiguous because owner count matches targetconfigID reusedacrosssteps. No activity lost (retainedrunlevel), but uniquehistoricalownership shouldremainprecise. Narrow actualeventtaskcandidatecount correction queued with realinjectedcounterexample.",
+      "evidence": [
+        "builder-pass1-final-evidence/g19-historical-owner-red.log",
+        "builder-pass1-final-evidence/g19-historical-owner-green.log",
+        "verifier-g19-historical-reachability.json"
+      ],
+      "remaining_gap": "Independentcomponent1pass/6deselected plus exactmoderncreationfixturelimitation retained; no end-to-end historicalreadbackgeneralclaim."
+    },
+    {
+      "id": "G20",
+      "requirement": "R01/R06",
+      "status": "validated",
+      "observation": "Actualleasedworker/verifierduplicateT01completion persists S02worker output under S01node: OutputBatcher caches keyrun/task/attempt ignoring graph node owner and retains firstnode/offset. Actualbrowser crossownerleak followswrongcanonicalcarrier. Fix upstreambuffer identity, notUIguess.",
+      "evidence": [
+        "verifier-g17-compound-red-summary.json",
+        "verifier-g17-compound-green-summary.json",
+        "builder-pass1-final-evidence/g20-output-batcher-regression2.log",
+        "final-make-test4.log"
+      ]
+    },
+    {
+      "id": "G21",
+      "requirement": "R02/R04",
+      "status": "validated",
+      "observation": "Actualnormal create_app lifespan/maintenance on genuinely leasedcompletedcompoundrun confirms nodefull503 missing_or_stale/currentattempt0/noattempts. Canonical CompletionDecision synthetic producer_node_id run_lifecycle classified unknowngraphnode; maintainedwriter unknownrefguard deletesall node summaries/checkpoint. Pruningnotcause.",
+      "evidence": [
+        "verifier-g21-normal-red-summary.json",
+        "verifier-g21-normal-browser-red.json",
+        "verifier-g21-normal-server.py.txt",
+        "verifier-g21-normal-leased-producer.py.txt",
+        "verifier-g21-normal-fixture.json",
+        "verifier-g21-normal-red.png",
+        "verifier-g21-normal-green-summary.json",
+        "verifier-g21-original-recovery-summary.json",
+        "builder-pass1-final-evidence/g21-lifecycle-owner-safeguards.log",
+        "builder-pass1-final-evidence/g21-grade-provenance.log",
+        "builder-pass1-final-evidence/g21-node-detail-regression.log"
+      ],
+      "resolution": "Strictly recognized run_lifecycle CompletionDecision is an auxiliary output owner, not a missing graph node. Invalid carrier combinations still fail closed. Current-attempt grades retain provenance. Normal startup repairs old missing node cache."
+    },
+    {
+      "id": "G22",
+      "requirement": "R04",
+      "status": "validated",
+      "observation": "FreshAstra actualASGI200 acceptedhistorical dynamicgeneratedtask attempt2max_attempts3 publicsummary1; attempt3retryexhaustedstatuspending despitefailednode. Dynamicbranch skipscanonicalbudget/exhaustion andpendingclarification counts requireinteraction proof. Actualleasedclarificationwriter2generatedowners yields2topactions butplannerbadge0 andtaskcountnull; capturedAPI\u2192realReactSSR confirmsAttempt2of1/missingbadge. RunCardfallbacknavigation/RunBoardbaretaskkeys interaction requireactualclick/updateproof.",
+      "evidence": [
+        "astra-v8-dynamic-progress-probe.py.txt",
+        "astra-v8-dynamic-progress-result.json",
+        "astra-v8-render-probe.ts.txt",
+        "astra-v8-render-result.json",
+        "builder-dynamic-v10.md",
+        "validator-dynamic-v10-final.md"
+      ],
+      "source": "fresh AstraMedium finalreview v8",
+      "resolution": "Canonicalboundedretry policy andsharedprogresssummary, exactcompoundtaskownership inpendingcounts/navigation/keys/activity/inspector/graphlookup/deduplication; independentrealAPI/browser/generatedplanner/replayproofgreen."
+    },
+    {
+      "id": "G24",
+      "requirement": "R12",
+      "status": "validated",
+      "observation": "FreshAstra found architecture directory map still recommends removed detector registry and deleted detection/detector.py, contradicting supported ToolDetector owner.",
+      "resolution": "Mapnowdescribes ToolDetectoravailability/configcontracts; detection/__init__.py compatibility reexports; RunnerFactory remains registry owner.",
+      "evidence": [
+        "docs/ARCHITECTURE.md:300",
+        "docs/ARCHITECTURE.md:312",
+        "src/orchestrator/runners/agent_detector.py",
+        "src/orchestrator/runners/detection/__init__.py",
+        "root-g24-detector-map-proof.json"
+      ],
+      "source": "fresh AstraMedium finalreviewv8"
+    },
+    {
+      "id": "G23",
+      "requirement": "R01/R02",
+      "status": "validated",
+      "observation": "FreshAstra actualleasedtwo generatedowners pendingAPI2/run2 butplannerdisplaybadge0/taskcountnull; actualReactSSRmissingbadge. Relatedbaretaskkeys/presentationstepnavigation needactualinteractionproof. Freshv10validator actualbrowsercorrectbadge/answerPOSTs butActivityFeed andTaskDetailCard stilluseddisplayplan ratheractualgeneratedowner, outputmarkersmisclassifiedhistoricalownershipunavailable andinspectorwrongowner.",
+      "evidence": [
+        "astra-v8-dynamic-pending-probe.py.txt",
+        "astra-v8-dynamic-pending-result.json",
+        "astra-v8-render-probe.ts.txt",
+        "astra-v8-render-result.json",
+        "/private/tmp/validator-v10-browser-result.json",
+        "builder-dynamic-v10.md",
+        "validator-dynamic-v10-final.md"
+      ],
+      "source": "astra-final-review-v8.md",
+      "resolution": "Canonicalboundedretry policy andsharedprogresssummary, exactcompoundtaskownership inpendingcounts/navigation/keys/activity/inspector/graphlookup/deduplication; independentrealAPI/browser/generatedplanner/replayproofgreen."
+    },
+    {
+      "id": "G25",
+      "requirement": "R04",
+      "status": "validated",
+      "evidence": "astra-final-review-v10.md",
+      "remaining_gap": null,
+      "validation": "fresh-verifier-v12.md"
+    },
+    {
+      "id": "G26",
+      "requirement": "R04",
+      "status": "validated",
+      "evidence": "astra-final-review-v10.md",
+      "remaining_gap": null,
+      "validation": "fresh-verifier-v12.md"
+    },
+    {
+      "id": "G27",
+      "requirement": "R07/R08",
+      "status": "validated",
+      "remaining_gap": null,
+      "validation": "fresh-verifier-v12.md"
+    },
+    {
+      "id": "G28",
+      "requirement": "R04",
+      "status": "validated",
+      "remaining_gap": null,
+      "validation": "fresh-verifier-v13.md"
+    },
+    {
+      "id": "G29",
+      "requirement": "R04",
+      "status": "validated",
+      "remaining_gap": null,
+      "validation": "fresh-verifier-v14.md"
+    },
+    {
+      "id": "G30",
+      "requirement": "R04",
+      "status": "validated",
+      "remaining_gap": "Independent final5 proof and fullgate15 pass; fresh whole-target review remains.",
+      "evidence": [
+        "fresh-verifier-v15-attempt5-final.md",
+        "fresh-verifier-v15-attempt5-final-binding.json",
+        "fresh-verifier-v15-evidence/attempt5-final-passed/",
+        "builder-v15-attempt5-report.md",
+        "builder-v15-attempt5-binding.json",
+        "final-make-test15.log",
+        "final-gate15-source-after.json",
+        "final-projection-closure15.log"
+      ]
+    }
+  ],
+  "ordinary_review_report": "verifier-pass1-ordinary-report.md",
+  "final_review_status": "Fresh Astra Medium full-target review v15 running against frozen gate15 source; criteriaSHA acknowledged. Ordinary proof and required gates pass; Dockerunproven and SQLcleanup observation explicitly supplied.",
+  "final_gate_attempts": [
+    {
+      "command": "make test",
+      "log": "final-make-test.log",
+      "source_before": "final-gate-source-before.json",
+      "exit_code": 2,
+      "result": "9failed6254passed4skipped; source freeze released for required repairs"
+    },
+    {
+      "id": "gate2",
+      "source_binding": "final-gate2-source-before.json",
+      "source_unchanged_during_gate": true,
+      "command": "make test",
+      "status": "failed",
+      "evidence": "final-make-test2.log",
+      "observed": "6264defaultPythonpassed4skipped;98qualificationpassed;UI28failed476passed; corrective UI pass required."
+    },
+    {
+      "id": "gate3",
+      "command": "make test",
+      "status": "passed",
+      "source_binding": "final-gate3-source-before.json",
+      "source_unchanged_during_gate": true,
+      "observed": "6264defaultPythonpassed4skipped;98qualificationpassed(8serial+90parallel);505UIpassed64files;UIlint/typecheckpassed",
+      "evidence": "final-make-test3.log"
+    },
+    {
+      "id": "gate4",
+      "command": "make test",
+      "status": "passed",
+      "source_binding": [
+        "final-gate4-source-before.json",
+        "final-gate4-source-after.json"
+      ],
+      "source_unchanged_during_gate": true,
+      "observed": "6265defaultPythonpassed4skipped;99qualificationpassed(8serial+91parallel);506UIpassed64files;UIlint/typecheckpassed",
+      "evidence": "final-make-test4.log"
+    },
+    {
+      "id": "gate5",
+      "command": "make test",
+      "status": "passed",
+      "exit_code": 0,
+      "source_binding": [
+        "final-gate5-source-before.json",
+        "final-gate5-source-after.json"
+      ],
+      "source_unchanged_during_gate": true,
+      "observed": "6270 default Python passed,4 skipped;106 graph qualification passed(8 serial+98 parallel);506 UI passed64files;UIlint/typecheck passed",
+      "evidence": "final-make-test5.log",
+      "snapshot_note": "Initial snapshot captured during the running gate after all agents confirmed source frozen; final digest comparison identical across1164files."
+    },
+    {
+      "id": "gate6",
+      "command": "make test",
+      "status": "passed",
+      "exit_code": 0,
+      "source_binding": [
+        "final-gate6-source-before.json",
+        "final-gate6-source-after.json"
+      ],
+      "source_unchanged_during_gate": true,
+      "observed": "6271 default Python passed,4 skipped;106 graph qualification passed(8serial+98parallel);506 UI passed64files;UIlint/typecheck passed",
+      "evidence": "final-make-test6.log"
+    },
+    {
+      "id": "gate7",
+      "command": "make test",
+      "status": "intentionally-interrupted",
+      "exit_code": 2,
+      "source_binding": [
+        "final-gate7-source-before.json",
+        "final-gate7-source-interrupted.json"
+      ],
+      "source_unchanged_during_gate": true,
+      "observed": "6271default+8serial+73parallel passed beforetask-ownedpytestSIGINT; noUIgate/finalacceptanceclaim",
+      "reason": "Fresh independent actualbrowser foundsameG23 activity/inspector displaystepidentity gap. Gatewasdrained beforefurthercodeedits; correctionroundcontinues.",
+      "evidence": "final-make-test7.log"
+    },
+    {
+      "id": "gate8",
+      "command": "make test",
+      "status": "passed",
+      "exit_code": 0,
+      "source_binding": [
+        "final-gate8-source-before.json",
+        "final-gate8-source-after.json"
+      ],
+      "source_unchanged_during_gate": true,
+      "observed": "6271defaultPythonpassed4skipped;107qualificationpassed(8serial+99parallel);511UIpassed66files;UIlint/typecheckpassed",
+      "evidence": "final-make-test8.log"
+    },
+    {
+      "gate": 9,
+      "status": "passed",
+      "log": "final-make-test9.log",
+      "python": 6273,
+      "qualification": 115,
+      "ui": 511,
+      "source_before": "final-gate9-source-before.json",
+      "source_after": "final-gate9-source-after.json",
+      "files_equal": 1171
+    },
+    {
+      "gate": 10,
+      "status": "passed",
+      "log": "final-make-test10.log",
+      "python": 6280,
+      "qualification": 122,
+      "ui": 511,
+      "files_equal": 1172,
+      "source_before": "final-gate10-source-before.json",
+      "source_after": "final-gate10-source-after.json",
+      "manifest_capture_note": "final-gate10-manifest-note.json"
+    },
+    {
+      "gate": 11,
+      "status": "passed",
+      "log": "final-make-test11.log",
+      "python": 6305,
+      "qualification": 123,
+      "ui": 511,
+      "files_equal": 1172,
+      "source_before": "final-gate11-source-before.json",
+      "source_after": "final-gate11-source-after.json"
+    },
+    {
+      "gate": 12,
+      "status": "regression_passed_but_product_validation_failed",
+      "log": "final-make-test12.log",
+      "source_before": "final-gate12-source-before.json",
+      "source_after": "final-gate12-source-after.json",
+      "files_equal": 1174,
+      "product_gap": "v15 late typed fan-out candidate owner lookup omits canonical supported types; correctionattempt2 required"
+    },
+    {
+      "gate": 13,
+      "status": "regression_passed_but_product_validation_failed",
+      "log": "final-make-test13.log",
+      "python": 6383,
+      "ui": 511,
+      "source_before": "final-gate13-source-before.json",
+      "source_after": "final-gate13-source-after.json",
+      "files_equal": 1174,
+      "product_gap": "Actual current Ccallback2/5 losesgrade/outcome/revisionreasons afterlateold genericcandidate; independent attempt2fail preserved."
+    },
+    {
+      "gate": 14,
+      "status": "failed",
+      "exit_code": 2,
+      "python_passed": 6378,
+      "python_failed": 20,
+      "skipped": 4,
+      "projection_closure_passed": 1020,
+      "log": "final-make-test14.log",
+      "source_before": "final-gate14-source-before.json",
+      "source_failed": "final-gate14-source-failed.json",
+      "files_equal": 1174,
+      "remaining": "Prospective negativepositions, humanrepair internalfields, leaseadapter parity, historicalJuly4 semanticcompletion regressions; no qualification/UI/static gate14 claim."
+    },
+    {
+      "gate": 15,
+      "status": "passed",
+      "log": "final-make-test15.log",
+      "python": 6403,
+      "skipped": 4,
+      "qualification": 134,
+      "qualification_split": [
+        8,
+        126
+      ],
+      "ui": 511,
+      "projection_closure": 1025,
+      "source_before": "final-gate15-source-before.json",
+      "source_after": "final-gate15-source-after.json",
+      "files_equal": 1174
+    }
+  ],
+  "historical_retirement_owner_question": {
+    "status": "approved-and-implemented",
+    "proposal": "retirement-policy-proposal.json",
+    "explanation": "Concrete58 legacy ID manifest, canonical audit retained, operational retirement; original R03 requires explicit owner decision. No dependent implementation.",
+    "owner_message": "retire the legacy runs",
+    "approved_policy": "Exact58 manifest; audit preserved; operational readback suppressed; start/resume rejected; branches/worktrees retained"
+  },
+  "format_only_followup": {
+    "before": "format-only-before.json",
+    "after": "format-only-after.json",
+    "observed": "Seven Python files formatted; all syntax trees equal. Historical executable proof originals retained in *.original.py.txt with evidence-script-originals.json; executable copies normalized for lint."
+  },
+  "additional_final_checks": [
+    {
+      "command": "uv run pyright; uv run ruff check/format --check src tests scripts docs/reviews/architecture-recovery-implementation",
+      "expected": "zeroerrors;allfilesclean",
+      "observed": "zeroerrors,769filesformatted",
+      "evidence": [
+        "final-pyright3.log",
+        "final-ruff3.log",
+        "final-format3.log"
+      ]
+    },
+    {
+      "command": "uv run pytest --run-slow -n0 [ten pureprojection closure files]",
+      "expected": "allrequiredprojection/replay/codec/immutability/query/performancechecks pass",
+      "observed": "936passed10.51s",
+      "evidence": "final-projection-checks.log"
+    },
+    {
+      "command": "uv run pytest --run-slow -n0 [eightdeterministic submission/transportfiles]",
+      "expected": "realadmission/receipts/cancel/restart/processandnestedgatepass",
+      "observed": "151passed1failed obsolete nestedselector; exactselectorcorrected owning nestedgate then1passed9.44s (six real cases insideproductiongate)",
+      "evidence": [
+        "final-submission-transport-checks.log",
+        "final-nested-gate-correction.log"
+      ]
+    },
+    {
+      "command": "uv run python normal-startup-probe.py",
+      "expected": "realTCPnormalstartup,health/runners/list200,gracefulshutdown,disposablestate",
+      "observed": "allthree200,serverdrained,source_equaltrue",
+      "evidence": [
+        "normal-startup-evidence.json",
+        "normal-startup-final.log"
+      ]
+    }
+  ],
+  "agent_context_limit": {
+    "observed": "Fresh output_identity_builder_pass1 spawn fork_turnsnone rejected agent thread limit reached. Existingbuilder explicitly asked totryfreshchild thenhandle narrowproducerfix ifsamecap preventsfreshrole. No silentfreshcontextclaim.",
+    "impact": "Fresh pass role availability and requiredfinalAstra may remainlimited; productcounterexamples/independentmechanicalverification continue.",
+    "retirement_pass": "Fresh builder launched; fresh verifier launch rejectedagentthreadlimit. Existing independent verifier transparently reused; exactcriteria-v8 acknowledged both roles.",
+    "v9_pass": "Fresh builder successfully launched. Fresh validator spawn and existing independent validator followup both rejectedagentthreadlimit. Root independent actualAPI/render validation planned if role tool cannot recover.",
+    "v10_pass": "After freshAstra completed, fresh independent validator dynamic_progress_validator_v10 launched successfully and acknowledged exactv10SHA; builderacknowledgedsamefile afterinitialv9edits. Bothrolescurrentfresh."
+  },
+  "fresh_astra_launch_attempt": {
+    "model": "gpt-6-astra",
+    "reasoning_effort": "medium",
+    "fork_turns": "none",
+    "role": "current-state precompletion gapreview; blockedrows explicitly supplied, no completionclaim",
+    "outcome": "toolrejected: agent thread limit reached",
+    "review_received": false,
+    "substitute_used": false
+  },
+  "final_source_checks": {
+    "type": "final-pyright8.log",
+    "lint": "final-ruff8.log",
+    "format": "final-format8.log",
+    "permanent": "projection,lifecycle,transitionownership,moduleimports,signalrouting,enums allpassed roottooloutput",
+    "product_refresh": [
+      "root-final-core-probe.log",
+      "root-final-qualification-route.log",
+      "normal-startup-evidence.json",
+      "verifier-r02-inspector-final-green-summary.json",
+      "verifier-r06-final-green.json",
+      "verifier-g17-compound-green-summary.json"
+    ],
+    "source_binding": [
+      "final-gate8-source-before.json",
+      "final-gate8-source-after.json"
+    ],
+    "gate9": {
+      "pyright": "final-pyright9.log",
+      "ruff": "final-ruff9.log",
+      "format": "final-format9.log",
+      "permanent_boundaries": "final-boundary-checks9.json",
+      "diff_check": "passed"
+    },
+    "gate10": {
+      "pyright": "final-pyright10.log",
+      "ruff": "final-ruff10.log",
+      "format": "final-format10.log",
+      "permanent_boundaries": [
+        "final-boundary10-0.log",
+        "final-boundary10-1.log",
+        "final-boundary10-2.log",
+        "final-boundary10-3.log",
+        "final-boundary10-4.log",
+        "final-boundary10-5.log"
+      ]
+    },
+    "gate11": {
+      "pyright": "final-pyright11.log",
+      "ruff": "final-ruff11.log",
+      "format": "final-format11.log",
+      "permanent_boundaries": [
+        "final-boundary11-0.log",
+        "final-boundary11-1.log",
+        "final-boundary11-2.log",
+        "final-boundary11-3.log",
+        "final-boundary11-4.log",
+        "final-boundary11-5.log"
+      ],
+      "pure_projection": "final-projection-closure11.log 960passed"
+    },
+    "latest_gate": {
+      "gate": 15,
+      "pyright": "final-pyright15.log",
+      "ruff": "final-ruff15.log",
+      "format": "final-format15.log",
+      "permanent_boundaries": [
+        "final-boundary15-0.log",
+        "final-boundary15-1.log",
+        "final-boundary15-2.log",
+        "final-boundary15-3.log",
+        "final-boundary15-4.log",
+        "final-boundary15-5.log"
+      ],
+      "diff_check": "final-diff-check15.log",
+      "pure_projection": "final-projection-closure15.log",
+      "source_binding": [
+        "final-gate15-source-before.json",
+        "final-gate15-source-after.json"
+      ],
+      "normal_startup": "normal-startup-final15-evidence.json"
+    }
+  },
+  "final_corpus_readback": {
+    "evidence": "root-v15-attempt5-retirement-refresh.json",
+    "observed": "Current frozen-source exact58 operational retirement/38graphreads200/full canonical audit unchanged/repeated bootstrap stable",
+    "source_binding": "final-gate15-source-after.json",
+    "historical_full_fresh_restore": "r03-final-full-root-verification.json",
+    "limits": "Current full populated refresh and bounded96 freshcreation controls do not relabel earlier full62GB restoration as freshly rerun."
+  },
+  "fresh_astra_final_review": {
+    "model": "gpt-6-astra",
+    "reasoning_effort": "medium",
+    "fork_turns": "none",
+    "criteria": "criteria-v15.md",
+    "criteria_sha256": "7e506c17c7026768212c09c09019d46018b0c4e8d3de83de59c6d6558eef9482",
+    "status": "running",
+    "source_binding": "final-gate15-source-after.json",
+    "scope": "Full17 requirements/all21 originalfindings/G01-G30; original specification/environmental allowances unchanged",
+    "substitute_used": false,
+    "agent": "/root/astra_final_gap_review_v15",
+    "report": "astra-final-review-v15.md"
+  },
+  "correction_pass_v10": {
+    "builder": "/root/dynamic_progress_builder_v9",
+    "validator": "/root/dynamic_progress_validator_v10",
+    "shared_criteria": "criteria-v10.md",
+    "sha256": "13a9c0710cd68f3da51378b6b062edb18ce85ee3f29e221229517f44a4410736",
+    "retry_limit": 5,
+    "current_attempt": 2,
+    "attempt1": "Focusedgreen/sourcefrozen; independentactualbrowser revealedmissedG23activity/inspector consumers; gate7drained beforesourcecorrection.",
+    "attempt2": "Sourcefrozen; independentlygeneratedplanner/API/browser/replay/isolation/grades/unknownlimits allgreen; fullgate8passed.",
+    "status": "validated"
+  },
+  "fresh_astra_reviews": [
+    {
+      "model": "gpt-6-astra",
+      "reasoning_effort": "medium",
+      "fork_turns": "none",
+      "criteria": "criteria-v8.md",
+      "criteria_sha256": "32008d2cd415663f0aedf7932afcc23fd50fc1f2b4e667183a3642b58a9cddb4",
+      "agent": "/root/astra_final_gap_review_v8",
+      "status": "completed-gaps-found",
+      "scope": "fullspec/all21findings/17requirements/G01-G21; R03approvedvalidated; R10unavailableDocker explicitlyunproven per specification",
+      "substitute_used": false,
+      "report": "astra-final-review-v8.md",
+      "gaps": [
+        "G22",
+        "G23",
+        "G24/R12map"
+      ]
+    },
+    {
+      "model": "gpt-6-astra",
+      "reasoning_effort": "medium",
+      "fork_turns": "none",
+      "criteria": "criteria-v10.md",
+      "criteria_sha256": "13a9c0710cd68f3da51378b6b062edb18ce85ee3f29e221229517f44a4410736",
+      "agent": "/root/astra_final_gap_review_v10",
+      "status": "completed_with_gaps",
+      "source_binding": [
+        "final-gate8-source-before.json",
+        "final-gate8-source-after.json"
+      ],
+      "substitute_used": false,
+      "report": "astra-final-review-v10.md",
+      "gaps": [
+        "G25",
+        "G26"
+      ]
+    },
+    {
+      "criteria_version": "v12",
+      "criteria_sha256": "ee842c94014fc4e30e153a7acc1843d76da42841746829425b47d5a78e8f21ac",
+      "agent": "/root/astra_final_gap_review_v12",
+      "model": "gpt-6-astra",
+      "reasoning_effort": "medium",
+      "fork_turns": "none",
+      "status": "completed_with_gaps",
+      "source_binding": "final-gate9-source-after.json",
+      "report": "astra-final-review-v12.md",
+      "gaps": [
+        "G28"
+      ]
+    },
+    {
+      "criteria_version": "v13",
+      "criteria_sha256": "298b60d2550d0ae5d758a1becfa8ad8a189ea278e5556a0d4797a53e6af8d17f",
+      "agent": "/root/astra_final_gap_review_v13",
+      "model": "gpt-6-astra",
+      "reasoning_effort": "medium",
+      "fork_turns": "none",
+      "status": "completed_with_gaps",
+      "source_binding": "final-gate10-source-after.json",
+      "report": "astra-final-review-v13.md",
+      "gaps": [
+        "G29"
+      ]
+    },
+    {
+      "criteria_version": "v14",
+      "criteria_sha256": "169b04d992d9dd7f4668dd8e9f1ac0782f9221918f5d69957a45e5fd1037fa9c",
+      "agent": "/root/astra_final_gap_review_v14",
+      "model": "gpt-6-astra",
+      "reasoning_effort": "medium",
+      "fork_turns": "none",
+      "status": "completed_with_gaps",
+      "source_binding": "final-gate11-source-after.json",
+      "report": "astra-final-review-v14.md",
+      "gaps": [
+        "G30"
+      ]
+    },
+    {
+      "model": "gpt-6-astra",
+      "reasoning_effort": "medium",
+      "fork_turns": "none",
+      "criteria": "criteria-v15.md",
+      "criteria_sha256": "7e506c17c7026768212c09c09019d46018b0c4e8d3de83de59c6d6558eef9482",
+      "status": "running",
+      "source_binding": "final-gate15-source-after.json",
+      "scope": "Full17 requirements/all21 originalfindings/G01-G30; original specification/environmental allowances unchanged",
+      "substitute_used": false,
+      "agent": "/root/astra_final_gap_review_v15",
+      "report": "astra-final-review-v15.md"
+    }
+  ],
+  "correction_pass_v11": {
+    "attempt": 1,
+    "status": "validated",
+    "criteria_sha256": "ee842c94014fc4e30e153a7acc1843d76da42841746829425b47d5a78e8f21ac",
+    "gaps": [
+      "G25",
+      "G26"
+    ],
+    "builder": "/root/progress_exhaustion_builder_v11",
+    "validator": "/root/submission_builder_pass2",
+    "validator_context": "Reused independent unrelated submission builder after fresh validator spawn denied agent thread limit; not fresh context.",
+    "criteria_revision": "v12",
+    "fresh_verifier": "/root/fresh_verifier_v12",
+    "report": "fresh-verifier-v12.md"
+  },
+  "correction_pass_v13": {
+    "attempt": 2,
+    "status": "validated",
+    "criteria_sha256": "298b60d2550d0ae5d758a1becfa8ad8a189ea278e5556a0d4797a53e6af8d17f",
+    "gaps": [
+      "G28"
+    ],
+    "builder": "/root/current_failure_builder_v13",
+    "fresh_verifier": "/root/current_failure_fresh_verifier_v13",
+    "report": "fresh-verifier-v13.md"
+  },
+  "correction_pass_v14": {
+    "attempt": 1,
+    "status": "validated",
+    "criteria_sha256": "169b04d992d9dd7f4668dd8e9f1ac0782f9221918f5d69957a45e5fd1037fa9c",
+    "gaps": [
+      "G29"
+    ],
+    "builder": "/root/verification_owner_builder_v14",
+    "fresh_verifier": "/root/verification_owner_fresh_verifier_v14",
+    "report": "fresh-verifier-v14.md"
+  },
+  "correction_pass_v15": {
+    "attempt": 5,
+    "status": "validated",
+    "criteria_sha256": "7e506c17c7026768212c09c09019d46018b0c4e8d3de83de59c6d6558eef9482",
+    "gaps": [
+      "G30"
+    ],
+    "builder": "/root/retry_owner_builder_v15",
+    "remaining_gap": "No ordinary correction gap; fresh whole-target Astra review pending.",
+    "verifier": "/root/retry_owner_fresh_verifier_v15",
+    "verifier_report": "fresh-verifier-v15-attempt5-final.md",
+    "gate": "final-make-test15.log"
+  },
+  "remaining_observations": [
+    {
+      "id": "OBS-LIFECYCLE-SQL-CLEANUP",
+      "status": "unexplained-warning",
+      "evidence": "fresh-verifier-v15-evidence/attempt5-final-passed/deterministic-lifecycle.log",
+      "observed": "SQLAlchemy/aiosqlite CancelledError in connection close during no-model harness shutdown; workflow/REST completed,exactcandidate,7finalized andzeroactiveleases/process/outbox independently observed",
+      "limit": "No error-free physical DB cleanup claim; fresh reviewer must assess whether this establishes an in-scope ownership failure or supporting-probe limitation."
+    }
+  ]
+}

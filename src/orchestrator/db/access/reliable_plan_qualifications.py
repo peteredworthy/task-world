@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,7 +11,11 @@ from orchestrator.db.orm.models import ReliablePlanQualificationModel
 
 
 class ReliablePlanQualificationReferenceError(ValueError):
-    """An opaque qualification reference is unknown, consumed, or misbound."""
+    """An opaque qualification reference has a typed domain rejection cause."""
+
+    def __init__(self, message: str, *, cause: Literal["unknown", "consumed", "unbound"]) -> None:
+        super().__init__(message)
+        self.cause = cause
 
 
 class ReliablePlanQualificationRepository:
@@ -40,10 +44,10 @@ class ReliablePlanQualificationRepository:
             )
             if existing is None:
                 raise ReliablePlanQualificationReferenceError(
-                    "unknown reliable-plan qualification reference"
+                    "unknown reliable-plan qualification reference", cause="unknown"
                 )
             raise ReliablePlanQualificationReferenceError(
-                "reliable-plan qualification reference has already been consumed"
+                "reliable-plan qualification reference is already assigned", cause="consumed"
             )
         facts = await self._session.scalar(
             select(ReliablePlanQualificationModel.facts).where(
@@ -61,6 +65,6 @@ class ReliablePlanQualificationRepository:
         )
         if not isinstance(facts, dict):
             raise ReliablePlanQualificationReferenceError(
-                "reliable-plan qualification reference is not bound to this run"
+                "reliable-plan qualification reference is not bound to this run", cause="unbound"
             )
         return facts

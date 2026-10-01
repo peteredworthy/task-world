@@ -1,0 +1,20 @@
+import json
+from pathlib import Path
+p=Path('/private/tmp/astra-v15-review')
+def read(n):return json.loads((p/(n+'.json')).read_text())
+def task(r):return r['steps'][0]['tasks'][0]
+core=read('core');assert [(x['value'],x['HTTP'],x['stored_validation']) for x in core['budget']]==[(0,422,False),(1,201,True),(16,201,True),(17,422,False)]
+assert all(x['decision']==['command_rejected'] for x in core['terminal'])
+assert [x['callback'][0][0] for x in core['terminal']]==['callback_accepted','callback_rejected_stale','callback_rejected_stale']
+q=read('qualification');assert any(x['status']==409 and 'consumed' not in x['detail'] for x in q['route']);assert any(x['status']==422 for x in q['route']);assert any(x['status']==201 for x in q['route'])
+a=read('a03-fields')['rows'];assert sum(x.get('rejected',False) for x in a)==45;assert sum(x.get('modern_artifact_carrier_roundtrip',False) for x in a)==3
+r=read('reused-cycle')['evidence']
+for key,grade,outcome in [('initial',None,None),('late_old_report',None,None),('current_failed','C','failed'),('current_accepted','A','passed')]:
+ t=task(r[key]);assert t['graph_progress_available'] and (t['current_attempt'],t['max_attempts'])==(2,5);assert t['grade_summary'][0]['grade']==grade;assert next(a['outcome'] for a in t['attempts_summary'] if a['attempt_num']==2)==outcome
+c=read('current-counter')['results'][0];t=task(c['body']);assert c['status']==200 and c['replay_equal'];assert (t['current_attempt'],t['max_attempts'],t['grade_summary'][0]['grade'])==(2,5,'C')
+c=read('old-cache')['results'][0];assert not task(c['body'])['graph_progress_available'];assert task(c['replay'])['graph_progress_available'];assert c['body']['steps']!=c['replay']['steps']
+for c in read('cross-region'):
+ for i,s in enumerate(c['replay']['steps'],1):
+  t=s['tasks'][0];assert t['graph_progress_available'];assert (t['current_attempt'],t['max_attempts'])==(i,5)
+l=read('lifecycle-diagnostic');assert l['result']['workflow_status']=='completed';assert l['result']['status']=='passed';assert l['result']['finalized_execution_count']==7;assert (l['result']['active_lease_count'],l['result']['owned_process_count'],l['result']['pending_outbox_count'])==(0,0,0);assert not l['errors'] and not l['tasks_at_return']
+print(json.dumps({'exact_expected_values':'passed','attempt_phase_rejections':45,'modern_carrier_roundtrips':3,'cross_region_permutations':2,'literal_record_phases':4,'local_counter_control':[2,5,'C'],'old_cache_unavailable_then_owner_rebuilt':True,'completed_lifecycle_finalized':7,'cleanup_error_count':0,'pending_async_tasks_at_return':0},indent=2))

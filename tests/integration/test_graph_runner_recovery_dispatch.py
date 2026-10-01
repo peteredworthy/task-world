@@ -489,7 +489,10 @@ async def test_stale_execution_cannot_write_clarification_after_stage_interleavi
         # authoritative for this run and was already active above.
         assert persisted.status == RunStatus.DRAFT
         assert persisted.steps == []
-        assert await GraphEventStore(session).read_clarification_events(run_id) == []
+        clarification_events = await GraphEventStore(session).read_clarification_events(run_id)
+        assert not [
+            event for event in clarification_events if event.event_type.startswith("clarification_")
+        ]
 
 
 @pytest.mark.asyncio

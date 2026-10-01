@@ -1,0 +1,3 @@
+from pathlib import Path
+import json,hashlib
+p=Path('docs/reviews/architecture-recovery-implementation');x=json.loads((p/'builder-v15-attempt5-binding.json').read_text());assert x['attempt']==5 and x['phase']=='final_freeze';assert x['criteria_sha256']=='7e506c17c7026768212c09c09019d46018b0c4e8d3de83de59c6d6558eef9482';assert all(hashlib.sha256(Path(f).read_bytes()).hexdigest()==sha for f,sha in x['source_digests'].items());print(json.dumps({'builder_binding_files':len(x['source_digests']),'all_match':True,'criteria_sha256':x['criteria_sha256']}))

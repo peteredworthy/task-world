@@ -86,7 +86,57 @@ async def _noop_submit(*_args: Any, **_kwargs: Any) -> None:
     return None
 
 
-class _SubmissionFastMCP(FastMCP):
+class _CatalogFastMCP(FastMCP):
+    """FastMCP adapter that advertises schemas from the runner catalog."""
+
+    def __init__(self, *, name: str, instructions: str) -> None:
+        self._catalog_tools: dict[
+            str, tuple[GraphToolSpec, Callable[[dict[str, Any]], Awaitable[str]]]
+        ] = {}
+        super().__init__(name=name, instructions=instructions)
+
+    def register_catalog_tool(
+        self,
+        spec: GraphToolSpec,
+        handler: Callable[[dict[str, Any]], Awaitable[str]],
+    ) -> None:
+        self._catalog_tools[spec.name] = (spec, handler)
+
+        async def catalog_placeholder(**arguments: Any) -> str:
+            del arguments
+            return ""
+
+        self.add_tool(catalog_placeholder, name=spec.name, description=spec.description)
+
+    async def list_tools(self) -> list[MCPTool]:
+        tools = await super().list_tools()
+        return [
+            tool.model_copy(
+                update={"inputSchema": self._catalog_tools[tool.name][0].input_schema()}
+            )
+            if tool.name in self._catalog_tools
+            else tool
+            for tool in tools
+        ]
+
+    async def call_tool(
+        self,
+        name: str,
+        arguments: dict[str, Any],
+    ) -> Sequence[ContentBlock] | dict[str, Any]:
+        catalog_entry = self._catalog_tools.get(name)
+        if catalog_entry is None:
+            return await super().call_tool(name, arguments)
+        spec, handler = catalog_entry
+        try:
+            spec.validate_transport_envelope(arguments)
+            result = await handler(arguments)
+        except (ToolError, ValueError) as exc:
+            raise ToolError(f"Error executing tool {name}: {exc}") from exc
+        return cast(Any, ([TextContent(type="text", text=result)], {"result": result}))
+
+
+class _SubmissionFastMCP(_CatalogFastMCP):
     """FastMCP adapter that routes the raw submit envelope to canonical ingress."""
 
     def __init__(
@@ -162,56 +212,6 @@ class _SubmissionFastMCP(FastMCP):
         return [TextContent(type="text", text=rendered)]
 
 
-class _CatalogFastMCP(FastMCP):
-    """FastMCP adapter that advertises schemas from the runner catalog."""
-
-    def __init__(self, *, name: str, instructions: str) -> None:
-        self._catalog_tools: dict[
-            str, tuple[GraphToolSpec, Callable[[dict[str, Any]], Awaitable[str]]]
-        ] = {}
-        super().__init__(name=name, instructions=instructions)
-
-    def register_catalog_tool(
-        self,
-        spec: GraphToolSpec,
-        handler: Callable[[dict[str, Any]], Awaitable[str]],
-    ) -> None:
-        self._catalog_tools[spec.name] = (spec, handler)
-
-        async def catalog_placeholder(**arguments: Any) -> str:
-            del arguments
-            return ""
-
-        self.add_tool(catalog_placeholder, name=spec.name, description=spec.description)
-
-    async def list_tools(self) -> list[MCPTool]:
-        tools = await super().list_tools()
-        return [
-            tool.model_copy(
-                update={"inputSchema": self._catalog_tools[tool.name][0].input_schema()}
-            )
-            if tool.name in self._catalog_tools
-            else tool
-            for tool in tools
-        ]
-
-    async def call_tool(
-        self,
-        name: str,
-        arguments: dict[str, Any],
-    ) -> Sequence[ContentBlock] | dict[str, Any]:
-        catalog_entry = self._catalog_tools.get(name)
-        if catalog_entry is None:
-            return await super().call_tool(name, arguments)
-        spec, handler = catalog_entry
-        try:
-            spec.validate_transport_envelope(arguments)
-            result = await handler(arguments)
-        except (ToolError, ValueError) as exc:
-            raise ToolError(f"Error executing tool {name}: {exc}") from exc
-        return cast(Any, ([TextContent(type="text", text=result)], {"result": result}))
-
-
 def build_graph_mcp_server(
     on_submit_graph_patch: GraphPatchCallback,
     on_grade: GradeCallback | None,
@@ -246,7 +246,7 @@ def build_graph_mcp_server(
         "or one of the macro tools to propose graph mutations."
     )
     if submission_contract is not None:
-        mcp: FastMCP = _SubmissionFastMCP(
+        mcp: _CatalogFastMCP = _SubmissionFastMCP(
             submission_contract,
             preserve_generated_schema=not (decision_submission or advisory_submission),
             name="orchestrator-graph-exec",
@@ -372,8 +372,6 @@ def build_graph_mcp_server(
         return await _route(SUBMIT_GRAPH_PATCH_TOOL.name, arguments)
 
     if SUBMIT_GRAPH_PATCH_TOOL.name in enabled_tools:
-        if not isinstance(mcp, _CatalogFastMCP):
-            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
         mcp.register_catalog_tool(SUBMIT_GRAPH_PATCH_TOOL, route_submit_graph_patch)
         concrete_specs.append(SUBMIT_GRAPH_PATCH_TOOL.codex_spec())
 
@@ -381,8 +379,6 @@ def build_graph_mcp_server(
         return await _route(CREATE_WORK_REGION_TOOL.name, arguments)
 
     if CREATE_WORK_REGION_TOOL.name in enabled_tools:
-        if not isinstance(mcp, _CatalogFastMCP):
-            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
         mcp.register_catalog_tool(CREATE_WORK_REGION_TOOL, route_create_work_region)
         concrete_specs.append(CREATE_WORK_REGION_TOOL.codex_spec())
 
@@ -390,8 +386,6 @@ def build_graph_mcp_server(
         return await _route(CREATE_CORRECTIVE_REGION_TOOL.name, arguments)
 
     if CREATE_CORRECTIVE_REGION_TOOL.name in enabled_tools:
-        if not isinstance(mcp, _CatalogFastMCP):
-            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
         mcp.register_catalog_tool(CREATE_CORRECTIVE_REGION_TOOL, route_create_corrective_region)
         concrete_specs.append(CREATE_CORRECTIVE_REGION_TOOL.codex_spec())
 
@@ -399,8 +393,6 @@ def build_graph_mcp_server(
         return await _route(ATTACH_VERIFIER_TOOL.name, arguments)
 
     if ATTACH_VERIFIER_TOOL.name in enabled_tools:
-        if not isinstance(mcp, _CatalogFastMCP):
-            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
         mcp.register_catalog_tool(ATTACH_VERIFIER_TOOL, route_attach_verifier)
         concrete_specs.append(ATTACH_VERIFIER_TOOL.codex_spec())
 
@@ -408,8 +400,6 @@ def build_graph_mcp_server(
         return await _route(ATTACH_CHECK_TOOL.name, arguments)
 
     if ATTACH_CHECK_TOOL.name in enabled_tools:
-        if not isinstance(mcp, _CatalogFastMCP):
-            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
         mcp.register_catalog_tool(ATTACH_CHECK_TOOL, route_attach_check)
         concrete_specs.append(ATTACH_CHECK_TOOL.codex_spec())
 
@@ -417,8 +407,6 @@ def build_graph_mcp_server(
         return await _route(CREATE_GAP_PLANNER_TOOL.name, arguments)
 
     if CREATE_GAP_PLANNER_TOOL.name in enabled_tools:
-        if not isinstance(mcp, _CatalogFastMCP):
-            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
         mcp.register_catalog_tool(CREATE_GAP_PLANNER_TOOL, route_create_gap_planner)
         concrete_specs.append(CREATE_GAP_PLANNER_TOOL.codex_spec())
 
@@ -426,8 +414,6 @@ def build_graph_mcp_server(
         return await _route(CREATE_JOIN_TOOL.name, arguments)
 
     if CREATE_JOIN_TOOL.name in enabled_tools:
-        if not isinstance(mcp, _CatalogFastMCP):
-            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
         mcp.register_catalog_tool(CREATE_JOIN_TOOL, route_create_join)
         concrete_specs.append(CREATE_JOIN_TOOL.codex_spec())
 
@@ -435,8 +421,6 @@ def build_graph_mcp_server(
         return await _route(REQUEST_GATE_TOOL.name, arguments)
 
     if REQUEST_GATE_TOOL.name in enabled_tools:
-        if not isinstance(mcp, _CatalogFastMCP):
-            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
         mcp.register_catalog_tool(REQUEST_GATE_TOOL, route_request_gate)
         concrete_specs.append(REQUEST_GATE_TOOL.codex_spec())
 
@@ -444,8 +428,6 @@ def build_graph_mcp_server(
         return await _route(RETIRE_OR_SUPERSEDE_TOOL.name, arguments)
 
     if RETIRE_OR_SUPERSEDE_TOOL.name in enabled_tools:
-        if not isinstance(mcp, _CatalogFastMCP):
-            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
         mcp.register_catalog_tool(RETIRE_OR_SUPERSEDE_TOOL, route_retire_or_supersede)
         concrete_specs.append(RETIRE_OR_SUPERSEDE_TOOL.codex_spec())
 
@@ -453,8 +435,6 @@ def build_graph_mcp_server(
         return await _route(CONSTRUCT_RELIABLE_PLAN_REGION_TOOL.name, arguments)
 
     if CONSTRUCT_RELIABLE_PLAN_REGION_TOOL.name in enabled_tools:
-        if not isinstance(mcp, _CatalogFastMCP):
-            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
         mcp.register_catalog_tool(
             CONSTRUCT_RELIABLE_PLAN_REGION_TOOL,
             route_construct_reliable_plan_region,
@@ -465,8 +445,6 @@ def build_graph_mcp_server(
         return await _route(CREATE_DISCOVERY_REGION_TOOL.name, arguments)
 
     if CREATE_DISCOVERY_REGION_TOOL.name in enabled_tools:
-        if not isinstance(mcp, _CatalogFastMCP):
-            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
         mcp.register_catalog_tool(CREATE_DISCOVERY_REGION_TOOL, route_create_discovery_region)
         concrete_specs.append(CREATE_DISCOVERY_REGION_TOOL.codex_spec())
 
@@ -474,8 +452,6 @@ def build_graph_mcp_server(
         return await _route(CREATE_PLAN_VERIFICATION_TOOL.name, arguments)
 
     if CREATE_PLAN_VERIFICATION_TOOL.name in enabled_tools:
-        if not isinstance(mcp, _CatalogFastMCP):
-            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
         mcp.register_catalog_tool(
             CREATE_PLAN_VERIFICATION_TOOL,
             route_create_plan_verification,
@@ -486,8 +462,6 @@ def build_graph_mcp_server(
         return await _route(CREATE_SUCCESSOR_PLANNER_TOOL.name, arguments)
 
     if CREATE_SUCCESSOR_PLANNER_TOOL.name in enabled_tools:
-        if not isinstance(mcp, _CatalogFastMCP):
-            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
         mcp.register_catalog_tool(CREATE_SUCCESSOR_PLANNER_TOOL, route_create_successor_planner)
         concrete_specs.append(CREATE_SUCCESSOR_PLANNER_TOOL.codex_spec())
 
@@ -496,8 +470,6 @@ def build_graph_mcp_server(
         return await _route(CREATE_EFFECTFUL_BATCH_TOOL.name, normalized_arguments)
 
     if CREATE_EFFECTFUL_BATCH_TOOL.name in enabled_tools:
-        if not isinstance(mcp, _CatalogFastMCP):
-            raise RuntimeError("catalog graph tools require the catalog FastMCP adapter")
         mcp.register_catalog_tool(CREATE_EFFECTFUL_BATCH_TOOL, route_create_effectful_batch)
         concrete_specs.append(CREATE_EFFECTFUL_BATCH_TOOL.codex_spec())
 

@@ -1,6 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useQueries } from '@tanstack/react-query';
-import { api } from '../../api/client';
 import { taskStatusColor } from '../../lib/status';
 import type { RunResponse, TaskStatus } from '../../types';
 
@@ -54,7 +52,7 @@ function selectionSummary(
   return `${taskTitle(start)} to ${taskTitle(end)}`;
 }
 
-export function TaskRangeSelectorBar({ runId, run, onSelectionChange }: TaskRangeSelectorBarProps) {
+export function TaskRangeSelectorBar({ run, onSelectionChange }: TaskRangeSelectorBarProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [anchorTaskId, setAnchorTaskId] = useState<string | null>(null);
   const [selectedStartTaskId, setSelectedStartTaskId] = useState<string | null>(null);
@@ -64,7 +62,7 @@ export function TaskRangeSelectorBar({ runId, run, onSelectionChange }: TaskRang
     () =>
       (run?.steps ?? []).flatMap((step, si) =>
         step.tasks.map((task, ti) => ({
-          id: task.id,
+          id: task.task_region_id ?? `${task.step_id ?? step.id}/${task.id}`,
           shortLabel: `S${si + 1}.${ti + 1}`,
           stepLabel: `Step ${si + 1}`,
           stepTitle: step.title || step.config_id || `Step ${si + 1}`,
@@ -77,61 +75,9 @@ export function TaskRangeSelectorBar({ runId, run, onSelectionChange }: TaskRang
     [run],
   );
 
-  const taskMetaById = useMemo(
-    () =>
-      new Map(
-        flatTasks.map((task) => [
-          task.id,
-          {
-            shortLabel: task.shortLabel,
-            stepLabel: task.stepLabel,
-            stepTitle: task.stepTitle,
-            stepIndex: task.stepIndex,
-            taskIndexInStep: task.taskIndexInStep,
-            title: task.title,
-            status: task.status,
-          },
-        ]),
-      ),
-    [flatTasks],
-  );
-
-  const taskDetailQueries = useQueries({
-    queries: flatTasks.map((t) => ({
-      queryKey: ['task', runId, t.id],
-      queryFn: () => api.getTask(runId, t.id),
-      staleTime: 60_000,
-      enabled: !!run,
-    })),
-  });
-
-  const timelineTasks: TimelineTask[] = flatTasks.map((t, i) => {
-    const detail = taskDetailQueries[i]?.data;
-    // Sort attempts ascending so we can find the earliest start and latest end.
-    // Revision cycles often leave start_commit null on later attempts, so we
-    // use the first attempt that has a start_commit and the last that has an end_commit.
-    const sortedAttempts = detail?.attempts
-      ? [...detail.attempts].sort((a, b) => a.attempt_num - b.attempt_num)
-      : [];
-    const startCommit =
-      sortedAttempts.find((a) => a.start_commit != null)?.start_commit ?? undefined;
-    const endCommit =
-      [...sortedAttempts].reverse().find((a) => a.end_commit != null)?.end_commit ?? undefined;
-    const meta = taskMetaById.get(t.id);
-    return {
-      id: t.id,
-      shortLabel: meta?.shortLabel ?? t.shortLabel,
-      title: meta?.title ?? t.title,
-      stepLabel: meta?.stepLabel ?? t.stepLabel,
-      stepTitle: meta?.stepTitle ?? t.stepTitle,
-      stepIndex: meta?.stepIndex ?? t.stepIndex,
-      taskIndexInStep: meta?.taskIndexInStep ?? t.taskIndexInStep,
-      status: meta?.status ?? t.status,
-      startCommit,
-      endCommit,
-      ref: startCommit && endCommit ? `${startCommit}..${endCommit}` : undefined,
-    };
-  });
+  // Graph executions retain tree/snapshot evidence rather than legacy task commit pairs.
+  // Aggregate review remains available; task ranges are explicitly unavailable.
+  const timelineTasks: TimelineTask[] = flatTasks.map(task => ({ ...task }));
 
   const selectableTasks = timelineTasks.filter((t) => t.ref);
   const firstSelectable = selectableTasks[0];
@@ -228,6 +174,7 @@ export function TaskRangeSelectorBar({ runId, run, onSelectionChange }: TaskRang
 
   return (
     <div className="mb-3 rounded-lg border border-border bg-bg-elevated/90">
+      <p role="status" className="px-4 py-2 text-xs text-text-muted">Task commit ranges are unavailable for graph executions. Review shows all work; execution files and snapshots are available in task detail.</p>
       <button
         type="button"
         onClick={() => setIsExpanded((v) => !v)}

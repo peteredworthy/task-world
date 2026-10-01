@@ -1,0 +1,4 @@
+from pathlib import Path
+p=Path('/private/tmp/verifier-v15');s=(p/'modern-environment.py').read_text();s=s.replace("'candidate_id':'current-candidate'","'candidate_id':'old-candidate'")
+s=s.replace("  assert (t['current_attempt'],t['max_attempts'],t['grade_summary'][0]['grade'])==(2,5,None),t", "  print(json.dumps({'body':response.json(),'callback_events':[e.model_dump(mode='json') for e in callback.events]},indent=2),flush=True)\n  assert (t['current_attempt'],t['max_attempts'],t['grade_summary'][0]['grade'])==(2,5,None),t")
+(p/'same-logical-new-record.py').write_text(s)

@@ -37,6 +37,7 @@ from orchestrator.runners import fetch_codex_models
 from orchestrator.runners.agent_detector import ToolDetector
 
 if TYPE_CHECKING:
+    from orchestrator.workflow import GraphRunDriver
     from orchestrator.graph_runtime import (
         ReliablePlanQualificationRun,
         CrashBarrier,
@@ -419,6 +420,11 @@ def make_graph_lifecycle_service_factory(
     return _create
 
 
+def get_maintenance_mode(request: Request) -> bool:
+    """Explicit execution-disabled application capability."""
+    return bool(request.app.state.maintenance_mode)
+
+
 class GraphRunnerCallbacks:
     """Injected graph driver plus its ownership-safe lifecycle drain boundary."""
 
@@ -452,6 +458,7 @@ def make_graph_runner(
     base_url: str | None = None,
     process_registry: "RunnerOwnedProcessRegistry | None" = None,
     crash_barrier: "CrashBarrier | None" = None,
+    driver_factory: Callable[..., "GraphRunDriver"] | None = None,
 ) -> GraphRunnerCallbacks:
     """Return a graph run driver callback for ``SignalConsumer``.
 
@@ -494,15 +501,15 @@ def make_graph_runner(
                 context.run_id, task_id, attempt_num, line, node_id=context.node_id
             )
 
-    driver: Any | None = None
+    driver: GraphRunDriver | None = None
 
-    def _driver() -> Any:
+    def _driver() -> GraphRunDriver:
         from orchestrator.graph_runtime import build_graph_runtime
-        from orchestrator.workflow.graph_driver import GraphRunDriver
+        from orchestrator.workflow import GraphRunDriver
 
         nonlocal driver
         if driver is None:
-            driver = GraphRunDriver(
+            driver = (driver_factory or GraphRunDriver)(
                 session_factory,
                 service_factory,
                 on_agent_output=on_agent_output,

@@ -1,0 +1,36 @@
+import asyncio,tempfile,json
+from pathlib import Path
+from datetime import datetime,UTC
+import uvicorn
+from orchestrator.api import create_app
+from orchestrator.config import RoutineConfig,StepConfig,TaskConfig
+from orchestrator.db import create_engine,create_session_factory,init_db,create_wired_event_store_v2
+from orchestrator.graph import node_attempts_view,node_payload_view
+from orchestrator.graph_runtime import GraphEventStore,request_graph_clarification
+from orchestrator.workflow import ClarificationQuestion,EventSignalTransport,SignalQueue,SignalConsumer,WorkflowService
+from tests.integration.test_graph_run_driver import _create_graph_run,_init_repo
+from tests.integration.test_graph_runner_e2e import _seed_active_run,FixedClock,SequentialIds
+root=Path(tempfile.mkdtemp(prefix='verifier-r05-',dir='/private/tmp'));engine=create_engine(str(root/'test.db'));factory=create_session_factory(engine)
+routine=RoutineConfig(id='resume-proof',name='Resume proof',steps=[StepConfig(id='S-01',title='Task owner',tasks=[TaskConfig(id='T-01',title='Awaiting input task')])])
+async def seed():
+ await init_db(engine)
+ for kind,reason in [('operator','manual_pause'),('awaiting_input','awaiting_clarification'),('system_shutdown','server_shutdown'),('system_fault','agent_execution_error'),('blocked','graph_blocked')]:
+  run='verifier-'+kind;repo=root/run;_init_repo(repo);await _create_graph_run(factory,routine,run_id=run,repo=repo);controller=await _seed_active_run(factory,run,FixedClock(),SequentialIds(),routine=routine)
+  if kind=='awaiting_input':
+   async with factory() as s:
+    p,_,_=await GraphEventStore(s).load_projection_with_tail(run,persist_checkpoint=False);worker=next(node_payload_view(p,n) for n in node_attempts_view(p) if node_payload_view(p,n)['kind']=='worker')
+    await request_graph_clarification(s,SignalQueue(EventSignalTransport(create_wired_event_store_v2(s))),run_id=run,node_id=worker['node_id'],task_id='T-01',step_id='S-01',execution_id=worker['execution_id'],attempt_num=1,request_id='unanswered',questions=[ClarificationQuestion(id='q',question='Which implementation?',question_type='free_text')],requested_at=datetime.now(UTC));await s.commit()
+  if kind=='awaiting_input':
+   async def seed_service(session):return WorkflowService(session)
+   consumer=SignalConsumer(factory,seed_service,poll_interval=.01);await consumer.start();await asyncio.sleep(.2);await consumer.stop()
+  for _ in range(2):await controller.handle_command(run,await controller.current_position(run),'pause',{'trigger':reason})
+  async with factory() as s:
+   await GraphEventStore(s).rebuild_read_models(run);await GraphEventStore(s).rebuild_archival_views(run);await s.commit()
+asyncio.run(seed());app=create_app(db_path=str(root/'test.db'),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[])
+async def make_service(session):return WorkflowService(session)
+@app.post('/verifier/drain/{run_id}')
+async def drain(run_id:str):
+ consumer=SignalConsumer(factory,make_service,poll_interval=0.01)
+ await consumer.start();await asyncio.sleep(.2);await consumer.stop()
+ return {'drained':run_id}
+print(json.dumps({'fixture_root':str(root),'db_path':str(root/'test.db'),'port':18267}),flush=True);uvicorn.run(app,host='127.0.0.1',port=18267,lifespan='off',log_level='warning')

@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any, Literal, Protocol, cast
+from pathlib import Path
+from typing import Any, Literal, Protocol, cast, overload
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.artifacts import ArtifactStore
 from orchestrator.artifacts import ArtifactIntegrityError, ArtifactNotFoundError
 from orchestrator.config import FailureDiagnostic
+from orchestrator.git import PreparedSnapshot, SnapshotResult
 from orchestrator.graph import (
     BoundaryValidationError,
+    CacheAuthorityPolicy,
+    EventEnvelope,
+    FileStatePolicy,
     Actor,
     ActorKind,
     DECISION_COMPILER_CONTRACT_VERSION,
@@ -36,6 +44,8 @@ from orchestrator.graph import (
     resolve_decision_context,
     routine_snapshot_dynamic_feature_view,
 )
+from orchestrator.graph_runtime.controller import GraphCommandResult
+from orchestrator.graph_runtime.crash_barrier import CrashBarrier, CrashBarrierObservation
 from orchestrator.graph_runtime.errors import (
     CompromisedFileStateError,
     DecisionAnswerBudgetExhaustedError,
@@ -45,8 +55,11 @@ from orchestrator.graph_runtime.errors import (
     SubmissionCallbackConflictError,
     SubmissionQualityGateError,
     classify_failure,
+    SubmissionExecutionIdentityError,
+    validate_submission_execution_identity,
 )
 from orchestrator.graph_runtime.file_state import (
+    WorktreeFileStateBaseline,
     capture_file_state_boundary,
     file_state_output_record,
 )
@@ -108,29 +121,67 @@ class ProjectionReader(Protocol):
     async def read_projection(self, run_id: str) -> GraphProjection: ...
 
 
-class DecisionSubmissionRuntime(Protocol):
-    worktree_execution_lock: Any
-    file_state_baselines: Mapping[str, Any]
-    controller: ProjectionReader
+class RunnerBoundaryResult(Protocol):
+    @property
+    def snapshot(self) -> PreparedSnapshot: ...
+    @property
+    def entries(self) -> list[dict[str, str]]: ...
+    @property
+    def boundary_hash(self) -> str: ...
+    @property
+    def cache_roots(self) -> list[dict[str, str] | str]: ...
+    @property
+    def cache_status_evidence(self) -> list[dict[str, str]]: ...
+
+
+class WorktreeBoundary(Protocol):
+    @overload
+    async def __call__[Result](
+        self,
+        operation: Callable[..., Awaitable[Result]],
+        /,
+        *args: object,
+        lock_held: bool = False,
+        offload: Literal[False],
+        **kwargs: object,
+    ) -> Result: ...
+    @overload
+    async def __call__[Result](
+        self,
+        operation: Callable[..., Result],
+        /,
+        *args: object,
+        lock_held: bool = False,
+        offload: Literal[True] = True,
+        **kwargs: object,
+    ) -> Result: ...
+
+
+class DecisionSubmissionRuntime[Context: DecisionSubmissionContext](Protocol):
+    worktree_execution_lock: asyncio.Lock
+    file_state_baselines: Mapping[str, WorktreeFileStateBaseline]
+
+    @property
+    def controller(self) -> ProjectionReader: ...
+
     artifact_store: ArtifactStore
-    session_factory: Any
-    crash_barrier: Any
+    session_factory: async_sessionmaker[AsyncSession]
+    crash_barrier: CrashBarrier
 
     def read_submission_acknowledgement(
-        self, context: DecisionSubmissionContext
+        self, context: Context
     ) -> Awaitable[SubmissionAcknowledgement | None]: ...
     def resolve_staged_callback_payload(
         self, run_id: str, execution_id: str, *, worktree_lock_held: bool
     ) -> Awaitable[dict[str, Any]]: ...
-    def run_worktree_boundary(
-        self, operation: Callable[..., Any], *args: Any, **kwargs: Any
-    ) -> Awaitable[Any]: ...
+    @property
+    def run_worktree_boundary(self) -> WorktreeBoundary: ...
     def load_submission_gate_baseline(
-        self, context: DecisionSubmissionContext
+        self, context: Context
     ) -> Awaitable[SubmissionGateBaseline]: ...
     def persist_submission_gate_failure(
         self,
-        context: DecisionSubmissionContext,
+        context: Context,
         *,
         baseline: SubmissionGateBaseline,
         candidate_tree_sha: str,
@@ -138,7 +189,7 @@ class DecisionSubmissionRuntime(Protocol):
     ) -> Awaitable[str | None]: ...
     def persist_submission_gate_audit(
         self,
-        context: DecisionSubmissionContext,
+        context: Context,
         *,
         phase: str,
         base_tree_sha: str,
@@ -155,28 +206,37 @@ class DecisionSubmissionRuntime(Protocol):
         payload: dict[str, Any],
         *,
         preserve_observed_graph_position: bool = False,
-    ) -> Awaitable[Any]: ...
+    ) -> Awaitable[GraphCommandResult]: ...
     def current_position(self, run_id: str) -> Awaitable[int]: ...
-    def submission_contract(
-        self, context: DecisionSubmissionContext
-    ) -> SubmissionContract | None: ...
+    def submission_contract(self, context: Context) -> SubmissionContract | None: ...
     def semantic_output_records(
-        self, context: DecisionSubmissionContext, args: dict[str, Any]
+        self, context: Context, args: dict[str, Any]
     ) -> list[dict[str, object]]: ...
     def output_records_for_submit(
-        self, context: DecisionSubmissionContext, grades: list[Any]
+        self, context: Context, grades: list[Any]
     ) -> list[dict[str, Any]]: ...
-    def requires_submission_quality_gate(self, context: DecisionSubmissionContext) -> bool: ...
-    def authority_file_state_policy(self, context: DecisionSubmissionContext) -> Any: ...
-    def authority_cache_policy(self, context: DecisionSubmissionContext) -> Any: ...
-    def capture_runner_boundary(self, *args: Any, **kwargs: Any) -> Any: ...
+    def requires_submission_quality_gate(self, context: Context) -> bool: ...
+    def authority_file_state_policy(self, context: Context) -> FileStatePolicy: ...
+    def authority_cache_policy(self, context: Context) -> CacheAuthorityPolicy: ...
+    def capture_runner_boundary(
+        self,
+        worktree_path: str | Path,
+        policy: FileStatePolicy,
+        cache_policy: CacheAuthorityPolicy,
+        label: str | None = None,
+        *,
+        snapshot_id: str | None = None,
+        force_include_paths: list[str] | None = None,
+    ) -> RunnerBoundaryResult: ...
     def managed_snapshot_id(self, kind: str, execution_id: str) -> str: ...
-    def callback_conflict_reason(self, events: Any) -> str | None: ...
-    def callback_has_stale_rejection(self, events: Any) -> bool: ...
-    def publish_snapshot(self, *args: Any, **kwargs: Any) -> Any: ...
+    def callback_conflict_reason(self, events: list[EventEnvelope]) -> str | None: ...
+    def callback_has_stale_rejection(self, events: list[EventEnvelope]) -> bool: ...
+    def publish_snapshot(
+        self, worktree_path: str | Path, prepared: PreparedSnapshot
+    ) -> SnapshotResult: ...
     def crash_barrier_observation(
-        self, context: DecisionSubmissionContext, *, point: str, attempt_state: str
-    ) -> Any: ...
+        self, context: Context, *, point: str, attempt_state: str
+    ) -> CrashBarrierObservation: ...
 
 
 def submission_delivery_id(submission: SubmissionInvocation) -> str:
@@ -233,15 +293,15 @@ def decision_answer_rejection_is_countable(error: BaseException) -> bool:
 DECISION_ANSWER_REJECTION_BUDGET = MAX_SUBMISSION_REJECTIONS_PER_ATTEMPT
 
 
-class DecisionSubmissionOrchestrator:
+class DecisionSubmissionOrchestrator[Context: DecisionSubmissionContext]:
     """Owns the decision-v1 ingress, staging, and rejection receipt protocol."""
 
-    def __init__(self, runtime: DecisionSubmissionRuntime) -> None:
+    def __init__(self, runtime: DecisionSubmissionRuntime[Context]) -> None:
         self.runtime = runtime
 
     async def prepare_rejection(
         self,
-        context: DecisionSubmissionContext,
+        context: Context,
         submission: SubmissionInvocation,
         error: ValueError,
         *,
@@ -284,6 +344,7 @@ class DecisionSubmissionOrchestrator:
                 rejection_evidence=rejection_evidence,
                 failure_diagnostic=failure_diagnostic,
                 candidate_tree_sha=cast(str | None, getattr(error, "candidate_tree_sha", None)),
+                admission_rejected=isinstance(error, SubmissionExecutionIdentityError),
             )
             if receipt_ref is not None:
                 protected_evidence_refs = (
@@ -310,7 +371,7 @@ class DecisionSubmissionOrchestrator:
 
     async def capture_rejection_receipt(
         self,
-        context: DecisionSubmissionContext,
+        context: Context,
         submission: SubmissionInvocation,
         response: str,
         *,
@@ -318,6 +379,7 @@ class DecisionSubmissionOrchestrator:
         rejection_evidence: SubmissionRejectionEvidence,
         failure_diagnostic: FailureDiagnostic,
         candidate_tree_sha: str | None,
+        admission_rejected: bool = False,
     ) -> tuple[DecisionAnswerReceiptPublicRef | None, str | None]:
         """Capture rejected ingress facts without changing the rejection outcome."""
         try:
@@ -360,8 +422,12 @@ class DecisionSubmissionOrchestrator:
                 question_context_sha256=context_hash,
                 bound_inputs=resolved.bound_inputs,
             )
-            rejection_phase: Literal["answer_validation", "candidate_check"] = (
-                "candidate_check"
+            rejection_phase: Literal[
+                "execution_admission", "answer_validation", "candidate_check"
+            ] = (
+                "execution_admission"
+                if admission_rejected
+                else "candidate_check"
                 if rejection_category == "candidate_check_failed"
                 else "answer_validation"
             )
@@ -387,6 +453,7 @@ class DecisionSubmissionOrchestrator:
                 }
             rejection_outcome = DecisionAnswerRejectionOutcome(
                 phase=rejection_phase,
+                invocation=submission if admission_rejected else None,
                 submitted_answer_sha256=_decision_answer_payload_hash(submission.arguments),
                 failure_diagnostic=failure_diagnostic,
                 rejection_category=rejection_category,
@@ -428,7 +495,7 @@ class DecisionSubmissionOrchestrator:
 
     async def record_rejection(
         self,
-        context: DecisionSubmissionContext,
+        context: Context,
         submission: SubmissionInvocation,
         answer_sha256: str,
         failure_diagnostic: FailureDiagnostic,
@@ -484,7 +551,7 @@ class DecisionSubmissionOrchestrator:
 
     async def submit(
         self,
-        context: DecisionSubmissionContext,
+        context: Context,
         submission: dict[str, Any] | SubmissionInvocation | None,
         *,
         worktree_lock_held: bool | None = None,
@@ -503,8 +570,7 @@ class DecisionSubmissionOrchestrator:
                 )
         if not isinstance(submission, SubmissionInvocation):
             raise ValueError("decision-v1 submit requires trusted transport delivery identity")
-        if submission.execution_id != context.execution_id:
-            raise ValueError("submission invocation execution does not match dispatch")
+        validate_submission_execution_identity(submission.execution_id, context.execution_id)
         args = submission.arguments
         answer_sha256 = _decision_answer_payload_hash(args)
         delivery_id = submission_delivery_id(submission)
@@ -798,7 +864,7 @@ class DecisionSubmissionOrchestrator:
                     )
                 )
 
-        async def publish_decision_artifacts_and_stage() -> Any:
+        async def publish_decision_artifacts_and_stage() -> GraphCommandResult:
             async with self.runtime.artifact_store.publication():
                 context_ref = await self.runtime.artifact_store.put(
                     context_bytes, media_type="application/json", encoding="utf-8"

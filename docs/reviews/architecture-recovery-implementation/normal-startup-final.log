@@ -1,0 +1,592 @@
+bootstrap_from_jsonl: journal file /var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/architecture-normal-startup-zz219nl4/.orchestrator/state/history.jsonl not found, skipping bootstrap
+[09/30/26 16:54:24] INFO     Server lifespan ready pid=88746          app.py:515
+                             session=None                                       
+INFO:     Application startup complete.
+INFO:     127.0.0.1:49281 - "GET /health HTTP/1.1" 200 OK
+[09/30/26 16:54:24] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:24] INFO     SELECT events_v2.aggregate_id,         base.py:1846
+                             events_v2.position                                 
+                             FROM events_v2                                     
+                             WHERE events_v2.event_type = ? AND                 
+                             events_v2.position >= ? AND NOT                    
+                             (EXISTS (SELECT                                    
+                             deleted_signal_run.position                        
+                             FROM events_v2 AS deleted_signal_run               
+                             WHERE deleted_signal_run.aggregate_id              
+                             = events_v2.aggregate_id AND                       
+                             deleted_signal_run.event_type = ?))                
+                             ORDER BY events_v2.position                        
+[09/30/26 16:54:24] INFO     [cached since 1.975s ago]              base.py:1846
+                             ('signal_enqueued', 0, 'run_deleted')              
+[09/30/26 16:54:24] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:24] INFO     SELECT                                 base.py:1846
+                             graph_conflict_resolution_jobs.job_id              
+                             FROM graph_conflict_resolution_jobs                
+                             WHERE                                              
+                             graph_conflict_resolution_jobs.status              
+                             = ? ORDER BY                                       
+                             graph_conflict_resolution_jobs.created             
+                             _at                                                
+                              LIMIT ? OFFSET ?                                  
+[09/30/26 16:54:24] INFO     [cached since 1.977s ago] ('pending',  base.py:1846
+                             1, 0)                                              
+[09/30/26 16:54:24] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:24] INFO     SELECT runs.id, runs.repo_name,        base.py:1846
+                             runs.status, runs.pause_reason,                    
+                             runs.last_error, runs.execution_mode,              
+                             runs.routine_id, runs.routine_sha,                 
+                             runs.routine_source,                               
+                             runs.routine_embedded,                             
+                             runs.routine_path,                                 
+                             runs.routine_commit,                               
+                             runs.parent_run_id,                                
+                             runs.parent_task_id,                               
+                             runs.parent_slice_id,                              
+                             runs.oversight_state,                              
+                             runs.runner_type, runs.runner_config,              
+                             runs.verifier_model,                               
+                             runs.worktree_enabled,                             
+                             runs.worktree_path,                                
+                             runs.delete_worktree_on_completion,                
+                             runs.source_branch,                                
+                             runs.source_branch_sha,                            
+                             runs.intended_seed_sha,                            
+                             runs.merge_strategy, runs.config,                  
+                             runs.env_file_specs,                               
+                             runs.env_source_dir,                               
+                             runs.current_step_index,                           
+                             runs.transition_tracker,                           
+                             runs.created_at, runs.updated_at,                  
+                             runs.started_at, runs.completed_at,                
+                             runs.runner_started_at,                            
+                             runs.scheduled_resume_at,                          
+                             runs.total_duration_ms,                            
+                             runs.total_num_actions,                            
+                             runs.token_usage_by_model                          
+                             FROM runs ORDER BY runs.created_at                 
+                             DESC                                               
+[09/30/26 16:54:24] INFO     [cached since 1.99s ago] ()            base.py:1846
+[09/30/26 16:54:24] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:24] INFO     SELECT                                 base.py:1846
+                             graph_archival_view_checkpoints.run_id             
+                             FROM graph_archival_view_checkpoints               
+                             JOIN runs ON runs.id =                             
+                             graph_archival_view_checkpoints.run_id             
+                             WHERE                                              
+                             graph_archival_view_checkpoints.target             
+                             _position IS NOT NULL ORDER BY                     
+                             graph_archival_view_checkpoints.run_id             
+                              LIMIT ? OFFSET ?                                  
+[09/30/26 16:54:24] INFO     [generated in 0.00073s] (1, 0)         base.py:1846
+[09/30/26 16:54:24] INFO     SELECT DISTINCT                        base.py:1846
+                             accepted_lifecycle.aggregate_id                    
+                             FROM events_v2 AS accepted_lifecycle               
+                             WHERE accepted_lifecycle.event_type =              
+                             ? AND NOT (EXISTS (SELECT                          
+                             resolved_lifecycle.position                        
+                             FROM events_v2 AS resolved_lifecycle               
+                             WHERE resolved_lifecycle.aggregate_id              
+                             = accepted_lifecycle.aggregate_id AND              
+                             resolved_lifecycle.event_type = ? AND              
+                             json_extract(resolved_lifecycle.payloa             
+                             d, ?) =                                            
+                             json_extract(accepted_lifecycle.payloa             
+                             d, ?))) AND NOT (EXISTS (SELECT                    
+                             deleted_lifecycle.position                         
+                             FROM events_v2 AS deleted_lifecycle                
+                             WHERE deleted_lifecycle.aggregate_id =             
+                             accepted_lifecycle.aggregate_id AND                
+                             deleted_lifecycle.event_type = ?))                 
+[09/30/26 16:54:24] INFO     [cached since 1.983s ago]              base.py:1846
+                             ('graph_lifecycle_obligation_accepted'             
+                             ,                                                  
+                             'graph_lifecycle_obligation_resolved',             
+                             '$.obligation_id', '$.obligation_id',              
+                             'run_deleted')                                     
+[09/30/26 16:54:24] INFO     ROLLBACK                               base.py:2713
+[09/30/26 16:54:24] INFO     ROLLBACK                               base.py:2713
+[09/30/26 16:54:24] INFO     ROLLBACK                               base.py:2713
+[09/30/26 16:54:24] INFO     ROLLBACK                               base.py:2713
+[09/30/26 16:54:24] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:24] INFO     SELECT events_v2.aggregate_id,         base.py:1846
+                             events_v2.position                                 
+                             FROM events_v2                                     
+                             WHERE events_v2.event_type = ? AND                 
+                             events_v2.position >= ? AND NOT                    
+                             (EXISTS (SELECT                                    
+                             deleted_signal_run.position                        
+                             FROM events_v2 AS deleted_signal_run               
+                             WHERE deleted_signal_run.aggregate_id              
+                             = events_v2.aggregate_id AND                       
+                             deleted_signal_run.event_type = ?))                
+                             ORDER BY events_v2.position                        
+[09/30/26 16:54:24] INFO     [cached since 2.107s ago]              base.py:1846
+                             ('signal_enqueued', 0, 'run_deleted')              
+[09/30/26 16:54:26] INFO     SELECT DISTINCT                        base.py:1846
+                             accepted_lifecycle.aggregate_id                    
+                             FROM events_v2 AS accepted_lifecycle               
+                             WHERE accepted_lifecycle.event_type =              
+                             ? AND NOT (EXISTS (SELECT                          
+                             resolved_lifecycle.position                        
+                             FROM events_v2 AS resolved_lifecycle               
+                             WHERE resolved_lifecycle.aggregate_id              
+                             = accepted_lifecycle.aggregate_id AND              
+                             resolved_lifecycle.event_type = ? AND              
+                             json_extract(resolved_lifecycle.payloa             
+                             d, ?) =                                            
+                             json_extract(accepted_lifecycle.payloa             
+                             d, ?))) AND NOT (EXISTS (SELECT                    
+                             deleted_lifecycle.position                         
+                             FROM events_v2 AS deleted_lifecycle                
+                             WHERE deleted_lifecycle.aggregate_id =             
+                             accepted_lifecycle.aggregate_id AND                
+                             deleted_lifecycle.event_type = ?))                 
+[09/30/26 16:54:26] INFO     [cached since 4.1s ago]                base.py:1846
+                             ('graph_lifecycle_obligation_accepted'             
+                             ,                                                  
+                             'graph_lifecycle_obligation_resolved',             
+                             '$.obligation_id', '$.obligation_id',              
+                             'run_deleted')                                     
+[09/30/26 16:54:26] INFO     ROLLBACK                               base.py:2713
+[09/30/26 16:54:26] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:26] INFO     SELECT                                 base.py:1846
+                             graph_archival_view_checkpoints.run_id             
+                             FROM graph_archival_view_checkpoints               
+                             JOIN runs ON runs.id =                             
+                             graph_archival_view_checkpoints.run_id             
+                             WHERE                                              
+                             graph_archival_view_checkpoints.target             
+                             _position IS NOT NULL ORDER BY                     
+                             graph_archival_view_checkpoints.run_id             
+                              LIMIT ? OFFSET ?                                  
+[09/30/26 16:54:26] INFO     [cached since 2.134s ago] (1, 0)       base.py:1846
+[09/30/26 16:54:26] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:26] INFO     SELECT                                 base.py:1846
+                             graph_conflict_resolution_jobs.job_id              
+                             FROM graph_conflict_resolution_jobs                
+                             WHERE                                              
+                             graph_conflict_resolution_jobs.status              
+                             = ? ORDER BY                                       
+                             graph_conflict_resolution_jobs.created             
+                             _at                                                
+                              LIMIT ? OFFSET ?                                  
+[09/30/26 16:54:26] INFO     [cached since 4.118s ago] ('pending',  base.py:1846
+                             1, 0)                                              
+[09/30/26 16:54:26] INFO     ROLLBACK                               base.py:2713
+[09/30/26 16:54:26] INFO     ROLLBACK                               base.py:2713
+[09/30/26 16:54:26] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:26] INFO     SELECT events_v2.aggregate_id,         base.py:1846
+                             events_v2.position                                 
+                             FROM events_v2                                     
+                             WHERE events_v2.event_type = ? AND                 
+                             events_v2.position >= ? AND NOT                    
+                             (EXISTS (SELECT                                    
+                             deleted_signal_run.position                        
+                             FROM events_v2 AS deleted_signal_run               
+                             WHERE deleted_signal_run.aggregate_id              
+                             = events_v2.aggregate_id AND                       
+                             deleted_signal_run.event_type = ?))                
+                             ORDER BY events_v2.position                        
+[09/30/26 16:54:26] INFO     [cached since 4.224s ago]              base.py:1846
+                             ('signal_enqueued', 0, 'run_deleted')              
+[09/30/26 16:54:26] INFO     SELECT DISTINCT                        base.py:1846
+                             accepted_lifecycle.aggregate_id                    
+                             FROM events_v2 AS accepted_lifecycle               
+                             WHERE accepted_lifecycle.event_type =              
+                             ? AND NOT (EXISTS (SELECT                          
+                             resolved_lifecycle.position                        
+                             FROM events_v2 AS resolved_lifecycle               
+                             WHERE resolved_lifecycle.aggregate_id              
+                             = accepted_lifecycle.aggregate_id AND              
+                             resolved_lifecycle.event_type = ? AND              
+                             json_extract(resolved_lifecycle.payloa             
+                             d, ?) =                                            
+                             json_extract(accepted_lifecycle.payloa             
+                             d, ?))) AND NOT (EXISTS (SELECT                    
+                             deleted_lifecycle.position                         
+                             FROM events_v2 AS deleted_lifecycle                
+                             WHERE deleted_lifecycle.aggregate_id =             
+                             accepted_lifecycle.aggregate_id AND                
+                             deleted_lifecycle.event_type = ?))                 
+[09/30/26 16:54:26] INFO     [cached since 4.224s ago]              base.py:1846
+                             ('graph_lifecycle_obligation_accepted'             
+                             ,                                                  
+                             'graph_lifecycle_obligation_resolved',             
+                             '$.obligation_id', '$.obligation_id',              
+                             'run_deleted')                                     
+[09/30/26 16:54:26] INFO     ROLLBACK                               base.py:2713
+[09/30/26 16:54:26] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:26] INFO     SELECT events_v2.aggregate_id,         base.py:1846
+                             events_v2.position                                 
+                             FROM events_v2                                     
+                             WHERE events_v2.event_type = ? AND                 
+                             events_v2.position >= ? AND NOT                    
+                             (EXISTS (SELECT                                    
+                             deleted_signal_run.position                        
+                             FROM events_v2 AS deleted_signal_run               
+                             WHERE deleted_signal_run.aggregate_id              
+                             = events_v2.aggregate_id AND                       
+                             deleted_signal_run.event_type = ?))                
+                             ORDER BY events_v2.position                        
+[09/30/26 16:54:26] INFO     [cached since 4.334s ago]              base.py:1846
+                             ('signal_enqueued', 0, 'run_deleted')              
+[09/30/26 16:54:26] INFO     SELECT DISTINCT                        base.py:1846
+                             accepted_lifecycle.aggregate_id                    
+                             FROM events_v2 AS accepted_lifecycle               
+                             WHERE accepted_lifecycle.event_type =              
+                             ? AND NOT (EXISTS (SELECT                          
+                             resolved_lifecycle.position                        
+                             FROM events_v2 AS resolved_lifecycle               
+                             WHERE resolved_lifecycle.aggregate_id              
+                             = accepted_lifecycle.aggregate_id AND              
+                             resolved_lifecycle.event_type = ? AND              
+                             json_extract(resolved_lifecycle.payloa             
+                             d, ?) =                                            
+                             json_extract(accepted_lifecycle.payloa             
+                             d, ?))) AND NOT (EXISTS (SELECT                    
+                             deleted_lifecycle.position                         
+                             FROM events_v2 AS deleted_lifecycle                
+                             WHERE deleted_lifecycle.aggregate_id =             
+                             accepted_lifecycle.aggregate_id AND                
+                             deleted_lifecycle.event_type = ?))                 
+[09/30/26 16:54:26] INFO     [cached since 4.334s ago]              base.py:1846
+                             ('graph_lifecycle_obligation_accepted'             
+                             ,                                                  
+                             'graph_lifecycle_obligation_resolved',             
+                             '$.obligation_id', '$.obligation_id',              
+                             'run_deleted')                                     
+[09/30/26 16:54:26] INFO     ROLLBACK                               base.py:2713
+[09/30/26 16:54:26] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:26] INFO     SELECT                                 base.py:1846
+                             graph_archival_view_checkpoints.run_id             
+                             FROM graph_archival_view_checkpoints               
+                             JOIN runs ON runs.id =                             
+                             graph_archival_view_checkpoints.run_id             
+                             WHERE                                              
+                             graph_archival_view_checkpoints.target             
+                             _position IS NOT NULL ORDER BY                     
+                             graph_archival_view_checkpoints.run_id             
+                              LIMIT ? OFFSET ?                                  
+[09/30/26 16:54:26] INFO     [cached since 2.393s ago] (1, 0)       base.py:1846
+[09/30/26 16:54:26] INFO     ROLLBACK                               base.py:2713
+[09/30/26 16:54:26] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:26] INFO     SELECT events_v2.aggregate_id,         base.py:1846
+                             events_v2.position                                 
+                             FROM events_v2                                     
+                             WHERE events_v2.event_type = ? AND                 
+                             events_v2.position >= ? AND NOT                    
+                             (EXISTS (SELECT                                    
+                             deleted_signal_run.position                        
+                             FROM events_v2 AS deleted_signal_run               
+                             WHERE deleted_signal_run.aggregate_id              
+                             = events_v2.aggregate_id AND                       
+                             deleted_signal_run.event_type = ?))                
+                             ORDER BY events_v2.position                        
+[09/30/26 16:54:26] INFO     [cached since 4.442s ago]              base.py:1846
+                             ('signal_enqueued', 0, 'run_deleted')              
+[09/30/26 16:54:26] INFO     SELECT DISTINCT                        base.py:1846
+                             accepted_lifecycle.aggregate_id                    
+                             FROM events_v2 AS accepted_lifecycle               
+                             WHERE accepted_lifecycle.event_type =              
+                             ? AND NOT (EXISTS (SELECT                          
+                             resolved_lifecycle.position                        
+                             FROM events_v2 AS resolved_lifecycle               
+                             WHERE resolved_lifecycle.aggregate_id              
+                             = accepted_lifecycle.aggregate_id AND              
+                             resolved_lifecycle.event_type = ? AND              
+                             json_extract(resolved_lifecycle.payloa             
+                             d, ?) =                                            
+                             json_extract(accepted_lifecycle.payloa             
+                             d, ?))) AND NOT (EXISTS (SELECT                    
+                             deleted_lifecycle.position                         
+                             FROM events_v2 AS deleted_lifecycle                
+                             WHERE deleted_lifecycle.aggregate_id =             
+                             accepted_lifecycle.aggregate_id AND                
+                             deleted_lifecycle.event_type = ?))                 
+[09/30/26 16:54:26] INFO     [cached since 4.443s ago]              base.py:1846
+                             ('graph_lifecycle_obligation_accepted'             
+                             ,                                                  
+                             'graph_lifecycle_obligation_resolved',             
+                             '$.obligation_id', '$.obligation_id',              
+                             'run_deleted')                                     
+[09/30/26 16:54:26] INFO     ROLLBACK                               base.py:2713
+[09/30/26 16:54:27] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:27] INFO     SELECT events_v2.aggregate_id,         base.py:1846
+                             events_v2.position                                 
+                             FROM events_v2                                     
+                             WHERE events_v2.event_type = ? AND                 
+                             events_v2.position >= ? AND NOT                    
+                             (EXISTS (SELECT                                    
+                             deleted_signal_run.position                        
+                             FROM events_v2 AS deleted_signal_run               
+                             WHERE deleted_signal_run.aggregate_id              
+                             = events_v2.aggregate_id AND                       
+                             deleted_signal_run.event_type = ?))                
+                             ORDER BY events_v2.position                        
+[09/30/26 16:54:27] INFO     [cached since 4.552s ago]              base.py:1846
+                             ('signal_enqueued', 0, 'run_deleted')              
+[09/30/26 16:54:27] INFO     SELECT DISTINCT                        base.py:1846
+                             accepted_lifecycle.aggregate_id                    
+                             FROM events_v2 AS accepted_lifecycle               
+                             WHERE accepted_lifecycle.event_type =              
+                             ? AND NOT (EXISTS (SELECT                          
+                             resolved_lifecycle.position                        
+                             FROM events_v2 AS resolved_lifecycle               
+                             WHERE resolved_lifecycle.aggregate_id              
+                             = accepted_lifecycle.aggregate_id AND              
+                             resolved_lifecycle.event_type = ? AND              
+                             json_extract(resolved_lifecycle.payloa             
+                             d, ?) =                                            
+                             json_extract(accepted_lifecycle.payloa             
+                             d, ?))) AND NOT (EXISTS (SELECT                    
+                             deleted_lifecycle.position                         
+                             FROM events_v2 AS deleted_lifecycle                
+                             WHERE deleted_lifecycle.aggregate_id =             
+                             accepted_lifecycle.aggregate_id AND                
+                             deleted_lifecycle.event_type = ?))                 
+[09/30/26 16:54:27] INFO     [cached since 4.552s ago]              base.py:1846
+                             ('graph_lifecycle_obligation_accepted'             
+                             ,                                                  
+                             'graph_lifecycle_obligation_resolved',             
+                             '$.obligation_id', '$.obligation_id',              
+                             'run_deleted')                                     
+[09/30/26 16:54:27] INFO     ROLLBACK                               base.py:2713
+[09/30/26 16:54:27] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:27] INFO     SELECT                                 base.py:1846
+                             graph_archival_view_checkpoints.run_id             
+                             FROM graph_archival_view_checkpoints               
+                             JOIN runs ON runs.id =                             
+                             graph_archival_view_checkpoints.run_id             
+                             WHERE                                              
+                             graph_archival_view_checkpoints.target             
+                             _position IS NOT NULL ORDER BY                     
+                             graph_archival_view_checkpoints.run_id             
+                              LIMIT ? OFFSET ?                                  
+[09/30/26 16:54:27] INFO     [cached since 2.65s ago] (1, 0)        base.py:1846
+[09/30/26 16:54:27] INFO     ROLLBACK                               base.py:2713
+[09/30/26 16:54:27] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:27] INFO     SELECT events_v2.aggregate_id,         base.py:1846
+                             events_v2.position                                 
+                             FROM events_v2                                     
+                             WHERE events_v2.event_type = ? AND                 
+                             events_v2.position >= ? AND NOT                    
+                             (EXISTS (SELECT                                    
+                             deleted_signal_run.position                        
+                             FROM events_v2 AS deleted_signal_run               
+                             WHERE deleted_signal_run.aggregate_id              
+                             = events_v2.aggregate_id AND                       
+                             deleted_signal_run.event_type = ?))                
+                             ORDER BY events_v2.position                        
+[09/30/26 16:54:27] INFO     [cached since 4.662s ago]              base.py:1846
+                             ('signal_enqueued', 0, 'run_deleted')              
+[09/30/26 16:54:27] INFO     SELECT DISTINCT                        base.py:1846
+                             accepted_lifecycle.aggregate_id                    
+                             FROM events_v2 AS accepted_lifecycle               
+                             WHERE accepted_lifecycle.event_type =              
+                             ? AND NOT (EXISTS (SELECT                          
+                             resolved_lifecycle.position                        
+                             FROM events_v2 AS resolved_lifecycle               
+                             WHERE resolved_lifecycle.aggregate_id              
+                             = accepted_lifecycle.aggregate_id AND              
+                             resolved_lifecycle.event_type = ? AND              
+                             json_extract(resolved_lifecycle.payloa             
+                             d, ?) =                                            
+                             json_extract(accepted_lifecycle.payloa             
+                             d, ?))) AND NOT (EXISTS (SELECT                    
+                             deleted_lifecycle.position                         
+                             FROM events_v2 AS deleted_lifecycle                
+                             WHERE deleted_lifecycle.aggregate_id =             
+                             accepted_lifecycle.aggregate_id AND                
+                             deleted_lifecycle.event_type = ?))                 
+[09/30/26 16:54:27] INFO     [cached since 4.662s ago]              base.py:1846
+                             ('graph_lifecycle_obligation_accepted'             
+                             ,                                                  
+                             'graph_lifecycle_obligation_resolved',             
+                             '$.obligation_id', '$.obligation_id',              
+                             'run_deleted')                                     
+[09/30/26 16:54:27] INFO     ROLLBACK                               base.py:2713
+[09/30/26 16:54:27] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:27] INFO     SELECT events_v2.aggregate_id,         base.py:1846
+                             events_v2.position                                 
+                             FROM events_v2                                     
+                             WHERE events_v2.event_type = ? AND                 
+                             events_v2.position >= ? AND NOT                    
+                             (EXISTS (SELECT                                    
+                             deleted_signal_run.position                        
+                             FROM events_v2 AS deleted_signal_run               
+                             WHERE deleted_signal_run.aggregate_id              
+                             = events_v2.aggregate_id AND                       
+                             deleted_signal_run.event_type = ?))                
+                             ORDER BY events_v2.position                        
+[09/30/26 16:54:27] INFO     [cached since 4.771s ago]              base.py:1846
+                             ('signal_enqueued', 0, 'run_deleted')              
+[09/30/26 16:54:27] INFO     SELECT DISTINCT                        base.py:1846
+                             accepted_lifecycle.aggregate_id                    
+                             FROM events_v2 AS accepted_lifecycle               
+                             WHERE accepted_lifecycle.event_type =              
+                             ? AND NOT (EXISTS (SELECT                          
+                             resolved_lifecycle.position                        
+                             FROM events_v2 AS resolved_lifecycle               
+                             WHERE resolved_lifecycle.aggregate_id              
+                             = accepted_lifecycle.aggregate_id AND              
+                             resolved_lifecycle.event_type = ? AND              
+                             json_extract(resolved_lifecycle.payloa             
+                             d, ?) =                                            
+                             json_extract(accepted_lifecycle.payloa             
+                             d, ?))) AND NOT (EXISTS (SELECT                    
+                             deleted_lifecycle.position                         
+                             FROM events_v2 AS deleted_lifecycle                
+                             WHERE deleted_lifecycle.aggregate_id =             
+                             accepted_lifecycle.aggregate_id AND                
+                             deleted_lifecycle.event_type = ?))                 
+[09/30/26 16:54:27] INFO     [cached since 4.778s ago]              base.py:1846
+                             ('graph_lifecycle_obligation_accepted'             
+                             ,                                                  
+                             'graph_lifecycle_obligation_resolved',             
+                             '$.obligation_id', '$.obligation_id',              
+                             'run_deleted')                                     
+[09/30/26 16:54:27] INFO     ROLLBACK                               base.py:2713
+[09/30/26 16:54:27] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:27] INFO     SELECT                                 base.py:1846
+                             graph_archival_view_checkpoints.run_id             
+                             FROM graph_archival_view_checkpoints               
+                             JOIN runs ON runs.id =                             
+                             graph_archival_view_checkpoints.run_id             
+                             WHERE                                              
+                             graph_archival_view_checkpoints.target             
+                             _position IS NOT NULL ORDER BY                     
+                             graph_archival_view_checkpoints.run_id             
+                              LIMIT ? OFFSET ?                                  
+[09/30/26 16:54:27] INFO     [cached since 2.906s ago] (1, 0)       base.py:1846
+[09/30/26 16:54:27] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:27] INFO     SELECT events_v2.aggregate_id,         base.py:1846
+                             events_v2.position                                 
+                             FROM events_v2                                     
+                             WHERE events_v2.event_type = ? AND                 
+                             events_v2.position >= ? AND NOT                    
+                             (EXISTS (SELECT                                    
+                             deleted_signal_run.position                        
+                             FROM events_v2 AS deleted_signal_run               
+                             WHERE deleted_signal_run.aggregate_id              
+                             = events_v2.aggregate_id AND                       
+                             deleted_signal_run.event_type = ?))                
+                             ORDER BY events_v2.position                        
+[09/30/26 16:54:27] INFO     [cached since 4.891s ago]              base.py:1846
+                             ('signal_enqueued', 0, 'run_deleted')              
+[09/30/26 16:54:27] INFO     ROLLBACK                               base.py:2713
+[09/30/26 16:54:27] INFO     SELECT DISTINCT                        base.py:1846
+                             accepted_lifecycle.aggregate_id                    
+                             FROM events_v2 AS accepted_lifecycle               
+                             WHERE accepted_lifecycle.event_type =              
+                             ? AND NOT (EXISTS (SELECT                          
+                             resolved_lifecycle.position                        
+                             FROM events_v2 AS resolved_lifecycle               
+                             WHERE resolved_lifecycle.aggregate_id              
+                             = accepted_lifecycle.aggregate_id AND              
+                             resolved_lifecycle.event_type = ? AND              
+                             json_extract(resolved_lifecycle.payloa             
+                             d, ?) =                                            
+                             json_extract(accepted_lifecycle.payloa             
+                             d, ?))) AND NOT (EXISTS (SELECT                    
+                             deleted_lifecycle.position                         
+                             FROM events_v2 AS deleted_lifecycle                
+                             WHERE deleted_lifecycle.aggregate_id =             
+                             accepted_lifecycle.aggregate_id AND                
+                             deleted_lifecycle.event_type = ?))                 
+[09/30/26 16:54:27] INFO     [cached since 4.891s ago]              base.py:1846
+                             ('graph_lifecycle_obligation_accepted'             
+                             ,                                                  
+                             'graph_lifecycle_obligation_resolved',             
+                             '$.obligation_id', '$.obligation_id',              
+                             'run_deleted')                                     
+[09/30/26 16:54:27] INFO     ROLLBACK                               base.py:2713
+INFO:     127.0.0.1:49281 - "GET /api/agent-runners HTTP/1.1" 200 OK
+[09/30/26 16:54:27] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:27] INFO     SELECT runs.id, runs.repo_name,        base.py:1846
+                             runs.status, runs.pause_reason,                    
+                             runs.last_error, runs.execution_mode,              
+                             runs.routine_id, runs.routine_sha,                 
+                             runs.routine_source,                               
+                             runs.routine_path,                                 
+                             runs.routine_commit,                               
+                             runs.parent_run_id,                                
+                             runs.parent_task_id,                               
+                             runs.parent_slice_id,                              
+                             runs.oversight_state,                              
+                             runs.runner_type, runs.runner_config,              
+                             runs.verifier_model,                               
+                             runs.worktree_enabled,                             
+                             runs.worktree_path,                                
+                             runs.delete_worktree_on_completion,                
+                             runs.source_branch,                                
+                             runs.source_branch_sha,                            
+                             runs.intended_seed_sha,                            
+                             runs.merge_strategy, runs.config,                  
+                             runs.env_file_specs,                               
+                             runs.env_source_dir,                               
+                             runs.current_step_index,                           
+                             runs.transition_tracker,                           
+                             runs.created_at, runs.updated_at,                  
+                             runs.started_at, runs.completed_at,                
+                             runs.runner_started_at,                            
+                             runs.scheduled_resume_at,                          
+                             runs.total_duration_ms,                            
+                             runs.total_num_actions,                            
+                             runs.token_usage_by_model                          
+                             FROM runs ORDER BY runs.created_at                 
+                             DESC                                               
+                              LIMIT ? OFFSET ?                                  
+[09/30/26 16:54:27] INFO     [generated in 0.00156s] (50, 0)        base.py:1846
+INFO:     127.0.0.1:49281 - "GET /api/runs HTTP/1.1" 200 OK
+[09/30/26 16:54:27] INFO     ROLLBACK                               base.py:2713
+[09/30/26 16:54:27] INFO     BEGIN (implicit)                       base.py:2710
+[09/30/26 16:54:27] INFO     SELECT events_v2.aggregate_id,         base.py:1846
+                             events_v2.position                                 
+                             FROM events_v2                                     
+                             WHERE events_v2.event_type = ? AND                 
+                             events_v2.position >= ? AND NOT                    
+                             (EXISTS (SELECT                                    
+                             deleted_signal_run.position                        
+                             FROM events_v2 AS deleted_signal_run               
+                             WHERE deleted_signal_run.aggregate_id              
+                             = events_v2.aggregate_id AND                       
+                             deleted_signal_run.event_type = ?))                
+                             ORDER BY events_v2.position                        
+[09/30/26 16:54:27] INFO     [cached since 5.001s ago]              base.py:1846
+                             ('signal_enqueued', 0, 'run_deleted')              
+INFO:     Shutting down
+[09/30/26 16:54:27] INFO     SELECT DISTINCT                        base.py:1846
+                             accepted_lifecycle.aggregate_id                    
+                             FROM events_v2 AS accepted_lifecycle               
+                             WHERE accepted_lifecycle.event_type =              
+                             ? AND NOT (EXISTS (SELECT                          
+                             resolved_lifecycle.position                        
+                             FROM events_v2 AS resolved_lifecycle               
+                             WHERE resolved_lifecycle.aggregate_id              
+                             = accepted_lifecycle.aggregate_id AND              
+                             resolved_lifecycle.event_type = ? AND              
+                             json_extract(resolved_lifecycle.payloa             
+                             d, ?) =                                            
+                             json_extract(accepted_lifecycle.payloa             
+                             d, ?))) AND NOT (EXISTS (SELECT                    
+                             deleted_lifecycle.position                         
+                             FROM events_v2 AS deleted_lifecycle                
+                             WHERE deleted_lifecycle.aggregate_id =             
+                             accepted_lifecycle.aggregate_id AND                
+                             deleted_lifecycle.event_type = ?))                 
+[09/30/26 16:54:27] INFO     [cached since 5.002s ago]              base.py:1846
+                             ('graph_lifecycle_obligation_accepted'             
+                             ,                                                  
+                             'graph_lifecycle_obligation_resolved',             
+                             '$.obligation_id', '$.obligation_id',              
+                             'run_deleted')                                     
+[09/30/26 16:54:27] INFO     ROLLBACK                               base.py:2713
+INFO:     Waiting for application shutdown.
+[09/30/26 16:54:27] INFO     Server lifespan stopping pid=88746       app.py:519
+                             session=None                                       
+[09/30/26 16:54:27] INFO     Pool recreating                         impl.py:309
+[09/30/26 16:54:27] INFO     Server lifespan stopped pid=88746        app.py:526
+                             session=None                                       
+INFO:     Application shutdown complete.
+INFO:     Finished server process [88746]
+{"health_status": 200, "runner_status": 200, "runs_status": 200, "source_equal": true, "root": "/var/folders/sb/19pvn34j4116vwhtsttw0hbr0000gn/T/architecture-normal-startup-zz219nl4"}

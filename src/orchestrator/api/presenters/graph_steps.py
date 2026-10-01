@@ -3,8 +3,9 @@
 import re
 from typing import Any
 
-from orchestrator.api.schemas.runs import GradeSummaryItem, StepSummary, TaskSummary
+from orchestrator.api.schemas.runs import AttemptOutcome, GradeSummaryItem, StepSummary, TaskSummary
 from orchestrator.config import GateType, RoutineConfig
+from orchestrator.graph_runtime import GraphTaskProgressValue
 
 
 def _task_status(state: str | None) -> str:
@@ -15,6 +16,49 @@ def _task_status(state: str | None) -> str:
         "blocked_invalid_test": "failed",
         "blocked_environment": "failed",
     }.get(state or "", "pending")
+
+
+def _task_progress_fields(
+    region_id: str,
+    step_id: str,
+    task_id: str,
+    state: str | None,
+    progress: GraphTaskProgressValue | None,
+    pending_actions: list[dict[str, Any]],
+    available_actions: list[str] | None,
+    fallback_max_attempts: int | None,
+) -> dict[str, Any]:
+    """Use the same canonical progress and compound ownership for every task."""
+    clarification_count = sum(
+        1
+        for action in pending_actions
+        if action.get("action_type") == "clarification"
+        and action.get("step_id") == step_id
+        and action.get("task_id") == task_id
+    )
+    return {
+        "task_region_id": region_id,
+        "graph_state": state,
+        "status": "failed"
+        if progress and progress.disposition == "retry_exhausted"
+        else _task_status(state),
+        "current_attempt": progress.attempt_number if progress else 0,
+        "graph_progress_available": progress is not None,
+        "graph_disposition": progress.disposition if progress else None,
+        "attempts_summary": [
+            AttemptOutcome(attempt_num=a.attempt_num, outcome=a.outcome) for a in progress.attempts
+        ]
+        if progress
+        else [],
+        "graph_blockers": list(progress.blockers) if progress else [],
+        "graph_node_states": progress.node_states if progress else {},
+        "available_actions": available_actions or [],
+        "max_attempts": progress.max_attempts
+        if progress and progress.max_attempts is not None
+        else fallback_max_attempts,
+        "pending_clarification_count": clarification_count,
+        "pending_action_type": "clarification" if clarification_count else None,
+    }
 
 
 def _planner_node_id(step_id: str) -> str:
@@ -29,15 +73,13 @@ def graph_step_summaries(
     node_states: dict[str, str],
     pending_actions: list[dict[str, Any]],
     run_status: str,
+    task_progress: dict[str, GraphTaskProgressValue] | None = None,
+    available_actions: list[str] | None = None,
 ) -> list[StepSummary]:
     """Present routine structure with status sourced from graph projections."""
+    task_progress = task_progress or {}
     if routine is None:
         return []
-    pending_task_ids = {
-        action["task_id"]
-        for action in pending_actions
-        if action.get("action_type") == "clarification" and isinstance(action.get("task_id"), str)
-    }
     steps: list[StepSummary] = []
     known_regions: set[str] = set()
     for step in routine.steps:
@@ -48,16 +90,35 @@ def graph_step_summaries(
             tasks.append(
                 TaskSummary(
                     id=task.id,
+                    step_id=step.id,
                     config_id=task.id,
                     title=task.title,
-                    status=_task_status(task_states.get(region_id)),
-                    current_attempt=0,
-                    max_attempts=task.retry.max_attempts,
+                    **_task_progress_fields(
+                        region_id,
+                        step.id,
+                        task.id,
+                        task_states.get(region_id),
+                        task_progress.get(region_id),
+                        pending_actions,
+                        available_actions,
+                        task.retry.max_attempts,
+                    ),
                     grade_summary=[
-                        GradeSummaryItem(priority=requirement.priority.value)
+                        GradeSummaryItem(
+                            priority=requirement.priority.value,
+                            grade=next(
+                                (
+                                    grade.grade
+                                    for grade in task_progress[region_id].grades
+                                    if grade.requirement_id == requirement.id
+                                ),
+                                None,
+                            )
+                            if region_id in task_progress
+                            else None,
+                        )
                         for requirement in task.requirements
                     ],
-                    pending_action_type=("clarification" if task.id in pending_task_ids else None),
                 )
             )
         planner_completed = step.kind == "planner" and node_states.get(
@@ -74,6 +135,9 @@ def graph_step_summaries(
                 id=step.id,
                 config_id=step.id,
                 title=step.title or step.id,
+                pending_action_count=sum(
+                    1 for action in pending_actions if action.get("step_id") == step.id
+                ),
                 completed=completed,
                 tasks=tasks,
                 has_approval_gate=has_gate,
@@ -107,15 +171,28 @@ def graph_step_summaries(
                     steps.append(target)
                     by_step[target.config_id] = target
             task_id = region_id.rsplit("/", 1)[-1]
+            if target.config_id != step_id:
+                target.pending_action_count = (target.pending_action_count or 0) + sum(
+                    1
+                    for action in pending_actions
+                    if action.get("step_id") == step_id and action.get("task_id") == task_id
+                )
             target.tasks.append(
                 TaskSummary(
                     id=task_id,
+                    step_id=step_id,
                     config_id=task_id,
                     title=task_id,
-                    status=_task_status(task_states[region_id]),
-                    current_attempt=0,
-                    max_attempts=1,
-                    pending_action_type=("clarification" if task_id in pending_task_ids else None),
+                    **_task_progress_fields(
+                        region_id,
+                        step_id,
+                        task_id,
+                        task_states.get(region_id),
+                        task_progress.get(region_id),
+                        pending_actions,
+                        available_actions,
+                        None,
+                    ),
                 )
             )
         steps = [

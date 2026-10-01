@@ -1,0 +1,13 @@
+
+> ui@0.0.0 test
+> vitest run src/components/__tests__/GraphPanel.activity.test.tsx src/components/detail/__tests__/ActivityFeed.dynamicIdentity.test.tsx src/components/dashboard/__tests__/RunCard.dynamicIdentity.test.tsx src/components/dashboard/__tests__/StepTimeline.test.tsx
+
+
+ RUN  v4.1.5 /Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui
+
+
+ Test Files  4 passed (4)
+      Tests  28 passed (28)
+   Start at  20:16:00
+   Duration  1.03s (transform 556ms, setup 177ms, import 913ms, tests 877ms, environment 1.20s)
+

@@ -1,0 +1,46 @@
+import asyncio,json,tempfile,hashlib
+from datetime import datetime,UTC
+from pathlib import Path
+import uvicorn
+from httpx import AsyncClient,ASGITransport
+from orchestrator.api import create_app
+from orchestrator.config import RoutineConfig
+from orchestrator.db import create_engine,init_db,RunModel,create_wired_event_store_v2
+from orchestrator.graph_runtime import GraphEventStore,request_graph_clarification
+from orchestrator.workflow import SignalQueue,EventSignalTransport,ClarificationQuestion,AgentOutputEvent
+from tests.integration.test_graph_api import _save_manual_graph_run,_event,_verification_report_accepted
+root=Path(tempfile.mkdtemp(prefix='validator-v10-browser-',dir='/private/tmp'));db=root/'probe.db'
+app=create_app(db_path=str(db),auth_disabled=True,spawn_agents=False,artifact_project_root=root,routine_dirs=[])
+async def seed():
+ engine=create_engine(str(db));await init_db(engine)
+ run='v10-dynamic-pending';await _save_manual_graph_run(app,run)
+ routine=RoutineConfig.model_validate({'id':'planner-run','name':'Planner run','execution_mode':'graph','steps':[{'id':'plan','kind':'planner','title':'Plan'}]})
+ async with app.state.session_factory() as s:
+  row=await s.get(RunModel,run);row.routine_embedded=routine.model_dump(mode='json',by_alias=True)
+  events=[_event('run_lifecycle_changed',{'to_state':'active'})]
+  for step in ['generated-a','generated-b']:
+   events += [_event('node_created',{'node_id':'worker-'+step,'kind':'worker','role':'builder','state':'running','task_region_id':step+'/T-01','attempt_number':2,'max_attempts':5,'step_id':step,'task_id':'T-01'}),_event('lease_granted',{'node_id':'worker-'+step,'lease_id':'lease-'+step,'generation':1,'execution_id':'exec-'+step})]
+  events += [_event('node_created',{'node_id':'worker-exhausted','kind':'worker','role':'builder','state':'running','task_region_id':'generated-exhausted/EX','attempt_number':2,'max_attempts':3,'step_id':'generated-exhausted','task_id':'EX'}),_event('node_state_changed',{'node_id':'worker-exhausted','new_state':'failed','reason':'max_attempts_exhausted','attempt_number':3})]
+  events += [_event('node_created',{'node_id':'worker-revision','candidate_id':'candidate-revision','kind':'worker','state':'completed','task_region_id':'generated-revision/REV','attempt_number':2,'max_attempts':4,'step_id':'generated-revision','task_id':'REV'}),_event('output_record_accepted',{'record_id':'candidate-revision','record_kind':'output','producer_node_id':'worker-revision','port':'candidate','schema':'ImplementationCandidate','task_region_id':'generated-revision/REV','attempt_number':2,'value':{'summary':'candidate revision'}}),_event('node_created',{'node_id':'verifier-revision','kind':'verifier','state':'completed','task_region_id':'generated-revision/REV','attempt_number':2,'max_attempts':4,'step_id':'generated-revision','task_id':'REV'}),_verification_report_accepted(node_id='verifier-revision',candidate_id='candidate-revision',record_id='report-revision',outcome='failed',value={'outcome':'failed','reason':'REVISION REASON OWNED','grades':[]})]
+  events.append(_event('verification_failed',{'node_id':'verifier-revision','candidate_id':'candidate-revision','record_id':'report-revision','outcome':'failed'}))
+  await GraphEventStore(s).append_events(run,0,events);await s.commit()
+ for step in ['generated-a','generated-b']:
+  async with app.state.session_factory() as s:
+   await request_graph_clarification(s,SignalQueue(EventSignalTransport(create_wired_event_store_v2(s))),run_id=run,node_id='worker-'+step,task_id='T-01',step_id=step,execution_id='exec-'+step,attempt_num=2,request_id='request-'+step,questions=[ClarificationQuestion(id='question-'+step,question='Which '+step+'?',question_type='free_text')],requested_at=datetime.now(UTC))
+   await create_wired_event_store_v2(s).append(AgentOutputEvent(run_id=run,task_id='T-01',node_id='worker-'+step,attempt_num=2,lines=['VALIDATOR OUTPUT '+step+' ONLY'],line_offset=0));await s.commit()
+ async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test') as c:
+  before=(await c.get('/api/runs/'+run)).json();pending=(await c.get('/api/runs/'+run+'/pending-actions')).json()
+  async with app.state.session_factory() as s:
+   store=GraphEventStore(s);await store.rebuild_read_models(run);await store.rebuild_archival_views(run);await s.commit()
+  after=(await c.get('/api/runs/'+run)).json()
+  Path('/private/tmp/validator-v10-browser-api.json').write_text(json.dumps({'root':str(root),'before':before,'after':after,'pending':pending},indent=2))
+  assert before['steps']==after['steps']
+  tasks={t['task_region_id']:t for step in after['steps'] for t in step['tasks']}
+  assert tasks['generated-a/T-01']['max_attempts']==5 and tasks['generated-a/T-01']['current_attempt']==2
+  assert tasks['generated-exhausted/EX']['status']=='failed' and tasks['generated-exhausted/EX']['graph_disposition']=='retry_exhausted'
+  assert tasks['generated-revision/REV']['graph_state']=='needs_revision'
+  assert after['pending_action_count']==2 and after['steps'][0]['pending_action_count']==2
+ await engine.dispose()
+asyncio.run(seed())
+print(json.dumps({'root':str(root),'port':18320}),flush=True)
+uvicorn.run(app,host='127.0.0.1',port=18320,lifespan='off',log_level='warning')

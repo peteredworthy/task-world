@@ -1,0 +1,12 @@
+{
+  "expected": "Architecture map matches supported ToolDetector and separate agent_factory.py registration; removed detector file not listed as live",
+  "observed": "All file/public-export/map checks pass; no runtime behavior change",
+  "probe_correction": "Initial probe guessed nonexistent public RunnerFactory; corrected to actual create_agent_runner/get_registered_agent_runner_types without adding public aliases",
+  "doc_sha256": "527c64309ffb059ed5d5da5045cecc7b7ac83416f8b8cd055e9f5ddfad27fb6a",
+  "source_bindings": {
+    "AGENTS.md": "f2901a7c1d46eaa7d03548aee2fc81b8db989fcbb498143b5f2f02ad4630a4db",
+    "src/orchestrator/runners/agent_detector.py": "ce651bca8655b027a114dc78ec8add23f502cee1782320e129c48cbafac6be3f",
+    "src/orchestrator/runners/agent_factory.py": "72cad71ab3e18873df5e8410249aec1bd1094cac9227d9996c98805460e933d1",
+    "src/orchestrator/runners/detection/__init__.py": "f74cd8c3356ac8b7b2ae7e4c72a7e276bd8503416e0f1207e9dd08dac140a2e9"
+  }
+}

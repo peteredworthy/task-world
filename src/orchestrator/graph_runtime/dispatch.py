@@ -35,6 +35,7 @@ from orchestrator.db import (
 from orchestrator.git import (
     GitError,
     PreparedSnapshot,
+    SnapshotResult,
     WorktreeError,
     SnapshotPathLimitError,
     ensure_snapshot_ref,
@@ -70,6 +71,7 @@ from orchestrator.graph import (
     CandidateRecord,
     EventEnvelope,
     FileStatePolicy,
+    CacheAuthorityPolicy,
     GraphCommandContext,
     GraphProjection,
     MAX_EVENT_ENVELOPE_BYTES,
@@ -197,7 +199,7 @@ from orchestrator.graph_runtime.rejection_evidence import (
 from orchestrator.graph_runtime.store import GraphEventStore
 from orchestrator.graph_runtime.decision_submission import (
     DecisionSubmissionOrchestrator,
-    DecisionSubmissionRuntime,
+    WorktreeBoundary,
 )
 from orchestrator.graph_runtime.general_submission import (
     ExecutionSubmissionCoordinator,
@@ -1066,13 +1068,17 @@ async def assemble_graph_dispatch_context(
         )
         config_task_id = node_payload.get("task_id")
         task_region_id = node_payload.get("task_region_id")
-        if config_task_id is None and isinstance(task_region_id, str):
+        owner_step_id = node_payload.get("step_id")
+        if isinstance(task_region_id, str):
             region_parts = task_region_id.split("/", 1)
             if len(region_parts) == 2:
-                config_task_id = region_parts[1]
+                if config_task_id is None:
+                    config_task_id = region_parts[1]
+                if owner_step_id is None:
+                    owner_step_id = region_parts[0]
         runtime_task_id = config_task_id if isinstance(config_task_id, str) else None
         clarification_decisions = (
-            clarification_decisions_for_task(projection, runtime_task_id)
+            clarification_decisions_for_task(projection, runtime_task_id, step_id=owner_step_id)
             if runtime_task_id is not None
             else ()
         )
@@ -1651,64 +1657,114 @@ def _authority_file_state_policy(context: GraphDispatchContext) -> FileStatePoli
     )
 
 
-def _authority_cache_policy(context: GraphDispatchContext) -> Any:
+def _authority_cache_policy(context: GraphDispatchContext) -> CacheAuthorityPolicy:
     binding = cache_authority_binding(context.graph_projection)
     if context.cache_authority_hash and binding.hash != context.cache_authority_hash:
         raise ValueError("dispatch cache authority binding changed before worktree access")
     return binding.policy
 
 
+class StagedPayloadResolver(Protocol):
+    async def __call__(
+        self, run_id: str, execution_id: str, *, worktree_lock_held: bool
+    ) -> dict[str, Any]: ...
+
+
+class SubmissionGateFailurePersister(Protocol):
+    async def __call__(
+        self,
+        context: GraphDispatchContext,
+        *,
+        baseline: SubmissionGateBaseline,
+        candidate_tree_sha: str,
+        error: SubmissionQualityGateError,
+    ) -> str: ...
+
+
+class SubmissionGateAuditPersister(Protocol):
+    async def __call__(
+        self,
+        context: GraphDispatchContext,
+        *,
+        phase: str,
+        base_tree_sha: str,
+        candidate_tree_sha: str | None,
+        status: str,
+        failure_fingerprint: str | None,
+        report: dict[str, Any],
+    ) -> str: ...
+
+
+class SubmissionCommandHandler(Protocol):
+    async def __call__(
+        self,
+        run_id: str,
+        expected_position: int,
+        command_type: str,
+        payload: dict[str, object],
+        *,
+        preserve_observed_graph_position: bool = False,
+    ) -> GraphCommandResult: ...
+
+
 class _DecisionSubmissionRuntimeAdapter:
     """Narrow decision-submission port backed by the dispatch infrastructure."""
 
-    def __init__(self, executor: Any) -> None:
-        self._executor = executor
-
-    @property
-    def worktree_execution_lock(self) -> asyncio.Lock:
-        return self._executor._worktree_execution_lock
-
-    @property
-    def file_state_baselines(self) -> dict[str, WorktreeFileStateBaseline]:
-        return self._executor._file_state_baselines
-
-    @property
-    def controller(self) -> GraphController:
-        return self._executor._controller
-
-    @property
-    def artifact_store(self) -> ArtifactStore:
-        return self._executor._artifact_store
-
-    @property
-    def session_factory(self) -> async_sessionmaker[AsyncSession]:
-        return self._executor._session_factory
-
-    @property
-    def crash_barrier(self) -> CrashBarrier:
-        return self._executor._crash_barrier
+    def __init__(
+        self,
+        *,
+        worktree_execution_lock: asyncio.Lock,
+        file_state_baselines: Mapping[str, WorktreeFileStateBaseline],
+        controller: GraphController,
+        artifact_store: ArtifactStore,
+        session_factory: async_sessionmaker[AsyncSession],
+        crash_barrier: CrashBarrier,
+        read_acknowledgement: Callable[
+            [GraphDispatchContext], Awaitable[SubmissionAcknowledgement | None]
+        ],
+        resolve_staged_payload: StagedPayloadResolver,
+        worktree_boundary: WorktreeBoundary,
+        load_gate_baseline: Callable[[GraphDispatchContext], Awaitable[SubmissionGateBaseline]],
+        persist_gate_failure: SubmissionGateFailurePersister,
+        persist_gate_audit: SubmissionGateAuditPersister,
+        command_handler: SubmissionCommandHandler,
+        position_reader: Callable[[str], Awaitable[int]],
+    ) -> None:
+        self.worktree_execution_lock = worktree_execution_lock
+        self.file_state_baselines = file_state_baselines
+        self.controller = controller
+        self.artifact_store = artifact_store
+        self.session_factory = session_factory
+        self.crash_barrier = crash_barrier
+        self._read_acknowledgement = read_acknowledgement
+        self._resolve_staged_payload = resolve_staged_payload
+        self._worktree_boundary = worktree_boundary
+        self._load_gate_baseline = load_gate_baseline
+        self._persist_gate_failure = persist_gate_failure
+        self._persist_gate_audit = persist_gate_audit
+        self._command_handler = command_handler
+        self._position_reader = position_reader
 
     async def read_submission_acknowledgement(
         self, context: GraphDispatchContext
     ) -> SubmissionAcknowledgement | None:
-        return await self._executor._read_submission_acknowledgement(context)
+        return await self._read_acknowledgement(context)
 
     async def resolve_staged_callback_payload(
         self, run_id: str, execution_id: str, *, worktree_lock_held: bool
     ) -> dict[str, Any]:
-        return await self._executor._completion.resolve_staged_payload(
+        return await self._resolve_staged_payload(
             run_id, execution_id, worktree_lock_held=worktree_lock_held
         )
 
-    async def run_worktree_boundary(
-        self, operation: Callable[..., Any], *args: Any, **kwargs: Any
-    ) -> Any:
-        return await self._executor._run_worktree_boundary(operation, *args, **kwargs)
+    @property
+    def run_worktree_boundary(self) -> WorktreeBoundary:
+        return self._worktree_boundary
 
     async def load_submission_gate_baseline(
         self, context: GraphDispatchContext
     ) -> SubmissionGateBaseline:
-        return await self._executor._load_submission_gate_baseline(context)
+        return await self._load_gate_baseline(context)
 
     async def persist_submission_gate_failure(
         self,
@@ -1718,7 +1774,7 @@ class _DecisionSubmissionRuntimeAdapter:
         candidate_tree_sha: str,
         error: SubmissionQualityGateError,
     ) -> str | None:
-        return await self._executor._persist_submission_gate_failure(
+        return await self._persist_gate_failure(
             context,
             baseline=baseline,
             candidate_tree_sha=candidate_tree_sha,
@@ -1736,7 +1792,7 @@ class _DecisionSubmissionRuntimeAdapter:
         failure_fingerprint: str | None,
         report: dict[str, Any],
     ) -> None:
-        await self._executor._persist_submission_gate_audit(
+        await self._persist_gate_audit(
             context,
             phase=phase,
             base_tree_sha=base_tree_sha,
@@ -1754,8 +1810,8 @@ class _DecisionSubmissionRuntimeAdapter:
         payload: dict[str, Any],
         *,
         preserve_observed_graph_position: bool = False,
-    ) -> Any:
-        return await self._executor._handle_command_retry_stale(
+    ) -> GraphCommandResult:
+        return await self._command_handler(
             run_id,
             observed_position,
             command_name,
@@ -1764,10 +1820,10 @@ class _DecisionSubmissionRuntimeAdapter:
         )
 
     async def current_position(self, run_id: str) -> int:
-        return await self._executor._current_position(run_id)
+        return await self._position_reader(run_id)
 
     async def read_projection(self, run_id: str) -> GraphProjection:
-        return await self._executor._controller.read_projection(run_id)
+        return await self.controller.read_projection(run_id)
 
     def submission_contract(self, context: GraphDispatchContext) -> SubmissionContract | None:
         return _submission_contract(context)
@@ -1791,29 +1847,49 @@ class _DecisionSubmissionRuntimeAdapter:
     def authority_file_state_policy(self, context: GraphDispatchContext) -> FileStatePolicy:
         return _authority_file_state_policy(context)
 
-    def authority_cache_policy(self, context: GraphDispatchContext) -> Any:
+    def authority_cache_policy(self, context: GraphDispatchContext) -> CacheAuthorityPolicy:
         return _authority_cache_policy(context)
 
-    def capture_runner_boundary(self, *args: Any, **kwargs: Any) -> Any:
-        return _capture_runner_boundary(*args, **kwargs)
+    def capture_runner_boundary(
+        self,
+        worktree_path: str | Path,
+        policy: FileStatePolicy,
+        cache_policy: CacheAuthorityPolicy,
+        label: str | None = None,
+        *,
+        snapshot_id: str | None = None,
+        force_include_paths: list[str] | None = None,
+    ) -> RunnerBoundaryCapture:
+        return _capture_runner_boundary(
+            worktree_path,
+            policy,
+            cache_policy,
+            label,
+            snapshot_id=snapshot_id,
+            force_include_paths=force_include_paths,
+        )
 
     def managed_snapshot_id(self, kind: str, execution_id: str) -> str:
         return _managed_snapshot_id(kind, execution_id)
 
-    def callback_conflict_reason(self, events: Any) -> str | None:
+    def callback_conflict_reason(self, events: list[EventEnvelope]) -> str | None:
         return _callback_conflict_reason(events)
 
-    def callback_has_stale_rejection(self, events: Any) -> bool:
+    def callback_has_stale_rejection(self, events: list[EventEnvelope]) -> bool:
         return _callback_has_stale_rejection(events)
 
-    def publish_snapshot(self, *args: Any, **kwargs: Any) -> Any:
-        return publish_snapshot(*args, **kwargs)
+    def publish_snapshot(
+        self, worktree_path: str | Path, prepared: PreparedSnapshot
+    ) -> SnapshotResult:
+        return publish_snapshot(worktree_path, prepared)
 
     def crash_barrier_observation(
         self, context: GraphDispatchContext, *, point: str, attempt_state: str
     ) -> CrashBarrierObservation:
         return _crash_barrier_observation(
-            context, point=cast(CrashBarrierPoint, point), attempt_state=cast(Any, attempt_state)
+            context,
+            point=cast(CrashBarrierPoint, point),
+            attempt_state=cast(Any, attempt_state),
         )
 
 
@@ -3103,7 +3179,22 @@ class GraphDispatchExecutor(SideEffectExecutor):
             and is_decision_family_name(dispatch_applicability.family)
         )
         decision_submission_orchestrator = DecisionSubmissionOrchestrator(
-            cast(DecisionSubmissionRuntime, _DecisionSubmissionRuntimeAdapter(self))
+            _DecisionSubmissionRuntimeAdapter(
+                worktree_execution_lock=self._worktree_execution_lock,
+                file_state_baselines=self._file_state_baselines,
+                controller=self._controller,
+                artifact_store=self._artifact_store,
+                session_factory=self._session_factory,
+                crash_barrier=self._crash_barrier,
+                read_acknowledgement=self._read_submission_acknowledgement,
+                resolve_staged_payload=self._completion.resolve_staged_payload,
+                worktree_boundary=self._run_worktree_boundary,
+                load_gate_baseline=self._load_submission_gate_baseline,
+                persist_gate_failure=self._persist_submission_gate_failure,
+                persist_gate_audit=self._persist_submission_gate_audit,
+                command_handler=self._handle_command_retry_stale,
+                position_reader=self._current_position,
+            )
         )
         general_submission_runtime = self._general_submission_runtime(
             submit_override=self._general_submission_override,
@@ -3896,7 +3987,14 @@ class GraphDispatchExecutor(SideEffectExecutor):
             working_dir=working_dir or context.worktree_path,
             prompt=prompt,
             requirements=context.requirements,
-            step_id=cast(str | None, node.get("step_id")),
+            step_id=(
+                cast(str, node["step_id"])
+                if isinstance(node.get("step_id"), str)
+                else str(node["task_region_id"]).split("/", 1)[0]
+                if isinstance(node.get("task_region_id"), str)
+                and "/" in str(node["task_region_id"])
+                else None
+            ),
             node_id=context.node_id,
             node_kind=context.node_kind,
             node_role=context.node_role,
@@ -4676,7 +4774,7 @@ class GraphDispatchExecutor(SideEffectExecutor):
         actor_role: str | None = None,
         agent_context: GraphDispatchContext | None = None,
         preserve_observed_graph_position: bool = False,
-    ) -> Any:
+    ) -> GraphCommandResult:
         """Issue a graph command, retrying stale-projection races and transient DB locks.
 
         Two independent, retriable failure modes can surface from

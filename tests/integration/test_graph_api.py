@@ -34,6 +34,7 @@ from orchestrator.db import (
     GraphRegionViewEntryModel,
     GraphTopologyViewEntryModel,
     RunModel,
+    RunRepository,
     SqliteEventStore,
     create_wired_event_store_v2,
 )
@@ -45,6 +46,7 @@ from orchestrator.graph import (
     IdGenerator,
     PatchCommandContext,
     output_record_payloads_view,
+    leases_view,
 )
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.db.access.mutations import save_run
@@ -61,6 +63,7 @@ from orchestrator.graph_runtime import (
     OutboxItem,
     seed_run,
     request_graph_clarification,
+    read_graph_clarifications,
 )
 from orchestrator.workflow import (
     ClarificationQuestion,
@@ -69,6 +72,8 @@ from orchestrator.workflow import (
     GraphRuntimeReconciled,
     GraphSubmissionGateAudited,
     SignalQueue,
+    SignalConsumer,
+    WorkflowService,
 )
 from tests.unit.graph_test_utils import canonical_event_payload
 
@@ -530,6 +535,12 @@ async def test_graph_pending_clarification_ignores_legacy_step_pointer(
         assert run is not None
         run.status = RunStatus.CANCELLED.value
         run.current_step_index = 99
+        projection, _, _ = await GraphEventStore(session).load_projection_with_tail(run_id)
+        asking_lease = next(
+            lease
+            for lease in leases_view(projection).values()
+            if lease.node_id == "worker-step-1-task-1"
+        )
         await request_graph_clarification(
             session,
             SignalQueue(EventSignalTransport(create_wired_event_store_v2(session))),
@@ -537,7 +548,7 @@ async def test_graph_pending_clarification_ignores_legacy_step_pointer(
             node_id="worker-step-1-task-1",
             task_id=task_id,
             step_id="step-1",
-            execution_id="graph-pending-execution",
+            execution_id=asking_lease.execution_id,
             attempt_num=1,
             request_id="graph-pending-clarification",
             questions=[
@@ -3998,3 +4009,738 @@ async def test_graph_full_events_truthfully_bound_payloads_above_the_rendered_by
     assert len(event["payload_sha256"]) == 64
     assert response.headers["X-Has-More"] == "false"
     assert response.headers["X-Next-Position"] == "null"
+
+
+@pytest.mark.graph_qualification
+async def test_resume_requires_explicit_confirmation_before_skipping_graph_question(
+    _shared_app_fixture,
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = "resume-confirm-skipped-question"
+    await _seed_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        row = await session.get(RunModel, run_id)
+        assert row is not None
+        row.runner_type = "cli_subprocess"
+        row.runner_config = {"command": "scripted"}
+        store = GraphEventStore(session)
+        projection, _, _ = await store.load_projection_with_tail(run_id)
+        lease = next(iter(leases_view(projection).values()))
+        await request_graph_clarification(
+            session,
+            SignalQueue(EventSignalTransport(create_wired_event_store_v2(session))),
+            run_id=run_id,
+            node_id=lease.node_id,
+            task_id="task-1",
+            step_id="step-1",
+            execution_id=lease.execution_id,
+            attempt_num=1,
+            request_id="resume-unanswered",
+            questions=[
+                ClarificationQuestion(id="q", question="Choose a path", question_type="free_text")
+            ],
+            requested_at=FakeClock().now(),
+        )
+        await session.commit()
+
+    async def make_service(session):
+        return WorkflowService(session)
+
+    await SignalConsumer(app.state.session_factory, make_service)._process_run(run_id)
+    response = await client.post(f"/api/runs/{run_id}/resume")
+    assert response.status_code == 409, response.text
+    assert "detail" in response.json(), response.text
+    assert response.json()["detail"]["confirmation_required"] is True
+    async with app.state.session_factory() as session:
+        history = await read_graph_clarifications(session, run_id, "task-1", step_id="step-1")
+        assert history[0].responded_at is None
+    confirmed = await client.post(
+        f"/api/runs/{run_id}/resume", json={"confirm_skip_clarifications": True}
+    )
+    assert confirmed.status_code == 202, confirmed.text
+    async with app.state.session_factory() as session:
+        history = await read_graph_clarifications(session, run_id, "task-1", step_id="step-1")
+        assert history[0].answers[0].skipped is True
+        assert "(skipped)" in history[0].decisions[0].decision
+
+
+@pytest.mark.graph_qualification
+async def test_run_summary_reports_canonical_active_attempt_instead_of_zero(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = "graph-api-active-attempt-summary"
+    await _seed_graph_run(app, run_id)
+    session_factory = app.state.session_factory
+    async with session_factory() as session:
+        repo = RunRepository(session)
+        run = await repo.get(run_id)
+        run.routine_embedded = _routine().model_dump(mode="json")
+        await save_run(session, run)
+        await session.commit()
+    async with session_factory() as session:
+        projection, _, _ = await GraphEventStore(session).load_projection_with_tail(run_id)
+        leases = [lease for lease in leases_view(projection).values() if lease.state == "active"]
+        assert len(leases) == 1
+    response = await client.get(f"/api/runs/{run_id}")
+    assert response.status_code == 200
+    tasks = [task for step in response.json()["steps"] for task in step["tasks"]]
+    assert tasks[0]["current_attempt"] == 1
+    assert tasks[0]["graph_progress_available"] is True
+
+
+@pytest.mark.graph_qualification
+async def test_supported_topology_preserves_owner_and_node_read_rejects_stale_position(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = "graph-api-task-owner-position"
+    await _seed_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        await GraphEventStore(session).rebuild_archival_views(run_id)
+        await session.commit()
+    topology = await client.get(f"/api/runs/{run_id}/graph/topology")
+    assert topology.status_code == 200
+    worker = next(node for node in topology.json()["nodes"] if node["kind"] == "worker")
+    assert worker["task_region_id"] == "step-1/task-1"
+    stale = await client.get(
+        f"/api/runs/{run_id}/graph/nodes/{worker['node_id']}?expected_position=0"
+    )
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["code"] == "expected_position_mismatch"
+
+
+@pytest.mark.graph_qualification
+async def test_current_grade_does_not_carry_forward_from_a_failed_previous_attempt(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    """Retained attempt2 grades remain history while current attempt3 has unavailable grades."""
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = "graph-grade-provenance"
+    await _save_manual_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        run = await RunRepository(session).get(run_id)
+        run.routine_embedded = _routine().model_dump(mode="json")
+        await save_run(session, run)
+        store = GraphEventStore(session)
+        await store.append_events(
+            run_id,
+            0,
+            [
+                _event("run_lifecycle_changed", {"to_state": "active"}),
+                _event(
+                    "node_created",
+                    {
+                        "node_id": "worker",
+                        "kind": "worker",
+                        "state": "completed",
+                        "task_region_id": "step-1/task-1",
+                        "attempt_number": 2,
+                    },
+                ),
+                _event(
+                    "output_record_accepted",
+                    {
+                        "record_id": "candidate",
+                        "record_kind": "output",
+                        "producer_node_id": "worker",
+                        "port": "candidate",
+                        "schema": "ImplementationCandidate",
+                        "task_region_id": "step-1/task-1",
+                        "attempt_number": 2,
+                        "value": {"summary": "retained candidate"},
+                    },
+                ),
+                _event(
+                    "node_created",
+                    {
+                        "node_id": "verifier",
+                        "kind": "verifier",
+                        "state": "completed",
+                        "task_region_id": "step-1/task-1",
+                        "attempt_number": 2,
+                    },
+                ),
+                _verification_report_accepted(
+                    node_id="verifier",
+                    candidate_id="candidate",
+                    record_id="report",
+                    outcome="failed",
+                    value={
+                        "outcome": "failed",
+                        "grades": [{"requirement_id": "req-1", "grade": "C"}],
+                    },
+                ),
+            ],
+        )
+        await session.commit()
+    response = await client.get(f"/api/runs/{run_id}")
+    assert response.status_code == 200
+    assert response.json()["steps"][0]["tasks"][0]["grade_summary"][0]["grade"] == "C"
+    async with app.state.session_factory() as session:
+        store = GraphEventStore(session)
+        await store.append_events(
+            run_id,
+            await store.current_position(run_id),
+            [
+                _event(
+                    "node_state_changed",
+                    {"node_id": "verifier", "new_state": "running", "attempt_number": 3},
+                )
+            ],
+        )
+        await session.commit()
+    response = await client.get(f"/api/runs/{run_id}")
+    assert response.status_code == 200
+    task = response.json()["steps"][0]["tasks"][0]
+    assert task["current_attempt"] == 3
+    assert task["attempts_summary"] == [
+        {"attempt_num": 2, "outcome": "failed"},
+        {"attempt_num": 3, "outcome": None},
+    ]
+    assert task["grade_summary"][0]["grade"] is None
+    async with app.state.session_factory() as session:
+        await GraphEventStore(session).rebuild_read_models(run_id)
+        await session.commit()
+    assert (await client.get(f"/api/runs/{run_id}")).json()["steps"][0]["tasks"][0] == task
+
+
+@pytest.mark.graph_qualification
+async def test_dynamic_progress_preserves_retry_policy_and_compound_clarifications(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = "dynamic-progress-compound"
+    await _save_manual_graph_run(app, run_id)
+    routine = _routine()
+    planner = RoutineConfig.model_validate(
+        {"id": "p", "name": "P", "steps": [{"id": "plan", "kind": "planner", "title": "Plan"}]}
+    ).steps[0]
+    routine = routine.model_copy(update={"steps": [*routine.steps, planner]})
+    async with app.state.session_factory() as session:
+        row = await session.get(RunModel, run_id)
+        assert row is not None
+        row.routine_embedded = routine.model_dump(mode="json", by_alias=True)
+        events = [_event("run_lifecycle_changed", {"to_state": "active"})]
+        for step_id in ["step-1", "generated-a", "generated-b"]:
+            events.extend(
+                [
+                    _event(
+                        "node_created",
+                        {
+                            "node_id": f"worker-{step_id}",
+                            "kind": "worker",
+                            "role": "builder",
+                            "state": "running",
+                            "task_region_id": f"{step_id}/task-1",
+                            "attempt_number": 2,
+                            "max_attempts": 5,
+                            "step_id": step_id,
+                            "task_id": "task-1",
+                        },
+                    ),
+                    _event(
+                        "lease_granted",
+                        {
+                            "node_id": f"worker-{step_id}",
+                            "lease_id": f"lease-{step_id}",
+                            "generation": 1,
+                            "execution_id": f"exec-{step_id}",
+                        },
+                    ),
+                ]
+            )
+        events.extend(
+            [
+                _event(
+                    "node_created",
+                    {
+                        "node_id": "worker-exhausted",
+                        "kind": "worker",
+                        "role": "builder",
+                        "state": "running",
+                        "task_region_id": "step-1/exhausted",
+                        "attempt_number": 2,
+                        "max_attempts": 3,
+                        "step_id": "step-1",
+                        "task_id": "exhausted",
+                    },
+                ),
+                _event(
+                    "node_state_changed",
+                    {
+                        "node_id": "worker-exhausted",
+                        "new_state": "failed",
+                        "reason": "max_attempts_exhausted",
+                        "attempt_number": 3,
+                    },
+                ),
+            ]
+        )
+        await GraphEventStore(session).append_events(run_id, 0, events)
+        await session.commit()
+    for step_id in ["step-1", "generated-a", "generated-b"]:
+        async with app.state.session_factory() as session:
+            await request_graph_clarification(
+                session,
+                SignalQueue(EventSignalTransport(create_wired_event_store_v2(session))),
+                run_id=run_id,
+                node_id=f"worker-{step_id}",
+                task_id="task-1",
+                step_id=step_id,
+                execution_id=f"exec-{step_id}",
+                attempt_num=2,
+                request_id=f"request-{step_id}",
+                questions=[
+                    ClarificationQuestion(
+                        id=f"question-{step_id}", question="Which path?", question_type="free_text"
+                    )
+                ],
+                requested_at=FakeClock().now(),
+            )
+            await session.commit()
+    response = await client.get(f"/api/runs/{run_id}")
+    assert response.status_code == 200
+    steps = {step["config_id"]: step for step in response.json()["steps"]}
+    tasks = {task["task_region_id"]: task for step in steps.values() for task in step["tasks"]}
+    assert tasks["generated-a/task-1"]["max_attempts"] == 5
+    assert tasks["generated-a/task-1"]["current_attempt"] == 2
+    assert tasks["step-1/exhausted"]["max_attempts"] == 3
+    assert tasks["step-1/exhausted"]["current_attempt"] == 3
+    assert tasks["step-1/exhausted"]["status"] == "failed"
+    assert tasks["step-1/exhausted"]["graph_disposition"] == "retry_exhausted"
+    for region in ["step-1/task-1", "generated-a/task-1", "generated-b/task-1"]:
+        assert tasks[region]["pending_clarification_count"] == 1
+        assert tasks[region]["pending_action_type"] == "clarification"
+        assert tasks[region]["step_id"] == region.split("/")[0]
+    assert steps["step-1"]["pending_action_count"] == 1
+    assert steps["plan"]["pending_action_count"] == 2
+
+    async with app.state.session_factory() as session:
+        store = GraphEventStore(session)
+        await store.rebuild_read_models(run_id)
+        await store.rebuild_archival_views(run_id)
+        await session.commit()
+    rebuilt = await client.get(f"/api/runs/{run_id}")
+    assert rebuilt.status_code == 200
+    assert rebuilt.json()["steps"] == response.json()["steps"]
+
+    async with app.state.session_factory() as session:
+        checkpoint = await session.get(GraphNodeDetailSummaryCheckpointModel, run_id)
+        assert checkpoint is not None
+        checkpoint.position = 0
+        await session.commit()
+    unavailable = await client.get(f"/api/runs/{run_id}")
+    assert unavailable.status_code == 200
+    unavailable_tasks = {
+        task["task_region_id"]: task
+        for step in unavailable.json()["steps"]
+        for task in step["tasks"]
+    }
+    assert unavailable_tasks["generated-a/task-1"]["graph_progress_available"] is False
+    assert unavailable_tasks["generated-a/task-1"]["max_attempts"] is None
+    async with app.state.session_factory() as session:
+        store = GraphEventStore(session)
+        await store.rebuild_read_models(run_id)
+        await store.rebuild_archival_views(run_id)
+        await session.commit()
+    restored = await client.get(f"/api/runs/{run_id}")
+    assert restored.status_code == 200
+    assert restored.json()["steps"] == response.json()["steps"]
+
+
+async def _assert_typed_agent_death_exhaustion_survives_api_rebuild(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any], reason: str
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = "typed-exhaustion-" + reason.replace(" ", "-")
+    await _save_manual_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        row = await session.get(RunModel, run_id)
+        assert row is not None
+        row.routine_embedded = _routine().model_dump(mode="json", by_alias=True)
+        store = GraphEventStore(session)
+        await store.append_events(
+            run_id,
+            0,
+            [
+                _event("run_lifecycle_changed", {"to_state": "active"}),
+                _event(
+                    "node_created",
+                    {
+                        "node_id": "worker",
+                        "kind": "worker",
+                        "role": "builder",
+                        "state": "running",
+                        "task_region_id": "step-1/task-1",
+                        "attempt_number": 3,
+                        "max_attempts": 3,
+                    },
+                ),
+                _event(
+                    "lease_granted",
+                    {
+                        "node_id": "worker",
+                        "lease_id": "lease",
+                        "generation": 1,
+                        "execution_id": "exec",
+                    },
+                ),
+            ],
+        )
+        await session.commit()
+        position = await store.current_position(run_id)
+    controller = GraphController(
+        app.state.session_factory, FakeClock(), _RunSeedIdGenerator(run_id), auto_dispatch=False
+    )
+    result = await controller.handle_command(
+        run_id,
+        position,
+        "agent_died",
+        {"lease_id": "lease", "execution_id": "exec", "reason": reason},
+    )
+    assert any(e.payload.get("trigger") == "max_attempts_exhausted" for e in result.events)
+    for rebuild in [False, True]:
+        if rebuild:
+            async with app.state.session_factory() as session:
+                store = GraphEventStore(session)
+                await store.rebuild_read_models(run_id)
+                await store.rebuild_archival_views(run_id)
+                await session.commit()
+        response = await client.get(f"/api/runs/{run_id}")
+        assert response.status_code == 200
+        task = response.json()["steps"][0]["tasks"][0]
+        assert task["status"] == "failed"
+        assert task["graph_disposition"] == "retry_exhausted"
+        assert task["graph_blockers"] == [reason]
+        assert (task["current_attempt"], task["max_attempts"]) == (3, 3)
+
+
+async def _assert_exhausted_history_cannot_override_current_region_work(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any], replacement: str
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = "exhaustion-history-" + replacement
+    if replacement == "accepted":
+        await _seed_worker_verifier_cycle(app, run_id)
+    else:
+        await _save_manual_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        row = await session.get(RunModel, run_id)
+        assert row is not None
+        row.routine_embedded = _routine().model_dump(mode="json", by_alias=True)
+        store = GraphEventStore(session)
+        events = [
+            _event(
+                "node_created",
+                {
+                    "node_id": "historical-exhausted",
+                    "kind": "worker",
+                    "role": "builder",
+                    "state": "running",
+                    "task_region_id": "step-1/task-1",
+                    "attempt_number": 3,
+                    "max_attempts": 3,
+                },
+            ),
+            _event(
+                "node_state_changed",
+                {
+                    "node_id": "historical-exhausted",
+                    "new_state": "failed",
+                    "reason": "max_attempts_exhausted",
+                    "attempt_number": 3,
+                },
+            ),
+        ]
+        if replacement != "accepted":
+            events += [
+                _event(
+                    "node_created",
+                    {
+                        "node_id": "replacement",
+                        "kind": "worker",
+                        "role": "builder",
+                        "state": replacement,
+                        "task_region_id": "step-1/task-1",
+                        "attempt_number": 4,
+                        "max_attempts": 5,
+                    },
+                ),
+            ]
+            if replacement == "running":
+                events.append(
+                    _event(
+                        "lease_granted",
+                        {
+                            "node_id": "replacement",
+                            "lease_id": "replacement-lease",
+                            "generation": 1,
+                            "execution_id": "replacement-exec",
+                        },
+                    )
+                )
+        await store.append_events(run_id, await store.current_position(run_id), events)
+        await session.commit()
+    for rebuild in [False, True]:
+        if rebuild:
+            async with app.state.session_factory() as session:
+                store = GraphEventStore(session)
+                await store.rebuild_read_models(run_id)
+                await store.rebuild_archival_views(run_id)
+                await session.commit()
+        response = await client.get(f"/api/runs/{run_id}")
+        assert response.status_code == 200
+        task = response.json()["steps"][0]["tasks"][0]
+        assert (
+            task["status"]
+            == {"running": "building", "ready": "pending", "accepted": "completed"}[replacement]
+        )
+        assert task["graph_disposition"] is None
+        assert "max_attempts_exhausted" not in task["graph_blockers"]
+        assert task["graph_node_states"]["historical-exhausted"] == "failed"
+        if replacement != "accepted":
+            assert (task["current_attempt"], task["max_attempts"]) == (4, 5)
+
+
+@pytest.mark.graph_qualification
+async def test_typed_agent_death_exhaustion_process_exit(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    await _assert_typed_agent_death_exhaustion_survives_api_rebuild(
+        _shared_app_fixture, "process_exit"
+    )
+
+
+@pytest.mark.graph_qualification
+async def test_typed_agent_death_exhaustion_wording(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    await _assert_typed_agent_death_exhaustion_survives_api_rebuild(
+        _shared_app_fixture, "worker lost unexpectedly"
+    )
+
+
+@pytest.mark.graph_qualification
+async def test_exhausted_history_cannot_override_running(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    await _assert_exhausted_history_cannot_override_current_region_work(
+        _shared_app_fixture, "running"
+    )
+
+
+@pytest.mark.graph_qualification
+async def test_exhausted_history_cannot_override_ready(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    await _assert_exhausted_history_cannot_override_current_region_work(
+        _shared_app_fixture, "ready"
+    )
+
+
+@pytest.mark.graph_qualification
+async def test_exhausted_history_cannot_override_accepted(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    await _assert_exhausted_history_cannot_override_current_region_work(
+        _shared_app_fixture, "accepted"
+    )
+
+
+@pytest.mark.graph_qualification
+async def test_old_current_node_progress_cache_is_unavailable_until_owner_rebuild(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    await _assert_typed_agent_death_exhaustion_survives_api_rebuild(
+        _shared_app_fixture, "old cache probe"
+    )
+    run_id = "typed-exhaustion-old-cache-probe"
+    async with app.state.session_factory() as session:
+        row = await session.get(
+            GraphNodeDetailSummaryModel, {"run_id": run_id, "node_id": "worker"}
+        )
+        assert row is not None
+        prompt = dict(row.prompt_summary)
+        prompt["_graph_read_contract"] = {**prompt["_graph_read_contract"], "revision": 5}
+        prompt["task_progress"] = {
+            key: value for key, value in prompt["task_progress"].items() if key != "failure_trigger"
+        }
+        row.prompt_summary = prompt
+        await session.commit()
+    for _ in range(2):
+        response = await client.get(f"/api/runs/{run_id}")
+        assert response.status_code == 200
+        task = response.json()["steps"][0]["tasks"][0]
+        assert task["graph_progress_available"] is False
+        assert task["graph_disposition"] is None
+    async with app.state.session_factory() as session:
+        row = await session.get(
+            GraphNodeDetailSummaryModel, {"run_id": run_id, "node_id": "worker"}
+        )
+        assert row is not None
+        assert row.prompt_summary["_graph_read_contract"]["revision"] == 5
+        store = GraphEventStore(session)
+        await store.rebuild_read_models(run_id)
+        await store.rebuild_archival_views(run_id)
+        await session.commit()
+    task = (await client.get(f"/api/runs/{run_id}")).json()["steps"][0]["tasks"][0]
+    assert task["graph_progress_available"] is True
+    assert task["graph_disposition"] == "retry_exhausted"
+
+
+@pytest.mark.graph_qualification
+async def test_explicit_other_failure_trigger_cannot_be_overridden_by_display_wording(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = "non-exhausted-typed-failure"
+    await _save_manual_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        row = await session.get(RunModel, run_id)
+        assert row is not None
+        row.routine_embedded = _routine().model_dump(mode="json", by_alias=True)
+        await GraphEventStore(session).append_events(
+            run_id,
+            0,
+            [
+                _event(
+                    "node_created",
+                    {
+                        "node_id": "worker",
+                        "kind": "worker",
+                        "role": "builder",
+                        "state": "running",
+                        "task_region_id": "step-1/task-1",
+                        "attempt_number": 1,
+                        "max_attempts": 3,
+                    },
+                ),
+                _event(
+                    "node_state_changed",
+                    {
+                        "node_id": "worker",
+                        "new_state": "failed",
+                        "trigger": "nonretryable_runner_failure",
+                        "reason": "max_attempts_exhausted",
+                    },
+                ),
+            ],
+        )
+        await session.commit()
+    task = (await client.get(f"/api/runs/{run_id}")).json()["steps"][0]["tasks"][0]
+    assert task["graph_disposition"] is None
+    assert task["status"] == "pending"
+    assert task["graph_blockers"] == ["max_attempts_exhausted"]
+
+
+@pytest.mark.graph_qualification
+async def test_ready_revision_worker_preserves_current_verifier_blockers(
+    _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = "ready-revision-preserves-blockers"
+    await _save_manual_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        row = await session.get(RunModel, run_id)
+        assert row is not None
+        row.routine_embedded = _routine().model_dump(mode="json", by_alias=True)
+        await GraphEventStore(session).append_events(
+            run_id,
+            0,
+            [
+                _event(
+                    "node_created",
+                    {
+                        "node_id": "worker",
+                        "kind": "worker",
+                        "state": "completed",
+                        "task_region_id": "step-1/task-1",
+                        "attempt_number": 2,
+                    },
+                ),
+                _event(
+                    "output_record_accepted",
+                    {
+                        "record_id": "candidate",
+                        "record_kind": "output",
+                        "producer_node_id": "worker",
+                        "port": "candidate",
+                        "schema": "ImplementationCandidate",
+                        "task_region_id": "step-1/task-1",
+                        "attempt_number": 2,
+                        "value": {"summary": "retained candidate"},
+                    },
+                ),
+                _event(
+                    "node_created",
+                    {
+                        "node_id": "verifier",
+                        "kind": "verifier",
+                        "state": "completed",
+                        "task_region_id": "step-1/task-1",
+                        "attempt_number": 2,
+                    },
+                ),
+                _verification_report_accepted(
+                    node_id="verifier",
+                    candidate_id="candidate",
+                    record_id="report",
+                    outcome="failed",
+                    value={
+                        "outcome": "failed",
+                        "reason": "Revise implementation",
+                        "grades": [
+                            {
+                                "requirement_id": "req-1",
+                                "grade": "C",
+                                "reason": "Missing error handling",
+                            }
+                        ],
+                    },
+                ),
+                _event(
+                    "verification_failed",
+                    {
+                        "verifier_node_id": "verifier",
+                        "candidate_id": "candidate",
+                        "task_region_id": "step-1/task-1",
+                        "record_id": "report",
+                        "value": {
+                            "outcome": "failed",
+                            "reason": "Revise implementation",
+                            "grades": [
+                                {
+                                    "requirement_id": "req-1",
+                                    "grade": "C",
+                                    "reason": "Missing error handling",
+                                }
+                            ],
+                        },
+                    },
+                ),
+                _event(
+                    "node_created",
+                    {
+                        "node_id": "retry-worker",
+                        "kind": "worker",
+                        "state": "ready",
+                        "task_region_id": "step-1/task-1",
+                        "attempt_number": 3,
+                        "max_attempts": 5,
+                    },
+                ),
+            ],
+        )
+        await session.commit()
+    task = (await client.get(f"/api/runs/{run_id}")).json()["steps"][0]["tasks"][0]
+    assert task["graph_state"] == "needs_revision"
+    assert task["graph_blockers"] == ["Revise implementation", "Missing error handling"]
+    assert task["graph_disposition"] is None
+    assert (task["current_attempt"], task["max_attempts"]) == (3, 5)
+    assert task["grade_summary"][0]["grade"] is None
+    assert task["attempts_summary"] == [
+        {"attempt_num": 2, "outcome": "failed"},
+        {"attempt_num": 3, "outcome": None},
+    ]

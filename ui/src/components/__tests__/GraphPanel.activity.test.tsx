@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { GraphPanel } from '../GraphPanel';
 import { NodeDetailPanel } from '../NodeDetailPanel';
@@ -294,7 +294,7 @@ function renderGraphPanel(run: RunResponse, activityEvents: ActivityEvent[]) {
     pages: [{ events: graphEvents, has_more: false, next_position: null }],
     pageParams: [0],
   });
-  queryClient.setQueryData(['graphNodeDetail', run.id, 'worker-1'], makeNodeDetail(run.id));
+  queryClient.setQueryData(['graphNodeDetail', run.id, 'worker-1', 'full'], makeNodeDetail(run.id));
 
   return render(
     <QueryClientProvider client={queryClient}>
@@ -530,7 +530,7 @@ describe('GraphPanel activity', () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
-    queryClient.setQueryData(['graphNodeDetail', run.id, 'worker-1'], makeNodeDetail(run.id));
+    queryClient.setQueryData(['graphNodeDetail', run.id, 'worker-1', 'full'], makeNodeDetail(run.id));
 
     render(
       <QueryClientProvider client={queryClient}>
@@ -571,8 +571,8 @@ describe('GraphPanel activity', () => {
         <ActivityFeed
           events={[makeActivityEvent()]}
           run={run}
-          graphTaskStates={{ 'task-runtime-1': 'in_progress' }}
-          graphTaskNodeIds={{ 'task-runtime-1': 'worker-1' }}
+          graphTaskStates={{ 'step-runtime-1/task-runtime-1': 'in_progress' }}
+          graphTaskNodeIds={{ 'step-runtime-1/task-runtime-1': 'worker-1' }}
           onOpenGraphNode={(nodeId) => opened.push(nodeId)}
         />
       </QueryClientProvider>,
@@ -582,4 +582,65 @@ describe('GraphPanel activity', () => {
 
     expect(opened).toEqual(['worker-1']);
   });
+  it('keeps duplicate task output scoped to canonical worker and verifier owners and preserves ambiguous activity outside cards', () => {
+    const run = makeRun();
+    const first = run.steps[0];
+    first.id = 'S-01';
+    first.config_id = 'S-01';
+    first.tasks[0].id = 'T-01';
+    first.tasks[0].config_id = 'T-01';
+    const second = { ...first, id: 'S-02', config_id: 'S-02', title: 'Step 2', tasks: [{ ...first.tasks[0], title: 'Second task' }] };
+    run.steps = [first, second];
+    const events = [
+      { ...makeActivityEvent(), id: 201, payload: { task_id: 'T-01', node_id: 'worker-1', lines: ['first-worker-output'] } },
+      { ...makeActivityEvent(), id: 202, payload: { task_id: 'T-01', node_id: 'verifier-1', lines: ['first-verifier-output'] } },
+      { ...makeActivityEvent(), id: 203, payload: { task_id: 'T-01', node_id: 'worker-2', lines: ['second-worker-output'] } },
+      { ...makeActivityEvent(), id: 204, payload: { task_id: 'T-01', lines: ['historical-ambiguous-output'] } },
+    ];
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><ActivityFeed run={run} events={events} graphNodeTaskOwners={{ 'worker-1': 'S-01/T-01', 'verifier-1': 'S-01/T-01', 'worker-2': 'S-02/T-01' }} expandCompletedSteps /></QueryClientProvider>);
+    const buttons = screen.getAllByRole('button', { name: /Toggle details for task/ });
+    fireEvent.click(buttons[0]);
+    const firstCard = buttons[0].parentElement!.parentElement!;
+    expect(within(firstCard).getByText('first-worker-output')).toBeInTheDocument();
+    expect(within(firstCard).getByText('first-verifier-output')).toBeInTheDocument();
+    expect(within(firstCard).queryByText('second-worker-output')).not.toBeInTheDocument();
+    expect(within(firstCard).queryByText('historical-ambiguous-output')).not.toBeInTheDocument();
+    fireEvent.click(buttons[1]);
+    const secondCard = buttons[1].parentElement!.parentElement!;
+    expect(within(secondCard).getByText('second-worker-output')).toBeInTheDocument();
+    expect(within(secondCard).queryByText('first-worker-output')).not.toBeInTheDocument();
+    expect(screen.getAllByText('historical-ambiguous-output')).toHaveLength(1);
+  });
+
+  it('assigns a unique historical runtime task ID despite repeated config IDs and labels shared-ID ownership unavailable', () => {
+    const run = makeRun();
+    const first = run.steps[0];
+    first.id = 'S-01';
+    first.tasks[0].id = 'runtime-a';
+    first.tasks[0].config_id = 'T-01';
+    const second = { ...first, id: 'S-02', title: 'Second step', tasks: [{ ...first.tasks[0], id: 'runtime-b', title: 'Second historical task' }] };
+    run.steps = [first, second];
+    const events = [
+      { ...makeActivityEvent(), id: 301, payload: { task_id: 'runtime-a', lines: ['unique-historical-runtime-output'] } },
+      { ...makeActivityEvent(), id: 302, payload: { task_id: 'T-01', lines: ['ambiguous-shared-config-output'] } },
+    ];
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    for (const [stepId, taskId] of [['S-01', 'runtime-a'], ['S-02', 'runtime-b']]) {
+      client.setQueryData(['task', run.id, stepId, taskId], { id: taskId, attempts: [], graph_detail: null });
+    }
+    render(<QueryClientProvider client={client}><ActivityFeed run={run} events={events} expandCompletedSteps /></QueryClientProvider>);
+    const buttons = screen.getAllByRole('button', { name: /Toggle details for task/ });
+    fireEvent.click(buttons[0]);
+    fireEvent.click(buttons[1]);
+    const firstCard = buttons[0].parentElement!.parentElement!;
+    const secondCard = buttons[1].parentElement!.parentElement!;
+    expect(within(firstCard).getByText('unique-historical-runtime-output')).toBeInTheDocument();
+    expect(within(secondCard).queryByText('unique-historical-runtime-output')).not.toBeInTheDocument();
+    expect(within(firstCard).queryByText('ambiguous-shared-config-output')).not.toBeInTheDocument();
+    expect(within(secondCard).queryByText('ambiguous-shared-config-output')).not.toBeInTheDocument();
+    expect(screen.getAllByText('ambiguous-shared-config-output')).toHaveLength(1);
+    expect(screen.getByText('Task ownership unavailable for this historical activity.')).toBeInTheDocument();
+  });
+
 });

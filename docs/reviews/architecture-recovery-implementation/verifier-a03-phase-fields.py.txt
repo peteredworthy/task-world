@@ -1,0 +1,25 @@
+import contextlib,io,runpy,json,hashlib,copy
+from pathlib import Path
+from orchestrator.graph import GraphProjection,projection_to_checkpoint,projection_from_checkpoint
+with contextlib.redirect_stdout(io.StringIO()): ns=runpy.run_path('/private/tmp/verifier-a03-probe.py')
+phases={'baseline_captured':ns['baseline'],'submission_staged':ns['stage'],'completion_witnessed':ns['witnessed'],'recovery_requested':ns['requested'],'recovered':ns['recovered'],'finalized':ns['finalized']}
+rows=[]
+for phase,p in phases.items():
+ fields=['baseline_snapshot_id','baseline_tree_sha','baseline_boundary_hash']
+ if phase in {'submission_staged','completion_witnessed','finalized'}:fields+=['idempotency_key','payload_hash','staged_snapshot_id','staged_tree_sha','staged_boundary_hash']
+ if phase in {'completion_witnessed','finalized'}:fields+=['final_snapshot_id','final_tree_sha','final_boundary_hash']
+ if phase=='completion_witnessed':fields+=['runner_return_kind']
+ if phase in {'recovery_requested','recovered'}:fields+=['recovery_id','recovery_reason']
+ if phase=='recovered':fields+=['recovery_proof_hash']
+ for field in fields:
+  checkpoint=copy.deepcopy(projection_to_checkpoint(p,position=20));checkpoint['state']['execution']['attempts_by_execution_id']['exec'].pop(field,None)
+  material={k:v for k,v in checkpoint.items() if k!='checksum'}
+  checkpoint['checksum']=hashlib.sha256(json.dumps(material,sort_keys=True,ensure_ascii=False,allow_nan=False,separators=(',',':')).encode()).hexdigest()
+  try:projection_from_checkpoint(checkpoint)
+  except ValueError as e:rows.append({'phase':phase,'missing':field,'rejected':True,'type':type(e).__name__})
+  else:raise AssertionError((phase,field))
+ if phase in {'submission_staged','completion_witnessed','finalized'}:
+  data=p.model_dump(mode='python');attempt=data['execution']['attempts_by_execution_id']['exec'];attempt['payload']=None;attempt['payload_ref']={'artifact_id':'verification-carrier','content_hash':'sha256:'+'a'*64,'size_bytes':1,'media_type':'application/json','storage_uri':'artifact://sha256/'+'a'*64}
+  modern=GraphProjection.model_validate(data);assert projection_from_checkpoint(projection_to_checkpoint(modern,position=20))==modern
+  rows.append({'phase':phase,'modern_artifact_carrier_roundtrip':True,'artifact_content_resolution_tested':False})
+print(json.dumps({'rows':rows,'source_digests':ns['rows'][-1] if False else {f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in ['src/orchestrator/graph/projection_models.py','src/orchestrator/graph/projection_codec.py','src/orchestrator/graph/commands/boundary.py','src/orchestrator/graph/projections.py']}},indent=2))

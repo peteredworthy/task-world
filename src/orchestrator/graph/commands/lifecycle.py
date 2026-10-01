@@ -3,6 +3,8 @@
 from datetime import timedelta
 from typing import Any, Literal, cast
 
+from orchestrator.config import pause_kind_for_reason
+
 from pydantic import BaseModel, ConfigDict
 
 from orchestrator.graph.command_types import Clock, EventFactory, IdGenerator
@@ -88,8 +90,6 @@ CLARIFICATION_PAUSE_REASONS = frozenset(
     {
         "awaiting_user_input",
         "awaiting_clarification",
-        "parent_awaiting_user_input",
-        "parent_awaiting_clarification",
     }
 )
 
@@ -357,6 +357,7 @@ def _lifecycle_event(
             "from_state": from_state,
             "to_state": to_state,
             "trigger": trigger,
+            **({"pause_kind": pause_kind_for_reason(trigger)} if to_state == "paused" else {}),
             **({"error_detail": error_detail} if error_detail is not None else {}),
             **(evidence or {}),
         },

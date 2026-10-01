@@ -1,0 +1,9 @@
+{
+  "source_equal": true,
+  "positive_file_source": true,
+  "positive_file_artifact": true,
+  "input_evidence": true,
+  "accepted_report": true,
+  "attempt_count": true,
+  "current_released_owner_absent": true
+}

@@ -1,0 +1,7 @@
+import {createElement} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/node_modules/react/index.js';
+import {renderToStaticMarkup} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/node_modules/react-dom/server.node.js';
+import {RunBoard} from '/Users/peter/.codex/worktrees/architecture-recovery-4039/task-world/ui/src/components/dashboard/RunBoard';
+import {readFileSync} from 'node:fs';
+const cases=JSON.parse(readFileSync('/private/tmp/astra-v15-review/cross-region.json','utf8'));
+const result=cases.map((c:any)=>{const r=c.replay;const html=renderToStaticMarkup(createElement(RunBoard,{runId:r.id,steps:r.steps,currentStepIndex:0}));if(html.includes('Attempt progress unavailable'))throw new Error('known current work unavailable');for(const s of r.steps){const t=s.tasks[0];if(!t.graph_progress_available||t.max_attempts!==5)throw new Error('metadata changed');}return {shared:c.shared,html,steps:r.steps};});
+console.log(JSON.stringify(result,null,2));

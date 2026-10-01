@@ -1,0 +1,601 @@
+{
+  "fresh_os_process": true,
+  "fixture_root": "/private/tmp/verifier-r05-modern-rox31rra",
+  "before": {
+    "http_status": 200,
+    "body": {
+      "id": "shutdown-real",
+      "repo_name": "repo",
+      "status": "paused",
+      "available_actions": [
+        "resume",
+        "cancel"
+      ],
+      "action_availability": {
+        "resume": {
+          "available": true,
+          "required_inputs": []
+        },
+        "cancel": {
+          "available": true,
+          "required_inputs": []
+        }
+      },
+      "pending_action_count": 0,
+      "pending_action_step_id": null,
+      "pending_action_task_id": null,
+      "pending_action_type": null,
+      "pause_reason": "server_shutdown",
+      "pause_kind": "system_shutdown",
+      "resume_warnings": [],
+      "resume_confirmation_required": false,
+      "last_error": null,
+      "is_graph_backed": true,
+      "execution_mode": "graph",
+      "routine_id": "graph-driver",
+      "routine_sha": null,
+      "routine_source": null,
+      "routine_embedded": {
+        "id": "graph-driver",
+        "name": "Graph Driver",
+        "description": null,
+        "inputs": [],
+        "steps": [
+          {
+            "id": "step-1",
+            "kind": null,
+            "file": null,
+            "title": "Step 1",
+            "step_context": null,
+            "builder_agent": null,
+            "verifier_agent": null,
+            "gate": null,
+            "tasks": [
+              {
+                "id": "task-1",
+                "title": "Touch the repo",
+                "task_context": "Produce one implementation candidate.",
+                "work_mode": "implementation",
+                "complexity": "standard",
+                "profile": null,
+                "builder_agent": null,
+                "verifier_agent": null,
+                "available_tools": null,
+                "mcp_servers": null,
+                "model_overrides": null,
+                "requirements": [
+                  {
+                    "id": "req-1",
+                    "desc": "Requirement passes.",
+                    "must": true,
+                    "priority": "critical"
+                  }
+                ],
+                "auto_verify": {
+                  "items": [],
+                  "tail_lines": 20
+                },
+                "accepted_baseline_failure_fingerprints": [],
+                "acceptance_command_timeout_seconds": 180.0,
+                "verifier": {
+                  "rubric": [
+                    {
+                      "id": "req-1",
+                      "text": "Does the candidate satisfy req-1?"
+                    }
+                  ],
+                  "submission_template": {
+                    "grade_scale": [
+                      "A",
+                      "B",
+                      "C",
+                      "D",
+                      "F"
+                    ],
+                    "require_reason_if_below": "A",
+                    "require_remediation_if_below": "B"
+                  }
+                },
+                "retry": {
+                  "max_attempts": 3
+                },
+                "artifacts": [],
+                "implementation_paths": [],
+                "context_from": [],
+                "fan_out": null,
+                "script": null
+              }
+            ],
+            "transitions": null,
+            "type": "standard",
+            "dry_run": null,
+            "child_routines": [],
+            "available_tools": null,
+            "mcp_servers": null,
+            "step_auto_verify": [],
+            "condition": null
+          }
+        ],
+        "builder_agent": null,
+        "verifier_agent": null,
+        "execution_mode": "graph",
+        "agent_interaction_contract": null,
+        "env_files": [],
+        "clarifications": null,
+        "strict_validation": false,
+        "planner_generation_budget": 8,
+        "file_state_policy": null,
+        "semantic_artifact_schemas": []
+      },
+      "routine_path": null,
+      "routine_commit": null,
+      "parent_run_id": null,
+      "parent_slice_id": null,
+      "oversight_state": {},
+      "agent_runner_type": "codex_server",
+      "agent_runner_type_display": "Codex Server",
+      "agent_icon": "codex",
+      "agent_runner_config": {},
+      "verifier_model": null,
+      "worktree_enabled": true,
+      "worktree_path": "/private/tmp/verifier-r05-modern-rox31rra/repo",
+      "worktree_relative_path": "/private/tmp/verifier-r05-modern-rox31rra/repo",
+      "source_branch": "main",
+      "source_branch_sha": null,
+      "intended_seed_sha": null,
+      "merge_strategy": "squash",
+      "config": {},
+      "env_file_specs": [],
+      "env_source_dir": null,
+      "steps": [
+        {
+          "pending_action_count": 0,
+          "id": "step-1",
+          "config_id": "step-1",
+          "title": "Step 1",
+          "completed": false,
+          "tasks": [
+            {
+              "step_id": "step-1",
+              "task_region_id": "step-1/task-1",
+              "graph_state": "pending",
+              "graph_progress_available": true,
+              "graph_disposition": null,
+              "graph_blockers": [],
+              "graph_node_states": {
+                "verifier-step-1-task-1": "planned",
+                "worker-step-1-task-1": "ready"
+              },
+              "available_actions": [
+                "resume",
+                "cancel"
+              ],
+              "id": "task-1",
+              "config_id": "task-1",
+              "title": "Touch the repo",
+              "status": "pending",
+              "current_attempt": 2,
+              "max_attempts": 3,
+              "grade_summary": [
+                {
+                  "grade": null,
+                  "priority": "critical"
+                }
+              ],
+              "attempts_summary": [
+                {
+                  "attempt_num": 1,
+                  "outcome": null
+                },
+                {
+                  "attempt_num": 2,
+                  "outcome": null
+                }
+              ],
+              "pending_action_type": null,
+              "pending_clarification_count": 0,
+              "parent_task_id": null
+            }
+          ],
+          "has_approval_gate": false,
+          "approval_status": null,
+          "skipped": false,
+          "skip_reason": null,
+          "condition": null
+        }
+      ],
+      "graph_step_summary_available": true,
+      "current_step_index": 0,
+      "created_at": "2026-09-30T20:36:55.513844Z",
+      "updated_at": "2026-09-30T20:36:55.513861Z",
+      "started_at": null,
+      "completed_at": null,
+      "agent_runner_started_at": null,
+      "total_tokens_read": 0,
+      "total_tokens_write": 0,
+      "total_tokens_cache": 0,
+      "total_duration_ms": 0,
+      "total_num_actions": 0,
+      "token_usage_by_model": [],
+      "estimated_cost_usd": null,
+      "cost_disclaimer": null
+    }
+  },
+  "after": {
+    "id": "shutdown-real",
+    "repo_name": "repo",
+    "status": "completed",
+    "available_actions": [],
+    "action_availability": {},
+    "pending_action_count": 0,
+    "pending_action_step_id": null,
+    "pending_action_task_id": null,
+    "pending_action_type": null,
+    "pause_reason": null,
+    "pause_kind": null,
+    "resume_warnings": [],
+    "resume_confirmation_required": false,
+    "last_error": null,
+    "is_graph_backed": true,
+    "execution_mode": "graph",
+    "routine_id": "graph-driver",
+    "routine_sha": null,
+    "routine_source": null,
+    "routine_embedded": {
+      "id": "graph-driver",
+      "name": "Graph Driver",
+      "description": null,
+      "inputs": [],
+      "steps": [
+        {
+          "id": "step-1",
+          "kind": null,
+          "file": null,
+          "title": "Step 1",
+          "step_context": null,
+          "builder_agent": null,
+          "verifier_agent": null,
+          "gate": null,
+          "tasks": [
+            {
+              "id": "task-1",
+              "title": "Touch the repo",
+              "task_context": "Produce one implementation candidate.",
+              "work_mode": "implementation",
+              "complexity": "standard",
+              "profile": null,
+              "builder_agent": null,
+              "verifier_agent": null,
+              "available_tools": null,
+              "mcp_servers": null,
+              "model_overrides": null,
+              "requirements": [
+                {
+                  "id": "req-1",
+                  "desc": "Requirement passes.",
+                  "must": true,
+                  "priority": "critical"
+                }
+              ],
+              "auto_verify": {
+                "items": [],
+                "tail_lines": 20
+              },
+              "accepted_baseline_failure_fingerprints": [],
+              "acceptance_command_timeout_seconds": 180.0,
+              "verifier": {
+                "rubric": [
+                  {
+                    "id": "req-1",
+                    "text": "Does the candidate satisfy req-1?"
+                  }
+                ],
+                "submission_template": {
+                  "grade_scale": [
+                    "A",
+                    "B",
+                    "C",
+                    "D",
+                    "F"
+                  ],
+                  "require_reason_if_below": "A",
+                  "require_remediation_if_below": "B"
+                }
+              },
+              "retry": {
+                "max_attempts": 3
+              },
+              "artifacts": [],
+              "implementation_paths": [],
+              "context_from": [],
+              "fan_out": null,
+              "script": null
+            }
+          ],
+          "transitions": null,
+          "type": "standard",
+          "dry_run": null,
+          "child_routines": [],
+          "available_tools": null,
+          "mcp_servers": null,
+          "step_auto_verify": [],
+          "condition": null
+        }
+      ],
+      "builder_agent": null,
+      "verifier_agent": null,
+      "execution_mode": "graph",
+      "agent_interaction_contract": null,
+      "env_files": [],
+      "clarifications": null,
+      "strict_validation": false,
+      "planner_generation_budget": 8,
+      "file_state_policy": null,
+      "semantic_artifact_schemas": []
+    },
+    "routine_path": null,
+    "routine_commit": null,
+    "parent_run_id": null,
+    "parent_slice_id": null,
+    "oversight_state": {},
+    "agent_runner_type": "codex_server",
+    "agent_runner_type_display": "Codex Server",
+    "agent_icon": "codex",
+    "agent_runner_config": {},
+    "verifier_model": null,
+    "worktree_enabled": true,
+    "worktree_path": "/private/tmp/verifier-r05-modern-rox31rra/repo",
+    "worktree_relative_path": "/private/tmp/verifier-r05-modern-rox31rra/repo",
+    "source_branch": "main",
+    "source_branch_sha": null,
+    "intended_seed_sha": null,
+    "merge_strategy": "squash",
+    "config": {},
+    "env_file_specs": [],
+    "env_source_dir": null,
+    "steps": [
+      {
+        "pending_action_count": 0,
+        "id": "step-1",
+        "config_id": "step-1",
+        "title": "Step 1",
+        "completed": true,
+        "tasks": [
+          {
+            "step_id": "step-1",
+            "task_region_id": "step-1/task-1",
+            "graph_state": "accepted",
+            "graph_progress_available": false,
+            "graph_disposition": null,
+            "graph_blockers": [],
+            "graph_node_states": {},
+            "available_actions": [],
+            "id": "task-1",
+            "config_id": "task-1",
+            "title": "Touch the repo",
+            "status": "completed",
+            "current_attempt": 0,
+            "max_attempts": 3,
+            "grade_summary": [
+              {
+                "grade": null,
+                "priority": "critical"
+              }
+            ],
+            "attempts_summary": [],
+            "pending_action_type": null,
+            "pending_clarification_count": 0,
+            "parent_task_id": null
+          }
+        ],
+        "has_approval_gate": false,
+        "approval_status": null,
+        "skipped": false,
+        "skip_reason": null,
+        "condition": null
+      }
+    ],
+    "graph_step_summary_available": true,
+    "current_step_index": 1,
+    "created_at": "2026-09-30T20:36:55.513844Z",
+    "updated_at": "2026-09-30T20:36:55.513861Z",
+    "started_at": null,
+    "completed_at": null,
+    "agent_runner_started_at": null,
+    "total_tokens_read": 0,
+    "total_tokens_write": 0,
+    "total_tokens_cache": 0,
+    "total_duration_ms": 0,
+    "total_num_actions": 0,
+    "token_usage_by_model": [],
+    "estimated_cost_usd": null,
+    "cost_disclaimer": null
+  },
+  "contexts": [
+    {
+      "execution_id": "exec18551fe6-7e28-4c06-8956-f261ea6ee011",
+      "prompt": "Touch the repo\nwork_contract: {\"acceptance\": null, \"access_mode\": \"write\", \"bound_requirements\": [\"req-1: Requirement passes.\"], \"objective\": null, \"outputs\": [{\"direction\": \"output\", \"port\": \"candidate\", \"record_layers\": [\"output\", \"file_state\"], \"schema\": \"ImplementationCandidate\"}, {\"direction\": \"output\", \"port\": \"completion\", \"record_layers\": [\"graph_record\"], \"schema\": \"NodeCompletion\"}]}\nworker_authority: {\"allowed_actions\": [\"submit_records\", \"request_clarification\", \"raise_appeal\"], \"lease_generation\": 2, \"lease_id\": \"leaseb3a6d47a-0b98-44c6-9431-6a2da22f84a8\", \"node_id\": \"worker-step-1-task-1\", \"resource_claims\": [{\"mode\": \"write\", \"paths\": [\".\"], \"scope\": \"repo\"}], \"worktree_path\": \"/private/tmp/verifier-r05-modern-rox31rra/repo\"}\nProduce one implementation candidate.\nbound_evidence: {\"requirement_requirement-step-1-task-1-req-1\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"requirement-step-1-task-1-req-1\", \"record_kind\": \"graph_record\", \"record_payload\": {\"graph_position\": 9, \"port\": \"requirement\", \"producer_node_id\": \"requirement-step-1-task-1-req-1\", \"record_id\": \"requirement-step-1-task-1-req-1\", \"record_kind\": \"graph_record\", \"record_type\": \"requirement_record\", \"run_id\": \"shutdown-real\", \"schema\": \"RequirementRecord\", \"value\": {\"desc\": \"Requirement passes.\", \"id\": \"req-1\", \"source\": \"routine\", \"text\": \"Requirement passes.\", \"version\": \"initial\"}}, \"status\": \"accepted\"}], \"routine_snapshot\": [{\"hydration_policy\": \"structured_json\", \"record_id\": \"routine-snapshot-record\", \"record_kind\": \"graph_record\", \"record_payload\": {\"graph_position\": 4, \"port\": \"snapshot\", \"producer_node_id\": \"routine-snapshot\", \"record_id\": \"routine-snapshot-record\", \"record_kind\": \"graph_record\", \"record_type\": \"routine_snapshot\", \"run_id\": \"shutdown-real\", \"schema\": \"RoutineSnapshot\", \"value\": {\"cache_authority_hash\": \"839320803a87ca0c58d26edb960c58763461c0459d3e1e8a9d97de2442da1be7\", \"cache_authority_preimage\": \"{\\\"declarations\\\":[],\\\"scan_budget\\\":{\\\"max_bytes\\\":1073741824,\\\"max_entries\\\":10000},\\\"secret_entropy_threshold\\\":4.0,\\\"secret_name_patterns\\\":[\\\"*.pem\\\",\\\".env\\\",\\\".env*\\\",\\\"id_rsa\\\",\\\"id_rsa*\\\",\\\"*credentials*\\\"],\\\"tool_cache_patterns\\\":[\\\"__pycache__/**\\\",\\\"**/__pycache__/**\\\",\\\".pytest_cache/**\\\",\\\"**/.pytest_cache/**\\\",\\\".hypothesis/**\\\",\\\"**/.hypothesis/**\\\",\\\"node_modules/**\\\",\\\"**/node_modules/**\\\",\\\".ruff_cache/**\\\",\\\"**/.ruff_cache/**\\\",\\\".venv/**\\\",\\\"**/.venv/**\\\",\\\".mypy_cache/**\\\",\\\"**/.mypy_cache/**\\\",\\\".claude/**\\\",\\\"**/.claude/**\\\",\\\".worktree-manifest.json\\\"],\\\"version\\\":\\\"cache-authority-v1\\\"}\", \"cache_authority_version\": \"cache-authority-v1\", \"content_hash\": \"bdc41b09f23b82ab16d7538d0933b5ca770f435558d850a1bde60c79cc035b21\", \"name\": \"Graph Driver\", \"routine_id\": \"graph-driver\", \"step_count\": 1, \"task_count\": 1}}, \"status\": \"accepted\"}]}"
+    }
+  ],
+  "lifecycle_events": [
+    {
+      "event_id": "event-19",
+      "run_id": "shutdown-real",
+      "position": 19,
+      "event_type": "run_lifecycle_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "accept_run",
+      "correlation_id": null,
+      "timestamp": "2026-09-30T20:36:55.599915Z",
+      "payload": {
+        "command_type": "accept_run",
+        "from_state": "draft",
+        "to_state": "queued",
+        "trigger": "accept_run_command_accepted"
+      }
+    },
+    {
+      "event_id": "event-20",
+      "run_id": "shutdown-real",
+      "position": 20,
+      "event_type": "run_lifecycle_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "start",
+      "correlation_id": null,
+      "timestamp": "2026-09-30T20:36:55.617257Z",
+      "payload": {
+        "command_type": "start",
+        "from_state": "queued",
+        "to_state": "active",
+        "trigger": "start_command_accepted"
+      }
+    },
+    {
+      "event_id": "event-2433ea6cf482448ab5d74fefb4fe3649",
+      "run_id": "shutdown-real",
+      "position": 40,
+      "event_type": "run_lifecycle_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "pause",
+      "correlation_id": null,
+      "timestamp": "2026-09-30T20:36:57.189632Z",
+      "payload": {
+        "command_type": "pause",
+        "from_state": "active",
+        "to_state": "pausing",
+        "trigger": "server_shutdown",
+        "lifecycle_obligation_id": "signal:44"
+      }
+    },
+    {
+      "event_id": "event-f88d29589ff6443084bf37fcdce4faff",
+      "run_id": "shutdown-real",
+      "position": 41,
+      "event_type": "run_lifecycle_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "pause",
+      "correlation_id": null,
+      "timestamp": "2026-09-30T20:36:57.216938Z",
+      "payload": {
+        "pause_kind": "system_shutdown",
+        "command_type": "pause",
+        "from_state": "pausing",
+        "to_state": "paused",
+        "trigger": "server_shutdown",
+        "lifecycle_obligation_id": "signal:44"
+      }
+    },
+    {
+      "event_id": "event-34fc6e8754d64ea1b2dfec837f7831d8",
+      "run_id": "shutdown-real",
+      "position": 42,
+      "event_type": "run_lifecycle_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "resume",
+      "correlation_id": null,
+      "timestamp": "2026-09-30T20:37:32.481208Z",
+      "payload": {
+        "command_type": "resume",
+        "from_state": "paused",
+        "to_state": "resuming",
+        "trigger": "signal:50"
+      }
+    },
+    {
+      "event_id": "eventc0f96a5c-f0ed-4dcb-85f4-c4795ceaa2c1",
+      "run_id": "shutdown-real",
+      "position": 43,
+      "event_type": "run_lifecycle_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "resume",
+      "correlation_id": null,
+      "timestamp": "2026-09-30T20:37:32.692956Z",
+      "payload": {
+        "command_type": "resume",
+        "from_state": "resuming",
+        "to_state": "active",
+        "trigger": "resume_command_accepted"
+      }
+    },
+    {
+      "event_id": "event495aae8f-125a-4998-a627-84ea91c2d6f7",
+      "run_id": "shutdown-real",
+      "position": 91,
+      "event_type": "run_lifecycle_changed",
+      "schema_version": 1,
+      "actor": {
+        "kind": "controller",
+        "id": null,
+        "node_id": null,
+        "role": null
+      },
+      "causation_id": "complete",
+      "correlation_id": null,
+      "timestamp": "2026-09-30T20:37:36.805522Z",
+      "payload": {
+        "command_type": "complete",
+        "from_state": "active",
+        "to_state": "completed",
+        "trigger": "complete_command_accepted"
+      }
+    }
+  ],
+  "initial_source_digests": {
+    "src/orchestrator/api/app.py": "2fffbc9df29df34ac5570570409d10558ede79d1d41db4b97416cd424d10b837",
+    "src/orchestrator/workflow/signals/consumer.py": "f966716f250adfd1cfea06998ecec7efaa30402fc5c96a3fd587a21ea3b4b61f",
+    "src/orchestrator/workflow/graph_driver.py": "de7bbd72db8ed8a03e2140500faeca039cff5a3c8b129d61e710e674f1299ddd",
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "de5f3701b9832b4c788604733ed34f56323b3c711b30bda67559b0ac21d24107",
+    "ui/src/components/run/ResumeDialog.tsx": "69befeb360e8d75c1b418d7cb69ef5413df7a4c246ef7d4fe03bb564b2d579f6",
+    "src/orchestrator/graph_runtime/clarifications.py": "f45ff45f9a75912ff6581ed07fe5359a82742ed3874c0d9a7b281f76f5184022",
+    "src/orchestrator/graph_runtime/dispatch.py": "f27a531e860fcda20a88a944adc3883127adc2dd7dc670c02c0b110d169fad3d",
+    "src/orchestrator/graph_runtime/prompts.py": "e4082df49c5cf41fd64e71ec7f1701a8521d4b4634a97ea061f94cd28a4ec138",
+    "src/orchestrator/api/routers/clarifications.py": "b7c52d7c931e63d45d7bf3462fe311505d1da26db4b3033353bfb7ff15f708f4"
+  },
+  "final_source_digests": {
+    "src/orchestrator/api/app.py": "2fffbc9df29df34ac5570570409d10558ede79d1d41db4b97416cd424d10b837",
+    "src/orchestrator/workflow/signals/consumer.py": "f966716f250adfd1cfea06998ecec7efaa30402fc5c96a3fd587a21ea3b4b61f",
+    "src/orchestrator/workflow/graph_driver.py": "de7bbd72db8ed8a03e2140500faeca039cff5a3c8b129d61e710e674f1299ddd",
+    "src/orchestrator/graph_runtime/lifecycle_service.py": "de5f3701b9832b4c788604733ed34f56323b3c711b30bda67559b0ac21d24107",
+    "ui/src/components/run/ResumeDialog.tsx": "69befeb360e8d75c1b418d7cb69ef5413df7a4c246ef7d4fe03bb564b2d579f6",
+    "src/orchestrator/graph_runtime/clarifications.py": "f45ff45f9a75912ff6581ed07fe5359a82742ed3874c0d9a7b281f76f5184022",
+    "src/orchestrator/graph_runtime/dispatch.py": "f27a531e860fcda20a88a944adc3883127adc2dd7dc670c02c0b110d169fad3d",
+    "src/orchestrator/graph_runtime/prompts.py": "e4082df49c5cf41fd64e71ec7f1701a8521d4b4634a97ea061f94cd28a4ec138",
+    "src/orchestrator/api/routers/clarifications.py": "b7c52d7c931e63d45d7bf3462fe311505d1da26db4b3033353bfb7ff15f708f4"
+  }
+}

@@ -407,6 +407,9 @@ async def test_rehydrated_managed_general_rejections_enforce_delivery_receipts_a
         "execution-1": {
             "execution_id": "execution-1",
             "state": "baseline_captured",
+            "baseline_snapshot_id": "baseline-1",
+            "baseline_tree_sha": "a" * 40,
+            "baseline_boundary_hash": "b" * 64,
             "node_id": "worker-1",
             "lease_id": "lease-1",
             "lease_generation": 1,

@@ -5,6 +5,13 @@ Public interface — all symbols importable as ``from orchestrator.db import X``
 
 from typing import TYPE_CHECKING
 
+from orchestrator.db.retirement_policy import (
+    RETIREMENT_POLICY_VERSION,
+    RETIRED_LEGACY_RUN_IDS,
+    SOURCE_CORPUS_MANIFEST_SHA256,
+    operational_run_predicate,
+)
+
 # ORM base and models (not in __all__ — use repositories for public API)
 # Imported here for backward compatibility with existing code that imports from db
 from orchestrator.db.orm.base import Base
@@ -187,6 +194,10 @@ def __getattr__(name: str):
 
 
 __all__ = [
+    "RETIREMENT_POLICY_VERSION",
+    "RETIRED_LEGACY_RUN_IDS",
+    "SOURCE_CORPUS_MANIFEST_SHA256",
+    "operational_run_predicate",
     # Bootstrap
     "bootstrap_from_jsonl",
     # ORM models (backward compat re-exports)

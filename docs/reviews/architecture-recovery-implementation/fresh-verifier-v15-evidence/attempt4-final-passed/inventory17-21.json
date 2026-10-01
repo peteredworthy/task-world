@@ -1,0 +1,128 @@
+{
+  "criteria_sha256": "7e506c17c7026768212c09c09019d46018b0c4e8d3de83de59c6d6558eef9482",
+  "requirements": [
+    {
+      "id": "R01",
+      "findings": [
+        "UI-IDENTITY-03"
+      ],
+      "receipt_attribution": "earlier independent verifier/root receipts reviewed; not regenerated here"
+    },
+    {
+      "id": "R02",
+      "findings": [
+        "STRUCT-08"
+      ],
+      "receipt_attribution": "earlier independent verifier/root receipts reviewed; not regenerated here"
+    },
+    {
+      "id": "R03",
+      "findings": [
+        "LIFE-03"
+      ],
+      "receipt_attribution": "earlier independent verifier/root receipts reviewed; not regenerated here"
+    },
+    {
+      "id": "R04",
+      "findings": [
+        "UI-IDENTITY-05"
+      ],
+      "receipt_attribution": "independently refreshed v15 final4"
+    },
+    {
+      "id": "R05",
+      "findings": [
+        "LIFE-02"
+      ],
+      "receipt_attribution": "earlier independent verifier/root receipts reviewed; not regenerated here"
+    },
+    {
+      "id": "R06",
+      "findings": [
+        "UI-IDENTITY-01",
+        "UI-IDENTITY-04"
+      ],
+      "receipt_attribution": "earlier independent verifier/root receipts reviewed; not regenerated here"
+    },
+    {
+      "id": "R07",
+      "findings": [
+        "STRUCT-02"
+      ],
+      "receipt_attribution": "earlier independent verifier/root receipts reviewed; not regenerated here"
+    },
+    {
+      "id": "R08",
+      "findings": [
+        "STRUCT-01"
+      ],
+      "receipt_attribution": "earlier independent verifier/root receipts reviewed; not regenerated here"
+    },
+    {
+      "id": "R09",
+      "findings": [
+        "STRUCT-04"
+      ],
+      "receipt_attribution": "earlier independent verifier/root receipts reviewed; not regenerated here"
+    },
+    {
+      "id": "R10",
+      "findings": [
+        "STRUCT-07",
+        "CONTRACT-03",
+        "CONTRACT-04"
+      ],
+      "receipt_attribution": "earlier independent verifier/root receipts reviewed; not regenerated here"
+    },
+    {
+      "id": "R11",
+      "findings": [
+        "LIFE-01"
+      ],
+      "receipt_attribution": "earlier independent verifier/root receipts reviewed; not regenerated here"
+    },
+    {
+      "id": "R12",
+      "findings": [
+        "STRUCT-03",
+        "LIFE-05"
+      ],
+      "receipt_attribution": "earlier independent verifier/root receipts reviewed; not regenerated here"
+    },
+    {
+      "id": "R13",
+      "findings": [
+        "CONTRACT-01"
+      ],
+      "receipt_attribution": "earlier independent verifier/root receipts reviewed; not regenerated here"
+    },
+    {
+      "id": "A01",
+      "findings": [
+        "STRUCT-05"
+      ],
+      "receipt_attribution": "earlier independent verifier/root receipts reviewed; not regenerated here"
+    },
+    {
+      "id": "A02",
+      "findings": [
+        "STRUCT-06"
+      ],
+      "receipt_attribution": "earlier independent verifier/root receipts reviewed; not regenerated here"
+    },
+    {
+      "id": "A03",
+      "findings": [
+        "CONTRACT-02"
+      ],
+      "receipt_attribution": "earlier independent verifier/root receipts reviewed; not regenerated here"
+    },
+    {
+      "id": "A04",
+      "findings": [
+        "LIFE-04"
+      ],
+      "receipt_attribution": "earlier independent verifier/root receipts reviewed; not regenerated here"
+    }
+  ]
+}

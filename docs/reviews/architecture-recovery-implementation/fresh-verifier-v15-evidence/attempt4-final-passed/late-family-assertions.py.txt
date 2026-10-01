@@ -1,0 +1,13 @@
+import json
+from pathlib import Path
+p=Path('/private/tmp/verifier-v15')
+for name in ['late-current-report','late-current-report-analysis','late-current-report-typed','late-current-passed']:
+ x=json.loads((p/(name+'-green.json')).read_text());r=x['results'][0];t=r['body']['steps'][0]['tasks'][0];c=r['control']
+ assert r['status']==200 and r['replay_equal'],name
+ assert all(v['status']==200 for v in r['full_nodes'].values()),name
+ assert any(e['event_type']=='callback_accepted' for e in r['callback_events']),name
+ for k in ['current_attempt','max_attempts','grade_summary','graph_blockers']:
+  assert t[k]==c[k],(name,k,c[k],t[k])
+ outcome='passed' if name=='late-current-passed' else 'failed'
+ assert next(a['outcome'] for a in t['attempts_summary'] if a['attempt_num']==2)==outcome,(name,t)
+ print(name,'API/replay current family/report exact invariant passed')

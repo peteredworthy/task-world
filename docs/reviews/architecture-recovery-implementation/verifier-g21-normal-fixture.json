@@ -1,0 +1,34 @@
+{
+  "root": "/private/tmp/verifier-r05-modern-u65ql2bk",
+  "contexts": [
+    {
+      "kind": "actual_worker",
+      "node_id": "worker-s-01-t-01",
+      "execution_id": "execad0efdf3-dfd5-4f24-b24a-1dddb40f22ea",
+      "step_id": "S-01",
+      "task_id": "T-01"
+    },
+    {
+      "kind": "actual_verifier",
+      "node_id": "verifier-s-01-t-01",
+      "execution_id": "exec3787b04c-7c0b-4180-9de7-1b79f100c641",
+      "step_id": "S-01",
+      "task_id": "T-01"
+    },
+    {
+      "kind": "actual_worker",
+      "node_id": "worker-s-02-t-01",
+      "execution_id": "exec2da883a5-0b6f-449b-8ede-e850a0d10a0a",
+      "step_id": "S-02",
+      "task_id": "T-01"
+    },
+    {
+      "kind": "actual_verifier",
+      "node_id": "verifier-s-02-t-01",
+      "execution_id": "exec3bb53b74-1d40-4e5a-810f-152d8f8c22e3",
+      "step_id": "S-02",
+      "task_id": "T-01"
+    }
+  ],
+  "driver_outcome": "GraphRunOutcome(run_id='actual-compound-output', run_state='completed', completed=True, blocked_reason=None)"
+}

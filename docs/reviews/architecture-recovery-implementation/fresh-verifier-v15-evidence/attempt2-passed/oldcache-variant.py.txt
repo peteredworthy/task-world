@@ -1,0 +1,6 @@
+from pathlib import Path
+root=Path('/private/tmp/verifier-v15');s=(root/'missing-report.py').read_text()
+s=s.replace('row.output_records=[]',"prompt=dict(row.prompt_summary);prompt['_graph_read_contract']={**prompt['_graph_read_contract'],'revision':7};row.prompt_summary=prompt")
+s=s.replace('assert row.output_records==[]',"assert row.prompt_summary['_graph_read_contract']['revision']==7")
+s=s.replace("   incomplete=response.json()['steps'][0]['tasks'][0]", "   again=await client.get('/api/runs/'+run);assert again.status_code==200 and again.json()['steps']==response.json()['steps'];incomplete=response.json()['steps'][0]['tasks'][0]")
+(root/'oldcache7.py').write_text(s)

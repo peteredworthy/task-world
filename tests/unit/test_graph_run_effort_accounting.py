@@ -47,6 +47,9 @@ async def test_run_effort_accounting_is_typed_durable_and_reports_unknown_allowa
         execution_id: {
             "execution_id": execution_id,
             "state": "baseline_captured",
+            "baseline_snapshot_id": "baseline-1",
+            "baseline_tree_sha": "a" * 40,
+            "baseline_boundary_hash": "b" * 64,
             "node_id": "worker-1",
             "lease_id": f"lease-{execution_id}",
             "lease_generation": 1,

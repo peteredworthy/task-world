@@ -1,0 +1,5 @@
+from pathlib import Path
+root=Path('/private/tmp/verifier-v15')
+s=(root/'higher-old-budget.py').read_text()
+(root/'renamed-higher-old.py').write_text(s.replace('z-old-verifier','a-old-verifier'))
+(root/'higher-old-budget9.py').write_text(s.replace("'node_id':'z-old-verifier','kind':'verifier','role':'verifier','state':'completed','task_region_id':region,'attempt_number':3", "'node_id':'z-old-verifier','kind':'verifier','role':'verifier','state':'completed','task_region_id':region,'attempt_number':9,'max_attempts':9"))
