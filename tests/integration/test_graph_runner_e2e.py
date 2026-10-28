@@ -1988,7 +1988,6 @@ async def test_prebaseline_cache_descendants_are_opaque_to_tiny_entry_budget(
         {
             "id": "prebaseline-cache-budget",
             "name": "Prebaseline Cache Budget",
-            "execution_mode": "graph",
             "file_state_policy": {"scan_budget": {"max_entries": 10, "max_bytes": 1_073_741_824}},
             "steps": [{"id": "plan", "kind": "planner", "title": "Plan", "tasks": []}],
         }

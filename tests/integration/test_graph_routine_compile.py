@@ -75,7 +75,6 @@ def test_dynamic_graph_feature_routine_loads_with_graph_head_config() -> None:
     routine = load_routine_from_path(DYNAMIC_FEATURE_ROUTINE_PATH)
 
     assert routine.id == "dynamic-graph-feature"
-    assert routine.execution_mode == "graph"
     assert routine.planner_generation_budget == 10
     assert routine.file_state_policy is not None
     assert routine.file_state_policy.scan_budget.max_entries == 50_000

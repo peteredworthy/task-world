@@ -15,6 +15,8 @@ _CHECKPOINT_REPOSITORY = "Checkpoint" + "Repository"
         _EVENT_MODEL,
         "update_parent_oversight_facts",
         "update_latest_attempt",
+        "save_run",
+        "delete_run",
         _REPLAY_CHECKPOINT_MODEL,
         _CHECKPOINT_REPOSITORY,
     ],
@@ -32,6 +34,8 @@ def test_legacy_interfaces_are_not_public_db_exports(name: str) -> None:
         _EVENT_MODEL,
         "update_parent_oversight_facts",
         "update_latest_attempt",
+        "save_run",
+        "delete_run",
         _REPLAY_CHECKPOINT_MODEL,
         _CHECKPOINT_REPOSITORY,
     ],
@@ -42,7 +46,7 @@ def test_legacy_interfaces_are_not_importable_from_db(name: str) -> None:
         exec(statement, {})
 
 
-@pytest.mark.parametrize("name", ["save_run"])
+@pytest.mark.parametrize("name", ["merge_token_usage_into_run"])
 def test_usage_persistence_interfaces_are_public_db_exports(name: str) -> None:
     assert name in db.__all__
     assert callable(getattr(db, name))

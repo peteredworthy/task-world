@@ -14,7 +14,7 @@ from orchestrator.config.enums import AgentRunnerType, RunStatus
 from orchestrator.api import create_app
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import EventV2Model, create_engine, create_session_factory, init_db
-from orchestrator.db.access.mutations import save_run
+from tests.run_metadata_fixtures import persist_run_fixture
 from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock
 from orchestrator.graph_runtime import (
     GraphEventStore,
@@ -63,10 +63,10 @@ async def test_create_run_records_execution_mode(
     created = response.json()
     fetched = await client.get(f"/api/runs/{created['id']}")
     assert fetched.status_code == 200
-    assert fetched.json()["execution_mode"] == "graph"
+    assert "execution_mode" not in fetched.json()
 
 
-async def test_legacy_create_field_is_accepted_but_creates_graph_run(
+async def test_legacy_create_field_is_rejected_before_creating_a_run(
     _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
     git_repo: Path,
 ) -> None:
@@ -83,8 +83,11 @@ async def test_legacy_create_field_is_accepted_but_creates_graph_run(
         },
     )
 
-    assert response.status_code == 201
-    assert response.json()["execution_mode"] == "graph"
+    assert response.status_code == 422, response.text
+    assert "graph" in response.text
+    listing = await client.get("/api/runs", params={"repo_name": git_repo.name})
+    assert listing.status_code == 200
+    assert listing.json()["runs"] == []
 
 
 @pytest.mark.asyncio
@@ -104,7 +107,7 @@ async def test_run_start_routes_graph_mode_to_driver(tmp_path: Path) -> None:
 
     try:
         run_id = "graph-routing-run"
-        await _create_run(session_factory, run_id, execution_mode="graph")
+        await _create_run(session_factory, run_id)
         consumer = SignalConsumer(
             session_factory,
             create_service,
@@ -132,7 +135,7 @@ async def test_consumer_start_redelivers_pending_graph_pause(tmp_path: Path) -> 
         return WorkflowService(session)
 
     try:
-        await _create_run(sessions, run_id, execution_mode="graph", status=RunStatus.ACTIVE)
+        await _create_run(sessions, run_id, status=RunStatus.ACTIVE)
         await _seed_graph_state(sessions, run_id, "active")
         async with sessions() as session:
             await GraphRunLifecycleService(session).pause_run(run_id, reason="manual_pause")
@@ -177,7 +180,7 @@ async def test_graph_action_readback_agrees_with_kernel_and_composite_admission(
     session_factory = create_session_factory(engine)
     try:
         run_id = "graph-resuming-actions"
-        await _create_run(session_factory, run_id, execution_mode="graph")
+        await _create_run(session_factory, run_id)
         await _seed_graph_state(session_factory, run_id, "resuming")
         async with session_factory() as session:
             view = await read_graph_lifecycle_view(session, run_id)
@@ -192,7 +195,7 @@ async def test_graph_run_api_hides_operator_actions_during_internal_resume(
 ) -> None:
     client, _drain, _, _, app = _shared_app_fixture
     run_id = "graph-api-resuming-actions"
-    await _create_run(app.state.session_factory, run_id, execution_mode="graph")
+    await _create_run(app.state.session_factory, run_id)
     await _seed_graph_state(app.state.session_factory, run_id, "resuming")
 
     response = await client.get(f"/api/runs/{run_id}")
@@ -248,7 +251,6 @@ async def test_graph_runner_escape_durably_pauses_and_cleans_up_without_duplicat
             await _create_run(
                 session_factory,
                 run_id,
-                execution_mode="graph",
                 status=status,
                 agent_runner_type=AgentRunnerType.CODEX_SERVER,
             )
@@ -379,7 +381,6 @@ async def _exercise_graph_crash_pause_retry(tmp_path: Path, failure_stage: str) 
         await _create_run(
             session_factory,
             run_id,
-            execution_mode="graph",
             status=RunStatus.ACTIVE,
             agent_runner_type=AgentRunnerType.CODEX_SERVER,
         )
@@ -473,7 +474,6 @@ async def test_graph_crash_pause_exhaustion_is_bounded_and_observed(tmp_path: Pa
         await _create_run(
             session_factory,
             run_id,
-            execution_mode="graph",
             status=RunStatus.ACTIVE,
             agent_runner_type=AgentRunnerType.CODEX_SERVER,
         )
@@ -523,7 +523,6 @@ async def test_graph_crash_pause_preserves_cancellation(tmp_path: Path) -> None:
         await _create_run(
             session_factory,
             run_id,
-            execution_mode="graph",
             status=RunStatus.ACTIVE,
             agent_runner_type=AgentRunnerType.CODEX_SERVER,
         )
@@ -562,7 +561,6 @@ async def test_graph_cancel_applies_graph_terminal_state_only_during_signal_drai
     await _create_run(
         session_factory,
         run_id,
-        execution_mode="graph",
         status=RunStatus.ACTIVE,
         agent_runner_type=AgentRunnerType.CODEX_SERVER,
     )
@@ -624,7 +622,6 @@ async def test_graph_cancel_paused_run_through_signal_drain(
     await _create_run(
         session_factory,
         run_id,
-        execution_mode="graph",
         status=RunStatus.PAUSED,
     )
     await _seed_graph_state(session_factory, run_id, "paused")
@@ -666,7 +663,6 @@ async def test_server_shutdown_cancellation_pauses_graph_run_and_revokes_lease(
         await _create_run(
             session_factory,
             run_id,
-            execution_mode="graph",
             status=RunStatus.ACTIVE,
             agent_runner_type=AgentRunnerType.CODEX_SERVER,
         )
@@ -728,7 +724,7 @@ async def test_queued_graph_pause_cannot_be_receipted_as_applied(tmp_path: Path)
     sessions = create_session_factory(engine)
     run_id = "queued-pause"
     try:
-        await _create_run(sessions, run_id, execution_mode="graph")
+        await _create_run(sessions, run_id)
         await _seed_graph_state(sessions, run_id, "queued")
         with pytest.raises(RuntimeError, match="no active graph to pause: queued"):
             await apply_graph_pause_after_quiescence(sessions, run_id)
@@ -742,21 +738,20 @@ async def _create_run(
     session_factory: async_sessionmaker[AsyncSession],
     run_id: str,
     *,
-    execution_mode: str,
     status: RunStatus = RunStatus.DRAFT,
     agent_runner_type: AgentRunnerType = AgentRunnerType.CLI_SUBPROCESS,
 ) -> None:
     routine = RoutineConfig.model_validate(_routine_payload())
     run = create_run_from_routine(routine, repo_name="routing-repo", source_branch="main")
     run.id = run_id
-    run.execution_mode = execution_mode
+
     run.status = status
     run.agent_runner_type = agent_runner_type
     async with session_factory() as session:
         if status == RunStatus.DRAFT:
             await WorkflowService(session).create_run(run)
         else:
-            await save_run(session, run)
+            await persist_run_fixture(session, run)
             await session.commit()
 
 

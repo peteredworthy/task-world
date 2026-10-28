@@ -481,7 +481,6 @@ def build_run_evidence_digest_response(
     return RunEvidenceDigestResponse(
         run_id=run.id,
         status=graph_lifecycle.status if graph_lifecycle else run.status.value,
-        execution_mode="graph",
         is_graph_backed=is_graph_backed,
         graph_position=graph_position if graph_position is not None else event_count,
         graph_state=graph_state,

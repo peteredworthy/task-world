@@ -136,9 +136,7 @@ async def test_refuses_stale_base_by_default(_harness) -> None:
     # Branch advances to commit B *before* the run is created, so creation
     # resolves intended_seed_sha to B (the head visible at that moment).
     commit_b = _commit(repo_path, "commit-b\n", "commit B")
-    run = create_run_from_routine(
-        routine=_routine(), repo_name="seed-repo", source_branch="main"
-    ).model_copy(update={"execution_mode": "graph"})
+    run = create_run_from_routine(routine=_routine(), repo_name="seed-repo", source_branch="main")
     run = await service.create_run(run)
     assert run.intended_seed_sha == commit_b
 
@@ -177,9 +175,7 @@ async def test_allow_stale_base_override_proceeds(_harness) -> None:
     session, service, preparer, repo_path, repo_db, commit_a = _harness
 
     commit_b = _commit(repo_path, "commit-b\n", "commit B")
-    run = create_run_from_routine(
-        routine=_routine(), repo_name="seed-repo", source_branch="main"
-    ).model_copy(update={"execution_mode": "graph"})
+    run = create_run_from_routine(routine=_routine(), repo_name="seed-repo", source_branch="main")
     run.config = {"allow_stale_base": True}
     run = await service.create_run(run)
     assert run.intended_seed_sha == commit_b
@@ -200,9 +196,7 @@ async def test_advanced_branch_warns_and_proceeds(_harness) -> None:
     forward since run creation — proceed without refusal."""
     session, service, preparer, repo_path, repo_db, commit_a = _harness
 
-    run = create_run_from_routine(
-        routine=_routine(), repo_name="seed-repo", source_branch="main"
-    ).model_copy(update={"execution_mode": "graph"})
+    run = create_run_from_routine(routine=_routine(), repo_name="seed-repo", source_branch="main")
     run = await service.create_run(run)
     assert run.intended_seed_sha == commit_a
 
@@ -222,9 +216,7 @@ async def test_matching_sha_proceeds(_harness) -> None:
     """intended_seed_sha equals the current head: proceed silently."""
     session, service, preparer, repo_path, repo_db, commit_a = _harness
 
-    run = create_run_from_routine(
-        routine=_routine(), repo_name="seed-repo", source_branch="main"
-    ).model_copy(update={"execution_mode": "graph"})
+    run = create_run_from_routine(routine=_routine(), repo_name="seed-repo", source_branch="main")
     run = await service.create_run(run)
     assert run.intended_seed_sha == commit_a
 

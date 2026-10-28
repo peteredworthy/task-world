@@ -9,14 +9,12 @@ from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from orchestrator.api.app import create_app
 from orchestrator.config.enums import AgentRunnerType, RunStatus
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import (
-    ClarificationRequestModel,
     create_engine,
     create_session_factory,
     create_wired_event_store_v2,
@@ -269,7 +267,6 @@ def _routine() -> RoutineConfig:
         {
             "id": "graph-activity",
             "name": "Graph Activity",
-            "execution_mode": "graph",
             "steps": [
                 {
                     "id": "step-1",
@@ -561,14 +558,8 @@ async def test_graph_clarification_creates_pending_action_and_resumed_prompt_dec
     async with session_factory() as session:
         completed = await read_graph_lifecycle_view(session, run_id)
         graph_events = await GraphEventStore(session).read_run(run_id)
-        legacy_clarification_count = await session.scalar(
-            select(func.count(ClarificationRequestModel.id)).where(
-                ClarificationRequestModel.run_id == run_id
-            )
-        )
         run = await WorkflowService(session).get_run(run_id)
     assert completed.status == RunStatus.COMPLETED.value
-    assert legacy_clarification_count == 0
     assert "_compressed_decisions_by_task" not in run.config
     assert len(worker.prompts) == 3
     assert all(

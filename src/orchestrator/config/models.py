@@ -13,7 +13,6 @@ from pydantic import AfterValidator, BaseModel, Field, field_validator, model_va
 
 from orchestrator.config.enums import (
     Complexity,
-    ExecutionMode,
     GateType,
     ModelProfile,
     Priority,
@@ -756,7 +755,7 @@ class RoutineConfig(BaseModel):
     steps: list[StepConfig]
     builder_agent: AgentId | None = None
     verifier_agent: AgentId | None = None
-    execution_mode: ExecutionMode | None = None
+    execution_mode: Literal["graph"] | None = None
     agent_interaction_contract: AgentInteractionContract | None = None
     env_files: list[EnvFileConfig] = Field(default_factory=lambda: [])
     clarifications: ClarificationsConfig | None = None
@@ -773,11 +772,6 @@ class RoutineConfig(BaseModel):
         if len({step.id for step in steps}) != len(steps):
             raise ValueError("step IDs must be unique within a routine")
         return steps
-
-    @field_validator("execution_mode", mode="before")
-    @classmethod
-    def normalize_retired_execution_mode(cls, value: str | None) -> str | None:
-        return "graph" if value == "legacy" else value
 
     @model_validator(mode="before")
     @classmethod

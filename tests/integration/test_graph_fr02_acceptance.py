@@ -200,11 +200,9 @@ async def _save_graph_run(
         id=run_id,
         repo_name=f"graph-fr02-acceptance-repo-{run_id}",
         status=RunStatus.ACTIVE.value,
-        execution_mode="graph",
         source_branch="main",
         created_at=now,
         updated_at=now,
-        current_step_index=0,
     )
     async with session_factory() as session:
         session.add(run)

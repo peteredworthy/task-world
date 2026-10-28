@@ -5,8 +5,8 @@ interface RunFiltersProps {
   onProjectChange: (project: string) => void;
   recencyFilter: string;
   onRecencyChange: (recency: string) => void;
-  activeCount: number;
-  totalCount: number;
+  needsInput: boolean;
+  onNeedsInputChange: (value: boolean) => void;
 }
 
 const STATUS_OPTIONS: Array<{ value: string; label: string }> = [
@@ -21,15 +21,14 @@ const STATUS_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'completed', label: 'Completed' },
   { value: 'failed', label: 'Failed' },
   { value: 'cancelled', label: 'Cancelled' },
-  { value: 'needs_input', label: 'Needs Input' },
 ];
 
 const RECENCY_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: '', label: 'All time' },
-  { value: '1h', label: 'Last hour' },
-  { value: '4h', label: 'Last 4 hours' },
-  { value: '24h', label: 'Last 24 hours' },
-  { value: '1w', label: 'Last week' },
+  { value: '', label: 'Updated: all time' },
+  { value: '1h', label: 'Updated: last hour' },
+  { value: '4h', label: 'Updated: last 4 hours' },
+  { value: '24h', label: 'Updated: last 24 hours' },
+  { value: '1w', label: 'Updated: last week' },
 ];
 
 const selectClasses =
@@ -43,8 +42,8 @@ export function RunFilters({
   onProjectChange,
   recencyFilter,
   onRecencyChange,
-  activeCount,
-  totalCount,
+  needsInput,
+  onNeedsInputChange,
 }: RunFiltersProps) {
   return (
     <div className="flex flex-wrap items-center gap-3">
@@ -80,15 +79,10 @@ export function RunFilters({
           'hover:border-border-hover transition-colors w-full sm:w-48'
         }
       />
-      <div
-        className="flex items-center gap-1.5 rounded-md border border-border bg-bg-elevated px-2.5 py-1.5 text-xs font-mono text-text-secondary"
-        role="status"
-        aria-label={`Running ${activeCount} of ${totalCount} runs`}
-      >
-        <span className="text-status-active font-semibold">Running: {activeCount}</span>
-        <span className="text-text-muted">/</span>
-        <span>Total: {totalCount}</span>
-      </div>
+      <label className="flex items-center gap-2 text-sm text-text-primary">
+        <input type="checkbox" checked={needsInput} onChange={e => onNeedsInputChange(e.target.checked)} />
+        Needs Input
+      </label>
     </div>
   );
 }

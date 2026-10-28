@@ -1831,7 +1831,7 @@ async def test_oversized_semantic_persistence_exhaustion_is_publicly_observable(
         config=config,
     )
     run.id = run_id
-    run.execution_mode = "graph"
+
     run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
     run.worktree_path = str(worktree)
     run.agent_runner_type = AgentRunnerType.CODEX_SERVER
@@ -2112,7 +2112,6 @@ async def test_run_api_consumes_server_qualification_once_and_rejects_forgery(
         "routine_embedded": {
             "id": "reliable-plan-api",
             "name": "Reliable plan API",
-            "execution_mode": "graph",
             "planner_generation_budget": 2,
             "semantic_artifact_schemas": [
                 {
@@ -2136,7 +2135,6 @@ async def test_run_api_consumes_server_qualification_once_and_rejects_forgery(
         },
         "repo_name": git_repo.name,
         "branch": "main",
-        "execution_mode": "graph",
         "agent_runner_type": "codex_server",
         "config": {
             "reliable_plan_skeleton_id": "reliable-plan-fff4f6b7-v1",

@@ -26,8 +26,6 @@ class WorkflowSignal(enum.Enum):
     PAUSE = "pause"
     RESUME = "resume"
     CANCEL = "cancel"
-    ACTIVITY_COMPLETED = "activity_completed"
-    ACTIVITY_VERIFIED = "activity_verified"
     RUN_START = "run_start"
 
 
@@ -199,8 +197,9 @@ class EventSignalTransport(SignalTransport):
         if not unprocessed:
             return []
 
+        signals = self._signals_from_rows(run_id, unprocessed)
         await self.mark_processed(run_id, [e.position for e in unprocessed])
-        return self._signals_from_rows(run_id, unprocessed)
+        return signals
 
     async def pending(self, run_id: str) -> list[PendingSignal]:
         """Return unprocessed signals for run_id in FIFO order without acknowledging them."""
@@ -300,10 +299,7 @@ class EventSignalTransport(SignalTransport):
         for e in rows:
             payload_data = json.loads(e.payload)
             raw_signal_type = payload_data.get("signal_type", "")
-            try:
-                sig_type = WorkflowSignal(raw_signal_type)
-            except ValueError:
-                continue
+            sig_type = WorkflowSignal(raw_signal_type)
             sig_payload = payload_data.get("payload")
             try:
                 created_at = datetime.fromisoformat(e.timestamp)

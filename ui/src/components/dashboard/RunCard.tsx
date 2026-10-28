@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { RunResponse, TaskSummary } from '../../types';
 import { formatRelativeTime, formatDuration, formatTokens } from '../../lib/format';
 import { RunStatusBadge } from '../StatusBadge';
@@ -380,36 +380,39 @@ function ChevronToggle({ expanded }: { expanded: boolean }) {
 }
 
 
+function AttentionSummary({ run, returnTo }: { run: RunResponse; returnTo: string }) {
+  return <>
+      {run.pending_action_count === null && <span className="text-xs text-text-muted">Decision status unavailable</span>}
+      {run.pending_action_count != null && run.pending_action_count > 0 && (
+          <Link
+            to={run.pending_action_type === 'approval'
+              ? `/runs/${run.id}/history?panel=decisions`
+              : run.pending_action_type && run.pending_action_task_id
+                ? `/runs/${run.id}/history?action=${run.pending_action_type}&task_id=${encodeURIComponent(run.pending_action_task_id)}&step_id=${encodeURIComponent(run.pending_action_step_id ?? '')}`
+                : `/runs/${run.id}/history`}
+            state={{ returnTo }}
+            onClick={e => e.stopPropagation()}
+            onKeyDown={e => e.stopPropagation()}
+            className="text-xs text-status-paused underline"
+          >{run.pending_action_count} pending action{run.pending_action_count === 1 ? '' : 's'} — review decisions</Link>
+        )}
+
+  </>;
+}
+
 /* ---------- Collapsed row ---------- */
 
 function CollapsedRow(props: RunCardProps) {
   const { run, routineName, onToggle, loading } = props;
   const navigate = useNavigate();
+  const location = useLocation();
 
-  // Count pending human actions (task-level + step-gate approvals)
-  const pendingActionsCount = run.steps
-    .flatMap(step => step.tasks)
-    .filter(task => task.pending_action_type !== null).length;
-  // Skip completed steps to find the effective current step (mirrors backend get_pending_actions logic)
-  let effectiveStepIdx = run.current_step_index;
-  while (effectiveStepIdx < run.steps.length && run.steps[effectiveStepIdx].completed) {
-    effectiveStepIdx++;
-  }
-  const currentStep = run.steps[effectiveStepIdx] ?? null;
-  const hasCurrentStepApprovalPending =
-    !!currentStep &&
-    currentStep.has_approval_gate &&
-    currentStep.approval_status === 'pending';
-  const totalPendingActions = run.execution_mode === 'graph'
-    ? (run.pending_action_count ?? 0)
-    : pendingActionsCount + (hasCurrentStepApprovalPending ? 1 : 0);
-  const approvalTaskId = run.execution_mode === 'graph'
-    ? (run.pending_action_type === 'approval' ? run.pending_action_task_id ?? undefined : undefined)
-    : hasCurrentStepApprovalPending ? currentStep?.tasks[0]?.id : undefined;
+
+  const approvalTaskId = run.pending_action_type === 'approval' ? run.pending_action_task_id ?? undefined : undefined;
 
   return (
     <div
-      className="flex min-w-0 items-center gap-3 px-4 py-3 cursor-pointer"
+      className="flex min-w-0 flex-col items-stretch gap-3 px-4 py-3 cursor-pointer sm:flex-row sm:items-center"
       onClick={onToggle}
       role="button"
       tabIndex={0}
@@ -417,7 +420,7 @@ function CollapsedRow(props: RunCardProps) {
       aria-label={`Expand run ${routineName}`}
       onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(); } }}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
+      <div className="flex min-w-0 w-full flex-wrap items-center gap-3 sm:w-auto sm:flex-1">
         {/* Status icon */}
         <StatusIcon status={run.status} />
 
@@ -430,7 +433,7 @@ function CollapsedRow(props: RunCardProps) {
         </span>
 
         {/* Meta line */}
-        <div className="ml-1 flex min-w-0 items-center gap-2 overflow-hidden font-mono text-[11px] text-text-muted">
+        <div className="flex min-w-0 w-full items-center gap-2 overflow-hidden font-mono text-[11px] text-text-muted sm:ml-1 sm:w-auto">
           <span className="truncate" title={run.id}>{run.id.slice(0, 8)}</span>
           {run.routine_id && (
             <>
@@ -452,14 +455,14 @@ function CollapsedRow(props: RunCardProps) {
         </div>
       </div>
 
-      <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2">
+      <div className="flex min-w-0 w-full flex-wrap items-center justify-start gap-2 sm:ml-auto sm:w-auto sm:flex-1 sm:justify-end">
         {/* Step badges */}
-        <div className="w-0 flex-1 overflow-x-auto scrollbar-dark">
+        <div className="w-full overflow-x-auto scrollbar-dark sm:w-0 sm:flex-1">
           <StepTimeline
             steps={run.steps}
             summaryAvailable={run.graph_step_summary_available}
             currentStepIndex={run.current_step_index}
-            pendingCount={totalPendingActions}
+            suppressPendingBadges={run.pending_action_count !== undefined}
             onPendingClick={(step) => {
               const task = step.tasks.find(item => item.pending_action_type);
               const action = task?.pending_action_type;
@@ -469,6 +472,8 @@ function CollapsedRow(props: RunCardProps) {
             }}
           />
         </div>
+
+        <AttentionSummary run={run} returnTo={location.pathname + location.search} />
 
         {/* Duration */}
         <DurationBadge ms={run.total_duration_ms} />
@@ -480,7 +485,7 @@ function CollapsedRow(props: RunCardProps) {
             onPause={props.onPause}
             onResume={props.onResume}
             onDelete={props.onDelete}
-            onApprove={approvalTaskId ? () => navigate(`/runs/${run.id}/history?action=approval&task_id=${encodeURIComponent(approvalTaskId)}&step_id=${encodeURIComponent(run.pending_action_step_id ?? '')}`) : undefined}
+            onApprove={approvalTaskId ? () => navigate(`/runs/${run.id}/history?panel=decisions`, { state: { returnTo: location.pathname + location.search } }) : undefined}
             loading={loading}
           />
         </div>
@@ -499,6 +504,7 @@ function CollapsedRow(props: RunCardProps) {
 function ExpandedView(props: RunCardProps) {
   const { run, routineName, onToggle, onTaskClick, loading } = props;
   const navigate = useNavigate();
+  const location = useLocation();
   const totalTokens = run.total_tokens_read + run.total_tokens_write + run.total_tokens_cache;
   const sourceBranch = run.source_branch ?? run.repo_name;
   const startedLabel = run.started_at ? formatRelativeTime(run.started_at) : 'Not started';
@@ -509,22 +515,9 @@ function ExpandedView(props: RunCardProps) {
         ? 'Cost'
         : 'Est. Cost';
 
-  // Skip completed steps to find the effective current step (mirrors backend get_pending_actions logic)
-  let effectiveExpandedStepIdx = run.current_step_index;
-  while (effectiveExpandedStepIdx < run.steps.length && run.steps[effectiveExpandedStepIdx].completed) {
-    effectiveExpandedStepIdx++;
-  }
-  const currentStep = run.steps[effectiveExpandedStepIdx] ?? null;
-  const clarificationTaskId = run.execution_mode === 'graph'
-    ? (run.pending_action_type === 'clarification' ? run.pending_action_task_id ?? undefined : undefined)
-    : currentStep?.tasks.find((task) => task.pending_action_type === 'clarification')?.id;
-  const hasCurrentStepApprovalPending =
-    !!currentStep &&
-    currentStep.has_approval_gate &&
-    currentStep.approval_status === 'pending';
-  const approvalTaskId = run.execution_mode === 'graph'
-    ? (run.pending_action_type === 'approval' ? run.pending_action_task_id ?? undefined : undefined)
-    : hasCurrentStepApprovalPending ? currentStep?.tasks[0]?.id : undefined;
+
+  const clarificationTaskId = run.pending_action_type === 'clarification' ? run.pending_action_task_id ?? undefined : undefined;
+  const approvalTaskId = run.pending_action_type === 'approval' ? run.pending_action_task_id ?? undefined : undefined;
 
   return (
     <div>
@@ -549,6 +542,8 @@ function ExpandedView(props: RunCardProps) {
           {routineName}
         </span>
 
+        <AttentionSummary run={run} returnTo={location.pathname + location.search} />
+
         {/* Spacer */}
         <div className="flex-1" />
 
@@ -561,7 +556,7 @@ function ExpandedView(props: RunCardProps) {
           onPause={props.onPause}
           onResume={props.onResume}
           onDelete={props.onDelete}
-          onApprove={approvalTaskId ? () => navigate(`/runs/${run.id}/history?action=approval&task_id=${encodeURIComponent(approvalTaskId)}&step_id=${encodeURIComponent(run.pending_action_step_id ?? '')}`) : undefined}
+          onApprove={approvalTaskId ? () => navigate(`/runs/${run.id}/history?panel=decisions`, { state: { returnTo: location.pathname + location.search } }) : undefined}
           loading={loading}
         />
 
@@ -612,6 +607,7 @@ function ExpandedView(props: RunCardProps) {
         steps={run.steps}
         currentStepIndex={run.current_step_index}
         onTaskClick={onTaskClick}
+        suppressPendingActions={run.pending_action_count !== undefined}
       />
 
       {/* Footer */}
@@ -619,12 +615,14 @@ function ExpandedView(props: RunCardProps) {
         <div className="flex items-center gap-3">
           <Link
             to={`/runs/${run.id}/history`}
+            state={{ returnTo: location.pathname + location.search }}
             className="text-[11px] font-semibold text-accent-purple hover:text-accent-purple/80 transition-colors"
           >
             LLM History
           </Link>
           <Link
             to={`/runs/${run.id}/changes`}
+            state={{ returnTo: location.pathname + location.search }}
             className="text-[11px] font-semibold text-accent-purple hover:text-accent-purple/80 transition-colors"
           >
             View Changes
@@ -632,6 +630,7 @@ function ExpandedView(props: RunCardProps) {
           {clarificationTaskId && (
             <Link
               to={`/runs/${run.id}/history?action=clarification&task_id=${encodeURIComponent(clarificationTaskId)}&step_id=${encodeURIComponent(run.pending_action_step_id ?? '')}`}
+              state={{ returnTo: location.pathname + location.search }}
               className="text-[11px] font-semibold text-status-paused hover:text-status-paused/80 transition-colors"
             >
               Answer Questions
@@ -639,7 +638,8 @@ function ExpandedView(props: RunCardProps) {
           )}
           {!clarificationTaskId && approvalTaskId && (
             <Link
-              to={`/runs/${run.id}/history?action=approval&task_id=${encodeURIComponent(approvalTaskId)}&step_id=${encodeURIComponent(run.pending_action_step_id ?? '')}`}
+              to={`/runs/${run.id}/history?panel=decisions`}
+              state={{ returnTo: location.pathname + location.search }}
               className="text-[11px] font-semibold text-status-paused hover:text-status-paused/80 transition-colors"
             >
               Review Approval

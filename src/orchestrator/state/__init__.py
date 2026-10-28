@@ -18,7 +18,6 @@ from orchestrator.state.models import (
     StepState,
     TaskState,
     SubAgentLog,
-    TransitionTracker,
 )
 from orchestrator.state.factory import create_run_from_routine
 
@@ -38,6 +37,5 @@ __all__ = [
     "StepState",
     "TaskNotFoundError",
     "TaskState",
-    "TransitionTracker",
     "create_run_from_routine",
 ]

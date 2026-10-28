@@ -3,6 +3,7 @@
 from typing import Any
 from uuid import uuid4
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import delete, event, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -11,12 +12,11 @@ from orchestrator.config.enums import TaskStatus
 from orchestrator.config.models import RoutineConfig
 from orchestrator.api import build_run_evidence_digest_response
 from orchestrator.db import (
-    EventV2Model,
     GraphNodeDetailSummaryModel,
     GraphProjectionSnapshotModel,
     RunModel,
 )
-from orchestrator.db.access.mutations import save_run
+from tests.run_metadata_fixtures import persist_run_fixture
 from orchestrator.graph import (
     Actor,
     ActorKind,
@@ -24,8 +24,8 @@ from orchestrator.graph import (
     FakeClock,
     project_lease_view,
 )
-from orchestrator.graph_runtime import GraphEventStore
-from orchestrator.graph_runtime.store import GRAPH_EVENT_PAYLOAD_BYTES, graph_aggregate_id
+from orchestrator.graph_runtime import GraphEventEnvelopeTooLargeError, GraphEventStore
+from orchestrator.graph_runtime.store import GRAPH_EVENT_PAYLOAD_BYTES
 from orchestrator.state import Attempt, ModelTokenUsage
 from orchestrator.state.factory import create_run_from_routine
 
@@ -75,12 +75,11 @@ async def _save_run(
     session_factory: async_sessionmaker[AsyncSession],
     run_id: str,
     *,
-    execution_mode: str = "legacy",
     with_metrics: bool = False,
 ) -> tuple[str, str]:
     run = create_run_from_routine(_routine(), repo_name=f"repo-{run_id}", source_branch="main")
     run.id = run_id
-    run.execution_mode = execution_mode
+
     if with_metrics:
         step = run.steps[0]
         step.tasks[0].status = TaskStatus.PENDING_USER_ACTION
@@ -101,16 +100,14 @@ async def _save_run(
         ]
         step.tasks[0].attempts = [attempt]
     async with session_factory() as session:
-        await save_run(session, run)
+        await persist_run_fixture(session, run)
         await session.commit()
     return run.steps[0].id, run.steps[0].tasks[0].id
 
 
 async def _seed_graph_run(app: Any, run_id: str) -> tuple[str, str]:
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
-    step_id, task_id = await _save_run(
-        session_factory, run_id, execution_mode="graph", with_metrics=True
-    )
+    step_id, task_id = await _save_run(session_factory, run_id, with_metrics=True)
 
     events = [
         _event(
@@ -368,7 +365,7 @@ async def test_evidence_digest_validates_query_params(
 async def test_evidence_digest_uses_current_snapshot_and_bounded_node_windows(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
-    """Irrelevant corrupt history must not cause a full stream read or parse."""
+    """Current graph history uses bounded selected-node payload windows."""
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"bounded-digest-{uuid4().hex[:8]}"
     await _seed_graph_run(app, run_id)
@@ -395,24 +392,23 @@ async def test_evidence_digest_uses_current_snapshot_and_bounded_node_windows(
         ]
         await store.append_events(run_id, position, output_events)
         position = await store.current_position(run_id)
-        # This row represents old, corrupt, irrelevant history.  It is a real
-        # DB row rather than a mock; the snapshot remains current because the
-        # unknown event has no graph facts.
-        session.add_all(
+        await store.append_events(
+            run_id,
+            position,
             [
-                EventV2Model(
-                    aggregate_id=graph_aggregate_id(run_id),
-                    version=position + offset,
-                    event_type="irrelevant_corrupt_event",
-                    payload="{not json",
-                    timestamp=FakeClock().now().isoformat(),
+                _event(
+                    "node_created",
+                    {
+                        "node_id": f"z-extra-{offset}",
+                        "kind": "worker",
+                        "role": "builder",
+                        "state": "planned",
+                    },
+                    position + offset,
                 )
                 for offset in range(1, 251)
-            ]
+            ],
         )
-        snapshot = await session.get(GraphProjectionSnapshotModel, run_id)
-        assert snapshot is not None
-        snapshot.position = position + 250
         await session.commit()
 
     statements: list[str] = []
@@ -455,7 +451,12 @@ async def test_evidence_digest_uses_current_snapshot_and_bounded_node_windows(
     ), statements
     # Task structure now shares the detail endpoint's bounded maintained
     # snapshot. Full execution checkpoints and event replay remain forbidden.
-    assert not any("graph_projection_checkpoints" in statement for statement in all_statements)
+    checkpoint_reads = [
+        statement for statement in all_statements if "graph_projection_checkpoints" in statement
+    ]
+    assert all(
+        "position" in statement and "envelope" not in statement for statement in checkpoint_reads
+    )
     snapshot_reads = [
         statement for statement in all_statements if "from graph_projection_snapshots" in statement
     ]
@@ -465,10 +466,10 @@ async def test_evidence_digest_uses_current_snapshot_and_bounded_node_windows(
     )
 
 
-async def test_evidence_digest_skips_utf8_over_cap_evidence_body(
+async def test_oversized_graph_evidence_is_rejected_without_corrupting_digest(
     _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
 ) -> None:
-    """A selected non-ASCII body stays in SQL and makes evidence partial."""
+    """Rejected oversized evidence leaves supported current readback intact."""
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"utf8-bounded-digest-{uuid4().hex[:8]}"
     await _seed_graph_run(app, run_id)
@@ -477,7 +478,7 @@ async def test_evidence_digest_skips_utf8_over_cap_evidence_body(
     async with session_factory() as session:
         store = GraphEventStore(session)
         position = await store.current_position(run_id)
-        legacy_event = _event(
+        oversized_event = _event(
             "output_record_accepted",
             {
                 "record_id": "utf8-over-cap-output",
@@ -486,23 +487,14 @@ async def test_evidence_digest_skips_utf8_over_cap_evidence_body(
                 "producer_node_id": "node-a",
                 "port": "candidate",
                 "schema": "ImplementationCandidate",
-                # This historical body is above the byte cap even though it
-                # contains fewer Unicode code points than the cap value.
+                # Byte size, rather than Unicode code-point count, enforces the cap.
                 "value": {"summary": "é" * (GRAPH_EVENT_PAYLOAD_BYTES // 2 + 1)},
             },
             position + 1,
         ).model_copy(update={"run_id": run_id})
-        # Seed a pre-contract canonical row directly. Production append must
-        # reject this body; this test owns only bounded historical readback.
-        session.add(
-            EventV2Model(
-                aggregate_id=graph_aggregate_id(run_id),
-                version=position + 1,
-                event_type=legacy_event.event_type,
-                payload=legacy_event.model_dump_json(),
-                timestamp=legacy_event.timestamp.isoformat(),
-            )
-        )
+        with pytest.raises(GraphEventEnvelopeTooLargeError):
+            await store.append_events(run_id, position, [oversized_event])
+        assert await store.current_position(run_id) == position
         await session.commit()
 
     response = await client.get(f"/api/runs/{run_id}/evidence-digest?max_nodes=1")
@@ -510,7 +502,7 @@ async def test_evidence_digest_skips_utf8_over_cap_evidence_body(
     assert response.status_code == 200
     node = response.json()["representative_nodes"][0]
     assert node["node_id"] == "node-a"
-    assert node["evidence_status"] == "partial"
+    assert node["evidence_status"] == "complete"
     assert "é" * 50 not in response.text
 
 
@@ -586,7 +578,7 @@ async def test_digest_fallback_deduplicates_node_created_enrichments_before_limi
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"fallback-digest-{uuid4().hex[:8]}"
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
-    await _save_run(session_factory, run_id, execution_mode="graph")
+    await _save_run(session_factory, run_id)
     events = [
         _event(
             "node_created",
@@ -694,7 +686,7 @@ async def test_bounded_store_evidence_keeps_latest_lease_lifecycle_for_presenter
         run_id = f"digest-evidence-{terminal_type}-{uuid4().hex[:8]}"
         run = create_run_from_routine(_routine(), repo_name="repo", source_branch="main")
         run.id = run_id
-        run.execution_mode = "graph"
+
         events = [
             _event(
                 "node_created",
@@ -726,7 +718,7 @@ async def test_bounded_store_evidence_keeps_latest_lease_lifecycle_for_presenter
     run_id = f"digest-evidence-suspended-{uuid4().hex[:8]}"
     run = create_run_from_routine(_routine(), repo_name="repo", source_branch="main")
     run.id = run_id
-    run.execution_mode = "graph"
+
     events = [
         _event("node_created", {"node_id": "node-a", "kind": "worker", "state": "running"}, 1),
         _event("lease_granted", {"lease_id": "lease-a", "node_id": "node-a"}, 2),
@@ -752,7 +744,7 @@ async def test_bounded_evidence_lease_identity_cap_marks_lease_unavailable(
     run_id = f"digest-lease-cap-{uuid4().hex[:8]}"
     run = create_run_from_routine(_routine(), repo_name="repo", source_branch="main")
     run.id = run_id
-    run.execution_mode = "graph"
+
     events = [
         _event("node_created", {"node_id": "node-a", "kind": "worker", "state": "running"}, 1),
         *[

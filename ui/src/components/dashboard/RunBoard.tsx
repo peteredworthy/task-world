@@ -8,6 +8,7 @@ export interface RunBoardProps {
   steps: StepSummary[];
   currentStepIndex: number;
   onTaskClick?: (runId: string, task: TaskSummary) => void;
+  suppressPendingActions?: boolean;
 }
 /* ---------- Task card for expanded view ---------- */
 
@@ -15,10 +16,12 @@ function TaskCard({
   runId,
   task,
   onClick,
+  suppressPendingActions,
 }: {
   runId: string;
   task: TaskSummary;
   onClick?: () => void;
+  suppressPendingActions?: boolean;
 }) {
   let bgClass = 'bg-bg-elevated/60 text-text-muted';
   if (task.status === 'completed') bgClass = 'bg-status-completed/10 text-status-completed';
@@ -26,7 +29,7 @@ function TaskCard({
   else if (task.status === 'verifying') bgClass = 'bg-accent-purple/10 text-accent-purple';
   else if (task.status === 'recovering') bgClass = 'bg-amber-500/10 text-amber-600';
   else if (task.status === 'failed') bgClass = 'bg-status-failed/10 text-status-failed';
-  else if (task.pending_action_type) bgClass = 'bg-yellow-100/60 text-yellow-800';
+  else if (!suppressPendingActions && task.pending_action_type) bgClass = 'bg-yellow-100/60 text-yellow-800';
 
   return (
     <div
@@ -42,7 +45,7 @@ function TaskCard({
     >
       <div className="flex items-center justify-between gap-1">
         <div className="flex items-center gap-1.5 truncate">
-          {task.pending_action_type && (
+          {!suppressPendingActions && task.pending_action_type && (
             <svg className="h-3 w-3 shrink-0" fill="currentColor" viewBox="0 0 24 24">
               <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>
             </svg>
@@ -96,7 +99,7 @@ function TaskCard({
           {task.status === 'recovering' ? 'Recovering\u2026' : task.status}
         </div>
       )}
-      {task.pending_action_type === 'clarification' && (
+      {!suppressPendingActions && task.pending_action_type === 'clarification' && (
         <div className="mt-1.5">
           <Link
             to={`/runs/${runId}/history?action=clarification&task_id=${encodeURIComponent(task.id)}&step_id=${encodeURIComponent(task.step_id ?? '')}`}
@@ -114,7 +117,7 @@ function TaskCard({
 
 /* ---------- Step column for expanded view ---------- */
 
-function StepColumn({ step, index, isCurrent, runId, onTaskClick }: { step: StepSummary; index: number; isCurrent: boolean; runId: string; onTaskClick?: (runId: string, task: TaskSummary) => void }) {
+function StepColumn({ step, index, isCurrent, runId, onTaskClick, suppressPendingActions }: { step: StepSummary; index: number; isCurrent: boolean; runId: string; onTaskClick?: (runId: string, task: TaskSummary) => void; suppressPendingActions?: boolean }) {
   const completed = step.tasks.filter(t => t.status === 'completed').length;
   const total = step.tasks.length;
   const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
@@ -165,6 +168,7 @@ function StepColumn({ step, index, isCurrent, runId, onTaskClick }: { step: Step
             key={task.task_region_id ?? JSON.stringify([task.step_id ?? step.id, task.id])}
             runId={runId}
             task={task}
+            suppressPendingActions={suppressPendingActions}
             onClick={onTaskClick ? () => onTaskClick(runId, task) : undefined}
           />
         ))}
@@ -173,7 +177,7 @@ function StepColumn({ step, index, isCurrent, runId, onTaskClick }: { step: Step
     </div>
   );
 }
-export function RunBoard({ runId, steps, currentStepIndex, onTaskClick }: RunBoardProps) {
+export function RunBoard({ runId, steps, currentStepIndex, onTaskClick, suppressPendingActions }: RunBoardProps) {
   if (steps.length === 0) return null;
 
   return (
@@ -187,6 +191,7 @@ export function RunBoard({ runId, steps, currentStepIndex, onTaskClick }: RunBoa
             isCurrent={index === currentStepIndex}
             runId={runId}
             onTaskClick={onTaskClick}
+            suppressPendingActions={suppressPendingActions}
           />
         ))}
       </div>

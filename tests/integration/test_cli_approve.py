@@ -35,7 +35,7 @@ def _approval_app() -> tuple[FastAPI, list[dict[str, Any]], list[str]]:
     @app.get("/api/runs/{run_id}")
     async def get_run(run_id: str) -> dict[str, str]:
         requests.append(f"run:{run_id}")
-        return {"id": run_id, "execution_mode": "graph"}
+        return {"id": run_id}
 
     @app.get("/api/runs/{run_id}/graph/decisions")
     async def get_graph_decisions(run_id: str) -> dict[str, Any]:

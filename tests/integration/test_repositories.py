@@ -15,14 +15,8 @@ from orchestrator.config import (
     TaskStatus,
     load_routine_from_path,
 )
-from orchestrator.db import (
-    RunRepository,
-    create_engine,
-    create_session_factory,
-    delete_run,
-    init_db,
-    save_run,
-)
+from orchestrator.db import RunRepository, create_engine, create_session_factory, init_db
+from tests.run_metadata_fixtures import persist_run_fixture
 from orchestrator.state import (
     ChecklistItem,
     ModelTokenUsage,
@@ -87,9 +81,9 @@ def _make_simple_run(run_id: str = "run-1") -> Run:
     )
 
 
-async def test_save_and_get_simple_run(repo: RunRepository) -> None:
+async def test_get_simple_run(repo: RunRepository) -> None:
     run = _make_simple_run()
-    await save_run(repo.session, run)
+    await persist_run_fixture(repo.session, run)
     loaded = await repo.get("run-1")
 
     assert loaded.id == "run-1"
@@ -115,10 +109,10 @@ async def test_run_usage_provenance_survives_get_save_and_rebuild(repo: RunRepos
             graph_usage_num_actions=7,
         )
     ]
-    await save_run(repo.session, run)
+    await persist_run_fixture(repo.session, run)
 
     loaded = await repo.get(run.id)
-    await save_run(repo.session, loaded)
+    await persist_run_fixture(repo.session, loaded)
     rebuilt = await repo.get(run.id)
 
     assert rebuilt.total_duration_ms == 321
@@ -126,7 +120,7 @@ async def test_run_usage_provenance_survives_get_save_and_rebuild(repo: RunRepos
     assert rebuilt.token_usage_by_model == run.token_usage_by_model
 
 
-async def test_save_and_get_complex_run(repo: RunRepository) -> None:
+async def test_get_complex_run(repo: RunRepository) -> None:
     """Run-level graph usage and timing survive a repository round trip."""
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     run = Run(
@@ -150,7 +144,7 @@ async def test_save_and_get_complex_run(repo: RunRepository) -> None:
         started_at=now,
         total_duration_ms=15000,
     )
-    await save_run(repo.session, run)
+    await persist_run_fixture(repo.session, run)
     loaded = await repo.get("run-complex")
     assert loaded.status == RunStatus.ACTIVE
     assert loaded.routine_sha == "abc123"
@@ -162,13 +156,13 @@ async def test_save_and_get_complex_run(repo: RunRepository) -> None:
 
 async def test_update_and_resave(repo: RunRepository) -> None:
     run = _make_simple_run()
-    await save_run(repo.session, run)
+    await persist_run_fixture(repo.session, run)
 
     loaded = await repo.get("run-1")
     loaded.status = RunStatus.ACTIVE
     loaded.started_at = datetime(2025, 1, 15, 11, 0, 0, tzinfo=timezone.utc)
 
-    await save_run(repo.session, loaded)
+    await persist_run_fixture(repo.session, loaded)
     reloaded = await repo.get("run-1")
 
     assert reloaded.status == RunStatus.ACTIVE
@@ -176,8 +170,8 @@ async def test_update_and_resave(repo: RunRepository) -> None:
 
 
 async def test_list_all(repo: RunRepository) -> None:
-    await save_run(repo.session, _make_simple_run("run-1"))
-    await save_run(repo.session, _make_simple_run("run-2"))
+    await persist_run_fixture(repo.session, _make_simple_run("run-1"))
+    await persist_run_fixture(repo.session, _make_simple_run("run-2"))
 
     runs = await repo.list_all()
     assert len(runs) == 2
@@ -189,42 +183,17 @@ async def test_list_by_repo(repo: RunRepository) -> None:
     run1 = _make_simple_run("run-1")
     run2 = _make_simple_run("run-2")
     run2.repo_name = "proj-2"
-    await save_run(repo.session, run1)
-    await save_run(repo.session, run2)
+    await persist_run_fixture(repo.session, run1)
+    await persist_run_fixture(repo.session, run2)
 
     proj1_runs = await repo.list_by_repo("proj-1")
     assert len(proj1_runs) == 1
     assert proj1_runs[0].id == "run-1"
 
 
-async def test_list_by_status(repo: RunRepository) -> None:
-    run1 = _make_simple_run("run-1")
-    run2 = _make_simple_run("run-2")
-    run2.status = RunStatus.ACTIVE
-    await save_run(repo.session, run1)
-    await save_run(repo.session, run2)
-
-    draft_runs = await repo.list_by_status(RunStatus.DRAFT)
-    assert len(draft_runs) == 1
-    assert draft_runs[0].id == "run-1"
-
-
-async def test_delete(repo: RunRepository) -> None:
-    await save_run(repo.session, _make_simple_run())
-    await delete_run(repo.session, "run-1")
-
-    with pytest.raises(RunNotFoundError):
-        await repo.get("run-1")
-
-
 async def test_get_nonexistent_raises(repo: RunRepository) -> None:
     with pytest.raises(RunNotFoundError):
         await repo.get("nonexistent")
-
-
-async def test_delete_nonexistent_raises(repo: RunRepository) -> None:
-    with pytest.raises(RunNotFoundError):
-        await delete_run(repo.session, "nonexistent")
 
 
 async def test_factory_created_run_roundtrips(repo: RunRepository) -> None:
@@ -239,7 +208,7 @@ async def test_factory_created_run_roundtrips(repo: RunRepository) -> None:
         routine_sha="deadbeef",
     )
 
-    await save_run(repo.session, run)
+    await persist_run_fixture(repo.session, run)
     loaded = await repo.get(run.id)
 
     assert loaded.repo_name == "proj-1"

@@ -66,10 +66,30 @@ def _run_response(**updates: object) -> dict[str, object]:
     }
 
 
-def test_cli_legacy_run_needs_only_run_response() -> None:
-    result = _run({f"/api/runs/{RUN_ID}": _run_response(status="completed", is_graph_backed=False)})
+def test_cli_uninitialized_graph_draft_needs_only_run_response() -> None:
+    result = _run({f"/api/runs/{RUN_ID}": _run_response(status="draft", is_graph_backed=False)})
     assert result.returncode == 0
     assert json.loads(result.stdout)["failures"] == []
+    assert _Handler.paths == [f"/api/runs/{RUN_ID}"]
+
+
+def test_cli_completed_run_without_graph_evidence_is_unavailable() -> None:
+    result = _run({f"/api/runs/{RUN_ID}": _run_response(status="completed", is_graph_backed=False)})
+    assert result.returncode == 1
+    assert json.loads(result.stdout)["unavailable"] == ["graph:HTTPStatusError"]
+    assert _Handler.paths == [f"/api/runs/{RUN_ID}", f"/api/runs/{RUN_ID}/graph"]
+
+
+def test_cli_initialized_draft_requires_graph_evidence() -> None:
+    result = _run({f"/api/runs/{RUN_ID}": _run_response(status="draft")})
+    assert result.returncode == 1
+    assert json.loads(result.stdout)["unavailable"] == ["graph:HTTPStatusError"]
+
+
+def test_cli_missing_graph_identity_is_unavailable() -> None:
+    result = _run({f"/api/runs/{RUN_ID}": {"id": RUN_ID, "status": "draft"}})
+    assert result.returncode == 2
+    assert result.stdout == ""
 
 
 def test_cli_present_empty_node_states_is_complete() -> None:

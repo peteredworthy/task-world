@@ -7,6 +7,8 @@ from sqlalchemy import event, func, select
 from orchestrator.db import (
     EventV2Model,
     ProjectionRegistry,
+    RunStateProjector,
+    create_wired_event_store_v2,
     bootstrap_from_jsonl,
     create_engine,
     create_session_factory,
@@ -130,6 +132,11 @@ async def test_graph_lifecycle_obligation_survives_empty_database_bootstrap(tmp_
     journal = tmp_path / "history.jsonl"
     try:
         async with source_factory() as session:
+            from orchestrator.workflow import RunCreated
+
+            await create_wired_event_store_v2(session).append(
+                RunCreated(run_id="graph-run", repo_name="test")
+            )
             await acceptor.accept(
                 session,
                 run_id="graph-run",
@@ -145,6 +152,7 @@ async def test_graph_lifecycle_obligation_survives_empty_database_bootstrap(tmp_
                 "".join(
                     json.dumps(
                         {
+                            "format_version": 1,
                             "position": row.position,
                             "aggregate_id": row.aggregate_id,
                             "event_type": row.event_type,
@@ -158,7 +166,9 @@ async def test_graph_lifecycle_obligation_survives_empty_database_bootstrap(tmp_
             )
 
         async with restored_factory() as session:
-            await bootstrap_from_jsonl(session, journal, ProjectionRegistry())
+            registry = ProjectionRegistry()
+            registry.register(RunStateProjector())
+            await bootstrap_from_jsonl(session, journal, registry)
             await session.commit()
             pending = await acceptor.pending(session, "graph-run")
             assert [(item.obligation_id, item.signal_type) for item in pending] == [

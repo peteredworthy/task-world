@@ -16,9 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.config.enums import (
     AgentRunnerType,
-    ChecklistStatus,
     RunStatus,
-    TaskStatus,
 )
 from orchestrator.db import (
     CommittedSecondaryOutputError,
@@ -29,7 +27,6 @@ from orchestrator.db import (
     RunModel,
     RunStateProjector,
     SqliteEventStore,
-    SystemRotationOperations,
     commit_with_event_outbox,
     create_engine,
     create_session_factory,
@@ -39,14 +36,9 @@ from orchestrator.db import (
     init_db,
 )
 from orchestrator.workflow import (
-    AttemptUpdated,
+    RunMetadataUpdated,
+    RunWorktreeUpdated,
     RunCreated,
-    RunStatusChanged,
-    StepCompleted,
-    StepCreated,
-    TaskAttemptCreated,
-    TaskCreated,
-    TaskStatusChanged,
     deserialize_event,
 )
 
@@ -117,7 +109,6 @@ def _run_created_event(run_id: str) -> RunCreated:
         config={"durability": True},
         runner_type=AgentRunnerType.CLI_SUBPROCESS.value,
         runner_config={"model": "gpt-5.3-codex"},
-        current_step_index=0,
         created_at="2025-01-15T10:30:00Z",
         updated_at="2025-01-15T10:30:00Z",
     )
@@ -126,33 +117,8 @@ def _run_created_event(run_id: str) -> RunCreated:
 def _crash_retry_lifecycle_events(run_id: str) -> list[Any]:
     return [
         _run_created_event(run_id),
-        StepCreated(
-            run_id=run_id,
-            timestamp=NOW,
-            step_id="crash-retry-step",
-            config_id="S-01",
-            title="Crash Retry Step",
-            order_index=0,
-        ),
-        TaskCreated(
-            run_id=run_id,
-            timestamp=NOW,
-            task_id="crash-retry-task",
-            step_id="crash-retry-step",
-            step_index=0,
-            config_id="T-01",
-            title="Crash Retry Task",
-            order_index=0,
-            checklist=[
-                {
-                    "req_id": "R12",
-                    "title": "Crash retry durability",
-                    "status": ChecklistStatus.OPEN.value,
-                }
-            ],
-            status=TaskStatus.PENDING,
-            max_attempts=2,
-        ),
+        RunMetadataUpdated(run_id=run_id, timestamp=NOW, runner_config_delta={"model": "current"}),
+        RunWorktreeUpdated(run_id=run_id, timestamp=NOW, worktree_path="/tmp/current-worktree"),
     ]
 
 
@@ -239,7 +205,7 @@ async def test_events_v2_migration_schema_and_retry_identity(tmp_path: Path) -> 
             ),
             {
                 "aggregate_id": "retry-run",
-                "event_type": "run_status_changed",
+                "event_type": "run_metadata_updated",
                 "payload": json.dumps({"run_id": "retry-run"}),
                 "timestamp": "2025-01-15T10:30:00Z",
                 "version": 1,
@@ -257,7 +223,7 @@ async def test_events_v2_migration_schema_and_retry_identity(tmp_path: Path) -> 
                 ),
                 {
                     "aggregate_id": "retry-run",
-                    "event_type": "task_status_changed",
+                    "event_type": "agent_output",
                     "payload": json.dumps({"run_id": "retry-run", "task_id": "task-1"}),
                     "timestamp": "2025-01-15T10:30:01Z",
                     "version": 1,
@@ -298,7 +264,7 @@ async def test_events_v2_ordering_uses_position_and_aggregate_version(
             ),
             {
                 "aggregate_id": "retry-run",
-                "event_type": "run_status_changed",
+                "event_type": "run_metadata_updated",
                 "payload": payload,
                 "timestamp": "2025-01-15T10:30:00Z",
                 "version": 1,
@@ -312,7 +278,7 @@ async def test_events_v2_ordering_uses_position_and_aggregate_version(
             ),
             {
                 "aggregate_id": "retry-run",
-                "event_type": "run_status_changed",
+                "event_type": "run_metadata_updated",
                 "payload": payload,
                 "timestamp": "2025-01-15T10:30:00Z",
                 "version": 2,
@@ -330,7 +296,7 @@ async def test_events_v2_ordering_uses_position_and_aggregate_version(
                 ),
                 {
                     "aggregate_id": "retry-run",
-                    "event_type": "task_status_changed",
+                    "event_type": "agent_output",
                     "payload": json.dumps({"run_id": "retry-run", "task_id": "task-1"}),
                     "timestamp": "2025-01-15T10:30:01Z",
                     "version": 2,
@@ -380,7 +346,7 @@ async def test_duplicate_stable_event_identity_is_constraint_backed(
             ),
             {
                 "aggregate_id": aggregate_id,
-                "event_type": "run_status_changed",
+                "event_type": "run_metadata_updated",
                 "payload": payload,
                 "timestamp": "2025-01-15T10:30:00Z",
                 "version": 1,
@@ -398,7 +364,7 @@ async def test_duplicate_stable_event_identity_is_constraint_backed(
                 ),
                 {
                     "aggregate_id": aggregate_id,
-                    "event_type": "run_status_changed",
+                    "event_type": "run_metadata_updated",
                     "payload": payload,
                     "timestamp": "2025-01-15T10:30:00Z",
                     "version": 1,
@@ -416,7 +382,7 @@ async def test_duplicate_stable_event_identity_is_constraint_backed(
 
     assert row_count == 1
     assert [(event.event_type, event.version, event.payload) for event in stream] == [
-        ("run_status_changed", 1, payload)
+        ("run_metadata_updated", 1, payload)
     ]
 
     await engine.dispose()
@@ -440,9 +406,9 @@ async def test_duplicate_aggregate_sequence_preserves_original_ordered_stream(
                 "INSERT INTO events_v2"
                 " (aggregate_id, event_type, payload, timestamp, version)"
                 " VALUES"
-                " (:aggregate_id, 'run_status_changed', :first_payload,"
+                " (:aggregate_id, 'run_metadata_updated', :first_payload,"
                 "  '2025-01-15T10:30:00Z', 1),"
-                " (:aggregate_id, 'task_status_changed', :second_payload,"
+                " (:aggregate_id, 'agent_output', :second_payload,"
                 "  '2025-01-15T10:30:01Z', 2)"
             ),
             {
@@ -483,8 +449,8 @@ async def test_duplicate_aggregate_sequence_preserves_original_ordered_stream(
 
     assert row_count == 2
     assert [(event.event_type, event.version, event.payload) for event in stream] == [
-        ("run_status_changed", 1, first_payload),
-        ("task_status_changed", 2, second_payload),
+        ("run_metadata_updated", 1, first_payload),
+        ("agent_output", 2, second_payload),
     ]
     assert [event.position for event in stream] == sorted(event.position for event in stream)
 
@@ -603,151 +569,6 @@ async def canonical_projection_snapshot(
     return snapshot
 
 
-async def test_canonical_projection_snapshot_matches_after_events_v2_rebuild(
-    session: AsyncSession,
-) -> None:
-    store = create_wired_event_store_v2(session, include_outbox=False)
-    await store.append(
-        [
-            RunCreated(
-                run_id="durable-run",
-                timestamp=NOW,
-                routine_id="routine-1",
-                repo_name="durable-repo",
-                status=RunStatus.DRAFT,
-                config={"z": 1, "a": {"nested": True}},
-                runner_type=AgentRunnerType.CLI_SUBPROCESS.value,
-                runner_config={"model": "gpt-5.3-codex", "settings": {"b": 2, "a": 1}},
-                current_step_index=0,
-            ),
-            StepCreated(
-                run_id="durable-run",
-                timestamp=NOW,
-                step_id="durable-step",
-                config_id="S-01",
-                title="Durability Step",
-                order_index=0,
-                condition={"right": "value", "left": "config.enabled"},
-            ),
-            TaskCreated(
-                run_id="durable-run",
-                timestamp=NOW,
-                task_id="durable-task",
-                step_id="durable-step",
-                step_index=0,
-                config_id="T-01",
-                title="Durability Task",
-                order_index=0,
-                checklist=[
-                    {"status": "pending", "req_id": "R4", "title": "Snapshot diagnostics"},
-                    {"title": "Projection helper", "req_id": "R3", "status": "pending"},
-                ],
-                status=TaskStatus.PENDING,
-                max_attempts=2,
-            ),
-            RunStatusChanged(
-                run_id="durable-run",
-                timestamp=NOW,
-                event_type="run_status_changed",
-                old_status=RunStatus.DRAFT,
-                new_status=RunStatus.ACTIVE,
-            ),
-            TaskAttemptCreated(
-                run_id="durable-run",
-                timestamp=NOW,
-                task_id="durable-task",
-                attempt_id="attempt-1",
-                attempt_num=1,
-                runner_type=AgentRunnerType.CLI_SUBPROCESS.value,
-                agent_model="gpt-5.3-codex",
-                started_at="2025-01-15T10:30:00Z",
-            ),
-            AttemptUpdated(
-                run_id="durable-run",
-                timestamp=NOW,
-                task_id="durable-task",
-                attempt_id="attempt-1",
-                output_lines=["builder output"],
-                outcome="passed",
-                completed_at="2025-01-15T10:31:00Z",
-                grade_snapshot=[{"req_id": "R3", "grade": "A"}],
-                auto_verify_results=[{"name": "durability", "passed": True}],
-                action_log={"events": [{"name": "submit", "args": {"b": 2, "a": 1}}]},
-                token_usage_by_model=[
-                    _legacy_usage_snapshot(
-                        {
-                            "model": "gpt-5.3-codex",
-                            "output_tokens": 5,
-                            "input_tokens": 10,
-                            "cache_read_tokens": 3,
-                            "cache_creation_tokens": 1,
-                        }
-                    )
-                ],
-                gen_ai_usage_input_tokens=10,
-                gen_ai_usage_output_tokens=5,
-                gen_ai_usage_cache_read_input_tokens=3,
-                duration_ms=123,
-                num_actions=1,
-                agent_runner_type=AgentRunnerType.CLI_SUBPROCESS,
-                agent_model="gpt-5.3-codex",
-                agent_settings={"temperature": 0, "tools": ["submit", "update_checklist"]},
-                start_commit="abc123",
-                end_commit="def456",
-            ),
-            TaskStatusChanged(
-                run_id="durable-run",
-                timestamp=NOW,
-                event_type="task_status_changed",
-                task_id="durable-task",
-                old_status=TaskStatus.BUILDING,
-                new_status=TaskStatus.COMPLETED,
-                current_attempt=1,
-            ),
-            StepCompleted(
-                run_id="durable-run",
-                timestamp=NOW,
-                event_type="step_completed",
-                step_id="durable-step",
-                step_index=0,
-            ),
-            RunStatusChanged(
-                run_id="durable-run",
-                timestamp=NOW,
-                event_type="run_status_changed",
-                old_status=RunStatus.ACTIVE,
-                new_status=RunStatus.COMPLETED,
-            ),
-        ]
-    )
-    await session.flush()
-
-    before_rebuild = await canonical_projection_snapshot(session)
-
-    await session.execute(text("DELETE FROM runs"))
-    await session.execute(text("DELETE FROM projection_checkpoints"))
-    await session.flush()
-
-    stored_events = await store.get_all()
-    workflow_events = [
-        deserialize_event(stored_event.event_type, stored_event.payload)
-        for stored_event in stored_events
-    ]
-    registry = ProjectionRegistry()
-    registry.register(RunStateProjector())
-    await registry.rebuild_all(workflow_events, session)
-    await session.flush()
-
-    after_rebuild = await canonical_projection_snapshot(session)
-
-    assert before_rebuild == after_rebuild, (
-        "Canonical projection snapshot mismatch after events_v2 rebuild.\n"
-        f"Omitted fields: {CANONICAL_PROJECTION_OMITTED_FIELDS}\n"
-        f"Before rebuild:\n{_projection_snapshot_json(before_rebuild)}\n"
-        f"After rebuild:\n{_projection_snapshot_json(after_rebuild)}"
-    )
-
-
 async def test_crash_retry_drill_keeps_accepted_events_unique_across_transaction_boundaries(
     tmp_path: Path,
 ) -> None:
@@ -779,7 +600,7 @@ async def test_crash_retry_drill_keeps_accepted_events_unique_across_transaction
         "event_count": 3,
         "position_range": [1, 3],
         "aggregate_version_range": [1, 3],
-        "event_types": ["run_created", "step_created", "task_created"],
+        "event_types": ["run_created", "run_metadata_updated", "run_worktree_updated"],
     }
     assert evidence["after_pre_commit_rollback"] == {
         "event_count": 0,
@@ -799,14 +620,14 @@ async def test_crash_retry_drill_keeps_accepted_events_unique_across_transaction
 
     assert [(event.event_type, event.version) for event in accepted] == [
         ("run_created", 1),
-        ("step_created", 2),
-        ("task_created", 3),
+        ("run_metadata_updated", 2),
+        ("run_worktree_updated", 3),
     ]
     assert evidence["after_retry_commit"] == {
         "event_count": 3,
         "position_range": [1, 3],
         "aggregate_version_range": [1, 3],
-        "event_types": ["run_created", "step_created", "task_created"],
+        "event_types": ["run_created", "run_metadata_updated", "run_worktree_updated"],
     }, evidence
 
     async with factory() as duplicate_retry_session:
@@ -974,7 +795,13 @@ async def test_journal_drain_reads_events_in_bounded_global_position_pages(tmp_p
                     aggregate_id=f"run-{position}",
                     version=1,
                     event_type="run_created",
-                    payload=json.dumps({"position": position}),
+                    payload=json.dumps(
+                        {
+                            "run_id": f"run-{position}",
+                            "event_type": "run_created",
+                            "timestamp": "2026-07-20T00:00:00+00:00",
+                        }
+                    ),
                     timestamp="2026-07-20T00:00:00+00:00",
                 )
             )
@@ -1034,7 +861,13 @@ async def test_journal_drain_reconciles_sparse_archives_without_duplicate_second
                     aggregate_id=f"run-{position}",
                     version=1,
                     event_type="run_created",
-                    payload=json.dumps({"position": position}),
+                    payload=json.dumps(
+                        {
+                            "run_id": f"run-{position}",
+                            "event_type": "run_created",
+                            "timestamp": "2026-07-20T00:00:00+00:00",
+                        }
+                    ),
                     timestamp="2026-07-20T00:00:00+00:00",
                 )
             )
@@ -1170,252 +1003,6 @@ async def test_checkpointed_journal_restart_reads_only_new_tail(tmp_path: Path) 
     await engine.dispose()
 
 
-async def test_checkpointed_legacy_adoption_preserves_and_repairs_bounded_debt(
-    tmp_path: Path,
-) -> None:
-    db_path = tmp_path / "checkpoint-legacy" / "orchestrator.db"
-    db_path.parent.mkdir()
-    engine = create_engine(db_path)
-    await init_db(engine)
-    factory = create_session_factory(engine)
-    journal_path = db_path.parent / "history.jsonl"
-    archive_path = db_path.parent / "history.1-2.jsonl"
-    archive_path.write_text(
-        "\n".join(json.dumps({"position": position}) for position in (1, 2)) + "\n"
-    )
-    segment_reads: list[Path] = []
-
-    def read_segment(path: Path) -> set[int]:
-        segment_reads.append(path)
-        if not path.exists():
-            return set()
-        return {
-            record["position"]
-            for record in (json.loads(line) for line in path.read_text().splitlines())
-            if type(record.get("position")) is int
-        }
-
-    observer = JsonlOutboxObserver(journal_path, segment_reader=read_segment)
-    checkpoint_path = journal_path.with_name("history.jsonl.checkpoint")
-
-    async with factory() as session:
-        for position in range(1, 4):
-            session.add(
-                EventV2Model(
-                    aggregate_id=f"run-{position}",
-                    version=1,
-                    event_type="run_created",
-                    payload="{}",
-                    timestamp="2026-07-20T00:00:00+00:00",
-                )
-            )
-        await session.commit()
-
-        # Readiness adopts legacy state without opening even one old segment,
-        # but records the skipped SQL range as explicit, unverified debt.
-        assert (
-            await drain_committed_events_to_journal(
-                session,
-                journal_path,
-                observer=observer,
-                use_checkpoint=True,
-                defer_untrusted_legacy_audit=True,
-            )
-            == 0
-        )
-        assert segment_reads == []
-        assert json.loads(checkpoint_path.read_text()) == {
-            "version": 2,
-            "verified_through_position": 0,
-            "tail_through_position": 3,
-            "unverified_legacy_through_position": 3,
-        }
-
-        session.add(
-            EventV2Model(
-                aggregate_id="run-4",
-                version=1,
-                event_type="run_created",
-                payload="{}",
-                timestamp="2026-07-20T00:00:00+00:00",
-            )
-        )
-        await session.commit()
-        assert (
-            await drain_committed_events_to_journal(
-                session,
-                journal_path,
-                observer=observer,
-                use_checkpoint=True,
-                defer_untrusted_legacy_audit=True,
-            )
-            == 1
-        )
-        assert archive_path not in segment_reads
-        assert json.loads(checkpoint_path.read_text()) == {
-            "version": 2,
-            "verified_through_position": 0,
-            "tail_through_position": 4,
-            "unverified_legacy_through_position": 3,
-        }
-
-        # An operator audit is bounded to the captured legacy head.  It repairs
-        # position 3 exactly once and can then trust the independently delivered
-        # position-4 tail as part of the contiguous verified prefix.
-        assert (
-            await drain_committed_events_to_journal(
-                session,
-                journal_path,
-                observer=observer,
-                use_checkpoint=True,
-            )
-            == 3
-        )
-        assert json.loads(checkpoint_path.read_text()) == {
-            "version": 2,
-            "verified_through_position": 4,
-            "tail_through_position": 4,
-            "unverified_legacy_through_position": None,
-        }
-        assert (
-            await drain_committed_events_to_journal(
-                session,
-                journal_path,
-                observer=observer,
-                use_checkpoint=True,
-                defer_untrusted_legacy_audit=True,
-            )
-            == 0
-        )
-
-    positions = [
-        json.loads(line)["position"]
-        for path in (archive_path, journal_path)
-        for line in path.read_text().splitlines()
-    ]
-    assert sorted(positions) == [1, 2, 3, 4]
-    await engine.dispose()
-
-
-async def test_checkpointed_legacy_adoption_treats_v1_and_invalid_state_as_untrusted(
-    tmp_path: Path,
-) -> None:
-    checkpoint_payload = {"version": 1, "through_position": 3}
-    db_path = tmp_path / "checkpoint-untrusted" / "orchestrator.db"
-    db_path.parent.mkdir()
-    engine = create_engine(db_path)
-    await init_db(engine)
-    factory = create_session_factory(engine)
-    journal_path = db_path.parent / "history.jsonl"
-    journal_path.write_text(json.dumps({"position": 1}) + "\n")
-    checkpoint_path = journal_path.with_name("history.jsonl.checkpoint")
-    checkpoint_path.write_text(json.dumps(checkpoint_payload) + "\n")
-
-    async with factory() as session:
-        for position in range(1, 4):
-            session.add(
-                EventV2Model(
-                    aggregate_id=f"run-{position}",
-                    version=1,
-                    event_type="run_created",
-                    payload="{}",
-                    timestamp="2026-07-20T00:00:00+00:00",
-                )
-            )
-        await session.commit()
-        assert (
-            await drain_committed_events_to_journal(
-                session,
-                journal_path,
-                use_checkpoint=True,
-                defer_untrusted_legacy_audit=True,
-            )
-            == 0
-        )
-
-    assert json.loads(checkpoint_path.read_text()) == {
-        "version": 2,
-        "verified_through_position": 0,
-        "tail_through_position": 3,
-        "unverified_legacy_through_position": 3,
-    }
-    assert [json.loads(line)["position"] for line in journal_path.read_text().splitlines()] == [1]
-    await engine.dispose()
-
-
-async def test_checkpoint_frontier_changes_only_after_successful_legacy_audit(
-    tmp_path: Path,
-) -> None:
-    db_path = tmp_path / "checkpoint-audit-retry" / "orchestrator.db"
-    db_path.parent.mkdir()
-    engine = create_engine(db_path)
-    await init_db(engine)
-    factory = create_session_factory(engine)
-    journal_path = db_path.parent / "history.jsonl"
-    journal_path.write_text(
-        "\n".join(json.dumps({"position": position}) for position in (1, 2)) + "\n"
-    )
-    checkpoint_path = journal_path.with_name("history.jsonl.checkpoint")
-
-    async with factory() as session:
-        for position in range(1, 4):
-            session.add(
-                EventV2Model(
-                    aggregate_id=f"run-{position}",
-                    version=1,
-                    event_type="run_created",
-                    payload="{}",
-                    timestamp="2026-07-20T00:00:00+00:00",
-                )
-            )
-        await session.commit()
-        assert (
-            await drain_committed_events_to_journal(
-                session,
-                journal_path,
-                use_checkpoint=True,
-                defer_untrusted_legacy_audit=True,
-            )
-            == 0
-        )
-        adopted_bytes = checkpoint_path.read_bytes()
-
-        failing_observer = JsonlOutboxObserver(
-            journal_path,
-            rotation_operations=FailFirstCheckpointTailSyncOperations(SystemRotationOperations()),
-        )
-        with pytest.raises(OSError, match="injected checkpoint tail sync failure"):
-            await drain_committed_events_to_journal(
-                session,
-                journal_path,
-                observer=failing_observer,
-                use_checkpoint=True,
-            )
-        assert checkpoint_path.read_bytes() == adopted_bytes
-
-        assert (
-            await drain_committed_events_to_journal(
-                session,
-                journal_path,
-                use_checkpoint=True,
-            )
-            == 3
-        )
-
-    assert [json.loads(line)["position"] for line in journal_path.read_text().splitlines()] == [
-        1,
-        2,
-        3,
-    ]
-    assert json.loads(checkpoint_path.read_text()) == {
-        "version": 2,
-        "verified_through_position": 3,
-        "tail_through_position": 3,
-        "unverified_legacy_through_position": None,
-    }
-    await engine.dispose()
-
-
 async def test_journal_drain_repairs_partial_final_record_before_replacement(
     tmp_path: Path,
 ) -> None:
@@ -1427,11 +1014,16 @@ async def test_journal_drain_repairs_partial_final_record_before_replacement(
     factory = create_session_factory(engine)
     journal_path = db_path.parent / "history.jsonl"
     record_one = {
+        "format_version": 1,
         "position": 1,
         "aggregate_id": "run-1",
         "event_type": "run_created",
         "timestamp": "2026-07-20T00:00:00+00:00",
-        "payload": {"position": 1},
+        "payload": {
+            "run_id": "run-1",
+            "event_type": "run_created",
+            "timestamp": "2026-07-20T00:00:00+00:00",
+        },
     }
     journal_path.write_text(json.dumps(record_one) + '\n{"position":')
 
@@ -1442,7 +1034,13 @@ async def test_journal_drain_repairs_partial_final_record_before_replacement(
                     aggregate_id=f"run-{position}",
                     version=1,
                     event_type="run_created",
-                    payload=json.dumps({"position": position}),
+                    payload=json.dumps(
+                        {
+                            "run_id": f"run-{position}",
+                            "event_type": "run_created",
+                            "timestamp": "2026-07-20T00:00:00+00:00",
+                        }
+                    ),
                     timestamp="2026-07-20T00:00:00+00:00",
                 )
             )

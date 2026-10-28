@@ -117,7 +117,6 @@ async def test_failed_execution_persists_usage_before_failure_recovery(
                     id=context.run_id,
                     repo_name="usage-repo",
                     status="active",
-                    execution_mode="graph",
                     created_at=datetime(2026, 1, 1, tzinfo=UTC),
                     updated_at=datetime(2026, 1, 1, tzinfo=UTC),
                 )
@@ -187,7 +186,6 @@ async def test_controller_persists_usage_event_and_replays_run_usage_read_model(
                     id=context.run_id,
                     repo_name="usage-repo",
                     status="active",
-                    execution_mode="graph",
                     created_at=datetime(2026, 1, 1, tzinfo=UTC),
                     updated_at=datetime(2026, 1, 1, tzinfo=UTC),
                 )
@@ -254,7 +252,6 @@ async def test_rebuild_preserves_untagged_historical_usage_when_graph_usage_is_e
                     id=context.run_id,
                     repo_name="usage-repo",
                     status="active",
-                    execution_mode="graph",
                     total_duration_ms=999,
                     total_num_actions=88,
                     token_usage_by_model=[{"model": "stale"}],
@@ -297,7 +294,6 @@ async def test_rebuild_replaces_only_graph_usage_and_preserves_legacy_baseline(
                     id=context.run_id,
                     repo_name="usage-repo",
                     status="active",
-                    execution_mode="graph",
                     total_duration_ms=150,
                     total_num_actions=6,
                     token_usage_by_model=[
@@ -345,7 +341,6 @@ async def test_rebuild_persists_exact_node_usage_provenance_without_api_leakage(
                     id=context.run_id,
                     repo_name="usage-repo",
                     status="active",
-                    execution_mode="graph",
                     created_at=datetime(2026, 1, 1, tzinfo=UTC),
                     updated_at=datetime(2026, 1, 1, tzinfo=UTC),
                 )
@@ -423,7 +418,6 @@ async def test_unrelated_append_does_not_rescan_historical_event_bodies(
                     id=context.run_id,
                     repo_name="usage-repo",
                     status="active",
-                    execution_mode="graph",
                     created_at=datetime(2026, 1, 1, tzinfo=UTC),
                     updated_at=datetime(2026, 1, 1, tzinfo=UTC),
                 )
@@ -478,7 +472,6 @@ async def test_concurrent_usage_appends_retry_and_persist_without_agent_death(
                         id=first_context.run_id,
                         repo_name="usage-repo",
                         status="active",
-                        execution_mode="graph",
                         created_at=datetime(2026, 1, 1, tzinfo=UTC),
                         updated_at=datetime(2026, 1, 1, tzinfo=UTC),
                     )

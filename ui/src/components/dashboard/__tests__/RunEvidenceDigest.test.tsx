@@ -28,7 +28,7 @@ function makeDigest(overrides: Partial<RunEvidenceDigestResponse> = {}): RunEvid
   return {
     run_id: 'run-1',
     status: 'paused',
-    execution_mode: 'graph',
+
     is_graph_backed: true,
     generated_at: '2026-01-01T00:00:00Z',
     run_summary: {
@@ -102,12 +102,22 @@ describe('RunEvidenceDigest', () => {
     expect(screen.getByText('$0.1234')).toBeInTheDocument();
   });
 
-  it('renders a legacy empty digest without representative nodes', () => {
+  it('discloses unavailable current graph facts without presenting zero as a complete count', () => {
+    renderDigest('run-1', makeDigest({ graph_facts_status: 'unavailable', is_graph_backed: false, blockers: [], representative_nodes: [] }));
+
+    expect(screen.getByText('Graph evidence unavailable')).toBeInTheDocument();
+    expect(screen.getByText('Blocker information is unavailable.')).toBeInTheDocument();
+    expect(screen.queryByText('No blockers reported.')).not.toBeInTheDocument();
+    expect(screen.queryByText('0 blocked / 0 ready')).not.toBeInTheDocument();
+  });
+
+  it('renders a graph draft without representative nodes', () => {
     renderDigest(
-      'run-legacy',
+      'run-draft',
       makeDigest({
         is_graph_backed: false,
-        execution_mode: 'legacy',
+        status: 'draft',
+
         blockers: [],
         representative_nodes: [],
         scheduler: {
@@ -122,8 +132,8 @@ describe('RunEvidenceDigest', () => {
       }),
     );
 
-    expect(screen.getByText('Legacy')).toBeInTheDocument();
-    expect(screen.getByText('Legacy run has no graph evidence.')).toBeInTheDocument();
+    expect(screen.getByText('Graph not started')).toBeInTheDocument();
+    expect(screen.getByText('Graph execution has not started.')).toBeInTheDocument();
     expect(screen.getByText('No blockers reported.')).toBeInTheDocument();
   });
 

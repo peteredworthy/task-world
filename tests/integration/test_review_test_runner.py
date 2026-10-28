@@ -71,7 +71,6 @@ async def _create_run_with_worktree(
     resp = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "graph",
             "routine_id": routine_id,
             "agent_runner_type": "cli_subprocess",
             "repo_name": project_path.name,
@@ -139,7 +138,6 @@ class TestStartTestRun:
         resp = await client.post(
             "/api/runs",
             json={
-                "execution_mode": "graph",
                 "routine_id": "auto-verify-routine",
                 "agent_runner_type": "cli_subprocess",
                 "repo_name": repo.name,
@@ -258,7 +256,6 @@ class TestGetTestRun:
         resp = await client.post(
             "/api/runs",
             json={
-                "execution_mode": "graph",
                 "routine_id": "auto-verify-placeholder-routine",
                 "agent_runner_type": "cli_subprocess",
                 "repo_name": repo.name,

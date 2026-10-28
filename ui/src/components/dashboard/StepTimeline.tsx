@@ -6,6 +6,7 @@ interface StepTimelineProps {
   summaryAvailable?: boolean;
   currentStepIndex: number;
   pendingCount?: number;
+  suppressPendingBadges?: boolean;
   onPendingClick?: (step: StepSummary) => void;
 }
 
@@ -13,6 +14,7 @@ export function StepTimeline({
   steps,
   summaryAvailable = true,
   currentStepIndex,
+  suppressPendingBadges = false,
   onPendingClick,
 }: StepTimelineProps) {
   if (!summaryAvailable) return <p role="status" className="text-xs text-text-muted">Progress unavailable — waiting for graph readback</p>;
@@ -29,7 +31,7 @@ export function StepTimeline({
             step.tasks.reduce((count, task) => count + (task.pending_clarification_count ?? (task.pending_action_type ? 1 : 0)), 0)
             + (step.has_approval_gate && step.approval_status === 'pending' && !step.completed ? 1 : 0)
           );
-          const showPending = pendingCount > 0;
+          const showPending = !suppressPendingBadges && pendingCount > 0;
           const isSkipped = step.skipped;
           const isPendingConditional = !step.completed && !isSkipped && step.condition?.when;
           const hasRepeatFor = step.condition?.repeat_for;

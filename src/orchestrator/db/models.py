@@ -5,8 +5,6 @@ The canonical module is orchestrator.db.orm.models (importable when src/ is in s
 
 from orchestrator.db.orm.models import (  # noqa: F401
     AgentRunnerModelProfileDefaultModel,
-    ClarificationRequestModel,
-    ClarificationResponseModel,
     EventV2Model,
     GraphArtifactReferenceModel,
     GraphArchivalViewCheckpointModel,
@@ -26,8 +24,6 @@ from orchestrator.db.orm.models import (  # noqa: F401
 )
 
 __all__ = [
-    "ClarificationRequestModel",
-    "ClarificationResponseModel",
     "EventV2Model",
     "GraphArtifactReferenceModel",
     "GraphArchivalViewCheckpointModel",

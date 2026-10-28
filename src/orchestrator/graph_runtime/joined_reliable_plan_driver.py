@@ -823,7 +823,6 @@ async def run_joined_driver_case(root: Path, case_id: JoinedCaseId) -> JoinedDri
             config=run_config,
         )
         run.id = run_id
-        run.execution_mode = "graph"
         run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
         run.worktree_path = str(worktree)
         run.worktree_enabled = True

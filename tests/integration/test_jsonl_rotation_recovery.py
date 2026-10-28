@@ -20,6 +20,7 @@ from orchestrator.db import (
     create_session_factory,
     init_db,
     scan_max_sequence,
+    UnsupportedPersistenceFormatError,
 )
 from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock, SequentialIdGenerator
 from orchestrator.graph_runtime import GraphController, GraphEventStore, seed_run
@@ -37,11 +38,16 @@ async def session() -> AsyncGenerator[AsyncSession, None]:
 
 def _record(position: int) -> dict[str, object]:
     return {
+        "format_version": 1,
         "position": position,
         "aggregate_id": f"run-{position}",
-        "event_type": "unknown_replay_event",
+        "event_type": "run_created",
         "timestamp": "2025-01-01T00:00:00+00:00",
-        "payload": {"run_id": f"run-{position}", "event_type": "unknown_replay_event"},
+        "payload": {
+            "run_id": f"run-{position}",
+            "event_type": "run_created",
+            "timestamp": "2025-01-01T00:00:00+00:00",
+        },
     }
 
 
@@ -53,7 +59,7 @@ async def test_bootstrap_replays_archives_and_active_in_global_position_order(
         "\n".join(json.dumps(_record(position)) for position in [2, 1]) + "\n"
     )
     (tmp_path / "history.3-3.jsonl").write_text(json.dumps(_record(3)) + "\n")
-    active.write_text(json.dumps(_record(3)) + "\n" + json.dumps(_record(4)) + "\n{broken")
+    active.write_text(json.dumps(_record(3)) + "\n" + json.dumps(_record(4)) + "\n")
 
     await bootstrap_from_jsonl(session, active, ProjectionRegistry())
 
@@ -84,9 +90,9 @@ async def test_bootstrap_reads_hashed_and_collision_archive_names(
 
 def test_backup_scans_all_archives_and_active_for_maximum_position(tmp_path: Path) -> None:
     active = tmp_path / "history.jsonl"
-    (tmp_path / "history.8-9.jsonl").write_text(json.dumps({"sequence_number": 9}) + "\n")
+    (tmp_path / "history.8-9.jsonl").write_text(json.dumps({"position": 9}) + "\n")
     (tmp_path / "history.10-12.jsonl").write_text(json.dumps({"position": 12}) + "\n")
-    active.write_text(json.dumps({"sequence_number": 10}) + "\n")
+    active.write_text(json.dumps({"position": 10}) + "\n")
 
     assert scan_max_sequence(active) == 12
 
@@ -102,7 +108,7 @@ async def test_backup_scans_archives_when_the_active_journal_is_missing(tmp_path
     assert metadata.journal_sequence_marker == 42
 
 
-async def test_bootstrap_skips_structurally_malformed_json_records(
+async def test_bootstrap_refuses_structurally_malformed_json_records(
     session: AsyncSession, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     active = tmp_path / "history.jsonl"
@@ -119,10 +125,10 @@ async def test_bootstrap_skips_structurally_malformed_json_records(
         + "\n"
     )
 
-    await bootstrap_from_jsonl(session, active, ProjectionRegistry())
-
-    assert (await session.execute(text("SELECT position FROM events_v2"))).scalars().all() == [4]
-    assert "skipping malformed journal record" in caplog.text
+    with pytest.raises(UnsupportedPersistenceFormatError):
+        await bootstrap_from_jsonl(session, active, ProjectionRegistry())
+    await session.commit()
+    assert (await session.execute(text("SELECT position FROM events_v2"))).scalars().all() == []
 
 
 async def test_graph_events_reach_the_committed_jsonl_journal(tmp_path: Path) -> None:

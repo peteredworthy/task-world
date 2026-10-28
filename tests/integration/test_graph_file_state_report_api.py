@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.config.models import RoutineConfig
 from orchestrator.db import EventV2Model
-from orchestrator.db.access.mutations import save_run
+from tests.run_metadata_fixtures import persist_run_fixture
 from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock, MAX_EVENT_ENVELOPE_BYTES
 from orchestrator.graph_runtime import GraphEventStore
 from orchestrator.state.factory import create_run_from_routine
@@ -63,8 +63,6 @@ def _event(event_type: str, payload: dict[str, Any]) -> EventEnvelope:
 async def _save_run(
     session_factory: async_sessionmaker[AsyncSession],
     run_id: str,
-    *,
-    execution_mode: str = "legacy",
 ) -> None:
     run = create_run_from_routine(
         _routine(),
@@ -72,15 +70,14 @@ async def _save_run(
         source_branch="main",
     )
     run.id = run_id
-    run.execution_mode = execution_mode
     async with session_factory() as session:
-        await save_run(session, run)
+        await persist_run_fixture(session, run)
         await session.commit()
 
 
 async def _seed_file_state_report_run(app: Any, run_id: str) -> None:
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
-    await _save_run(session_factory, run_id, execution_mode="graph")
+    await _save_run(session_factory, run_id)
     residue = {
         "path": "reports/result.xml",
         "source": "untracked",
@@ -185,7 +182,7 @@ async def _seed_file_state_report_run(app: Any, run_id: str) -> None:
         session.add(
             EventV2Model(
                 aggregate_id=f"graph:{run_id}",
-                version=99,
+                version=len(events) + 1,
                 event_type="node_created",
                 payload=json.dumps({"not": ["a canonical event"] * 10_000}),
                 timestamp="2026-01-01T00:00:00+00:00",
@@ -346,12 +343,12 @@ async def test_file_state_report_verdict_exact_cap_and_over_cap_metadata(
             "resolved_count": 2,
         },
     )
-    extra_verdict = extra_verdict.model_copy(update={"run_id": run_id, "position": 100})
+    extra_verdict = extra_verdict.model_copy(update={"run_id": run_id, "position": 7})
     async with app.state.session_factory() as session:
         session.add(
             EventV2Model(
                 aggregate_id=f"graph:{run_id}",
-                version=100,
+                version=7,
                 event_type=extra_verdict.event_type,
                 payload=extra_verdict.model_dump_json(),
                 timestamp=extra_verdict.timestamp.isoformat(),
@@ -397,7 +394,7 @@ async def test_file_state_report_caps_associated_gatekeeper_facts_per_boundary(
         extra_facts.append(
             EventV2Model(
                 aggregate_id=f"graph:{run_id}",
-                version=100 + index,
+                version=7 + index,
                 event_type=event.event_type,
                 payload=event.model_dump_json(),
                 timestamp=event.timestamp.isoformat(),
@@ -450,7 +447,7 @@ async def test_file_state_report_pages_only_matching_events_and_caps_paths(
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"paged-file-state-report-{uuid4().hex[:8]}"
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
-    await _save_run(session_factory, run_id, execution_mode="graph")
+    await _save_run(session_factory, run_id)
     paths = [
         {
             "path": f"generated/{index}.txt",
@@ -521,7 +518,7 @@ async def test_file_state_report_large_boundary_retains_only_capped_path_output(
 ) -> None:
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"large-file-state-boundary-{uuid4().hex[:8]}"
-    await _save_run(app.state.session_factory, run_id, execution_mode="graph")
+    await _save_run(app.state.session_factory, run_id)
     source_entries = [
         {
             "path": f"generated/{index}.txt",
@@ -586,7 +583,7 @@ async def test_file_state_report_associates_same_execution_facts_by_record_id(
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"file-state-associated-pages-{uuid4().hex[:8]}"
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
-    await _save_run(session_factory, run_id, execution_mode="graph")
+    await _save_run(session_factory, run_id)
 
     def boundary(record_id: str) -> EventEnvelope:
         return _event(
@@ -677,7 +674,7 @@ async def test_file_state_report_counts_orphan_gatekeeper_facts(
 ) -> None:
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"file-state-orphan-{uuid4().hex[:8]}"
-    await _save_run(app.state.session_factory, run_id, execution_mode="graph")
+    await _save_run(app.state.session_factory, run_id)
     orphan = _event(
         "gatekeeper_cost_recorded",
         {
@@ -709,7 +706,7 @@ async def test_file_state_report_rejects_invalid_bounds(
 ) -> None:
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"file-state-bounds-{uuid4().hex[:8]}"
-    await _save_run(app.state.session_factory, run_id, execution_mode="graph")
+    await _save_run(app.state.session_factory, run_id)
 
     for query in ("limit=0", "limit=101", "path_limit=0", "path_limit=201", "from_position=-1"):
         response = await client.get(f"/api/runs/{run_id}/graph/file-state?{query}")

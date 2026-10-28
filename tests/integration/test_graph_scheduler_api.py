@@ -7,7 +7,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from orchestrator.config.models import RoutineConfig
-from orchestrator.db.access.mutations import save_run
+from tests.run_metadata_fixtures import persist_run_fixture
 from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock
 from orchestrator.graph_runtime import GraphController, GraphEventStore
 from orchestrator.state.factory import create_run_from_routine
@@ -64,8 +64,6 @@ class _RunSeedIdGenerator:
 async def _save_run(
     session_factory: async_sessionmaker[AsyncSession],
     run_id: str,
-    *,
-    execution_mode: str = "legacy",
 ) -> None:
     run = create_run_from_routine(
         _routine(),
@@ -73,15 +71,14 @@ async def _save_run(
         source_branch="main",
     )
     run.id = run_id
-    run.execution_mode = execution_mode
     async with session_factory() as session:
-        await save_run(session, run)
+        await persist_run_fixture(session, run)
         await session.commit()
 
 
 async def _seed_scheduler_graph_run(app: Any, run_id: str) -> None:
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
-    await _save_run(session_factory, run_id, execution_mode="graph")
+    await _save_run(session_factory, run_id)
     events = [
         _event("run_lifecycle_changed", {"to_state": "active"}),
         _event("node_created", {"node_id": "worker-1", "kind": "worker", "state": "leased"}),
@@ -108,7 +105,7 @@ async def _seed_scheduler_graph_run(app: Any, run_id: str) -> None:
 
 async def _seed_resource_conflict_graph_run(app: Any, run_id: str) -> None:
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
-    await _save_run(session_factory, run_id, execution_mode="graph")
+    await _save_run(session_factory, run_id)
     events = [
         _event("run_lifecycle_changed", {"to_state": "active"}),
         _event(
@@ -153,7 +150,7 @@ async def _seed_resource_conflict_graph_run(app: Any, run_id: str) -> None:
 
 async def _seed_path_scoped_write_graph_run(app: Any, run_id: str) -> None:
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
-    await _save_run(session_factory, run_id, execution_mode="graph")
+    await _save_run(session_factory, run_id)
     events = [
         _event("run_lifecycle_changed", {"to_state": "active"}),
         _event(

@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from orchestrator.graph import task_region_id
@@ -265,23 +266,20 @@ def _checklist_gate_routine() -> RoutineConfig:
     return RoutineConfig.model_validate(payload)
 
 
-def _global_config(tmp_path: Path, *, default_execution_mode: str = "graph") -> GlobalConfig:
+def _global_config(tmp_path: Path) -> GlobalConfig:
     config = GlobalConfig(
         paths=PathsConfig(
             repos_dir=str(tmp_path / "repos"),
             worktrees_dir=str(tmp_path / "worktrees"),
         )
     )
-    config.execution.default_execution_mode = default_execution_mode  # type: ignore[assignment]
     return config
 
 
 async def _create_api_client(
     tmp_path: Path,
-    *,
-    default_execution_mode: str = "graph",
 ) -> AsyncGenerator[tuple[AsyncClient, Path], None]:
-    config = _global_config(tmp_path, default_execution_mode=default_execution_mode)
+    config = _global_config(tmp_path)
     repos_dir = Path(config.paths.repos_dir)
     worktrees_dir = Path(config.paths.worktrees_dir)
     repos_dir.mkdir()
@@ -314,7 +312,6 @@ async def _create_graph_run(
 ) -> None:
     run = create_run_from_routine(routine, repo_name=repo.name, source_branch="main")
     run.id = run_id
-    run.execution_mode = "graph"
     run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
     run.worktree_path = str(repo)
     run.agent_runner_type = AgentRunnerType.CODEX_SERVER
@@ -404,10 +401,10 @@ async def test_new_run_defaults_to_graph_mode(tmp_path: Path) -> None:
         )
 
         assert response.status_code == 201
-        assert response.json()["execution_mode"] == "graph"
+        assert "execution_mode" not in response.json()
 
 
-async def test_retired_mode_inputs_still_create_graph_runs(tmp_path: Path) -> None:
+async def test_retired_mode_inputs_are_rejected_without_creating_runs(tmp_path: Path) -> None:
     async for client, repo in _create_api_client(tmp_path):
         pinned = await client.post(
             "/api/runs",
@@ -439,40 +436,17 @@ async def test_retired_mode_inputs_still_create_graph_runs(tmp_path: Path) -> No
             },
         )
 
-        assert pinned.status_code == 201
-        assert pinned.json()["execution_mode"] == "graph"
-        assert explicit.status_code == 201
-        assert explicit.json()["execution_mode"] == "graph"
-        assert override.status_code == 201
-        assert override.json()["execution_mode"] == "graph"
+        assert pinned.status_code == 422, pinned.text
+        assert explicit.status_code == 422, explicit.text
+        assert override.status_code == 422, override.text
+        listing = await client.get("/api/runs")
+        assert listing.status_code == 200
+        assert listing.json()["runs"] == []
 
 
-async def test_retired_configured_default_still_creates_graph_runs(tmp_path: Path) -> None:
-    async for client, repo in _create_api_client(tmp_path, default_execution_mode="legacy"):
-        legacy_response = await client.post(
-            "/api/runs",
-            json={
-                "repo_name": repo.name,
-                "branch": "main",
-                "routine_embedded": _routine_payload("rollback-legacy"),
-                "agent_runner_type": "cli_subprocess",
-            },
-        )
-        graph_response = await client.post(
-            "/api/runs",
-            json={
-                "repo_name": repo.name,
-                "branch": "main",
-                "routine_embedded": _routine_payload("rollback-graph"),
-                "execution_mode": "graph",
-                "agent_runner_type": "cli_subprocess",
-            },
-        )
-
-        assert legacy_response.status_code == 201
-        assert legacy_response.json()["execution_mode"] == "graph"
-        assert graph_response.status_code == 201
-        assert graph_response.json()["execution_mode"] == "graph"
+def test_retired_configured_default_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="graph"):
+        GlobalConfig.model_validate({"execution": {"default_execution_mode": "legacy"}})
 
 
 @pytest.mark.asyncio
@@ -568,7 +542,7 @@ async def test_graph_run_observability_parity_through_run_apis(
         assert run_response.status_code == 200
         run_json = run_response.json()
         assert run_json["status"] == "completed"
-        assert run_json["execution_mode"] == "graph"
+        assert "execution_mode" not in run_json
         assert run_json["is_graph_backed"] is True
         assert run_json["steps"][0]["tasks"][0]["status"] == "completed"
 

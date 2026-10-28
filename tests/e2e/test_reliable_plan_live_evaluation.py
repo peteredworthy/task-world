@@ -1,8 +1,8 @@
-"""Credential/server-gated three-arm reliable-plan live dogfood harness.
+"""Credential/server-gated two-arm graph reliable-plan live dogfood harness.
 
 The harness never starts a server. Missing dependencies are honest blocked
 evidence. With dependencies present it waits boundedly for terminal runs and
-builds the strict graph/alternate/legacy comparison from operator read APIs.
+builds graph model evaluation artifacts from operator read APIs.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ import httpx
 import pytest
 
 from orchestrator.graph import (
-    ReliablePlanComparisonArtifact,
     ReliablePlanCorrectnessMetrics,
     ReliablePlanEvaluationConfig,
     ReliablePlanEvaluationResult,
@@ -33,7 +32,6 @@ from orchestrator.graph_runtime import run_reliable_plan_product_path_scenarios
 _REQUIRED_ENV = (
     "RELIABLE_PLAN_E2E_BASE_URL",
     "RELIABLE_PLAN_E2E_ROUTINE_ID",
-    "RELIABLE_PLAN_E2E_LEGACY_ROUTINE_ID",
     "RELIABLE_PLAN_E2E_REPO_NAME",
     "RELIABLE_PLAN_E2E_BRANCH",
     "RELIABLE_PLAN_E2E_QUALIFICATION_PATH",
@@ -127,6 +125,7 @@ async def _extract_result(
         and isinstance((payload := event.get("payload")), dict)
     }
     usage_payloads = list(usage_payloads_by_key.values())
+    assert usage_payloads, f"graph run {run_id} is missing canonical node usage evidence"
     token_kinds: dict[str, int] = {}
     action_kinds: dict[str, int] = {}
     duration_kinds: dict[str, int] = {}
@@ -144,12 +143,6 @@ async def _extract_result(
             duration_kinds[node_kind] = duration_kinds.get(node_kind, 0) + int(
                 payload.get("latency_ms", 0)
             )
-    if not usage_payloads:
-        token_kinds["legacy"] = int(run.get("total_tokens_read", 0)) + int(
-            run.get("total_tokens_write", 0)
-        )
-        action_kinds["legacy"] = int(run.get("total_num_actions", 0))
-        duration_kinds["legacy"] = int(run.get("total_duration_ms", 0))
     batches: set[str] = set()
     for payload in node_payloads:
         if isinstance((batch := payload.get("declared_batch_id")), str):
@@ -250,15 +243,10 @@ async def test_live_reliable_plan_comparison_uses_terminal_operator_readbacks() 
         if "codex_server" not in available:
             pytest.skip("live reliable-plan evidence blocked: codex_server unavailable")
         requests = [
-            (gated.luna_arm, "graph", os.environ["RELIABLE_PLAN_E2E_ROUTINE_ID"]),
-            (gated.alternate_arm, "graph", os.environ["RELIABLE_PLAN_E2E_ROUTINE_ID"]),
-            (
-                gated.alternate_arm.model_copy(update={"arm_id": "legacy-plan-then-execute"}),
-                "legacy",
-                os.environ["RELIABLE_PLAN_E2E_LEGACY_ROUTINE_ID"],
-            ),
+            (gated.luna_arm, os.environ["RELIABLE_PLAN_E2E_ROUTINE_ID"]),
+            (gated.alternate_arm, os.environ["RELIABLE_PLAN_E2E_ROUTINE_ID"]),
         ]
-        created: list[tuple[Any, str, str]] = []
+        created: list[tuple[Any, str]] = []
         existing_run_ids = tuple(
             item.strip()
             for item in os.getenv("RELIABLE_PLAN_E2E_EXISTING_RUN_IDS", "").split(",")
@@ -266,25 +254,23 @@ async def test_live_reliable_plan_comparison_uses_terminal_operator_readbacks() 
         )
         if existing_run_ids:
             assert len(existing_run_ids) == len(requests), (
-                "RELIABLE_PLAN_E2E_EXISTING_RUN_IDS must contain the Luna, alternate, "
-                "and legacy run IDs in that order"
+                "RELIABLE_PLAN_E2E_EXISTING_RUN_IDS must contain the Luna and alternate "
+                "graph run IDs in that order"
             )
             created.extend(
-                (arm, mode, run_id)
-                for (arm, mode, _), run_id in zip(requests, existing_run_ids, strict=True)
+                (arm, run_id) for (arm, _), run_id in zip(requests, existing_run_ids, strict=True)
             )
         else:
-            grant_response = await client.post("/api/runs/reliable-plan-qualification")
-            assert grant_response.status_code == 201, grant_response.text
-            qualification_reference = str(grant_response.json()["reference"])
-            for arm, mode, routine_id in requests:
+            for arm, routine_id in requests:
+                grant_response = await client.post("/api/runs/reliable-plan-qualification")
+                assert grant_response.status_code == 201, grant_response.text
+                qualification_reference = str(grant_response.json()["reference"])
                 response = await client.post(
                     "/api/runs",
                     json={
                         "routine_id": routine_id,
                         "repo_name": os.environ["RELIABLE_PLAN_E2E_REPO_NAME"],
                         "branch": os.environ["RELIABLE_PLAN_E2E_BRANCH"],
-                        "execution_mode": mode,
                         "agent_runner_type": arm.implementation_worker.runner_type,
                         "agent_runner_config": {"model": arm.implementation_worker.model},
                         "config": {
@@ -301,41 +287,29 @@ async def test_live_reliable_plan_comparison_uses_terminal_operator_readbacks() 
                 run_id = str(response.json()["id"])
                 started = await client.post(f"/api/runs/{run_id}/start")
                 assert started.status_code == 202, started.text
-                created.append((arm, mode, run_id))
-                if mode != "legacy":
-                    grant_response = await client.post("/api/runs/reliable-plan-qualification")
-                    assert grant_response.status_code == 201, grant_response.text
-                    qualification_reference = str(grant_response.json()["reference"])
+                created.append((arm, run_id))
 
-        terminal = await asyncio.gather(
-            *(_wait_terminal(client, run_id) for _, _, run_id in created)
-        )
+        terminal = await asyncio.gather(*(_wait_terminal(client, run_id) for _, run_id in created))
         results = [
             await _extract_result(
                 client,
                 run,
                 arm=arm,
-                baseline_kind=("legacy_plan_then_execute" if mode == "legacy" else "dynamic_graph"),
+                baseline_kind="dynamic_graph",
             )
-            for (arm, mode, _), run in zip(created, terminal, strict=True)
+            for (arm, _), run in zip(created, terminal, strict=True)
         ]
-        comparison = ReliablePlanComparisonArtifact(
-            qualification=qualification,
-            luna=results[0],
-            alternate=results[1],
-            legacy_baseline=results[2],
-        )
+        evidence = {
+            "qualification": qualification.model_dump(mode="json"),
+            "results": [result.model_dump(mode="json") for result in results],
+        }
         evidence_path = (
             Path(os.environ["RELIABLE_PLAN_E2E_QUALIFICATION_PATH"])
-            / "reliable-plan-comparison.json"
+            / "reliable-plan-graph-evaluation.json"
         )
         await asyncio.to_thread(
             evidence_path.write_text,
-            json.dumps(comparison.model_dump(mode="json"), indent=2, sort_keys=True) + "\n",
+            json.dumps(evidence, indent=2, sort_keys=True) + "\n",
         )
-        assert comparison.luna.correctness.passed
-        assert comparison.alternate.correctness.passed
-        assert comparison.legacy_baseline.correctness.passed
-        assert comparison.luna.recovery.active_lease_count == 0
-        assert comparison.alternate.recovery.active_lease_count == 0
-        assert comparison.deltas is not None
+        assert all(result.correctness.passed for result in results)
+        assert all(result.recovery.active_lease_count == 0 for result in results)

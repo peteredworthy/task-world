@@ -53,14 +53,14 @@ async def test_event_v2_insert_and_query(session: AsyncSession) -> None:
     events = [
         EventV2Model(
             aggregate_id="run-1",
-            event_type="run_status_changed",
+            event_type="run_metadata_updated",
             timestamp=now,
             payload=json.dumps({"old_status": "draft", "new_status": "active"}),
             version=1,
         ),
         EventV2Model(
             aggregate_id="run-1",
-            event_type="task_status_changed",
+            event_type="agent_output",
             timestamp=now,
             payload=json.dumps(
                 {"task_id": "t1", "old_status": "pending", "new_status": "building"}
@@ -78,5 +78,5 @@ async def test_event_v2_insert_and_query(session: AsyncSession) -> None:
     )
     loaded = result.scalars().all()
     assert len(loaded) == 2
-    assert loaded[0].event_type == "run_status_changed"
-    assert loaded[1].event_type == "task_status_changed"
+    assert loaded[0].event_type == "run_metadata_updated"
+    assert loaded[1].event_type == "agent_output"

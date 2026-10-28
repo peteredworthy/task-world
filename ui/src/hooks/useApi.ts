@@ -4,7 +4,7 @@ import { selectGraphTask } from '../lib/taskIdentity';
 import { api, getConfig, isExpectedGraphPositionMismatch, isRetryableGraphReadError, validateRoutine } from '../api/client';
 import type {
   CreateRunRequest,
-  RecoverRequest,
+  FleetParams,
   SetGradeRequest,
   UpdateChecklistRequest,
   GraphProjectionResponse,
@@ -42,6 +42,14 @@ export function useRuns(params?: { status?: string; repo_name?: string; limit?: 
       const hasActiveRuns = runs.some((r) => !TERMINAL_STATUSES.has(r.status));
       return hasActiveRuns ? 10000 : 60000;
     },
+  });
+}
+
+export function useFleet(params: FleetParams) {
+  return useQuery({
+    queryKey: ['runs', 'fleet', params],
+    queryFn: () => api.listFleet(params),
+    refetchInterval: 10000,
   });
 }
 
@@ -262,6 +270,8 @@ export function useRecordGraphDecision(runId: string) {
       void queryClient.invalidateQueries({ queryKey: ['graphEvents', runId] });
       void queryClient.invalidateQueries({ queryKey: ['graphNodeDetail', runId] });
       void queryClient.invalidateQueries({ queryKey: ['run', runId] });
+      void queryClient.invalidateQueries({ queryKey: ['pending-actions', runId] });
+      void queryClient.invalidateQueries({ queryKey: ['runs'] });
     },
   });
 }
@@ -604,26 +614,6 @@ export function useCancelRun() {
   return useMutation({
     mutationFn: (runId: string) => api.cancelRun(runId),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['runs'] }),
-  });
-}
-
-export function useRecoverRun(runId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (data: RecoverRequest) => api.recoverRun(runId, data),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['run', runId] });
-    },
-  });
-}
-
-export function useSkipStep(runId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (stepId: string) => api.skipStep(runId, stepId),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['run', runId] });
-    },
   });
 }
 

@@ -11,13 +11,12 @@ from orchestrator.api.schemas.base import ApiModel
 from orchestrator.api.schemas.model_profiles import SelectableAgentRunnerType
 from orchestrator.api.schemas.tasks import ModelTokenUsageSchema
 
-from orchestrator.config import AgentRunnerType, ExecutionMode, MergeStrategy
+from orchestrator.config import AgentRunnerType, MergeStrategy
 from orchestrator.graph import ReliablePlanRuntimeLimits
 from orchestrator.graph_runtime import GraphExecutionHistoryEntry, RunEffortAccounting
 
 
 _VALID_MERGE_STRATEGIES = [e.value for e in MergeStrategy]
-_VALID_EXECUTION_MODE_INPUTS = ("legacy", "graph")
 
 
 class EnvFileSpecSchema(ApiModel):
@@ -50,7 +49,7 @@ class CreateRunRequest(ApiModel):
     agent_runner_config: dict[str, Any] = {}
     env_files: EnvFileRequestConfig | None = None
     merge_strategy: str | None = None
-    execution_mode: ExecutionMode | None = None
+    execution_mode: Literal["graph"] | None = None
     reliable_plan_qualification_reference: str | None = Field(
         default=None,
         pattern=r"^rpq_[A-Za-z0-9_-]{32,128}$",
@@ -67,18 +66,6 @@ class CreateRunRequest(ApiModel):
                 f"Invalid merge_strategy '{v}'. Valid options: {', '.join(_VALID_MERGE_STRATEGIES)}"
             )
         return lowered
-
-    @field_validator("execution_mode", mode="before")
-    @classmethod
-    def validate_execution_mode(cls, v: object) -> ExecutionMode | None:
-        if v is None:
-            return v
-        if not isinstance(v, str):
-            raise ValueError("Invalid execution_mode. Valid options: graph")
-        lowered = v.lower()
-        if lowered not in _VALID_EXECUTION_MODE_INPUTS:
-            raise ValueError(f"Invalid execution_mode '{v}'. Valid options: graph")
-        return "graph"
 
     @model_validator(mode="after")
     def validate_routine_source(self) -> "CreateRunRequest":
@@ -179,7 +166,6 @@ class RunResponse(ApiModel):
     resume_confirmation_required: bool = False
     last_error: str | None = None
     is_graph_backed: bool = False
-    execution_mode: ExecutionMode = "graph"
     routine_id: str | None = None
     routine_sha: str | None = None
     routine_source: str | None = None
@@ -224,6 +210,20 @@ class RunResponse(ApiModel):
 
 class RunListResponse(ApiModel):
     runs: list[RunResponse]
+
+
+class FleetRunListResponse(ApiModel):
+    runs: list[RunResponse]
+    total_count: int
+    running_count: int | None
+    fleet_count: int
+    unknown_attention_count: int
+    attention_complete: bool
+    status_complete: bool
+    limit: int
+    offset: int
+    has_more: bool
+    generated_at: datetime
 
 
 class RunTraceExecution(GraphExecutionHistoryEntry):
@@ -298,7 +298,6 @@ def _empty_digest_control_signals() -> list[RunEvidenceDigestControlSignal]:
 class RunEvidenceDigestResponse(ApiModel):
     run_id: str
     status: str
-    execution_mode: ExecutionMode = "graph"
     is_graph_backed: bool
     graph_position: int = 0
     graph_state: str | None = None
@@ -324,14 +323,7 @@ class ResumeRunRequest(ApiModel):
 
     agent_runner_type: SelectableAgentRunnerType | None = None
     agent_runner_config: dict[str, Any] | None = None
-    resume_strategy: str | None = None  # "continue" | "reset_worktree"
-
-    @model_validator(mode="after")
-    def validate_resume_strategy(self) -> "ResumeRunRequest":
-        valid = ("continue", "reset_worktree")
-        if self.resume_strategy is not None and self.resume_strategy not in valid:
-            raise ValueError(f"resume_strategy must be one of {valid}")
-        return self
+    resume_strategy: Literal["continue"] | None = None
 
 
 class PauseRunRequest(ApiModel):

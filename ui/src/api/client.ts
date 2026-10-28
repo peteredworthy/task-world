@@ -30,8 +30,6 @@ import type {
   PendingAction,
   ProjectRoutineResponse,
   ProjectRoutinesListResponse,
-  RecoverRequest,
-  RecoverResponse,
   RecordGraphDecisionRequest,
   RecordGraphDecisionResponse,
   RejectTaskRequest,
@@ -43,6 +41,8 @@ import type {
   RoutineListResponse,
   RunEvidenceDigestResponse,
   RunListResponse,
+  FleetParams,
+  FleetResponse,
   RunResponse,
   RunTraceResponse,
   AgentRunnerModelDefaults,
@@ -102,20 +102,6 @@ export function isExpectedGraphPositionMismatch(error: unknown): boolean {
   return error instanceof ApiError
     && error.status === 409
     && detail?.code === 'expected_position_mismatch';
-}
-
-export class RecoverTaskNotFoundError extends ApiError {
-  constructor(body: unknown) {
-    super(404, body);
-    this.name = 'RecoverTaskNotFoundError';
-  }
-}
-
-export class RecoverInvalidStateError extends ApiError {
-  constructor(body: unknown) {
-    super(409, body);
-    this.name = 'RecoverInvalidStateError';
-  }
 }
 
 export interface ValidationError {
@@ -326,6 +312,14 @@ function normalizeEnvDefaultTarget(value: unknown): EnvDefaultTarget {
   return { target_path: '' };
 }
 
+export function fleetUrl(params: FleetParams): string {
+  const sp = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') sp.set(key, String(value));
+  }
+  return '/api/runs/fleet?' + sp.toString();
+}
+
 export const api = {
   getConfig(): Promise<GlobalConfig> {
     return fetchApi('/api/config');
@@ -338,6 +332,10 @@ export const api = {
     if (params?.limit !== undefined) sp.set('limit', String(params.limit));
     const qs = sp.toString();
     return fetchApi('/api/runs' + (qs ? '?' + qs : ''));
+  },
+
+  listFleet(params: FleetParams): Promise<FleetResponse> {
+    return fetchApi(fleetUrl(params));
   },
 
   getRun(runId: string): Promise<RunResponse> {
@@ -383,37 +381,12 @@ export const api = {
     return fetchApi('/api/runs/' + runId + '/cancel', { method: 'POST' });
   },
 
-  skipStep(runId: string, stepId: string): Promise<RunResponse> {
-    return fetchApi('/api/runs/' + runId + '/steps/' + stepId + '/skip', {
-      method: 'POST',
-    });
-  },
-
   getBranchStatus(runId: string): Promise<BranchStatusResponse> {
     return fetchApi('/api/runs/' + runId + '/branch-status');
   },
 
   backMerge(runId: string): Promise<void> {
     return fetchApi('/api/runs/' + runId + '/back-merge', { method: 'POST' });
-  },
-
-  async recoverRun(runId: string, data: RecoverRequest): Promise<RecoverResponse> {
-    try {
-      return await fetchApi('/api/runs/' + runId + '/recover', {
-        method: 'POST',
-        body: JSON.stringify(data),
-      });
-    } catch (error) {
-      if (error instanceof ApiError) {
-        if (error.status === 404) {
-          throw new RecoverTaskNotFoundError(error.body);
-        }
-        if (error.status === 409) {
-          throw new RecoverInvalidStateError(error.body);
-        }
-      }
-      throw error;
-    }
   },
 
   deleteRun(runId: string): Promise<void> {
@@ -803,10 +776,6 @@ export const api = {
     });
   },
 };
-
-export function recoverRun(runId: string, data: RecoverRequest): Promise<RecoverResponse> {
-  return api.recoverRun(runId, data);
-}
 
 export function approveStep(runId: string, stepId: string, data: { approved_by: string; comment?: string }): Promise<unknown> {
   return api.approveStep(runId, stepId, data);

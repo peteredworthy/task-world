@@ -7,13 +7,14 @@ from collections.abc import AsyncGenerator
 
 import pytest
 import pytest_asyncio
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from orchestrator.db import Base
+from orchestrator.db import Base, UnsupportedPersistenceFormatError
 from orchestrator.db import SqliteEventStore
 from orchestrator.db import EventV2Model
-from orchestrator.workflow import SignalProcessed
+from orchestrator.workflow import SignalEnqueued, SignalProcessed, deserialize_event
 from orchestrator.workflow import (
     EventSignalTransport,
     WorkflowSignal,
@@ -213,3 +214,27 @@ async def test_drain_isolates_signals_by_run_id(session: AsyncSession) -> None:
     assert signals_a[0].run_id == "run-A"
     assert len(signals_b) == 1
     assert signals_b[0].run_id == "run-B"
+
+
+@pytest.mark.parametrize("signal_type", ["activity_completed", "activity_verified", "step_ready"])
+def test_legacy_execution_signals_are_rejected_at_event_ingress(signal_type: str) -> None:
+    payload = {
+        "run_id": "unsupported-signal",
+        "event_type": "signal_enqueued",
+        "signal_type": signal_type,
+    }
+    with pytest.raises(ValidationError, match="run_start.*resume.*pause.*cancel"):
+        SignalEnqueued.model_validate(payload)
+    with pytest.raises(ValidationError, match="run_start.*resume.*pause.*cancel"):
+        deserialize_event("signal_enqueued", json.dumps(payload))
+
+
+@pytest.mark.parametrize("signal_type", ["activity_completed", "activity_verified", "step_ready"])
+async def test_store_rejects_legacy_signal_without_writing_operational_events(
+    session: AsyncSession, signal_type: str
+) -> None:
+    event = SignalEnqueued.model_construct(run_id="unsupported-signal", signal_type=signal_type)
+    with pytest.raises(UnsupportedPersistenceFormatError, match="signal_enqueued"):
+        await SqliteEventStore(session).append(event)
+    await session.commit()
+    assert await _event_types(session, "unsupported-signal") == []

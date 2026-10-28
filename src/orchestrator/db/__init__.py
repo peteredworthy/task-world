@@ -5,11 +5,12 @@ Public interface — all symbols importable as ``from orchestrator.db import X``
 
 from typing import TYPE_CHECKING
 
-from orchestrator.db.retirement_policy import (
-    RETIREMENT_POLICY_VERSION,
-    RETIRED_LEGACY_RUN_IDS,
-    SOURCE_CORPUS_MANIFEST_SHA256,
-    operational_run_predicate,
+
+from orchestrator.db.format import (
+    DATABASE_FORMAT_VERSION,
+    JOURNAL_FORMAT_VERSION,
+    UnsupportedPersistenceFormatError,
+    validate_stored_event,
 )
 
 # ORM base and models (not in __all__ — use repositories for public API)
@@ -17,8 +18,6 @@ from orchestrator.db.retirement_policy import (
 from orchestrator.db.orm.base import Base
 from orchestrator.db.orm.models import (  # noqa: F401
     AgentRunnerModelProfileDefaultModel,
-    ClarificationRequestModel,
-    ClarificationResponseModel,
     EventV2Model,
     GraphArtifactReferenceModel,
     GraphConflictResolutionJobModel,
@@ -108,19 +107,13 @@ if TYPE_CHECKING:
     from orchestrator.db.projections import (
         ProjectionRegistry,
         RunStateProjector,
-        merge_token_usage_by_model,
     )
     from orchestrator.db.access.repositories import (
         GraphLivenessRecord,
-        RunLivenessRecord,
         RunRepository,
     )
     from orchestrator.db.access.mutations import (
-        create_clarification_request,
-        delete_run,
         merge_token_usage_into_run,
-        persist_clarification_response,
-        save_run,
     )
 
 
@@ -130,34 +123,14 @@ def __getattr__(name: str):
         from orchestrator.db.access.repositories import RunRepository
 
         return RunRepository
-    elif name == "RunLivenessRecord":
-        from orchestrator.db.access.repositories import RunLivenessRecord
-
-        return RunLivenessRecord
     elif name == "GraphLivenessRecord":
         from orchestrator.db.access.repositories import GraphLivenessRecord
 
         return GraphLivenessRecord
-    elif name == "delete_run":
-        from orchestrator.db.access.mutations import delete_run
-
-        return delete_run
     elif name == "merge_token_usage_into_run":
         from orchestrator.db.access.mutations import merge_token_usage_into_run
 
         return merge_token_usage_into_run
-    elif name == "save_run":
-        from orchestrator.db.access.mutations import save_run
-
-        return save_run
-    elif name == "create_clarification_request":
-        from orchestrator.db.access.mutations import create_clarification_request
-
-        return create_clarification_request
-    elif name == "persist_clarification_response":
-        from orchestrator.db.access.mutations import persist_clarification_response
-
-        return persist_clarification_response
     elif name == "SqliteEventStore":
         from orchestrator.db.access.event_store_v2 import SqliteEventStore
 
@@ -186,24 +159,18 @@ def __getattr__(name: str):
         from orchestrator.db.projections import RunStateProjector
 
         return RunStateProjector
-    elif name == "merge_token_usage_by_model":
-        from orchestrator.db.projections import merge_token_usage_by_model
-
-        return merge_token_usage_by_model
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 __all__ = [
-    "RETIREMENT_POLICY_VERSION",
-    "RETIRED_LEGACY_RUN_IDS",
-    "SOURCE_CORPUS_MANIFEST_SHA256",
-    "operational_run_predicate",
+    "DATABASE_FORMAT_VERSION",
+    "JOURNAL_FORMAT_VERSION",
+    "UnsupportedPersistenceFormatError",
+    "validate_stored_event",
     # Bootstrap
     "bootstrap_from_jsonl",
     # ORM models (backward compat re-exports)
     "Base",
-    "ClarificationRequestModel",
-    "ClarificationResponseModel",
     "EventV2Model",
     "GraphArchivalViewCheckpointModel",
     "GraphArtifactReferenceModel",
@@ -234,15 +201,10 @@ __all__ = [
     "create_session_factory",
     "init_db",
     "RunRepository",
-    "RunLivenessRecord",
     "GraphLivenessRecord",
     "ReliablePlanQualificationReferenceError",
     "ReliablePlanQualificationRepository",
-    "create_clarification_request",
-    "delete_run",
     "merge_token_usage_into_run",
-    "persist_clarification_response",
-    "save_run",
     "SqliteEventStore",
     "StoredEvent",
     "create_wired_event_store_v2",
@@ -254,7 +216,6 @@ __all__ = [
     "is_retriable_sqlite_write_conflict",
     "ProjectionRegistry",
     "RunStateProjector",
-    "merge_token_usage_by_model",
     "clear_event_outbox",
     "commit_with_event_outbox",
     "flush_event_outbox",

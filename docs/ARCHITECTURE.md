@@ -188,19 +188,18 @@ task-world/
 │   ├── db/                    # Persistence: ORM, repositories, event store
 │   │   ├── orm/               # SQLAlchemy ORM definitions
 │   │   │   ├── base.py        # SQLAlchemy Base class
-│   │   │   └── models.py      # Run, Step, Task, Attempt, Event, RoutineMeta ORM models
+│   │   │   └── models.py      # Graph run metadata, graph read models, events and settings
 │   │   ├── access/            # Data access layer
 │   │   │   ├── connection.py  # Async engine + session factory
 │   │   │   ├── repositories.py # RunRepository, locked JSON merge mechanics, etc.
 │   │   │   ├── reliable_plan_qualifications.py # Single-use durable qualification grants
-│   │   │   ├── event_store.py # Legacy event persistence + paginated queries (events table)
 │   │   │   ├── event_store_v2.py # SqliteEventStore: event sourcing via events_v2
 │   │   │   └── jsonl_outbox.py # JsonlOutboxObserver: post-append JSONL writer
 │   │   ├── projections/       # Read-model projections rebuilt from events_v2
 │   │   │   ├── registry.py    # ProjectionRegistry: fan-out + rebuild_all
 │   │   │   └── run_state.py   # RunStateProjector → runs projection table
-│   │   ├── bootstrap.py       # JSONL bootstrap: seeds events_v2 on empty-DB startup
-│   │   ├── retirement_policy.py # Exact owner-approved historical legacy retirement for operational queries
+│   │   ├── format.py          # Graph-only database/journal versions and event validation
+│   │   ├── bootstrap.py       # Validate all journal segments, atomically recover graph-only data
 │   │   ├── recovery/          # Backup utilities
 │   │   │   └── backup.py      # DB backup / restore helpers
 │   │
@@ -281,9 +280,9 @@ task-world/
 │   │   ├── rejection_evidence.py # Private bounded rejected-plan capture and isolated replay
 │   │   ├── outbox.py          # Durable side-effect outbox mapping/dispatcher
 │   │   ├── reliable_plan_qualification.py # Grant issuance, consumption, runtime binding
-│   │   ├── reliable_plan_scenarios.py # Separate legacy and joined decision-v1 qualification
+│   │   ├── reliable_plan_scenarios.py # Graph interaction-contract and joined decision-v1 qualification
 │   │   ├── joined_reliable_plan_driver.py # Disposable typed-case fixtures over GraphRunDriver
-│   │   ├── health_evidence_readers.py # Session-owned bounded health/evidence digest reads
+│   │   ├── health_evidence_readers.py # Shared scalar history integrity and bounded health/evidence reads
 │   │   ├── node_detail_readers.py # Session-owned bounded node-detail summary/collection reads
 │   │   ├── archival_readers.py # Session-owned bounded archival and patch-attempt reads
 │   │   ├── file_state_readers.py # Session-owned bounded file-state and artifact authorization reads
@@ -300,7 +299,7 @@ task-world/
 │   │   ├── agent_factory.py   # Registry-based agent factory; each package self-registers
 │   │   ├── agent_detector.py  # ToolDetector availability checks and runner configuration contracts
 │   │   ├── errors.py          # Runner-specific error types
-│   │   ├── output_batcher.py  # Shared graph and legacy agent-output batching
+│   │   ├── output_batcher.py  # Graph runner-output batching
 │   │   ├── usage.py           # Shared execution metrics and token-usage extraction
 │   │   ├── graph_tool_catalog.py # Typed immutable graph-tool specifications shared by adapters
 │   │   ├── planner_tools.py   # Authorized planner-tool ordering and reliable-plan preflight
@@ -313,7 +312,6 @@ task-world/
 │   │   │   ├── __init__.py    # Re-exports ToolDetector; no separate detector registry
 │   │   │   ├── config_utils.py
 │   │   │   └── profile_resolution.py # Model profile → model string resolution
-│   │   ├── execution/         # Legacy attempt execution infrastructure
 │   │   │   ├── phase_handler.py   # Wires agent callbacks to WorkflowService
 │   │   │   ├── attempt_store.py   # Persists attempt metrics and agent metadata
 │   │   │   └── event_broadcaster.py # Persists AgentOutputEvent per batch
@@ -552,11 +550,11 @@ not, because it has no teardown contract.
 `graph_runtime_supervision` is the disposable observation cache used to
 avoid unbounded event scans.
 
-### Independent run lifecycles and transaction boundaries
+### Graph lifecycle and transaction boundaries
 
 Graph runs use graph commands and canonical graph events for applied lifecycle
 and transition legality. The shared run row still supplies configuration,
-worktree location, and historical compatibility data; its `status` and
+worktree location, and creation metadata; its `status` and
 `pause_reason` do not authorize graph work. The graph driver, dispatch, callback
 admission, supervision, and startup re-arm read graph facts and pending durable
 intent. `scripts/check_graph_lifecycle_boundaries.py` enforces this source
@@ -583,9 +581,9 @@ aggregated from canonical execution-bound usage facts, with missing facts and
 missing rates explicit.
 Run metrics use maintained usage and aggregate timing/action facts. Missing
 per-model usage or rates yields unavailable cost, never a guessed model price.
-The guarded one-time `scripts/cleanup_legacy_run_data.py` command backs up an
-old SQLite database before deleting retired run records and dropping those
-tables. It never removes run git branches or worktrees.
+The supported store contains graph runs only. It has no legacy execution
+discriminator, snapshot expansion, clarification-row store or retirement-ID
+policy. See [Storage and recovery](reviews/graph-only-cutover/storage-and-recovery.md).
 
 Graph lifecycle REST requests enqueue a durable signal and return `202 Accepted`.
 That response establishes requested intent, not an applied transition.
@@ -631,8 +629,7 @@ retries; executions that have started retain the existing recovery protocol.
 Lifecycle readback exposes the current dispatch cause without changing graph
 lifecycle authority or selecting a replacement Agent.
 
-Signals for retired legacy runs are acknowledged without applying a legacy
-lifecycle transition. Pending graph signals are redelivered on startup.
+Pending graph signals are redelivered on startup.
 
 Physical stop, runner recovery, graph commands, and Git work run outside that
 acceptance transaction. For pause and cancel, the consumer first prevents new
@@ -658,11 +655,11 @@ rejects `reset_worktree` for graph runs because destructive preparation has no
 graph replay receipt. A
 graph pause records its reason and optional error detail in the canonical
 pause transition. Public pause diagnostics come from the latest applied graph
-pause and clear on resume or replacement by a later pause; legacy row
+pause and clear on resume or replacement by a later pause; metadata row
 `pause_reason` and `last_error` do not supply them.
 The shared worktree preparer can create or recover a missing graph checkout
 before start or resume. Its failure records a worktree effect and leaves the
-graph obligation blocked for retry; it does not write a legacy PAUSED status.
+graph obligation blocked for retry; it does not write row lifecycle state.
 Startup recovery repairs disposable runtime and compact views before classifying
 graph history, then uses graph state and outstanding obligations. Each run has
 an independent recovery transaction; a rejected historical replay cannot stop
@@ -688,18 +685,17 @@ the missing receipt without repeating the commit. Public graph status is
 and `completed` only with the completed receipt. `GraphRunLifecycleView`
 combines graph state, pending intent, blocked obligations, and finalization
 events for API/CLI status and available actions. This read projection cannot
-grant transition authority. Historical graph histories remain readable; a
-missing graph fact cannot be replaced by workflow-row status.
+grant transition authority. Supported graph history remains readable; missing
+current graph authority or summary gaps are unavailable, and cannot be replaced
+by workflow-row status or fabricated draft/empty-count readback.
 
 Startup worktree retention rechecks each run's lifecycle immediately before
 Git deletion while holding a database write transaction. Only a graph whose
 public lifecycle is `completed` with an accepted-tree finalization receipt can
 expire; the receipt timestamp starts its retention period. Active, paused,
 stopping, failed but resumable, finalizing, failed finalization, cancelled, and
-unresolved graph worktrees remain retained. Legacy retention continues to use
-legacy terminal status and completion time. This prevents a stale FAILED row
-from deleting a reopened graph and allows a completed graph with a DRAFT
-compatibility row to expire.
+unresolved graph worktrees remain retained. Row status cannot authorize checkout
+deletion; only graph completion and its accepted-tree receipt can do so.
 
 A managed staged submission emits `runner_submission_staged` followed by the
 typed `runner_close_requested` event. Each canonical event owns one required
@@ -936,57 +932,40 @@ graph-kernel decision bound to identified PAUSE/RESUME obligations. The retired
 mutable `transition_*` and `check_*` adapters are not public APIs; scenario tests
 that need mutable fixtures adapt public pure decisions only under `tests/`.
 
-Legacy `physical_stop_complete` is evidence, not transition authority. Applied
-PAUSE/CANCEL uses the between-runner-invocation signal boundary; synchronous
-task/progression completion has no live runner owned by the decision call; and
-the in-memory engine owns no external resource. Request availability may model
-an initiable flow, but application rechecks physical safety. Graph lifecycle
-instead requires identified quiescence/finalization receipts. Terminal effect
-redelivery uses the target's durable operation identity; the donor terminal
-ordinal design was intentionally not adopted.
+Graph lifecycle requires identified quiescence and finalization receipts.
+Request availability models an initiable flow; application rechecks physical
+safety and the target effect's durable operation identity.
 
 ### Events
 
-Events record every observable state change. All event types inherit from `WorkflowEvent` (`src/orchestrator/workflow/events/types.py`) and carry `timestamp`, `run_id`, and `event_type`.
+Canonical graph events use `EventEnvelope` and the typed graph payload registry.
+They own applied lifecycle, node/task progress, approval and clarification
+requests/answers, runner attempts and recovery. `run_lifecycle_changed` is the
+lifecycle authority; run metadata never substitutes for it.
 
-**Lifecycle events:**
+Shared metadata events inherit `WorkflowEvent` and carry `timestamp`, `run_id`
+and `event_type`. The supported workflow map contains these live families:
 
-| Event | When emitted |
-|-------|-------------|
-| `RunStatusChanged` | Run transitions between DRAFT / ACTIVE / PAUSED / COMPLETED / FAILED; carries `pause_reason` and `last_error` |
-| `TaskStatusChanged` | Task transitions between PENDING / BUILDING / VERIFYING / COMPLETED / FAILED; carries `start_commit` and `end_commit` |
-| `StepCompleted` | All tasks in a step reach a terminal state |
-| `StepSkipped` | Step skipped due to a condition |
-| `RunStepBackward` | Accepted backward destination and optional exact reset steps; old payloads retain historical replay behavior |
-| `RunStepAdvanced` | Accepted explicit forward destination, including nonadjacent jumps |
-| `StepRepeated` | Accepted expanded step/task identities and values for mechanical repeat replay |
-| `ChecklistGateEvaluated` | Checklist gate evaluated with pass/fail and blocking items |
-| `GradesEvaluated` | Grade thresholds evaluated with per-requirement `GradeDetail` list |
-| `AutoVerifyCompleted` | Auto-verify commands finished |
+| Family | Supported events / purpose |
+| --- | --- |
+| Run metadata | `RunCreated`, `RunDeleted`, `RunMetadataUpdated`, `AgentChangedEvent` |
+| Worktrees | `RunWorktreeCreationRequested/Failed`, `RunWorktreeUpdated`, `RunWorktreeCommitRequested/Completed/Failed`, `RunMergeBackCompleted` |
+| Graph effect receipts | `GraphFinalizationBaselineAccepted`, `GraphRuntimeReconciled`, `GraphLifecycleObligationAccepted/Resolved`, `GraphRunnerRuntimeObserved`, `GraphRunnerCloseDeliveryObserved`, `GraphSubmissionGateAudited` |
+| Control intent | `SignalEnqueued`, `SignalProcessed` |
+| Runner activity | `AgentOutputEvent`, `AgentErrorEvent` |
+| Review | `PruneApplied`, `TestRunStarted`, `TestRunCompleted`, `ConflictResolved`, `BackMergeReverted` |
 
-**Agent lifecycle events:**
-
-| Event | When emitted |
-|-------|-------------|
-| `AgentChangedEvent` | Agent switched on resume |
-| `AgentDiedEvent` | Managed agent process exited unexpectedly |
-| `AgentOutputEvent` | Batch of stdout lines with `line_offset` for stream reassembly |
-| `AgentErrorEvent` | Agent error with type and message |
-| `TaskReverted` | Task reverted to phase start during resume |
-| `HealthCheckEvent` | Pre-run health check started / completed / failed |
-
-**Fan-out events:** `FanOutSpawned`, `ChildSpawned`, `ChildCompleted`, `ChildFailed`, `FanOutCompleted`
-
-**Human interaction events:** `ClarificationRequested`, `ClarificationResponded`, `ApprovalRequested`, `ApprovalDecision`
-
-**Review workbench events:** `PruneApplied`, `TestRunStarted`, `TestRunCompleted`, `ConflictResolved`, `BackMergeCompleted`, `BackMergeReverted`, `AgentFixStarted`, `AgentFixCompleted`
+Legacy lifecycle, step/task/attempt/checklist/fan-out/approval workflow event
+families are not deserializable or importable. Human decisions use graph-owned
+request, answer and disposition events.
 
 ### How Events Flow
 
 Accepted workflow events are stored in `events_v2`, and event-backed read-model
 updates are applied through projectors. Graph lifecycle commands emit canonical
-graph events. Some read-model tables still have compatibility mutation paths
-for historical utilities and tests.
+graph events. Legacy step/task/attempt, approval, fan-out and lifecycle mutation
+events are unsupported; shared graph runner, worktree and review metadata
+retain their live contracts.
 
 ```
 Graph command or shared workflow writer
@@ -1001,7 +980,7 @@ JsonlOutboxObserver                 ← appends to .orchestrator/state/history.j
 loop.create_task(manager.broadcast_event(event))   ← WebSocket fan-out to all connected UIs
 ```
 
-**Empty-DB bootstrap:** On first startup, if `events_v2` is empty, `bootstrap_from_jsonl()` reads `history.jsonl`, seeds `events_v2`, and calls `projection_registry.rebuild_all()` to restore read-model tables from history.
+**Storage compatibility and bootstrap:** Database format 1 is identified by SQLite `user_version`; each journal record requires `format_version: 1`. Startup refuses unsupported databases before serving or adding tables. Bootstrap validates every discovered segment and the active journal, including graph envelope identities and supported metadata payloads, before atomically inserting events and rebuilding run metadata. Unsupported envelopes, legacy snapshots/events and conflicting records fail the whole import. Populated SQL remains authoritative; its recovery inputs are still checked. Current graph runtime views are rebuilt through graph-owned recovery. There is no migration or automatic deletion/recreation. See [the backup/reset/recovery procedure](reviews/graph-only-cutover/storage-and-recovery.md).
 
 **High-frequency output:** Graph dispatch batches runner output with `OutputBatcher` before persisting `AgentOutputEvent` records.
 
@@ -1016,8 +995,6 @@ Signals are durable control requests. Unlike applied lifecycle events, a queued 
 | `PAUSE` | Pause the run |
 | `RESUME` | Resume a paused run |
 | `CANCEL` | Cancel and terminate the run |
-| `ACTIVITY_COMPLETED` | Retired legacy activity signal; acknowledged without application |
-| `ACTIVITY_VERIFIED` | Retired legacy activity signal; acknowledged without application |
 
 **Transport abstraction:** `SignalTransport` ABC with two implementations:
 - `EventSignalTransport` — stores `SignalEnqueued` / `SignalProcessed` events in `events_v2`
@@ -1116,7 +1093,7 @@ process-local active-run registry and retired lifecycle projector were removed.
 
 ### ~~TD-04: `StepSkipped` Dual-Field Inconsistency~~ — RESOLVED
 
-The legacy `reason` alias has been removed from `StepSkipped`; only `skip_reason` remains.
+Legacy step mutation events are unsupported; graph events own step progress.
 
 ---
 
@@ -1218,6 +1195,7 @@ Sealed reliable-plan assignments bypass this mutable settings resolution.
 | POST | `/api/runs` | Create a new run |
 | POST | `/api/runs/reliable-plan-qualification` | Execute the canonical ten reliable-plan regressions server-side and issue one opaque, single-use qualification reference |
 | GET | `/api/runs` | List runs (filterable) |
+| GET | `/api/runs/fleet` | Full-history fleet search and composed filters (`search`, `status`, `repo_name`, `recent_hours` by `updated_at`, `needs_input`), deterministic `updated_at`/ID descending pages (`limit` 1–100, `offset`); returns fleet running and matching counts, generation time and explicit status/attention completeness. Search matches ID, repo, routine ID/name and status; project matches a case-insensitive substring. Needs-input returns confirmed actionable requests and reports unknown classifications separately. Each request scans history in bounded batches; results can change between pages. |
 | GET | `/api/runs/cost-rollup` | Aggregate canonical graph `node_usage_recorded` facts by day, node kind, model, profile, and/or run |
 | GET | `/api/runs/{id}` | Get run details |
 | DELETE | `/api/runs/{id}` | Delete run |
@@ -1291,7 +1269,7 @@ retryable 409 so the complete three-view read can restart from a new anchor.
 | GET | `/api/runs/{id}/tasks/{tid}/clarifications/pending` | Get pending request |
 | GET | `/api/runs/{id}/tasks/{tid}/clarifications` | Get graph clarification history |
 | POST | `/api/runs/{id}/tasks/{tid}/clarifications/{rid}/respond` | Answer questions |
-| GET | `/api/runs/{id}/pending-actions` | List pending user actions |
+| GET | `/api/runs/{id}/pending-actions` | List actionable graph clarifications and reached human decisions; returns 503 when current action readback is unavailable or incomplete |
 
 ### Environment Files
 
@@ -1424,7 +1402,6 @@ The following event types (`src/orchestrator/workflow/events/types.py`) are emit
 | `TestRunCompleted` | Test run finishes | test_run_id, status, duration_ms |
 | `ConflictResolved` | Conflict file resolved | file_path, remaining_conflicts |
 | `BackMergeReverted` | Back-merge undone | reverted_commit, new_head |
-| `AgentFixStarted` | Agent dispatched for conflict/test fix | job_id, agent_runner_type |
 
 ### Administrative run discard
 
@@ -1432,16 +1409,10 @@ The following event types (`src/orchestrator/workflow/events/types.py`) are emit
 
 `DELETE /api/runs/{run_id}?discard=true` is available only in this mode. It emits the canonical `RunDeleted` tombstone without replaying graph history, applying graph cancellation, or collecting artifacts. Source events and artifacts remain retained for audit. Normal deletion continues to reject active and paused runs. Pending signals and lifecycle obligations exclude tombstoned runs; archival maintenance selects only runs that still exist. Restart without `--maintenance` after cleanup.
 
-### Historical operational retirement
+### Graph-only persistence
 
-`db.retirement_policy` owns the immutable versioned manifest approved on
-2026-09-30: exactly 58 historical legacy run IDs from corpus manifest
-`cae6fd3c22c612d3129d3b675e0e84ed2777d5c368d24e686c67ea6b9011a7d0`.
-Operational repository get/list, repository statistics, liveness enumeration
-and cost queries exclude those IDs only when their mode is legacy (including
-historical absent mode). Graph-mode collisions and unrelated legacy IDs remain
-visible. Start/resume use the same repository get and therefore return not-found
-for retired identities before admitting signals. The policy applies equally
-to fresh JSONL restoration, canonical replay and populated databases; it does
-not synthesize deletion events or delete SQL audit rows, journals, branches or
-worktrees. Canonical deletion tombstones retain their independent semantics.
+The supported store has no historical run exceptions or retirement list. Every
+fleet identity uses the same run repository and graph readback. Missing current
+graph facts are explicitly unavailable, including fleet status and attention
+completeness. See [Storage and recovery](reviews/graph-only-cutover/storage-and-recovery.md)
+and [the cutover requirements ledger](reviews/graph-only-cutover/requirements-ledger.md).

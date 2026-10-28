@@ -19,6 +19,7 @@ from orchestrator.db import (
     GraphRegionViewEntryModel,
     GraphTopologyViewEntryModel,
 )
+from orchestrator.graph_runtime.health_evidence_readers import GraphHealthEvidenceReader
 from orchestrator.graph_runtime.store import (
     GRAPH_ARCHIVAL_ENTRY_BYTES,
     GRAPH_ARCHIVAL_PAGE_PAYLOAD_BYTES,
@@ -45,12 +46,9 @@ class GraphArchivalReader:
         self._session = session
 
     async def current_position(self, run_id: str) -> int:
-        result = await self._session.execute(
-            select(func.max(EventV2Model.version)).where(
-                EventV2Model.aggregate_id == graph_aggregate_id(run_id)
-            )
+        return await GraphHealthEvidenceReader(self._session).require_current_history_position(
+            run_id, owner="archival"
         )
-        return int(result.scalar_one_or_none() or 0)
 
     async def read_graph_patch_attempt_page(
         self,
@@ -62,6 +60,7 @@ class GraphArchivalReader:
         """Read logical patch attempts without deserializing graph history."""
         if after_position < 0 or limit < 1:
             raise ValueError("after_position must be non-negative and limit must be positive")
+        await self.current_position(run_id)
         aggregate_id = graph_aggregate_id(run_id)
         valid_payload = func.json_valid(EventV2Model.payload) == 1
         proposal_patch_id = case(

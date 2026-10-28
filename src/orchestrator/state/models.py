@@ -352,38 +352,16 @@ class StepState(BaseModel):
     skip_reason: str | None = None
 
 
-class TransitionTracker(BaseModel):
-    """Track backward transitions to prevent infinite loops."""
-
-    counts: dict[str, int] = Field(default_factory=dict)
-
-    def record_transition(self, from_step: str, to_step: str) -> None:
-        """Record a transition from one step to another."""
-        key = f"{from_step}->{to_step}"
-        self.counts[key] = self.counts.get(key, 0) + 1
-
-    def can_transition(self, from_step: str, to_step: str, max_iterations: int) -> bool:
-        """Check if a transition can occur without exceeding max iterations."""
-        key = f"{from_step}->{to_step}"
-        return self.counts.get(key, 0) < max_iterations
-
-    def get_count(self, from_step: str, to_step: str) -> int:
-        """Get the number of times a transition has occurred."""
-        key = f"{from_step}->{to_step}"
-        return self.counts.get(key, 0)
-
-    model_config = {"arbitrary_types_allowed": True}
-
-
 class Run(BaseModel):
-    """Runtime state of an entire run."""
+    """Runtime state of an entire graph run."""
+
+    model_config = ConfigDict(extra="forbid")
 
     id: str = Field(default_factory=generate_id)
     repo_name: str
     status: RunStatus = RunStatus.DRAFT
     pause_reason: str | None = None  # e.g., "agent_died", "manual_pause"
     last_error: str | None = None  # Human-readable error detail when paused due to error
-    execution_mode: str = "graph"
 
     # Routine reference
     routine_id: str | None = None
@@ -427,8 +405,6 @@ class Run(BaseModel):
 
     # Runtime state
     steps: list[StepState] = Field(default_factory=lambda: [])
-    current_step_index: int = 0
-    transition_tracker: TransitionTracker | None = Field(default_factory=TransitionTracker)
 
     # Timestamps
     created_at: datetime = Field(default_factory=_utc_now)

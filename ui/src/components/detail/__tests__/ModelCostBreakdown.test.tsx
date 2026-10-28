@@ -65,7 +65,7 @@ describe('ModelCostBreakdown', () => {
     expect(screen.getByText('cost unknown')).toBeInTheDocument();
   });
 
-  it('renders LegacyFallback with disclaimer when token_usage_by_model is empty', () => {
+  it('renders aggregate usage with disclaimer when token_usage_by_model is empty', () => {
     const run = makeRun({
       token_usage_by_model: [],
       total_tokens_read: 1000,
@@ -77,7 +77,7 @@ describe('ModelCostBreakdown', () => {
     expect(screen.getByText('Estimated using default gpt-4o pricing.')).toBeInTheDocument();
   });
 
-  it('renders LegacyFallback with default disclaimer when token_usage_by_model is undefined', () => {
+  it('renders aggregate usage with default disclaimer when token_usage_by_model is undefined', () => {
     const run = makeRun({
       token_usage_by_model: undefined as any,
       total_tokens_read: 500,

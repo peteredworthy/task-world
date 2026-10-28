@@ -66,11 +66,11 @@ def test_routine_complete() -> None:
     assert len(routine.steps) == 1
 
 
-def test_historical_routine_mode_is_normalized_to_graph() -> None:
-    routine = RoutineConfig.model_validate(
-        {"id": "historical", "name": "Historical", "steps": [], "execution_mode": "legacy"}
-    )
-    assert routine.execution_mode == "graph"
+def test_historical_routine_mode_is_rejected() -> None:
+    with pytest.raises(pydantic.ValidationError, match="graph"):
+        RoutineConfig.model_validate(
+            {"id": "historical", "name": "Historical", "steps": [], "execution_mode": "legacy"}
+        )
 
 
 def test_model_overrides() -> None:

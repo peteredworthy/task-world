@@ -18,6 +18,7 @@ from orchestrator.db.access.activity_summaries import (
 from orchestrator.db.access.concurrency import ConcurrencyStrategy, RetryWithBackoff
 from orchestrator.db.access.event_outbox import EventOutboxObserver, queue_event_outbox
 from orchestrator.db.orm.models import EventV2Model
+from orchestrator.db.format import UnsupportedPersistenceFormatError, validate_stored_event
 from orchestrator.time_utils import format_utc_datetime
 
 if TYPE_CHECKING:
@@ -96,10 +97,20 @@ class SqliteEventStore:
         PersistentEventEmitter (which calls append(single_event)) works
         unchanged during the transition period.
         """
-        if isinstance(events, (list, tuple)):
-            _events: list[WorkflowEvent] = list(events)  # type: ignore[assignment]
-        else:
-            _events = [events]  # type: ignore[list-item]
+        supplied = list(events) if isinstance(events, Sequence) else [events]
+        _events: list[WorkflowEvent] = []
+        for event in supplied:
+            validated = validate_stored_event(
+                aggregate_id=event.run_id,
+                event_type=event.event_type,
+                payload=event.model_dump_json(),
+                timestamp=format_utc_datetime(event.timestamp),
+            )
+            if validated is None:
+                raise UnsupportedPersistenceFormatError(
+                    "Graph envelopes require the graph event store"
+                )
+            _events.append(validated)
 
         async def _do_append() -> list[EventV2Model]:
             aggregate_ids = {e.run_id for e in _events}
@@ -115,24 +126,8 @@ class SqliteEventStore:
                 versions[agg_id] = row or 0
 
             new_models: list[EventV2Model] = []
-            for event_index, event in enumerate(_events):
+            for event in _events:
                 versions[event.run_id] += 1
-                new_status = getattr(event, "new_status", None)
-                new_status_value = getattr(new_status, "value", new_status)
-                if (
-                    event.event_type == "run_status_changed"
-                    and getattr(event, "terminal_effect_id", None) is None
-                    and new_status_value in {"completed", "failed", "cancelled"}
-                ):
-                    event = event.model_copy(
-                        update={
-                            "terminal_effect_id": (
-                                f"legacy-terminal:{event.run_id}:{versions[event.run_id]}:"
-                                f"{new_status_value}"
-                            )
-                        }
-                    )
-                    _events[event_index] = event
                 new_models.append(
                     EventV2Model(
                         aggregate_id=event.run_id,

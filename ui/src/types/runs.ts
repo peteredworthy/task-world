@@ -132,7 +132,6 @@ export interface RunResponse {
   resume_confirmation_required?: boolean;
   id: string;
   repo_name: string;
-  execution_mode: 'graph' | 'legacy';
   status: RunStatus | 'finalizing' | 'finalization_failed' | 'blocked';
   available_actions?: string[] | null;
   action_availability?: Record<string, {
@@ -232,7 +231,6 @@ export interface RunEvidenceDigestMetrics {
 export interface RunEvidenceDigestResponse {
   run_id: string;
   status: RunStatus;
-  execution_mode: 'legacy' | 'graph' | string;
   is_graph_backed: boolean;
   graph_facts_status?: 'complete' | 'partial' | 'unavailable';
   generated_at: string;
@@ -565,6 +563,30 @@ export interface FileStateReportResponse {
   gatekeeper: Record<string, unknown> | null;
 }
 
+export interface FleetParams {
+  search?: string;
+  status?: string;
+  repo_name?: string;
+  recent_hours?: number;
+  needs_input?: boolean;
+  limit: number;
+  offset: number;
+}
+
+export interface FleetResponse {
+  runs: RunResponse[];
+  total_count: number;
+  running_count: number | null;
+  status_complete: boolean;
+  fleet_count: number;
+  unknown_attention_count: number;
+  attention_complete: boolean;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+  generated_at: string;
+}
+
 export interface RunListResponse {
   runs: RunResponse[];
 }
@@ -577,5 +599,4 @@ export interface CreateRunRequest {
   config?: Record<string, unknown>;
   agent_runner_type?: string;
   agent_runner_config?: Record<string, unknown>;
-  execution_mode?: 'legacy' | 'graph';
 }

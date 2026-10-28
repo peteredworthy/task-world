@@ -153,7 +153,6 @@ def _routine() -> RoutineConfig:
         {
             "id": "fr12-acceptance",
             "name": "FR-12 Acceptance",
-            "execution_mode": "graph",
             "steps": [
                 {
                     "id": "step-1",
@@ -211,7 +210,7 @@ async def _create_active_graph_run(
     run = create_run_from_routine(routine, repo_name=repo.name, source_branch="main")
     run.id = run_id
     run.status = RunStatus.ACTIVE
-    run.execution_mode = "graph"
+
     run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
     run.worktree_path = str(repo)
     run.agent_runner_type = AgentRunnerType.CODEX_SERVER

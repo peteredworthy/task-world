@@ -6,7 +6,6 @@ export type * from './agentRunners';
 export type * from './activity';
 export type * from './clarifications';
 export type * from './repos';
-export type * from './recovery';
 export type * from './branches';
 export type * from './envFiles';
 export type * from './config';

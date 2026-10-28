@@ -345,7 +345,6 @@ def _routine() -> RoutineConfig:
         {
             "id": "graph-driver",
             "name": "Graph Driver",
-            "execution_mode": "graph",
             "steps": [
                 {
                     "id": "step-1",
@@ -377,7 +376,6 @@ def _planner_routine() -> RoutineConfig:
         {
             "id": "graph-driver-planner",
             "name": "Graph Driver Planner",
-            "execution_mode": "graph",
             "planner_generation_budget": 1,
             "steps": [
                 {"id": "plan", "kind": "planner", "title": "Plan"},
@@ -447,7 +445,7 @@ async def _create_graph_run(
 ) -> None:
     run = create_run_from_routine(routine, repo_name=repo.name, source_branch="main")
     run.id = run_id
-    run.execution_mode = "graph"
+
     run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
     run.config = config or {}
     run.worktree_path = str(repo)
@@ -689,7 +687,6 @@ async def test_driver_does_not_queue_unowned_leases_behind_worktree_lock(
         {
             "id": "parallel-lease-check",
             "name": "Parallel lease check",
-            "execution_mode": "graph",
             "steps": [
                 {
                     "id": "step-1",
@@ -945,7 +942,6 @@ async def test_queued_lease_cannot_heartbeat_and_expires_before_worktree_owner_r
         {
             "id": "parallel-lease-check",
             "name": "Parallel lease check",
-            "execution_mode": "graph",
             "steps": [
                 {
                     "id": "step-1",
@@ -2241,7 +2237,6 @@ def _routine_with_retry_budget(max_attempts: int) -> RoutineConfig:
         {
             "id": "graph-driver-missing-callback",
             "name": "Graph Driver Missing Callback",
-            "execution_mode": "graph",
             "steps": [
                 {
                     "id": "step-1",

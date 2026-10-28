@@ -10,14 +10,13 @@ from pathlib import Path
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orchestrator.config.enums import RunStatus
 from orchestrator.api.deps import get_event_emitter, get_event_store_v2
 from orchestrator.db import RunModel, create_engine, create_session_factory, init_db
 from orchestrator.db import SqliteEventStore
 from orchestrator.db import JsonlOutboxObserver
 from orchestrator.db import commit_with_event_outbox
 from orchestrator.workflow import PersistentEventEmitter
-from orchestrator.workflow import RunStatusChanged
+from orchestrator.workflow import RunWorktreeUpdated
 
 NOW = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
 
@@ -37,13 +36,12 @@ def jsonl_path(tmp_path: Path) -> Path:
     return tmp_path / "events_v2.jsonl"
 
 
-def _event(run_id: str = "run-wiring-1") -> RunStatusChanged:
-    return RunStatusChanged(
+def _event(run_id: str = "run-wiring-1") -> RunWorktreeUpdated:
+    return RunWorktreeUpdated(
         timestamp=NOW,
         run_id=run_id,
-        event_type="run_status_changed",
-        old_status=RunStatus.DRAFT,
-        new_status=RunStatus.ACTIVE,
+        event_type="run_worktree_updated",
+        worktree_path="/tmp/worktree",
     )
 
 
@@ -83,7 +81,7 @@ async def test_emit_writes_events_v2_row(
 
     rows = await store.get_stream("run-1")
     assert len(rows) == 1
-    assert rows[0].event_type == "run_status_changed"
+    assert rows[0].event_type == "run_worktree_updated"
     assert rows[0].aggregate_id == "run-1"
 
 
@@ -103,7 +101,7 @@ async def test_get_event_emitter_writes_events_v2(
 
     rows = await store_v2.get_stream("run-dep")
     assert len(rows) == 1
-    assert rows[0].event_type == "run_status_changed"
+    assert rows[0].event_type == "run_worktree_updated"
     assert manager.events == [event]
 
 
@@ -140,7 +138,7 @@ async def test_emit_writes_jsonl_line(
     assert len(lines) == 1
     record = json.loads(lines[0])
     assert record["aggregate_id"] == "run-2"
-    assert record["event_type"] == "run_status_changed"
+    assert record["event_type"] == "run_worktree_updated"
     assert "position" in record
     assert "payload" in record
     assert isinstance(record["payload"], dict)

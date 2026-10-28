@@ -148,7 +148,7 @@ async def test_activity_for_new_run_includes_run_created_event(client: AsyncClie
     resp = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": "proj-1",
@@ -301,7 +301,7 @@ async def test_activity_includes_compact_graph_patch_decision_summaries(
     resp = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": "proj-1",
@@ -372,7 +372,7 @@ async def test_activity_includes_graph_rejected_command_verifier_and_blocker_fac
     resp = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": "proj-1",
@@ -512,7 +512,7 @@ async def test_graph_activity_summaries_preserve_filtering_and_pagination(
     resp = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": "proj-1",

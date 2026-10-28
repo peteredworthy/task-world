@@ -16,9 +16,6 @@ from pathlib import Path
 
 GRAPH_WORKFLOW_PREFIX = "src/orchestrator/workflow/graph"
 GRAPH_RUNTIME_PREFIX = "src/orchestrator/graph_runtime/"
-# The compatibility view reads historical workflow-row status only to refuse
-# missing graph history; it never uses that row to authorize graph execution.
-HISTORICAL_VIEW_FILE = "src/orchestrator/graph_runtime/lifecycle_view.py"
 # Disposable qualification fixtures deliberately create legacy and graph runs
 # together. They are not production graph admission or lifecycle policy.
 NON_PRODUCTION_GRAPH_FIXTURES = frozenset(
@@ -152,7 +149,6 @@ def _check_graph_only(relative: str, tree: ast.AST) -> list[Violation]:
             and node.attr == "status"
             and isinstance(node.value, ast.Name)
             and node.value.id in {"run", "current_run", "workflow_run", "RunModel"}
-            and not (relative == HISTORICAL_VIEW_FILE and node.value.id == "RunModel")
         ):
             violations.append(Violation(relative, node.lineno, "graph-workflow-status"))
         elif (

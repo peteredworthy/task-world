@@ -1,4 +1,4 @@
-"""Cancellation-safe ownership for legacy run-worktree mutations."""
+"""Cancellation-safe process ownership for graph run-worktree mutations."""
 
 from __future__ import annotations
 

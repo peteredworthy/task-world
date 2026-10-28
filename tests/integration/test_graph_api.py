@@ -50,7 +50,7 @@ from orchestrator.graph import (
     task_region_id,
 )
 from orchestrator.state.factory import create_run_from_routine
-from orchestrator.db.access.mutations import save_run
+from tests.run_metadata_fixtures import persist_run_fixture
 from orchestrator.graph_runtime import (
     CRASH_BARRIER_AUTHORIZATION,
     CrashBarrierObservation,
@@ -237,10 +237,10 @@ async def _save_manual_graph_run(app: Any, run_id: str) -> None:
         source_branch="main",
     )
     run.id = run_id
-    run.execution_mode = "graph"
+
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
     async with session_factory() as session:
-        await save_run(session, run)
+        await persist_run_fixture(session, run)
         await session.commit()
 
 
@@ -361,7 +361,7 @@ async def _seed_graph_run(
     run = create_run_from_routine(routine, repo_name=repo_name, source_branch="main")
     run.id = run_id
     async with session_factory() as session:
-        await save_run(session, run)
+        await persist_run_fixture(session, run)
         await session.commit()
 
 
@@ -526,18 +526,17 @@ async def test_graph_destructive_controls_ignore_stale_completed_workflow_row(
     assert recover.status_code == 404
 
 
-async def test_graph_pending_clarification_ignores_legacy_step_pointer(
+async def test_graph_pending_clarification_uses_canonical_graph_lifecycle(
     _shared_app_fixture: tuple[AsyncClient, Any, Path, Path, Any],
 ) -> None:
     client, _drain, _, _, app = _shared_app_fixture
-    run_id = "graph-pending-action-stale-pointer"
+    run_id = "graph-pending-action-canonical-lifecycle"
     await _seed_graph_run(app, run_id)
     async with app.state.session_factory() as session:
         task_id = "task-1"
         run = await session.get(RunModel, run_id)
         assert run is not None
         run.status = RunStatus.CANCELLED.value
-        run.current_step_index = 99
         projection, _, _ = await GraphEventStore(session).load_projection_with_tail(run_id)
         asking_lease = next(
             lease
@@ -993,7 +992,7 @@ async def test_graph_projection_empty_for_non_graph_run(
     run.id = run_id
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
     async with session_factory() as session:
-        await save_run(session, run)
+        await persist_run_fixture(session, run)
         await session.commit()
 
     response = await client.get(f"/api/runs/{run_id}/graph")
@@ -1172,7 +1171,7 @@ async def test_runtime_health_normalizes_legacy_runner_observation_through_typed
             EventV2Model(
                 aggregate_id=run_id,
                 event_type="graph_runner_runtime_observed",
-                version=1,
+                version=2,
                 timestamp=timestamp.isoformat(),
                 payload=json.dumps(
                     {
@@ -1766,7 +1765,14 @@ async def test_graph_health_reads_only_bounded_compact_details(
     event_reads = [statement for statement in statements if "events_v2" in statement]
     assert event_reads
     assert all("payload" not in statement for statement in event_reads)
-    assert not any("graph_projection_snapshots" in statement for statement in statements)
+    snapshot_reads = [
+        statement for statement in statements if "graph_projection_snapshots" in statement
+    ]
+    assert snapshot_reads
+    assert all(
+        "position" in statement and "node_states" not in statement for statement in snapshot_reads
+    )
+    assert not any("envelope" in statement for statement in statements)
 
     async with session_factory() as session:
         await session.execute(
@@ -2632,6 +2638,12 @@ async def test_graph_final_blockers_surface_failed_outbox_rows(
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"graph-failed-outbox-{uuid4().hex[:8]}"
     await _save_manual_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        await GraphEventStore(session).append_events(
+            run_id, 0, [_event("run_lifecycle_changed", {"to_state": "active"})]
+        )
+        await GraphEventStore(session).rebuild_archival_views(run_id)
+        await session.commit()
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
     async with session_factory() as session:
@@ -2673,7 +2685,7 @@ async def test_graph_final_blockers_surface_failed_outbox_rows(
 
     response = await client.get(f"/api/runs/{run_id}/graph/final-blockers")
 
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     body = response.json()
     assert body["run_id"] == run_id
     blocker = next(
@@ -2700,6 +2712,12 @@ async def test_graph_final_blocker_outbox_cursor_keeps_the_boundary_row(
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"graph-failed-outbox-pages-{uuid4().hex[:8]}"
     await _save_manual_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        await GraphEventStore(session).append_events(
+            run_id, 0, [_event("run_lifecycle_changed", {"to_state": "active"})]
+        )
+        await GraphEventStore(session).rebuild_archival_views(run_id)
+        await session.commit()
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
     async with session_factory() as session:
@@ -2723,7 +2741,7 @@ async def test_graph_final_blocker_outbox_cursor_keeps_the_boundary_row(
             )
 
     first = await client.get(f"/api/runs/{run_id}/graph/final-blockers")
-    assert first.status_code == 200
+    assert first.status_code == 200, first.text
     first_body = first.json()
     assert len(first_body["blockers"]) == 100
     cursor = first_body["next_cursor"]
@@ -2816,6 +2834,12 @@ async def test_graph_final_blockers_bound_failed_outbox_overlay_through_http(
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"graph-failed-outbox-bounded-{uuid4().hex[:8]}"
     await _save_manual_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        await GraphEventStore(session).append_events(
+            run_id, 0, [_event("run_lifecycle_changed", {"to_state": "active"})]
+        )
+        await GraphEventStore(session).rebuild_archival_views(run_id)
+        await session.commit()
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
     async with session_factory() as session:
@@ -2840,7 +2864,7 @@ async def test_graph_final_blockers_bound_failed_outbox_overlay_through_http(
             )
 
     first = await client.get(f"/api/runs/{run_id}/graph/final-blockers")
-    assert first.status_code == 200
+    assert first.status_code == 200, first.text
     assert len(first.content) <= 262_144
     body = first.json()
     assert body["partial"] is True
@@ -3818,7 +3842,7 @@ async def test_is_graph_backed_false_for_legacy_run(
     run.id = run_id
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
     async with session_factory() as session:
-        await save_run(session, run)
+        await persist_run_fixture(session, run)
         await session.commit()
     response = await client.get(f"/api/runs/{run_id}")
     assert response.status_code == 200
@@ -3826,52 +3850,6 @@ async def test_is_graph_backed_false_for_legacy_run(
 
     list_response = await client.get("/api/runs")
     assert list_response.status_code == 200
-    runs = list_response.json()["runs"]
-    run_entry = next(run for run in runs if run["id"] == run_id)
-    assert run_entry["is_graph_backed"] is False
-
-
-async def test_legacy_run_with_workflow_events_is_not_graph_backed(
-    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
-) -> None:
-    """Production legacy runs have workflow events in events_v2 under
-    aggregate_id == run_id. Those rows must not 500 the graph projection
-    endpoint nor mark the run graph-backed (regression: dogfood run r220)."""
-    client, _drain, _, _, app = _shared_app_fixture
-    run_id = f"legacy-evented-{uuid4().hex[:8]}"
-    run = create_run_from_routine(
-        _routine(),
-        repo_name="graph-api-legacy-repo",
-        source_branch="main",
-    )
-    run.id = run_id
-    session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
-    async with session_factory() as session:
-        await save_run(session, run)
-        # Simulate the legacy workflow event stream for this run.
-        session.add(
-            EventV2Model(
-                aggregate_id=run_id,
-                version=1,
-                event_type="run_created",
-                payload='{"timestamp": "2026-06-12T00:00:00Z", "run_id": "%s"}' % run_id,
-                timestamp="2026-06-12T00:00:00Z",
-            )
-        )
-        await session.commit()
-
-    response = await client.get(f"/api/runs/{run_id}/graph")
-    assert response.status_code == 200
-    projection = response.json()
-    assert projection["event_count"] == 0
-    assert projection["run_state"] is None
-    assert projection["node_states"] == {}
-
-    detail = await client.get(f"/api/runs/{run_id}")
-    assert detail.status_code == 200
-    assert detail.json()["is_graph_backed"] is False
-
-    list_response = await client.get("/api/runs")
     runs = list_response.json()["runs"]
     run_entry = next(run for run in runs if run["id"] == run_id)
     assert run_entry["is_graph_backed"] is False
@@ -4085,7 +4063,7 @@ async def test_run_summary_reports_canonical_active_attempt_instead_of_zero(
         repo = RunRepository(session)
         run = await repo.get(run_id)
         run.routine_embedded = _routine().model_dump(mode="json")
-        await save_run(session, run)
+        await persist_run_fixture(session, run)
         await session.commit()
     async with session_factory() as session:
         projection, _, _ = await GraphEventStore(session).load_projection_with_tail(run_id)
@@ -4130,7 +4108,7 @@ async def test_current_grade_does_not_carry_forward_from_a_failed_previous_attem
     async with app.state.session_factory() as session:
         run = await RunRepository(session).get(run_id)
         run.routine_embedded = _routine().model_dump(mode="json")
-        await save_run(session, run)
+        await persist_run_fixture(session, run)
         store = GraphEventStore(session)
         await store.append_events(
             run_id,

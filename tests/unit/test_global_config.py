@@ -52,7 +52,7 @@ dashboard:
   refresh_interval_seconds: 10
   max_recent_runs: 100
 execution:
-  default_execution_mode: "legacy"
+  default_execution_mode: "graph"
 nudger:
   check_interval_seconds: 30
   nudge_after_seconds: 120
@@ -90,3 +90,10 @@ nudger:
     def test_execution_config_defaults_to_graph(self) -> None:
         config = GlobalConfig()
         assert config.execution.default_execution_mode == "graph"
+
+
+def test_legacy_execution_configuration_is_rejected() -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="graph"):
+        GlobalConfig.model_validate({"execution": {"default_execution_mode": "legacy"}})

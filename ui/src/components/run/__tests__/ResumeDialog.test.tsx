@@ -16,11 +16,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function pausedRun(executionMode: 'graph' | 'legacy'): RunResponse {
+function pausedRun(): RunResponse {
   return {
-    id: `${executionMode}-run`,
+    id: 'graph-run',
     status: 'paused',
-    execution_mode: executionMode,
+
     worktree_path: '/tmp/run-worktree',
     agent_runner_type: 'cli_subprocess',
     agent_runner_type_display: 'CLI subprocess',
@@ -52,7 +52,7 @@ function renderDialog(run: RunResponse, agents: ReturnType<typeof useApi.useAgen
 describe('ResumeDialog worktree strategy', () => {
   it('opens from RunCard server readback and submits the explicit replacement payload', async () => {
     const run = {
-      ...pausedRun('legacy'),
+      ...pausedRun(),
       agent_runner_type: 'retired',
       agent_runner_type_display: 'Retired runner',
       action_availability: { resume: { available: true, required_inputs: ['agent_runner'] } },
@@ -111,7 +111,7 @@ describe('ResumeDialog worktree strategy', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, request] = fetchMock.mock.calls[0];
     expect(request?.method).toBe('POST');
-    expect(JSON.parse(String(request?.body))).toEqual(resumePayload);
+    expect(JSON.parse(String(request?.body))).toEqual({ agent_runner_type: resumePayload.agent_runner_type, agent_runner_config: resumePayload.agent_runner_config });
   });
 
   it('serializes the selected runner, config, and strategy with backend field names', () => {
@@ -123,7 +123,7 @@ describe('ResumeDialog worktree strategy', () => {
   });
 
   it('hides reset for a graph run and resumes without a reset strategy', async () => {
-    const run = pausedRun('graph');
+    const run = pausedRun();
     const mutateAsync = renderDialog(run);
 
     expect(screen.queryByRole('button', { name: /Revert changes/ })).not.toBeInTheDocument();
@@ -131,18 +131,9 @@ describe('ResumeDialog worktree strategy', () => {
     expect(mutateAsync).toHaveBeenCalledWith({ runId: run.id, resumeStrategy: undefined, confirmSkipClarifications: false });
   });
 
-  it('offers reset for a legacy run and submits the selected strategy', async () => {
-    const run = pausedRun('legacy');
-    const mutateAsync = renderDialog(run);
-
-    await userEvent.click(screen.getByRole('button', { name: /Revert changes/ }));
-    await userEvent.click(screen.getByRole('button', { name: 'Resume with Current Agent' }));
-    expect(mutateAsync).toHaveBeenCalledWith({ runId: run.id, resumeStrategy: 'reset_worktree', confirmSkipClarifications: false });
-  });
-
   it('requires an operator-selected replacement for a retired runner', async () => {
     const run = {
-      ...pausedRun('legacy'),
+      ...pausedRun(),
       agent_runner_type: 'retired',
       agent_runner_type_display: 'Retired runner',
       action_availability: { resume: { available: true, required_inputs: ['agent_runner'] } },
@@ -167,7 +158,7 @@ describe('ResumeDialog worktree strategy', () => {
       runId: run.id,
       agentType: 'cli_subprocess',
       agentConfig: { command: 'Codex CLI' },
-      resumeStrategy: 'continue',
+      resumeStrategy: undefined,
       confirmSkipClarifications: false,
     });
   });

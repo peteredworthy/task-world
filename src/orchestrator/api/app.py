@@ -331,17 +331,27 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
 
     session_factory = app.state.session_factory
     if app.state.maintenance_mode:
-        # No bootstrap, cleanup, recovery, signals, or runner ownership in this mode.
+        from orchestrator.db import (
+            ProjectionRegistry,
+            bootstrap_from_jsonl,
+            resolve_default_journal_path,
+        )
+
+        # Validate recovery inputs without importing history or starting execution.
+        journal_path = resolve_default_journal_path(app.state.engine.url.database)
         try:
+            async with session_factory() as session:
+                await bootstrap_from_jsonl(
+                    session, journal_path, ProjectionRegistry(), validate_only=True
+                )
             yield
         finally:
             await app.state.engine.dispose()
         return
 
-    # JSONL bootstrap for empty-DB startup: seeds events_v2 and rebuilds
-    # projections from history.jsonl if the table is empty.  No-op for
-    # in-memory DBs (journal_path will be None) and on subsequent restarts
-    # (events_v2 non-empty).
+    # Validate current graph-only journals on every startup. Import and rebuild
+    # metadata only when SQL events are empty; populated SQL remains authority.
+    # In-memory stores normally have no configured journal.
     from orchestrator.db import bootstrap_from_jsonl
     from orchestrator.db import (
         ProjectionRegistry,
@@ -361,7 +371,6 @@ async def _lifespan_core(app: FastAPI) -> AsyncGenerator[None, None]:
                 _journal_path,
                 max_bytes=app.state.global_config.journal.max_bytes,
                 use_checkpoint=True,
-                defer_untrusted_legacy_audit=True,
             )
         await _boot_session.commit()
 

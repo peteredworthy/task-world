@@ -49,11 +49,6 @@ class RoutinesConfig(BaseModel):
 class ExecutionConfig(BaseModel):
     default_execution_mode: Literal["graph"] = "graph"
 
-    @field_validator("default_execution_mode", mode="before")
-    @classmethod
-    def normalize_retired_execution_mode(cls, value: str) -> str:
-        return "graph" if value == "legacy" else value
-
 
 class AgentsConfig(BaseModel):
     default_type: str | None = None

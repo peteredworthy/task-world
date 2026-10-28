@@ -306,7 +306,6 @@ def _two_task_routine(*, t02_check_cmd: str = "test -f docs/fr-e2e-t02.txt") -> 
         {
             "id": "fr-e2e-two-task",
             "name": "FR-01/13/18 Two-Task E2E",
-            "execution_mode": "graph",
             "planner_generation_budget": 1,
             "steps": [
                 {"id": "plan", "kind": "planner", "title": "Plan two-task work"},
@@ -403,7 +402,7 @@ async def _create_graph_run(
 ) -> None:
     run = create_run_from_routine(routine, repo_name=repo.name, source_branch="main")
     run.id = run_id
-    run.execution_mode = "graph"
+
     run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
     run.worktree_path = str(repo)
     run.agent_runner_type = AgentRunnerType.CODEX_SERVER
@@ -550,7 +549,7 @@ async def test_fr01_fr18_two_task_bootstrap_completes(
 
     # FR-01/FR-18: run completed, execution mode graph
     assert run["status"] == RunStatus.COMPLETED.value
-    assert run["execution_mode"] == "graph"
+
     assert graph["run_state"] == "completed"
 
     # FR-01: compiler-created nodes for both tasks are present

@@ -1,4 +1,4 @@
-"""Shared worktree event commands for run creation, reset, and commit."""
+"""Shared worktree event commands for run creation and commit."""
 
 from __future__ import annotations
 
@@ -12,9 +12,6 @@ from orchestrator.workflow.events import (
     RunWorktreeCommitRequested,
     RunWorktreeCreationFailed,
     RunWorktreeCreationRequested,
-    RunWorktreeResetCompleted,
-    RunWorktreeResetFailed,
-    RunWorktreeResetRequested,
     RunWorktreeUpdated,
 )
 
@@ -40,38 +37,6 @@ class RequestRunWorktreeCreationCommand(BaseModel):
 class FailRunWorktreeCreationCommand(BaseModel):
     run_id: str
     error: str
-
-
-class RequestRunWorktreeResetCommand(BaseModel):
-    run_id: str
-    worktree_path: str
-    reset_type: str
-    target_ref: str | None = None
-    branch_name: str | None = None
-    head_before: str | None = None
-    reason: str | None = None
-
-
-class CompleteRunWorktreeResetCommand(BaseModel):
-    run_id: str
-    worktree_path: str
-    reset_type: str
-    target_ref: str | None = None
-    branch_name: str | None = None
-    head_before: str | None = None
-    head_after: str | None = None
-    reason: str | None = None
-
-
-class FailRunWorktreeResetCommand(BaseModel):
-    run_id: str
-    worktree_path: str
-    reset_type: str
-    error: str
-    target_ref: str | None = None
-    branch_name: str | None = None
-    head_before: str | None = None
-    reason: str | None = None
 
 
 class RequestRunWorktreeCommitCommand(BaseModel):
@@ -196,62 +161,6 @@ async def handle_fail_run_worktree_commit(
         error=cmd.error,
         reason=cmd.reason,
         head_before=cmd.head_before,
-    )
-    await event_store.append([event])
-    return [event]
-
-
-async def handle_request_run_worktree_reset(
-    cmd: RequestRunWorktreeResetCommand,
-    event_store: "SqliteEventStore",
-    session: "AsyncSession",
-) -> "list[WorkflowEvent]":
-    event = RunWorktreeResetRequested(
-        run_id=cmd.run_id,
-        worktree_path=cmd.worktree_path,
-        reset_type=cmd.reset_type,
-        target_ref=cmd.target_ref,
-        branch_name=cmd.branch_name,
-        head_before=cmd.head_before,
-        reason=cmd.reason,
-    )
-    await event_store.append([event])
-    return [event]
-
-
-async def handle_complete_run_worktree_reset(
-    cmd: CompleteRunWorktreeResetCommand,
-    event_store: "SqliteEventStore",
-    session: "AsyncSession",
-) -> "list[WorkflowEvent]":
-    event = RunWorktreeResetCompleted(
-        run_id=cmd.run_id,
-        worktree_path=cmd.worktree_path,
-        reset_type=cmd.reset_type,
-        target_ref=cmd.target_ref,
-        branch_name=cmd.branch_name,
-        head_before=cmd.head_before,
-        head_after=cmd.head_after,
-        reason=cmd.reason,
-    )
-    await event_store.append([event])
-    return [event]
-
-
-async def handle_fail_run_worktree_reset(
-    cmd: FailRunWorktreeResetCommand,
-    event_store: "SqliteEventStore",
-    session: "AsyncSession",
-) -> "list[WorkflowEvent]":
-    event = RunWorktreeResetFailed(
-        run_id=cmd.run_id,
-        worktree_path=cmd.worktree_path,
-        reset_type=cmd.reset_type,
-        error=cmd.error,
-        target_ref=cmd.target_ref,
-        branch_name=cmd.branch_name,
-        head_before=cmd.head_before,
-        reason=cmd.reason,
     )
     await event_store.append([event])
     return [event]

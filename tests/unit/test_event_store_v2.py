@@ -10,7 +10,6 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orchestrator.config.enums import RunStatus, TaskStatus
 from orchestrator.db import (
     ConcurrencyConflictError,
     RetryWithBackoff,
@@ -21,29 +20,27 @@ from orchestrator.db import (
     create_session_factory,
     init_db,
 )
-from orchestrator.workflow import RunStatusChanged, TaskStatusChanged
+from orchestrator.workflow import RunMetadataUpdated, AgentOutputEvent
 
 NOW = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
 
 
-def _run_event(run_id: str = "run-1") -> RunStatusChanged:
-    return RunStatusChanged(
+def _run_event(run_id: str = "run-1") -> RunMetadataUpdated:
+    return RunMetadataUpdated(
         timestamp=NOW,
         run_id=run_id,
-        event_type="run_status_changed",
-        old_status=RunStatus.DRAFT,
-        new_status=RunStatus.ACTIVE,
+        event_type="run_metadata_updated",
+        runner_config_delta={"model": "current"},
     )
 
 
-def _task_event(run_id: str = "run-1", task_id: str = "task-1") -> TaskStatusChanged:
-    return TaskStatusChanged(
+def _task_event(run_id: str = "run-1", task_id: str = "task-1") -> AgentOutputEvent:
+    return AgentOutputEvent(
         timestamp=NOW,
         run_id=run_id,
-        event_type="task_status_changed",
+        event_type="agent_output",
         task_id=task_id,
-        old_status=TaskStatus.PENDING,
-        new_status=TaskStatus.BUILDING,
+        lines=["current graph output"],
     )
 
 
@@ -66,8 +63,8 @@ async def test_append_and_get_stream(async_session: AsyncSession) -> None:
 
     results = await store.get_stream("run-1")
     assert len(results) == 2
-    assert results[0].event_type == "run_status_changed"
-    assert results[1].event_type == "task_status_changed"
+    assert results[0].event_type == "run_metadata_updated"
+    assert results[1].event_type == "agent_output"
     # positions are ascending
     assert results[0].position < results[1].position
 
@@ -210,9 +207,9 @@ async def test_get_events_paginated_uses_position_cursor_and_parses_payload(
 
     assert len(page) == 1
     assert page[0]["id"] == 1
-    assert page[0]["event_type"] == "run_status_changed"
+    assert page[0]["event_type"] == "run_metadata_updated"
     assert page[0]["payload"]["run_id"] == "run-1"
-    assert page[0]["payload"]["old_status"] == "draft"
+    assert page[0]["payload"]["runner_config_delta"] == {"model": "current"}
 
     next_page = await store.get_events_paginated("run-1", after=page[0]["id"], limit=10)
     assert [row["id"] for row in next_page] == [3]
@@ -225,10 +222,10 @@ async def test_get_events_paginated_filters_by_event_type(
     store = SqliteEventStore(async_session)
     await store.append([_run_event("run-1"), _task_event("run-1", "task-1")])
 
-    rows = await store.get_events_paginated("run-1", event_type="task_status_changed")
+    rows = await store.get_events_paginated("run-1", event_type="agent_output")
 
     assert len(rows) == 1
-    assert rows[0]["event_type"] == "task_status_changed"
+    assert rows[0]["event_type"] == "agent_output"
     assert rows[0]["payload"]["task_id"] == "task-1"
 
 

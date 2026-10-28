@@ -60,7 +60,7 @@ async def _create_graph_run(
 ) -> dict[str, Any]:
     """Persist a graph run and advance its lifecycle in a real worktree."""
     run = create_run_from_routine(routine, repo_name=repo.name, source_branch="main")
-    run.execution_mode = "graph"
+
     run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
     run.agent_runner_type = AgentRunnerType.CLI_SUBPROCESS
     run_id = run.id

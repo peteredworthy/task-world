@@ -117,20 +117,15 @@ def test_create_run_with_source(simple_routine: RoutineConfig) -> None:
     assert run.routine_sha == "abc123"
 
 
-def test_create_run_defaults_to_graph_execution_mode(simple_routine: RoutineConfig) -> None:
-    """A run created without an explicit execution_mode must default to graph.
-
-    Legacy is opt-in only; there is no wired-up legacy executor in the current
-    setup, so silently defaulting to "legacy" strands the run with
-    pause_reason="no_executor_running".
-    """
+def test_create_run_uses_graph_model_without_execution_mode(simple_routine: RoutineConfig) -> None:
+    """Execution mode is no longer part of runtime run state."""
     run = create_run_from_routine(
         routine=simple_routine,
         repo_name="proj-1",
         source_branch="main",
     )
 
-    assert run.execution_mode == "graph"
+    assert "execution_mode" not in run.model_dump()
 
 
 def test_checklist_populated(simple_routine: RoutineConfig) -> None:
@@ -351,3 +346,11 @@ def test_create_task_state_preserves_pending_fields() -> None:
 
     assert task_state.pending_action_type is None
     assert task_state.pending_clarification_id is None
+
+
+def test_runtime_run_does_not_silently_ignore_removed_execution_mode() -> None:
+    from pydantic import ValidationError
+    from orchestrator.state import Run
+
+    with pytest.raises(ValidationError, match="execution_mode"):
+        Run.model_validate({"repo_name": "repo", "execution_mode": "legacy"})

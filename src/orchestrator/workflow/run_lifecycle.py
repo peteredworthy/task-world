@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from orchestrator.config import ExecutionMode, RunStatus
+from orchestrator.config import RunStatus
 from orchestrator.state import Run
 from orchestrator.workflow.events import RunCreated, RunDeleted
 
@@ -18,13 +18,14 @@ if TYPE_CHECKING:
 
 
 class CreateRunCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     run_id: str
     routine_id: str
     project_path: str
     repo_name: str
     pause_reason: str | None = None
     last_error: str | None = None
-    execution_mode: ExecutionMode = "graph"
     config: dict[str, Any] = Field(default_factory=dict)
     parent_run_id: str | None = None
     parent_task_id: str | None = None
@@ -47,7 +48,6 @@ class CreateRunCommand(BaseModel):
     merge_strategy: str | None = None
     env_file_specs: list[dict[str, Any]] = Field(default_factory=list[dict[str, Any]])
     env_source_dir: str | None = None
-    current_step_index: int = 0
     created_at: str | None = None
     updated_at: str | None = None
     started_at: str | None = None
@@ -56,7 +56,6 @@ class CreateRunCommand(BaseModel):
     total_duration_ms: int = 0
     total_num_actions: int = 0
     token_usage_by_model: list[dict[str, Any]] | None = None
-    transition_tracker: dict[str, Any] | None = None
 
 
 class DeleteRunCommand(BaseModel):
@@ -74,7 +73,6 @@ def build_create_run_command(run: Run, *, project_path: str = "") -> CreateRunCo
         repo_name=run.repo_name,
         pause_reason=run.pause_reason,
         last_error=run.last_error,
-        execution_mode="graph",
         config=run.config,
         parent_run_id=run.parent_run_id,
         parent_task_id=run.parent_task_id,
@@ -97,7 +95,6 @@ def build_create_run_command(run: Run, *, project_path: str = "") -> CreateRunCo
         merge_strategy=run.merge_strategy,
         env_file_specs=[spec.model_dump(mode="json") for spec in run.env_file_specs],
         env_source_dir=run.env_source_dir,
-        current_step_index=run.current_step_index,
         created_at=run.created_at.isoformat(),
         updated_at=run.updated_at.isoformat(),
         started_at=run.started_at.isoformat() if run.started_at else None,
@@ -109,9 +106,6 @@ def build_create_run_command(run: Run, *, project_path: str = "") -> CreateRunCo
         total_num_actions=run.total_num_actions,
         token_usage_by_model=[usage.model_dump(mode="json") for usage in run.token_usage_by_model]
         or None,
-        transition_tracker=run.transition_tracker.model_dump(mode="json")
-        if run.transition_tracker
-        else None,
     )
 
 
@@ -128,7 +122,6 @@ async def handle_create_run(
         status=RunStatus.DRAFT,
         pause_reason=cmd.pause_reason,
         last_error=cmd.last_error,
-        execution_mode=cmd.execution_mode,
         config=cmd.config,
         parent_run_id=cmd.parent_run_id,
         parent_task_id=cmd.parent_task_id,
@@ -151,7 +144,6 @@ async def handle_create_run(
         merge_strategy=cmd.merge_strategy,
         env_file_specs=cmd.env_file_specs,
         env_source_dir=cmd.env_source_dir,
-        current_step_index=cmd.current_step_index,
         created_at=cmd.created_at,
         updated_at=cmd.updated_at,
         started_at=cmd.started_at,
@@ -160,7 +152,6 @@ async def handle_create_run(
         total_duration_ms=cmd.total_duration_ms,
         total_num_actions=cmd.total_num_actions,
         token_usage_by_model=cmd.token_usage_by_model,
-        transition_tracker=cmd.transition_tracker,
     )
 
     await event_store.append([event])

@@ -6,7 +6,6 @@ import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { AgentRunnerConfigForm } from '../AgentRunnerConfigForm';
 import { buildDefaultAgentConfig } from '../agentRunnerConfigUtils';
 import type { RunResponse } from '../../types';
-import { canResetWorktreeOnResume } from './resumeOptions';
 
 interface ResumeDialogProps {
   open: boolean;
@@ -20,8 +19,6 @@ interface DialogState {
   /** Structured config values, managed by AgentRunnerConfigForm */
   agentConfigValues: Record<string, unknown>;
   agentConfigError: string;
-  /** Worktree resume strategy: "continue" keeps changes, "reset_worktree" discards */
-  worktreeStrategy: 'continue' | 'reset_worktree';
   prevOpen: boolean;
   confirmSkipClarifications: boolean;
 }
@@ -50,7 +47,6 @@ const INITIAL_STATE: DialogState = {
   selectedAgentIndex: '',
   agentConfigValues: {},
   agentConfigError: '',
-  worktreeStrategy: 'continue',
   prevOpen: false,
   confirmSkipClarifications: false,
 };
@@ -93,7 +89,6 @@ export function ResumeDialog({ open, run, onClose }: ResumeDialogProps) {
   const allAgents = agents ?? [];
   const selectedAgent = state.selectedAgentIndex !== '' ? allAgents[Number(state.selectedAgentIndex)] : null;
   const titleId = 'resume-dialog-title';
-  const hasWorktree = canResetWorktreeOnResume(run);
   const requiresReplacementAgent = run.action_availability?.resume?.required_inputs.includes('agent_runner') ?? false;
   const selectingAgent = state.showAgentPicker || requiresReplacementAgent;
 
@@ -103,7 +98,6 @@ export function ResumeDialog({ open, run, onClose }: ResumeDialogProps) {
       await resumeRun.mutateAsync({
         runId: run.id,
         confirmSkipClarifications: state.confirmSkipClarifications,
-        resumeStrategy: hasWorktree ? state.worktreeStrategy : undefined,
       });
       onClose();
     } catch {
@@ -120,7 +114,6 @@ export function ResumeDialog({ open, run, onClose }: ResumeDialogProps) {
         confirmSkipClarifications: state.confirmSkipClarifications,
         agentType: selectedAgent.agent_runner_type,
         agentConfig: state.agentConfigValues,
-        resumeStrategy: hasWorktree ? state.worktreeStrategy : undefined,
       });
       onClose();
     } catch {
@@ -187,45 +180,6 @@ export function ResumeDialog({ open, run, onClose }: ResumeDialogProps) {
           </div>
         ) : (
           <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
-            {/* Worktree Strategy — only shown when the run has a worktree */}
-            {hasWorktree && (
-              <div>
-                <label className="text-sm font-medium text-text-secondary mb-2 block">
-                  Worktree State
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setState(prev => ({ ...prev, worktreeStrategy: 'continue' }))}
-                    className={`
-                      px-3 py-2.5 rounded-lg text-left transition-all text-sm
-                      ${state.worktreeStrategy === 'continue'
-                        ? 'bg-bg-card border-2 border-accent-purple'
-                        : 'bg-bg-card border border-border hover:border-border-hover'
-                      }
-                    `}
-                  >
-                    <div className="font-medium text-text-primary">Continue as-is</div>
-                    <div className="text-xs text-text-muted mt-0.5">Keep uncommitted changes</div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setState(prev => ({ ...prev, worktreeStrategy: 'reset_worktree' }))}
-                    className={`
-                      px-3 py-2.5 rounded-lg text-left transition-all text-sm
-                      ${state.worktreeStrategy === 'reset_worktree'
-                        ? 'bg-bg-card border-2 border-accent-purple'
-                        : 'bg-bg-card border border-border hover:border-border-hover'
-                      }
-                    `}
-                  >
-                    <div className="font-medium text-text-primary">Revert changes</div>
-                    <div className="text-xs text-text-muted mt-0.5">Discard uncommitted work</div>
-                  </button>
-                </div>
-              </div>
-            )}
-
             {/* Current Agent Info */}
             <div>
               <label className="flex items-center gap-1.5 text-sm font-medium text-text-secondary mb-2">

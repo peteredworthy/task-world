@@ -889,7 +889,6 @@ async def test_graph_dispatch_surfaces_agent_usage(
                     id=run_id,
                     repo_name="graph-usage-repo",
                     status="active",
-                    execution_mode="graph",
                     created_at=datetime(2026, 1, 1, tzinfo=UTC),
                     updated_at=datetime(2026, 1, 1, tzinfo=UTC),
                 )

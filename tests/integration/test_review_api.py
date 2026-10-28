@@ -115,7 +115,6 @@ class TestGetDiff:
         resp = await client.post(
             "/api/runs",
             json={
-                "execution_mode": "legacy",
                 "agent_runner_type": "cli_subprocess",
                 "routine_id": "simple-routine",
                 "repo_name": repo.name,
@@ -209,7 +208,6 @@ class TestGetDiffFiles:
         resp = await client.post(
             "/api/runs",
             json={
-                "execution_mode": "legacy",
                 "agent_runner_type": "cli_subprocess",
                 "routine_id": "simple-routine",
                 "repo_name": repo.name,
@@ -314,7 +312,6 @@ class TestGetCommits:
         resp = await client.post(
             "/api/runs",
             json={
-                "execution_mode": "legacy",
                 "agent_runner_type": "cli_subprocess",
                 "routine_id": "simple-routine",
                 "repo_name": repo.name,

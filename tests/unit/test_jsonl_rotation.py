@@ -25,7 +25,7 @@ def _event(position: int) -> StoredEvent:
     return StoredEvent(
         position=position,
         aggregate_id="run-1",
-        event_type="run_status_changed",
+        event_type="run_metadata_updated",
         payload='{"run_id": "run-1"}',
         timestamp=datetime(2025, 1, 1, tzinfo=timezone.utc).isoformat(),
         version=position,

@@ -1,9 +1,8 @@
 """Read-only product lifecycle projection for graph runs.
 
 The graph event stream decides applied lifecycle. Signal events describe pending
-operator intent, and worktree commit events describe finalization. A narrow
-historical row read only refuses missing graph history or explains an old
-reopen marker; it never advances graph lifecycle.
+operator intent, and worktree commit events describe finalization. Incomplete
+current graph facts remain explicitly unavailable.
 """
 
 from __future__ import annotations
@@ -17,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from orchestrator.config import PauseKind, pause_kind_for_reason
-from orchestrator.db import EventV2Model, RunModel
+from orchestrator.db import EventV2Model
 from orchestrator.graph import decide_graph_lifecycle
 from orchestrator.graph_runtime.lifecycle_acceptance import (
     has_pending_graph_activation,
@@ -68,15 +67,12 @@ def graph_public_actions(
     pending_stop: bool,
     pending_pause: bool,
     pending_activation: bool,
-    missing_history_after_legacy_activity: bool,
 ) -> tuple[str, ...]:
     """Expose operator requests admitted by the kernel and signal boundary.
 
     Draft start seeds and starts the graph. A completed graph with no accepted
     commit receipt can retry finalization through resume without reopening it.
     """
-    if missing_history_after_legacy_activity:
-        return ()
     if pending_stop and status != "stopping":
         return ()
     if status in {"completed", "cancelled"}:
@@ -163,6 +159,8 @@ async def read_graph_lifecycle_view(session: AsyncSession, run_id: str) -> Graph
     """Combine canonical graph state with pending intent and commit receipts."""
     store = GraphEventStore(session)
     health = await store.read_bounded_graph_health(run_id, detail_limit=1)
+    if not health.summaries_complete:
+        raise GraphReadModelUnavailable(run_id, "lifecycle", "history_incomplete")
     state = health.run_state
     failure_reason = None
     if state == "failed":
@@ -200,24 +198,6 @@ async def read_graph_lifecycle_view(session: AsyncSession, run_id: str) -> Graph
         if pause_row is not None:
             pause_diagnostics = (pause_row[0], pause_row[1])
             pause_version = pause_row[2]
-    historical_row = None
-    if health.event_count == 0 or state == "failed":
-        historical_row = (
-            await session.execute(
-                select(RunModel.status, RunModel.pause_reason).where(RunModel.id == run_id)
-            )
-        ).one_or_none()
-    missing_history_after_legacy_activity = (
-        health.event_count == 0
-        and historical_row is not None
-        and (historical_row.status != "draft" or historical_row.pause_reason is not None)
-    )
-    historical_reopen_marker = (
-        state == "failed"
-        and historical_row is not None
-        and historical_row.pause_reason == "graph_operator_reopen"
-    )
-
     finalization_completed_payload = await session.scalar(
         select(EventV2Model.payload)
         .where(
@@ -270,10 +250,10 @@ async def read_graph_lifecycle_view(session: AsyncSession, run_id: str) -> Graph
         missing_receipt_tree_unrepairable = not (
             isinstance(recoverable_tree, str) and bool(recoverable_tree)
         )
-    historical_receipt_error = (
-        "Historical graph finalization receipt lacks accepted-tree evidence; manual repair is required"
+    receipt_error = (
+        "Graph finalization receipt lacks accepted-tree evidence; manual repair is required"
         if missing_receipt_tree_unrepairable
-        else "Historical graph finalization receipt lacks accepted-tree evidence; operator retry is required"
+        else "Graph finalization receipt lacks accepted-tree evidence; operator retry is required"
         if finalization_completed_payload is not None and not finalization_receipt
         else None
     )
@@ -295,9 +275,7 @@ async def read_graph_lifecycle_view(session: AsyncSession, run_id: str) -> Graph
             if isinstance(decoded_failed, dict)
             else "Graph finalization failed"
         )
-    finalization_error = (
-        (historical_receipt_error or failed_error) if not finalization_receipt else None
-    )
+    finalization_error = (receipt_error or failed_error) if not finalization_receipt else None
     pending_stop = await has_pending_graph_stop(session, run_id)
     pending_activation = await has_pending_graph_activation(session, run_id)
     pending_pause = await has_pending_graph_pause(session, run_id) if pending_stop else False
@@ -309,12 +287,8 @@ async def read_graph_lifecycle_view(session: AsyncSession, run_id: str) -> Graph
         if pending_stop
         else None
     )
-    if missing_history_after_legacy_activity:
+    if missing_receipt_tree_unrepairable:
         status: GraphPublicStatus = "blocked"
-    elif health.event_count > 0 and not health.summaries_complete:
-        status: GraphPublicStatus = "blocked"
-    elif missing_receipt_tree_unrepairable:
-        status = "blocked"
     elif pending_stop or state in {"pausing", "cancelling"}:
         status: GraphPublicStatus = "stopping"
     elif pending_activation and blocked_error:
@@ -346,16 +320,8 @@ async def read_graph_lifecycle_view(session: AsyncSession, run_id: str) -> Graph
         pending_stop=pending_stop,
         pending_pause=pending_pause,
         pending_activation=pending_activation,
-        missing_history_after_legacy_activity=missing_history_after_legacy_activity,
     )
-    if missing_history_after_legacy_activity:
-        visible_error = (
-            "Canonical graph history is missing for a previously active run; "
-            "operator repair is required"
-        )
-    elif status == "blocked" and not health.summaries_complete:
-        visible_error = "graph read model unavailable"
-    elif status == "paused":
+    if status == "paused":
         visible_error = pause_diagnostics[1]
     elif status == "stopping":
         visible_error = stop_error
@@ -364,11 +330,7 @@ async def read_graph_lifecycle_view(session: AsyncSession, run_id: str) -> Graph
     elif status == "blocked":
         visible_error = blocked_error
     elif status == "failed":
-        visible_error = (
-            "Historical reopen marker was not accepted; send a new operator resume request"
-            if historical_reopen_marker
-            else failure_reason
-        )
+        visible_error = failure_reason
     else:
         visible_error = None
     if (

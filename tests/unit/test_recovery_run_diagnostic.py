@@ -29,6 +29,7 @@ def test_original_cause_is_earliest_and_summary_is_preserved() -> None:
         {
             "id": "run-1",
             "status": "paused",
+            "is_graph_backed": True,
             "pause_reason": "gate_blocked",
             "last_error": "graph node failed",
         },
@@ -58,7 +59,9 @@ def test_duplicate_overlap_is_deduplicated() -> None:
     event = _event("agent_died", 12, "cause", "n")
     detail = {"run_id": "run-2", "node_id": "n", "callback_history": [event], "events": [event]}
     result = diagnostic.build_diagnostic(
-        {"id": "run-2", "status": "failed"}, {"node_states": {"n": "failed"}}, (detail,)
+        {"id": "run-2", "status": "failed", "is_graph_backed": True},
+        {"node_states": {"n": "failed"}},
+        (detail,),
     )
     assert result.failures[0].model_dump() == {
         "node_id": "n",
@@ -79,12 +82,16 @@ def test_duplicate_overlap_is_deduplicated() -> None:
 )
 def test_missing_or_malformed_node_states_fails_strict_boundary(graph: dict) -> None:
     with pytest.raises(ValidationError):
-        diagnostic.build_diagnostic({"id": "run-1", "status": "failed"}, graph, ())
+        diagnostic.build_diagnostic(
+            {"id": "run-1", "status": "failed", "is_graph_backed": True}, graph, ()
+        )
 
 
 def test_present_empty_node_states_is_valid_complete_evidence() -> None:
     result = diagnostic.build_diagnostic(
-        {"id": "run-1", "status": "completed"}, {"node_states": {}}, ()
+        {"id": "run-1", "status": "completed", "is_graph_backed": True},
+        {"node_states": {}},
+        (),
     )
     assert result.failures == ()
     assert result.unavailable == ()
@@ -111,13 +118,13 @@ def test_graph_response_marks_both_truncation_metadata_shapes_incomplete(
 def test_wrong_run_and_malformed_node_boundaries_raise_typed_errors() -> None:
     with pytest.raises(ValueError):
         diagnostic.build_diagnostic(
-            {"id": "run-1", "status": "failed"},
+            {"id": "run-1", "status": "failed", "is_graph_backed": True},
             {"node_states": {"n": "failed"}},
             ({"run_id": "other", "node_id": "n"},),
         )
     with pytest.raises(ValidationError):
         diagnostic.build_diagnostic(
-            {"id": "run-1", "status": "failed"},
+            {"id": "run-1", "status": "failed", "is_graph_backed": True},
             {"node_states": {"n": "failed"}},
             ({"run_id": "run-1", "node_id": "n", "events": "bad"},),
         )

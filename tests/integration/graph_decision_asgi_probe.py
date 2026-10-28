@@ -18,7 +18,8 @@ from httpx import ASGITransport, AsyncClient
 
 from orchestrator.api import create_app
 from orchestrator.config import GlobalConfig, PathsConfig, RoutineConfig
-from orchestrator.db import init_db, save_run
+from orchestrator.db import init_db
+from orchestrator.workflow import WorkflowService
 from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock
 from orchestrator.graph_runtime import GraphEventStore
 from orchestrator.state import create_run_from_routine
@@ -65,9 +66,9 @@ async def _seed_active_human_gate(app: FastAPI) -> int:
         routine, repo_name="ui-decision-contract-repo", source_branch="main"
     )
     run.id = RUN_ID
-    run.execution_mode = "graph"
+
     async with app.state.session_factory() as session:
-        await save_run(session, run)
+        await WorkflowService(session).create_run(run)
         await session.commit()
 
     events = [

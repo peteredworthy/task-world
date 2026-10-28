@@ -7,9 +7,6 @@ from typing import Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orchestrator.config.enums import (
-    RunStatus,
-)
 from orchestrator.config.global_config import GlobalConfig
 from orchestrator.config.models import AutoVerifyConfig, RoutineConfig, StepConfig, TaskConfig
 from orchestrator.artifacts import (
@@ -24,23 +21,19 @@ from orchestrator.db import (
 )
 from orchestrator.workflow import (
     CompleteRunWorktreeCommitCommand,
-    CompleteRunWorktreeResetCommand,
     DeleteRunCommand,
     FailRunWorktreeCommitCommand,
     RequestRunWorktreeCommitCommand,
     RequestRunWorktreeCreationCommand,
-    RequestRunWorktreeResetCommand,
     UpdateRunWorktreeCommand,
     FailRunWorktreeCreationCommand,
     handle_complete_run_worktree_commit,
     handle_create_run,
-    handle_complete_run_worktree_reset,
     handle_delete_run,
     handle_fail_run_worktree_commit,
     handle_fail_run_worktree_creation,
     handle_request_run_worktree_commit,
     handle_request_run_worktree_creation,
-    handle_request_run_worktree_reset,
     handle_update_run_worktree,
 )
 from orchestrator.workflow.worktree_mutations import WorktreeMutationCoordinator
@@ -340,21 +333,6 @@ class WorkflowService:
             repo_name, include_action_logs=False, include_routine_embedded=False
         )
 
-    async def list_runs_by_status(self, status: RunStatus) -> list[Run]:
-        """List runs filtered by status."""
-        return await self._repo.list_by_status(
-            status, include_action_logs=False, include_routine_embedded=False
-        )
-
-    async def list_runs_by_repo_and_status(self, repo_name: str, status: RunStatus) -> list[Run]:
-        """List runs filtered by both repository and status."""
-        return await self._repo.list_by_repo_and_status(
-            repo_name,
-            status,
-            include_action_logs=False,
-            include_routine_embedded=False,
-        )
-
     async def create_run(self, run: Run) -> Run:
         """Persist a new run.
 
@@ -424,64 +402,6 @@ class WorkflowService:
                 run_id=run_id,
                 repo_name=repo_name,
                 source_branch=source_branch,
-            ),
-            self._store_v2,
-            self._session,
-        )
-        await commit_with_event_outbox(self._session)
-        return await self._repo.get(run_id)
-
-    async def request_worktree_reset(
-        self,
-        run_id: str,
-        *,
-        worktree_path: str,
-        reset_type: str,
-        target_ref: str | None = None,
-        branch_name: str | None = None,
-        head_before: str | None = None,
-        reason: str | None = None,
-    ) -> Run:
-        """Record that a destructive worktree reset is being attempted."""
-        await handle_request_run_worktree_reset(
-            RequestRunWorktreeResetCommand(
-                run_id=run_id,
-                worktree_path=worktree_path,
-                reset_type=reset_type,
-                target_ref=target_ref,
-                branch_name=branch_name,
-                head_before=head_before,
-                reason=reason,
-            ),
-            self._store_v2,
-            self._session,
-        )
-        await commit_with_event_outbox(self._session)
-        return await self._repo.get(run_id)
-
-    async def complete_worktree_reset(
-        self,
-        run_id: str,
-        *,
-        worktree_path: str,
-        reset_type: str,
-        target_ref: str | None = None,
-        branch_name: str | None = None,
-        head_before: str | None = None,
-        head_after: str | None = None,
-        reason: str | None = None,
-    ) -> Run:
-        """Record that a destructive worktree reset completed."""
-        await handle_complete_run_worktree_reset(
-            CompleteRunWorktreeResetCommand(
-                run_id=run_id,
-                worktree_path=worktree_path,
-                reset_type=reset_type,
-                target_ref=target_ref,
-                branch_name=branch_name,
-                head_before=head_before,
-                head_after=head_after,
-                reason=reason,
             ),
             self._store_v2,
             self._session,

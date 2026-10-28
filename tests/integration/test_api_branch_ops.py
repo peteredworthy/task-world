@@ -175,7 +175,7 @@ async def test_branch_status_no_worktree(
     resp = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "agent_runner_type": "cli_subprocess",
             "routine_id": "simple-routine",
             "repo_name": "not-a-git-repo",

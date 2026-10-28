@@ -79,14 +79,14 @@ async def test_event_v2_insert_and_query(session: AsyncSession) -> None:
     events = [
         EventV2Model(
             aggregate_id="run-1",
-            event_type="run_status_changed",
+            event_type="run_metadata_updated",
             timestamp=now,
             payload=json.dumps({"old_status": "draft", "new_status": "active"}),
             version=1,
         ),
         EventV2Model(
             aggregate_id="run-1",
-            event_type="task_status_changed",
+            event_type="agent_output",
             timestamp=now,
             payload=json.dumps(
                 {"task_id": "t1", "old_status": "pending", "new_status": "building"}
@@ -104,8 +104,8 @@ async def test_event_v2_insert_and_query(session: AsyncSession) -> None:
     )
     loaded = result.scalars().all()
     assert len(loaded) == 2
-    assert loaded[0].event_type == "run_status_changed"
-    assert loaded[1].event_type == "task_status_changed"
+    assert loaded[0].event_type == "run_metadata_updated"
+    assert loaded[1].event_type == "agent_output"
 
 
 def test_event_v2_metadata_exposes_durability_contract() -> None:
@@ -187,7 +187,7 @@ async def test_file_database_current_schema_and_retry_identity(tmp_path: Path) -
             ),
             {
                 "aggregate_id": "retry-run",
-                "event_type": "run_status_changed",
+                "event_type": "run_metadata_updated",
                 "payload": json.dumps({"run_id": "retry-run"}),
                 "timestamp": "2025-01-15T10:30:00Z",
                 "version": 1,
@@ -205,7 +205,7 @@ async def test_file_database_current_schema_and_retry_identity(tmp_path: Path) -
                 ),
                 {
                     "aggregate_id": "retry-run",
-                    "event_type": "task_status_changed",
+                    "event_type": "agent_output",
                     "payload": json.dumps({"run_id": "retry-run", "task_id": "task-1"}),
                     "timestamp": "2025-01-15T10:30:01Z",
                     "version": 1,
@@ -315,7 +315,7 @@ async def test_events_v2_retry_identity_is_aggregate_version_not_payload_identit
             ),
             {
                 "aggregate_id": "retry-run",
-                "event_type": "run_status_changed",
+                "event_type": "run_metadata_updated",
                 "payload": payload,
                 "timestamp": "2025-01-15T10:30:00Z",
                 "version": 1,
@@ -329,7 +329,7 @@ async def test_events_v2_retry_identity_is_aggregate_version_not_payload_identit
             ),
             {
                 "aggregate_id": "retry-run",
-                "event_type": "run_status_changed",
+                "event_type": "run_metadata_updated",
                 "payload": payload,
                 "timestamp": "2025-01-15T10:30:00Z",
                 "version": 2,
@@ -347,7 +347,7 @@ async def test_events_v2_retry_identity_is_aggregate_version_not_payload_identit
                 ),
                 {
                     "aggregate_id": "retry-run",
-                    "event_type": "task_status_changed",
+                    "event_type": "agent_output",
                     "payload": json.dumps({"run_id": "retry-run", "task_id": "task-1"}),
                     "timestamp": "2025-01-15T10:30:01Z",
                     "version": 2,
@@ -392,7 +392,6 @@ async def test_run_fields_roundtrip(session: AsyncSession) -> None:
         worktree_path="/tmp/wt",
         delete_worktree_on_completion=False,
         config={"feature": "auth"},
-        current_step_index=2,
         created_at=now,
         updated_at=now,
         started_at=now,
@@ -410,4 +409,3 @@ async def test_run_fields_roundtrip(session: AsyncSession) -> None:
     assert loaded.worktree_enabled is True
     assert loaded.worktree_path == "/tmp/wt"
     assert loaded.config == {"feature": "auth"}
-    assert loaded.current_step_index == 2

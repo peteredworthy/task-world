@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { useParams, Link, useSearchParams } from 'react-router-dom';
-import { useRun, useRoutine, usePauseRun, useCancelRun, useMergeBack, useResumeRun, useSkipStep } from '../../hooks/useApi';
+import { useParams, Link, useSearchParams, useLocation } from 'react-router-dom';
+import { useRun, useRoutine, usePauseRun, useCancelRun, useMergeBack, useResumeRun } from '../../hooks/useApi';
 import { useBranchStatus } from '../../hooks/useReview';
 import { useActivityStream } from '../../hooks/useActivityStream';
 import { usePendingClarification } from '../../hooks/useClarifications';
@@ -19,7 +19,6 @@ import { ClarificationModal } from '../detail/ClarificationModal';
 import { ApprovalModal } from '../detail/ApprovalModal';
 import { ApprovalReviewDialog } from '../detail/ApprovalReviewDialog';
 import { Spinner } from '../Spinner';
-import { RecoveryPanel } from '../detail/RecoveryPanel';
 import { BranchStatusPanel } from '../detail/BranchStatusPanel';
 import { EnvFilesPanel } from '../detail/EnvFilesPanel';
 import { ActivityFeed } from '../detail/ActivityFeed';
@@ -34,19 +33,11 @@ import { RunTraceExplorer } from '../detail/RunTraceExplorer';
 import type { RunResponse } from '../../types';
 import type { PendingAction } from '../../types/clarifications';
 
-type RunDetailPage = 'history' | 'changes';
-
-/** Find the current actionable step (skipping already completed steps). */
-function findActionableStep(run: RunResponse): { step: RunResponse['steps'][0]; index: number } | null {
-  let index = run.current_step_index;
-  while (index < run.steps.length && run.steps[index].completed) {
-    index++;
-  }
-  if (index < run.steps.length) {
-    return { step: run.steps[index], index };
-  }
-  return null;
+function pendingActionKey(runId: string | undefined, action: PendingAction): string {
+  return JSON.stringify([runId, action.step_id, action.task_id, action.action_type, action.clarification_request?.id]);
 }
+
+type RunDetailPage = 'history' | 'changes';
 
 function ParentRunBanner({ run }: { run: RunResponse }) {
   if (!run.parent_run_id) return null;
@@ -72,6 +63,7 @@ function ParentRunBanner({ run }: { run: RunResponse }) {
 
 
 function RunDetailNav({ runId, page }: { runId: string; page: RunDetailPage }) {
+  const location = useLocation();
   const baseClass = 'rounded-md border px-3 py-1.5 text-xs font-medium transition-colors';
   const activeClass = 'border-accent-purple/50 bg-accent-purple/15 text-accent-purple';
   const inactiveClass = 'border-border text-text-secondary hover:bg-bg-muted hover:text-text-primary';
@@ -80,6 +72,7 @@ function RunDetailNav({ runId, page }: { runId: string; page: RunDetailPage }) {
     <nav className="mb-6 flex flex-wrap gap-2" aria-label="Run detail sections">
       <Link
         to={`/runs/${runId}/history`}
+        state={location.state}
         className={`${baseClass} ${page === 'history' ? activeClass : inactiveClass}`}
         aria-current={page === 'history' ? 'page' : undefined}
       >
@@ -87,6 +80,7 @@ function RunDetailNav({ runId, page }: { runId: string; page: RunDetailPage }) {
       </Link>
       <Link
         to={`/runs/${runId}/changes`}
+        state={location.state}
         className={`${baseClass} ${page === 'changes' ? activeClass : inactiveClass}`}
         aria-current={page === 'changes' ? 'page' : undefined}
       >
@@ -98,6 +92,8 @@ function RunDetailNav({ runId, page }: { runId: string; page: RunDetailPage }) {
 
 function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage }) {
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const returnTo = typeof location.state?.returnTo === 'string' && location.state.returnTo.startsWith('/') ? location.state.returnTo : '/';
   const requestedAction = searchParams.get('action');
   const requestedTaskId = searchParams.get('task_id') ?? undefined;
   const requestedStepId = searchParams.get('step_id') ?? undefined;
@@ -128,11 +124,10 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
   const cancelRun = useCancelRun();
   const mergeBack = useMergeBack();
   const resumeRun = useResumeRun();
-  const skipStep = useSkipStep(runId);
   const { data: branchStatus } = useBranchStatus(runId);
   const { isPruneMode, onTogglePruneMode, onOpenBackMergeModal } = useReviewMerge();
   const [showResumeDialog, setShowResumeDialog] = useState(false);
-  const [showGraphPanel, setShowGraphPanel] = useState(false);
+  const [showGraphPanel, setShowGraphPanel] = useState(searchParams.get('panel') === 'decisions');
   const [graphPanelNodeId, setGraphPanelNodeId] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [mergeResult, setMergeResult] = useState<string | null>(null);
@@ -188,6 +183,16 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
     if (selectedPendingAction) return;
 
     const action = requestedAction;
+    if (action === 'approval') {
+      const next = new URLSearchParams(searchParams);
+      next.delete('action');
+      next.delete('task_id');
+      next.delete('step_id');
+      next.set('panel', 'decisions');
+      setSearchParams(next, { replace: true, state: location.state });
+      setShowGraphPanel(true);
+      return;
+    }
     const taskId = requestedTaskId;
     if (!action || (taskId && !requestedStepId)) return;
 
@@ -210,19 +215,20 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
     }
 
     if (match) {
+      autoOpenedRef.current = pendingActionKey(runId, match);
       setSelectedPendingAction(match);
       const next = new URLSearchParams(searchParams);
       next.delete('action');
       next.delete('task_id');
       next.delete('step_id');
-      setSearchParams(next, { replace: true });
+      setSearchParams(next, { replace: true, state: location.state });
       return;
     }
 
     if (action === 'clarification' && taskId && requestedClarification) {
       const stepId = requestedClarification.step_id ?? requestedStepId;
       if (!stepId) return;
-      setSelectedPendingAction({
+      const requestedPendingAction: PendingAction = {
         task_id: requestedClarification.task_id,
         step_id: stepId,
         action_type: 'clarification',
@@ -230,14 +236,17 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
         summary_artifact: null,
         approval_prompt: null,
         is_gate_approval: false,
-      });
+      };
+      autoOpenedRef.current = pendingActionKey(runId, requestedPendingAction);
+      setSelectedPendingAction(requestedPendingAction);
       const next = new URLSearchParams(searchParams);
       next.delete('action');
       next.delete('task_id');
       next.delete('step_id');
-      setSearchParams(next, { replace: true });
+      setSearchParams(next, { replace: true, state: location.state });
     }
   }, [
+    runId,
     requestedAction,
     requestedTaskId,
     requestedStepId,
@@ -247,21 +256,23 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
     setSearchParams,
     selectedPendingAction,
     taskPendingActions,
+    location.state,
   ]);
 
   // Auto-open pending action modal when a new pending action arrives (when no URL action param)
   useEffect(() => {
+    if (selectedPendingAction || searchParams.get('action')) return;
     if (!primaryPendingAction) {
       autoOpenedRef.current = null;
       return;
     }
-    if (selectedPendingAction) return;
-    if (searchParams.get('action')) return; // URL param effect handles this case
-    const key = JSON.stringify([run?.id, primaryPendingAction.step_id, primaryPendingAction.task_id, primaryPendingAction.action_type, primaryPendingAction.clarification_request?.id]);
+    if (searchParams.get('panel') === 'decisions') return;
+    if (primaryPendingAction.action_type === 'approval') return;
+    const key = pendingActionKey(runId, primaryPendingAction);
     if (autoOpenedRef.current === key) return;
     autoOpenedRef.current = key;
     setSelectedPendingAction(primaryPendingAction);
-  }, [primaryPendingAction, selectedPendingAction, searchParams, run?.id]);
+  }, [primaryPendingAction, selectedPendingAction, searchParams, runId]);
 
 
   if (isLoading) {
@@ -276,7 +287,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
     return (
       <div className="rounded-md bg-status-failed/10 border border-status-failed/30 p-4">
         <p className="text-sm text-status-failed">Failed to load run.</p>
-        <Link to="/" className="text-sm text-accent-purple hover:text-accent-purple/80 mt-2 inline-block">
+        <Link to={returnTo} className="text-sm text-accent-purple hover:text-accent-purple/80 mt-2 inline-block">
           Back to dashboard
         </Link>
       </div>
@@ -303,7 +314,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
           {/* Breadcrumb */}
           <nav className="mb-4" aria-label="Breadcrumb">
             <Link
-              to="/"
+              to={returnTo}
               className="text-sm text-text-muted hover:text-text-primary transition-colors"
             >
               {'\u2190'} Runs
@@ -386,7 +397,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
                 </button>
               )}
               {/* Back Merge button */}
-              {run.worktree_path && (run.execution_mode !== 'graph' || run.status === 'paused') && (
+              {run.worktree_path && run.status === 'paused' && (
                 <button
                   type="button"
                   onClick={onOpenBackMergeModal}
@@ -474,55 +485,6 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
           <ParentRunBanner run={run} />
 
           {page === 'history' && <RunEvidenceDigest runId={run.id} />}
-
-          {/* Manual gate control panel */}
-          {run.available_actions?.includes('skip_manual_gate') && (() => {
-            const actionable = findActionableStep(run);
-            if (!actionable) return null;
-
-            return (
-              <div className="mb-6 rounded-md border border-accent-purple/40 bg-accent-purple/10 px-4 py-3 flex items-start gap-3">
-                <svg className="h-5 w-5 text-accent-purple shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                </svg>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-accent-purple">Manual gate: Step {actionable.index + 1}</p>
-                  <p className="text-xs text-text-secondary mt-0.5">
-                    {run.available_actions?.includes('resume')
-                      ? 'Choose to execute or skip this step.'
-                      : 'You can skip this step.'}
-                  </p>
-                  <div className="mt-3 flex gap-2">
-                    {run.available_actions?.includes('resume') && <button
-                      onClick={() => {
-                        setMutationError(null);
-                        resumeRun.mutate(
-                          { runId: run.id },
-                          { onError: handleMutationError('resume') }
-                        );
-                      }}
-                      disabled={resumeRun.isPending}
-                      className="px-3 py-1.5 text-xs font-medium text-white bg-accent-purple rounded-md hover:bg-accent-purple/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                      aria-label="Execute this step"
-                    >
-                      {resumeRun.isPending ? 'Executing...' : 'Execute Step'}
-                    </button>}
-                    <button
-                      onClick={() => {
-                        setMutationError(null);
-                        skipStep.mutate(actionable.step.id, { onError: handleMutationError('skip step') });
-                      }}
-                      disabled={skipStep.isPending}
-                      className="px-3 py-1.5 text-xs font-medium text-text-primary bg-bg-elevated border border-border rounded-md hover:bg-bg-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                      aria-label="Skip this step"
-                    >
-                      {skipStep.isPending ? 'Skipping...' : 'Skip Step'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
 
           {/* Mutation error banner */}
           {mutationError && (
@@ -621,7 +583,17 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
               </div>
               {taskPendingActions.length > 0 && (
                 <button
-                  onClick={() => setSelectedPendingAction(primaryPendingAction)}
+                  onClick={() => {
+                    if (primaryPendingAction?.action_type === 'approval') {
+                      const next = new URLSearchParams(searchParams);
+                      next.set('panel', 'decisions');
+                      setSearchParams(next, { replace: true, state: location.state });
+                      setShowGraphPanel(true);
+                    } else {
+                      if (primaryPendingAction) autoOpenedRef.current = pendingActionKey(run.id, primaryPendingAction);
+                      setSelectedPendingAction(primaryPendingAction);
+                    }
+                  }}
                   className="px-3 py-1.5 text-xs font-medium text-text-primary bg-bg-surface border border-border rounded-md hover:bg-bg-elevated hover:border-border-strong transition-colors shrink-0"
                 >
                   {pendingClarificationAction ? 'Answer Questions →' : 'Review →'}
@@ -645,7 +617,6 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
             </div>
           )}
 
-          {run.status === 'failed' && run.execution_mode !== 'graph' && <RecoveryPanel run={run} />}
 
           {['active', 'paused'].includes(run.status) && run.worktree_path && (
             <BranchStatusPanel runId={run.id} />
@@ -832,6 +803,7 @@ function RunDetailInner({ runId, page }: { runId: string; page: RunDetailPage })
           onClose={() => setShowGraphPanel(false)}
           activityEvents={events}
           initialNodeId={graphPanelNodeId}
+          initialDecisions={searchParams.get('panel') === 'decisions'}
         />
       )}
 

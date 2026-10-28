@@ -1263,7 +1263,6 @@ class _JoinedHarness:
                 "routine_embedded": routine_payload,
                 "repo_name": self.repo.name,
                 "branch": "main",
-                "execution_mode": "graph",
                 "agent_runner_type": "codex_server",
                 "agent_runner_config": {
                     "model": "gpt-5.6-luna",
@@ -1546,7 +1545,6 @@ async def test_api_start_serializes_two_bounded_horizons_with_durable_signals(
                     ),
                     "repo_name": repo.name,
                     "branch": "main",
-                    "execution_mode": "graph",
                     "agent_runner_type": "codex_server",
                     "agent_runner_config": {
                         "model": "gpt-5.6-luna",

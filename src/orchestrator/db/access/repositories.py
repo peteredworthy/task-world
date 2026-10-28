@@ -7,7 +7,7 @@ from typing import Any
 
 from sqlalchemy import distinct, select, update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import defer, selectinload
+from sqlalchemy.orm import defer
 
 from orchestrator.config.enums import (
     AgentRunnerType,
@@ -15,24 +15,16 @@ from orchestrator.config.enums import (
     RunStatus,
 )
 from orchestrator.config import normalize_persisted_agent_runner_type
-from orchestrator.db.retirement_policy import operational_run_predicate
 from orchestrator.db.orm.models import (
-    ClarificationRequestModel,
     RunModel,
 )
-from orchestrator.state import TransitionTracker
 from orchestrator.state.errors import RunNotFoundError
 from orchestrator.state.models import (
     ModelTokenUsage,
     Run,
     StepState,
 )
-from orchestrator.workflow import (
-    ClarificationAnswer,
-    ClarificationQuestion,
-    ClarificationRequest,
-    ClarificationResponse,
-)
+
 from orchestrator.time_utils import (
     ensure_utc as _core_ensure_utc,
     ensure_utc_optional as _core_ensure_utc_optional,
@@ -58,18 +50,6 @@ def _usage_metrics(entries: list[dict[str, Any]] | None) -> tuple[int, int, int]
 def _run_usage_metrics(model: RunModel) -> tuple[int, int, int]:
     """Derive display totals from the run's canonical usage facts."""
     return _usage_metrics(model.token_usage_by_model)
-
-
-@dataclass(frozen=True)
-class RunLivenessRecord:
-    """Minimal run data needed for agent liveness recovery."""
-
-    id: str
-    repo_name: str
-    status: RunStatus
-    execution_mode: str
-    agent_runner_type: AgentRunnerType | None
-    agent_runner_config: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -119,7 +99,7 @@ def _eager_run_query(
         include_routine_embedded: If False, defers the routine_embedded
             column for list and summary endpoints.
     """
-    query = select(RunModel).where(operational_run_predicate())
+    query = select(RunModel)
     if not include_routine_embedded:
         query = query.options(defer(RunModel.routine_embedded))
     return query
@@ -157,7 +137,6 @@ def run_model_to_domain(
         status=RunStatus(model.status),
         pause_reason=model.pause_reason,
         last_error=model.last_error,
-        execution_mode=model.execution_mode or "legacy",
         routine_id=model.routine_id,
         routine_sha=model.routine_sha,
         routine_source=RoutineSource(model.routine_source) if model.routine_source else None,
@@ -182,10 +161,6 @@ def run_model_to_domain(
         env_file_specs=env_file_specs,
         env_source_dir=model.env_source_dir,
         steps=steps,
-        current_step_index=model.current_step_index,
-        transition_tracker=TransitionTracker.model_validate(model.transition_tracker)
-        if model.transition_tracker
-        else TransitionTracker(),
         created_at=_ensure_utc(model.created_at),
         updated_at=_ensure_utc(model.updated_at),
         started_at=_ensure_utc_optional(model.started_at),
@@ -200,70 +175,6 @@ def run_model_to_domain(
             ModelTokenUsage.model_validate(item) for item in (model.token_usage_by_model or [])
         ],
     )
-
-
-def run_to_model(run: Run) -> RunModel:
-    """Convert domain Pydantic model to ORM model."""
-    # Convert env_file_specs to JSON
-    env_specs_json = [spec.model_dump(mode="json") for spec in run.env_file_specs]
-
-    return RunModel(
-        id=run.id,
-        repo_name=run.repo_name,
-        status=run.status.value,
-        pause_reason=run.pause_reason,
-        last_error=run.last_error,
-        execution_mode=run.execution_mode,
-        routine_id=run.routine_id,
-        routine_sha=run.routine_sha,
-        routine_source=run.routine_source.value if run.routine_source else None,
-        routine_embedded=run.routine_embedded,
-        routine_path=run.routine_path,
-        routine_commit=run.routine_commit,
-        parent_run_id=run.parent_run_id,
-        parent_task_id=run.parent_task_id,
-        parent_slice_id=run.parent_slice_id,
-        oversight_state=run.oversight_state,
-        runner_type=run.agent_runner_type.value if run.agent_runner_type else None,
-        runner_config=run.agent_runner_config,
-        verifier_model=run.verifier_model,
-        worktree_enabled=run.worktree_enabled,
-        worktree_path=run.worktree_path,
-        delete_worktree_on_completion=run.delete_worktree_on_completion,
-        source_branch=run.source_branch,
-        source_branch_sha=run.source_branch_sha,
-        intended_seed_sha=run.intended_seed_sha,
-        merge_strategy=run.merge_strategy,
-        config=run.config,
-        env_file_specs=env_specs_json,
-        env_source_dir=run.env_source_dir,
-        current_step_index=run.current_step_index,
-        transition_tracker=run.transition_tracker.model_dump(mode="json")
-        if run.transition_tracker
-        else None,
-        created_at=run.created_at,
-        updated_at=run.updated_at,
-        started_at=run.started_at,
-        completed_at=run.completed_at,
-        runner_started_at=run.agent_runner_started_at,
-        total_duration_ms=run.total_duration_ms,
-        total_num_actions=run.total_num_actions,
-        token_usage_by_model=(
-            [_usage_to_persistence(u) for u in run.token_usage_by_model]
-            if run.token_usage_by_model
-            else None
-        ),
-    )
-
-
-def _usage_to_persistence(usage: ModelTokenUsage) -> dict[str, Any]:
-    """Serialize public usage plus internal graph provenance when present."""
-    record = usage.model_dump(mode="json")
-    if usage.graph_usage_key is not None:
-        record["graph_usage_key"] = usage.graph_usage_key
-    if usage.graph_usage_num_actions is not None:
-        record["graph_usage_num_actions"] = usage.graph_usage_num_actions
-    return record
 
 
 class RunRepository:
@@ -352,68 +263,6 @@ class RunRepository:
             for m in result.scalars().all()
         ]
 
-    async def list_by_status(
-        self,
-        status: RunStatus,
-        *,
-        include_action_logs: bool = True,
-        include_routine_embedded: bool = True,
-    ) -> list[Run]:
-        """List runs filtered by status."""
-        result = await self._session.execute(
-            _eager_run_query(
-                include_action_logs=include_action_logs,
-                include_routine_embedded=include_routine_embedded,
-            ).where(RunModel.status == status.value)
-        )
-        return [
-            run_model_to_domain(
-                m,
-                action_logs_loaded=include_action_logs,
-                routine_embedded_loaded=include_routine_embedded,
-            )
-            for m in result.scalars().all()
-        ]
-
-    async def list_liveness_records_by_status(
-        self,
-        status: RunStatus,
-        *,
-        after_run_id: str | None = None,
-        limit: int | None = None,
-    ) -> list[RunLivenessRecord]:
-        """List a deterministic, optionally bounded page of liveness records."""
-        query = (
-            select(
-                RunModel.id,
-                RunModel.repo_name,
-                RunModel.status,
-                RunModel.execution_mode,
-                RunModel.runner_type,
-                RunModel.runner_config,
-            )
-            .where(RunModel.status == status.value, operational_run_predicate())
-            .order_by(RunModel.id)
-        )
-        if after_run_id is not None:
-            query = query.where(RunModel.id > after_run_id)
-        if limit is not None:
-            if limit < 1:
-                raise ValueError("limit must be positive")
-            query = query.limit(limit)
-        result = await self._session.execute(query)
-        return [
-            RunLivenessRecord(
-                id=row.id,
-                repo_name=row.repo_name,
-                status=RunStatus(row.status),
-                execution_mode=row.execution_mode,
-                agent_runner_type=_agent_runner_type(row.runner_type),
-                agent_runner_config=row.runner_config or {},
-            )
-            for row in result
-        ]
-
     async def list_graph_liveness_records(
         self,
         *,
@@ -423,43 +272,11 @@ class RunRepository:
         """Enumerate graph metadata without consulting compatibility status."""
         if limit < 1:
             raise ValueError("limit must be positive")
-        query = (
-            select(RunModel.id)
-            .where(operational_run_predicate())
-            .order_by(RunModel.id)
-            .limit(limit)
-        )
+        query = select(RunModel.id).order_by(RunModel.id).limit(limit)
         if after_run_id is not None:
             query = query.where(RunModel.id > after_run_id)
         result = await self._session.execute(query)
         return [GraphLivenessRecord(id=run_id) for run_id in result.scalars()]
-
-    async def list_by_repo_and_status(
-        self,
-        repo_name: str,
-        status: RunStatus,
-        *,
-        include_action_logs: bool = True,
-        include_routine_embedded: bool = True,
-    ) -> list[Run]:
-        """List runs filtered by both repository name and status."""
-        result = await self._session.execute(
-            _eager_run_query(
-                include_action_logs=include_action_logs,
-                include_routine_embedded=include_routine_embedded,
-            ).where(
-                RunModel.repo_name == repo_name,
-                RunModel.status == status.value,
-            )
-        )
-        return [
-            run_model_to_domain(
-                m,
-                action_logs_loaded=include_action_logs,
-                routine_embedded_loaded=include_routine_embedded,
-            )
-            for m in result.scalars().all()
-        ]
 
     async def list_recent(
         self,
@@ -488,82 +305,6 @@ class RunRepository:
     async def list_repo_names(self) -> list[str]:
         """Return unique repo_name values from all runs."""
         result = await self._session.execute(
-            select(distinct(RunModel.repo_name))
-            .where(operational_run_predicate())
-            .order_by(RunModel.repo_name)
+            select(distinct(RunModel.repo_name)).order_by(RunModel.repo_name)
         )
         return [row[0] for row in result.all()]
-
-    async def get_clarification_request(self, request_id: str) -> ClarificationRequest | None:
-        """Get a clarification request by ID."""
-        result = await self._session.execute(
-            select(ClarificationRequestModel).where(ClarificationRequestModel.id == request_id)
-        )
-        model = result.scalar_one_or_none()
-        if model is None:
-            return None
-        return self._clarification_request_from_model(model)
-
-    async def get_pending_clarification(
-        self, run_id: str, task_id: str
-    ) -> ClarificationRequest | None:
-        """Get the pending clarification request for a task."""
-        result = await self._session.execute(
-            select(ClarificationRequestModel).where(
-                ClarificationRequestModel.run_id == run_id,
-                ClarificationRequestModel.task_id == task_id,
-                ClarificationRequestModel.responded_at.is_(None),
-            )
-        )
-        model = result.scalar_one_or_none()
-        if model is None:
-            return None
-        return self._clarification_request_from_model(model)
-
-    async def get_clarification_history(
-        self,
-        run_id: str,
-        task_id: str,
-    ) -> list[tuple[ClarificationRequest, ClarificationResponse | None]]:
-        """Return all clarification rounds for a task, ordered by creation time ascending.
-
-        Pending rounds have response=None.
-        """
-        result = await self._session.execute(
-            select(ClarificationRequestModel)
-            .where(
-                ClarificationRequestModel.run_id == run_id,
-                ClarificationRequestModel.task_id == task_id,
-            )
-            .order_by(ClarificationRequestModel.created_at.asc())
-            .options(selectinload(ClarificationRequestModel.response))
-        )
-        request_models = result.scalars().all()
-
-        history: list[tuple[ClarificationRequest, ClarificationResponse | None]] = []
-        for req_model in request_models:
-            request = self._clarification_request_from_model(req_model)
-            response: ClarificationResponse | None = None
-            if req_model.response is not None:
-                resp_model = req_model.response
-                response = ClarificationResponse(
-                    request_id=resp_model.request_id,
-                    answers=[ClarificationAnswer(**a) for a in resp_model.answers],
-                    responded_at=_ensure_utc(resp_model.responded_at),
-                )
-            history.append((request, response))
-        return history
-
-    def _clarification_request_from_model(
-        self, model: ClarificationRequestModel
-    ) -> ClarificationRequest:
-        """Convert ORM model to Pydantic model."""
-        return ClarificationRequest(
-            id=model.id,
-            run_id=model.run_id,
-            task_id=model.task_id,
-            attempt_num=model.attempt_num,
-            questions=[ClarificationQuestion(**q) for q in model.questions],
-            created_at=_ensure_utc(model.created_at),
-            responded_at=_ensure_utc_optional(model.responded_at),
-        )

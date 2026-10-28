@@ -1,8 +1,5 @@
 """Tests for conditional step models and event handling."""
 
-from datetime import datetime, timezone
-
-
 from orchestrator.config.models import (
     RoutineConfig,
     StepCondition,
@@ -11,7 +8,6 @@ from orchestrator.config.models import (
 )
 from orchestrator.state.factory import create_run_from_routine, create_step_state
 from orchestrator.state.models import StepState
-from orchestrator.workflow import StepSkipped
 
 
 class TestStepConditionModel:
@@ -135,82 +131,6 @@ class TestStepStateSkipFields:
         assert step.skip_reason == "Skipping because stage is not prod"
 
 
-class TestStepSkippedEvent:
-    """Tests for StepSkipped event class and serialization."""
-
-    def test_step_skipped_event_creation(self) -> None:
-        """StepSkipped event should be created with all fields."""
-        now = datetime.now(timezone.utc)
-        event = StepSkipped(
-            timestamp=now,
-            run_id="run-123",
-            step_index=1,
-            step_id="S2",
-            condition="steps.S1.completed",
-            skip_reason="Condition evaluated to false",
-        )
-        assert event.timestamp == now
-        assert event.run_id == "run-123"
-        assert event.event_type == "step_skipped"
-        assert event.step_index == 1
-        assert event.step_id == "S2"
-        assert event.condition == "steps.S1.completed"
-        assert event.skip_reason == "Condition evaluated to false"
-
-    def test_step_skipped_event_default_values(self) -> None:
-        """StepSkipped event should have reasonable defaults."""
-        event = StepSkipped(timestamp=datetime.now(timezone.utc), run_id="run-123")
-        assert event.step_index == 0
-        assert event.step_id == ""
-        assert event.condition is None
-        assert event.skip_reason is None
-
-    def test_step_skipped_event_serializable(self) -> None:
-        """StepSkipped event should be serializable to dict/JSON."""
-        now = datetime.now(timezone.utc)
-        event = StepSkipped(
-            timestamp=now,
-            run_id="run-123",
-            step_index=2,
-            step_id="S3",
-            condition="context.env == 'dev'",
-            skip_reason="Development environment detected",
-        )
-
-        # Should be convertible to dict
-        event_dict = {
-            "timestamp": now,
-            "run_id": "run-123",
-            "event_type": "step_skipped",
-            "step_index": 2,
-            "step_id": "S3",
-            "condition": "context.env == 'dev'",
-            "skip_reason": "Development environment detected",
-        }
-
-        assert event.timestamp == event_dict["timestamp"]
-        assert event.run_id == event_dict["run_id"]
-        assert event.step_index == event_dict["step_index"]
-        assert event.step_id == event_dict["step_id"]
-        assert event.condition == event_dict["condition"]
-        assert event.skip_reason == event_dict["skip_reason"]
-
-    def test_step_skipped_event_fields_types(self) -> None:
-        """StepSkipped event fields should have correct types."""
-        event = StepSkipped(
-            timestamp=datetime.now(timezone.utc),
-            run_id="run-123",
-            step_index=1,
-            step_id="S2",
-            condition="when.condition",
-            skip_reason="test reason",
-        )
-        assert isinstance(event.step_index, int)
-        assert isinstance(event.step_id, str)
-        assert isinstance(event.condition, str) or event.condition is None
-        assert isinstance(event.skip_reason, str) or event.skip_reason is None
-
-
 class TestCreateRunFromRoutinePreservesCondition:
     """Tests for create_run_from_routine preserving condition field."""
 
@@ -320,30 +240,3 @@ class TestConditionalStepsIntegration:
         assert run.steps[1].condition is not None
         assert run.steps[1].condition["when"] == "context.include_feature"
         assert run.steps[2].condition is None
-
-    def test_event_and_state_consistency(self) -> None:
-        """Test that StepSkipped event and StepState skip fields are consistent."""
-        # Create a step state marked as skipped
-        step_state = StepState(
-            config_id="S2",
-            title="Skipped Step",
-            condition={"when": "steps.S1.completed"},
-            skipped=True,
-            skip_reason="Condition not met",
-        )
-
-        # Create corresponding event
-        event = StepSkipped(
-            timestamp=datetime.now(timezone.utc),
-            run_id="run-123",
-            step_index=1,
-            step_id=step_state.id,
-            condition="steps.S1.completed",
-            skip_reason="Condition not met",
-        )
-
-        # Verify consistency
-        assert step_state.skipped is True
-        assert step_state.skip_reason == event.skip_reason
-        assert step_state.condition is not None
-        assert step_state.condition["when"] == event.condition

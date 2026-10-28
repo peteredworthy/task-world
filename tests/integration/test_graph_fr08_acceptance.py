@@ -262,11 +262,9 @@ async def _save_graph_run(
         id=run_id,
         repo_name=f"graph-fr08-acceptance-repo-{run_id}",
         status=RunStatus.ACTIVE.value,
-        execution_mode="graph",
         source_branch="main",
         created_at=now,
         updated_at=now,
-        current_step_index=0,
     )
     async with session_factory() as session:
         session.add(run)
@@ -1382,7 +1380,11 @@ async def test_file_sqlite_public_api_repairs_exported_canonical_position_455_st
                     "edge_created",
                 ]
                 created = next(event for event in appended if event.event_type == "node_created")
-                assert created.payload == repair["ops"][1]["node"]
+                assert created.payload == {
+                    **repair["ops"][1]["node"],
+                    "step_id": "graph-generated",
+                    "task_id": "reliable-plan-recovery-attempt",
+                }
                 created_edge_payloads = {
                     event.payload["edge_id"]: event.payload
                     for event in appended

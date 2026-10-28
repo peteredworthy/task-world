@@ -180,22 +180,10 @@ describe('Manual Gate Panel', () => {
       error: null,
     } as any);
 
-    vi.spyOn(useApiModule, 'useSkipStep').mockReturnValue({
-      mutate: vi.fn(),
-      mutateAsync: vi.fn(),
-      isPending: false,
-      isError: false,
-      error: null,
-    } as any);
+
 
   });
 
-  it('shows manual gate panel when run is paused at manual gate', () => {
-    renderRunDetail();
-
-    expect(screen.getByText(/Manual gate: Step 1/)).toBeInTheDocument();
-    expect(screen.getByText('Choose to execute or skip this step.')).toBeInTheDocument();
-  });
 
   it('hides manual gate actions when stale pause markers lack server authorization', () => {
     vi.mocked(useApiModule.useRun).mockReturnValue({
@@ -210,18 +198,6 @@ describe('Manual Gate Panel', () => {
     expect(screen.queryByRole('button', { name: 'Skip this step' })).not.toBeInTheDocument();
   });
 
-  it('offers only skip when that is the sole authorized gate action', () => {
-    vi.mocked(useApiModule.useRun).mockReturnValue({
-      data: createMockRun({ available_actions: ['skip_manual_gate'] }),
-      isLoading: false,
-      error: null,
-    } as any);
-
-    renderRunDetail();
-
-    expect(screen.getByRole('button', { name: 'Skip this step' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Execute this step' })).not.toBeInTheDocument();
-  });
 
   it('shows durable graph crash pause diagnostics in run detail', () => {
     vi.mocked(useApiModule.useRun).mockReturnValue({
@@ -353,68 +329,9 @@ describe('Manual Gate Panel', () => {
     expect(fetchNextPage).toHaveBeenCalledOnce();
   });
 
-  it('displays Execute Step and Skip Step buttons', () => {
-    renderRunDetail();
 
-    expect(screen.getByRole('button', { name: 'Execute this step' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Skip this step' })).toBeInTheDocument();
-  });
 
-  it('calls resumeRun.mutate when Execute Step is clicked', async () => {
-    const mockResume = vi.fn();
-    vi.spyOn(useApiModule, 'useResumeRun').mockReturnValue({
-      mutate: mockResume,
-      mutateAsync: vi.fn(),
-      isPending: false,
-      isError: false,
-      error: null,
-    } as any);
 
-    renderRunDetail();
-
-    const executeButton = screen.getByRole('button', { name: 'Execute this step' });
-    await userEvent.click(executeButton);
-
-    expect(mockResume).toHaveBeenCalledWith(
-      { runId: 'run-1' },
-      expect.objectContaining({
-        onError: expect.any(Function),
-      })
-    );
-  });
-
-  it('calls skipStep.mutate when Skip Step is clicked', async () => {
-    const mockSkip = vi.fn();
-    vi.spyOn(useApiModule, 'useSkipStep').mockReturnValue({
-      mutate: mockSkip,
-      mutateAsync: vi.fn(),
-      isPending: false,
-      isError: false,
-      error: null,
-    } as any);
-
-    renderRunDetail();
-
-    const skipButton = screen.getByRole('button', { name: 'Skip this step' });
-    await userEvent.click(skipButton);
-
-    expect(mockSkip).toHaveBeenCalledWith(
-      'step-1',
-      expect.objectContaining({
-        onError: expect.any(Function),
-      })
-    );
-  });
-
-  it('has proper aria labels on buttons', () => {
-    renderRunDetail();
-
-    const executeButton = screen.getByRole('button', { name: 'Execute this step' });
-    const skipButton = screen.getByRole('button', { name: 'Skip this step' });
-
-    expect(executeButton).toHaveAttribute('aria-label', 'Execute this step');
-    expect(skipButton).toHaveAttribute('aria-label', 'Skip this step');
-  });
 
   it('hides manual gate panel when not paused at manual gate', () => {
     vi.spyOn(useApiModule, 'useRun').mockReturnValue({
@@ -473,21 +390,5 @@ describe('Manual Gate Panel', () => {
     expect(screen.queryByRole('button', { name: 'Merge run branch back to source' })).not.toBeInTheDocument();
   });
 
-  it('shows the correct step number in manual gate panel', () => {
-    vi.spyOn(useApiModule, 'useRun').mockReturnValue({
-      data: createMockRun({
-        steps: [
-          createMockStep({ completed: true }),
-          createMockStep({ id: 'step-2' }),
-        ],
-        current_step_index: 1,
-      }),
-      isLoading: false,
-      error: null,
-    } as any);
 
-    renderRunDetail();
-
-    expect(screen.getByText(/Manual gate: Step 2/)).toBeInTheDocument();
-  });
 });

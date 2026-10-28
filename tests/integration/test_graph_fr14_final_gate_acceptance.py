@@ -258,7 +258,6 @@ def _routine() -> RoutineConfig:
         {
             "id": "fr14-final-gate-acceptance",
             "name": "FR-14 Final Gate Acceptance",
-            "execution_mode": "graph",
             "planner_generation_budget": 1,
             "steps": [
                 {"id": "plan", "kind": "planner", "title": "Plan final gate"},
@@ -345,7 +344,7 @@ async def _create_graph_run(
 ) -> None:
     run = create_run_from_routine(routine, repo_name=repo.name, source_branch="main")
     run.id = run_id
-    run.execution_mode = "graph"
+
     run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
     run.worktree_path = str(worktree)
     run.agent_runner_type = AgentRunnerType.CODEX_SERVER
@@ -489,7 +488,7 @@ async def test_final_gate_completion_decision_and_region_readbacks(
     assert decision_event["timestamp"]
 
     assert run["status"] == RunStatus.COMPLETED.value
-    assert run["execution_mode"] == "graph"
+
     assert run["agent_runner_type"] == "codex_server"
     assert graph["run_state"] == "completed"
     assert graph["node_states"]["final-gate-s-01-t-01"] == "completed"

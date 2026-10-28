@@ -129,9 +129,6 @@ GRAPH_RUNTIME_TAIL_EVENTS = 128
 GRAPH_READ_MODEL_REBUILD_BATCH_EVENTS = 100
 READ_CONTRACT_KEY = "_graph_read_contract"
 _READ_CONTRACT_KEY = READ_CONTRACT_KEY
-# Compatibility-only location used by snapshots written before the dedicated
-# archival view tables.  No public route reads this adjunct.
-_MATERIALIZED_VIEWS_KEY = "_materialized_views"
 ARCHIVAL_READ_CONTRACT_KEY = "_graph_archival_read_contract"
 _ARCHIVAL_READ_CONTRACT_KEY = ARCHIVAL_READ_CONTRACT_KEY
 
@@ -2782,6 +2779,7 @@ class GraphEventStore:
             raise ValueError("limit must be positive")
         if payload_byte_cap < 1:
             raise ValueError("payload_byte_cap must be positive")
+        await self.require_current_history_position(run_id, owner="events_full")
         effective_cap = min(payload_byte_cap, MAX_EVENT_ENVELOPE_BYTES)
         compacted_envelope = _compatibility_compacted_event_json()
         compacted_size = _json_utf8_byte_length(compacted_envelope)
@@ -2901,6 +2899,14 @@ class GraphEventStore:
             raise ValueError("decision answer receipt has multiple durable owner events")
         return EventEnvelope.model_validate_json(rows[0].payload)
 
+    async def require_current_history_position(self, run_id: str, *, owner: str) -> int:
+        """Check scalar authority integrity without request-time history replay."""
+        from orchestrator.graph_runtime.health_evidence_readers import GraphHealthEvidenceReader
+
+        return await GraphHealthEvidenceReader(self._session).require_current_history_position(
+            run_id, owner=owner
+        )
+
     async def read_bounded_graph_health(
         self,
         run_id: str,
@@ -2977,6 +2983,7 @@ class GraphEventStore:
         """Compatibility delegate to the session-owned file-state reader."""
         from orchestrator.graph_runtime.file_state_readers import GraphFileStateReader
 
+        await self.require_current_history_position(run_id, owner="file_state")
         return await GraphFileStateReader(self._session).read_file_state_report_page(
             run_id,
             from_position=from_position,
@@ -3335,7 +3342,7 @@ class GraphEventStore:
         into a request-time replay of the authoritative stream.  Explicit
         maintenance callers retain ``rebuild_read_models`` for that work.
         """
-        current = await self.current_position(run_id)
+        current = await self.require_current_history_position(run_id, owner="events_summary")
         summary_state = (
             await self._session.execute(
                 select(func.count(), func.max(GraphEventSummaryModel.position)).where(
@@ -3386,10 +3393,13 @@ class GraphEventStore:
         run_id: str,
     ) -> GraphProjectionSnapshotModel | None:
         """Read a valid current projection snapshot without rebuilding history."""
-        current = await self.current_position(run_id)
+        from orchestrator.graph_runtime.health_evidence_readers import GraphHealthEvidenceReader
+
+        current, snapshot = await GraphHealthEvidenceReader(self._session).read_current_owner(
+            run_id, GraphProjectionSnapshotModel, owner="graph"
+        )
         if current == 0:
             return None
-        snapshot = await self._session.get(GraphProjectionSnapshotModel, run_id)
         if snapshot is None or snapshot.position != current:
             raise GraphReadModelUnavailable(
                 run_id,
@@ -3474,10 +3484,16 @@ class GraphEventStore:
         error and can retry after the writer/recovery maintenance advances the
         durable checkpoint.
         """
-        current = await self.current_position(run_id)
+        from orchestrator.graph_runtime.health_evidence_readers import GraphHealthEvidenceReader
+
+        current, checkpoint_row = await GraphHealthEvidenceReader(self._session).read_current_owner(
+            run_id, GraphProjectionCheckpointModel, owner="runtime_health"
+        )
         if current == 0:
             return None
-        checkpoint = await self.read_projection_checkpoint(run_id)
+        checkpoint = (
+            await self.read_projection_checkpoint(run_id) if checkpoint_row is not None else None
+        )
         if checkpoint is None or checkpoint.position != current:
             raise GraphReadModelUnavailable(
                 run_id,
@@ -3486,40 +3502,6 @@ class GraphEventStore:
                 current_position=current,
             )
         return checkpoint
-
-    async def read_current_materialized_view(
-        self,
-        run_id: str,
-        view_name: Literal["topology", "final_blockers", "regions"],
-    ) -> tuple[int, dict[str, Any]] | None:
-        """Legacy compatibility reader for pre-archival snapshot adjuncts.
-
-        Public routes use :meth:`read_current_archival_view_page`; retaining
-        this narrow method avoids breaking internal callers while old database
-        files are migrated and rebuilt.
-        """
-        current = await self.current_position(run_id)
-        if current == 0:
-            return None
-        snapshot = await self._session.get(GraphProjectionSnapshotModel, run_id)
-        if snapshot is None or snapshot.position != current:
-            raise GraphReadModelUnavailable(
-                run_id,
-                f"graph_{view_name}_view",
-                "missing_or_stale",
-                current_position=current,
-            )
-        views = snapshot.decisions.get(_MATERIALIZED_VIEWS_KEY)
-        typed_views = cast(dict[str, Any], views) if isinstance(views, dict) else {}
-        view = typed_views.get(view_name)
-        if not isinstance(view, dict):
-            raise GraphReadModelUnavailable(
-                run_id,
-                f"graph_{view_name}_view",
-                "missing_or_oversized",
-                current_position=current,
-            )
-        return snapshot.position, cast(dict[str, Any], view)
 
     async def read_current_archival_view_page(
         self,
@@ -3554,6 +3536,7 @@ class GraphEventStore:
         turn a corrupt disposable checkpoint into an unbounded database read:
         a larger recovery is an explicitly unavailable runtime read model.
         """
+        await self.require_current_history_position(run_id, owner="graph_recovery")
         checkpoint = await self.read_projection_checkpoint(run_id)
         if checkpoint is None:
             events = await self._read_runtime_event_window(run_id, from_position=0)
@@ -3699,7 +3682,7 @@ class GraphEventStore:
         bounded to checkpoint plus tail, while startup can rebuild any missing,
         corrupt, or stale disposable owner in fixed event batches.
         """
-        current = await self.current_position(run_id)
+        current = await self.require_current_history_position(run_id, owner="graph_recovery")
         checkpoint = await self.read_projection_checkpoint(run_id)
         if current == 0:
             if checkpoint is not None:
@@ -3716,7 +3699,7 @@ class GraphEventStore:
 
     async def ensure_event_summaries(self, run_id: str) -> None:
         """Rebuild compact event summaries if missing or behind events_v2."""
-        current = await self.current_position(run_id)
+        current = await self.require_current_history_position(run_id, owner="graph_recovery")
         count = await self._session.scalar(
             select(func.count())
             .select_from(GraphEventSummaryModel)
@@ -3732,7 +3715,7 @@ class GraphEventStore:
 
     async def ensure_projection_snapshot(self, run_id: str) -> None:
         """Rebuild current-state graph snapshot if missing or behind events_v2."""
-        current = await self.current_position(run_id)
+        current = await self.require_current_history_position(run_id, owner="graph_recovery")
         snapshot = await self._session.get(GraphProjectionSnapshotModel, run_id)
         if current == 0:
             if snapshot is not None:
@@ -3748,7 +3731,7 @@ class GraphEventStore:
 
     async def ensure_node_detail_summaries(self, run_id: str) -> None:
         """Rebuild compact node-detail rows if missing or behind events_v2."""
-        current = await self.current_position(run_id)
+        current = await self.require_current_history_position(run_id, owner="graph_recovery")
         checkpoint = await self._session.get(GraphNodeDetailSummaryCheckpointModel, run_id)
         if current == 0:
             if checkpoint is not None:
@@ -3824,6 +3807,7 @@ class GraphEventStore:
         batch_size: int = GRAPH_READ_MODEL_REBUILD_BATCH_EVENTS,
     ) -> bool:
         """Delegate archival generation maintenance to the scoped writer."""
+        await self.require_current_history_position(run_id, owner="graph_recovery")
         return await self._maintained_read_model_writer.rebuild_archival_views(
             run_id,
             batch_size=batch_size,
@@ -3912,6 +3896,7 @@ class GraphEventStore:
         if batch_size < 1:
             raise ValueError("batch_size must be positive")
 
+        await self.require_current_history_position(run_id, owner="graph_recovery")
         await self.delete_read_models(run_id)
         projection = initial_projection()
         from_position = 1
@@ -4004,6 +3989,7 @@ class GraphEventStore:
         """
         if batch_size < 1:
             raise ValueError("batch_size must be positive")
+        await self.require_current_history_position(run_id, owner="graph_recovery")
         await self.delete_node_detail_summaries(run_id)
         projection_checkpoint = await self.read_projection_checkpoint(run_id)
         current_position = await self.current_position(run_id)

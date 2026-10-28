@@ -21,6 +21,7 @@ export function useRespondToClarification(runId: string, taskId: string, stepId?
       qc.invalidateQueries({ queryKey: ['task', runId, stepId, taskId] });
       qc.invalidateQueries({ queryKey: ['run', runId] });
       qc.invalidateQueries({ queryKey: ['pending-actions', runId] });
+      qc.invalidateQueries({ queryKey: ['runs'] });
     },
   });
 }

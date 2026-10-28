@@ -1,575 +1,70 @@
-"""Unit tests for RunStateProjector."""
+"""Current metadata projection preserves graph lifecycle ownership."""
 
-from __future__ import annotations
-
-
-from collections.abc import AsyncGenerator
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 
-from orchestrator.config.enums import AgentRunnerType, RunStatus
-from orchestrator.db import create_engine, create_session_factory, init_db
-from orchestrator.db import RunModel
-from orchestrator.db import RunStateProjector
+from orchestrator.config import AgentRunnerType
+from orchestrator.db import (
+    RunModel,
+    RunStateProjector,
+    create_engine,
+    create_session_factory,
+    init_db,
+)
 from orchestrator.workflow import (
     AgentChangedEvent,
-    AutoVerifyCompleted,
-    ChecklistGateEvaluated,
-    ClarificationResponded,
-    GradesEvaluated,
-    HealthCheckEvent,
     RunCreated,
     RunDeleted,
-    RunStatusChanged,
+    RunMetadataUpdated,
+    RunWorktreeUpdated,
 )
 
 
-def _legacy_usage_snapshot(value: object) -> object:
-    return value
-
-
-NOW = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
-
-
 @pytest.fixture
-async def session() -> AsyncGenerator[AsyncSession, None]:
+async def session():
     engine = create_engine(":memory:")
     await init_db(engine)
-    factory = create_session_factory(engine)
-    async with factory() as s:
-        yield s
+    async with create_session_factory(engine)() as active:
+        yield active
     await engine.dispose()
 
 
-@pytest.fixture
-async def populated_session(session: AsyncSession) -> AsyncSession:
-    """Session with a run, step, and task pre-populated."""
-    run = RunModel(
-        id="r1",
-        repo_name="proj-1",
-        status="draft",
-        runner_config={},
-        config={},
-        created_at=NOW,
-        updated_at=NOW,
-    )
-    session.add(run)
-    await session.flush()
-    return session
-
-
-async def _get_run(session: AsyncSession, run_id: str) -> RunModel:
-    result = await session.execute(select(RunModel).where(RunModel.id == run_id))
-    return result.scalar_one()
-
-
-async def test_run_status_changed_updates_run_model(populated_session: AsyncSession) -> None:
-    projector = RunStateProjector()
-    event = RunStatusChanged(
-        run_id="r1",
-        event_type="run_status_changed",
-        old_status=RunStatus.DRAFT,
-        new_status=RunStatus.ACTIVE,
-        timestamp=NOW,
-    )
-    await projector.handle(event, populated_session)
-    await populated_session.flush()
-
-    run = await _get_run(populated_session, "r1")
-    assert run.status == "active"
-    assert run.started_at == NOW.replace(tzinfo=None)
-
-
-@pytest.mark.parametrize(
-    "terminal_status",
-    [RunStatus.FAILED, RunStatus.COMPLETED],
-)
-async def test_run_status_changed_sets_completed_at_for_terminal_status(
-    populated_session: AsyncSession,
-    terminal_status: RunStatus,
-) -> None:
-    projector = RunStateProjector()
-    event = RunStatusChanged(
-        run_id="r1",
-        event_type="run_status_changed",
-        old_status=RunStatus.ACTIVE,
-        new_status=terminal_status,
-        timestamp=NOW,
-    )
-    await projector.handle(event, populated_session)
-    await populated_session.flush()
-
-    run = await _get_run(populated_session, "r1")
-    assert run.status == terminal_status.value
-    assert run.completed_at == NOW.replace(tzinfo=None)
-
-
-async def test_run_status_changed_clears_completed_at_for_recovery_pause(
-    populated_session: AsyncSession,
-) -> None:
-    await populated_session.execute(
-        text("UPDATE runs SET status = 'failed', completed_at = :completed_at WHERE id = 'r1'"),
-        {"completed_at": NOW.replace(tzinfo=None).isoformat(sep=" ")},
-    )
-    await populated_session.flush()
-
-    projector = RunStateProjector()
-    event = RunStatusChanged(
-        run_id="r1",
-        event_type="run_status_changed",
-        old_status=RunStatus.FAILED,
-        new_status=RunStatus.PAUSED,
-        pause_reason="recovered",
-        timestamp=NOW,
-    )
-    await projector.handle(event, populated_session)
-    await populated_session.flush()
-
-    run = await _get_run(populated_session, "r1")
-    assert run.status == "paused"
-    assert run.pause_reason == "recovered"
-    assert run.completed_at is None
-
-
-async def test_agent_changed_updates_run_agent_fields(populated_session: AsyncSession) -> None:
-    projector = RunStateProjector()
-    event = AgentChangedEvent(
-        run_id="r1",
-        timestamp=NOW,
-        old_agent=AgentRunnerType.CLI_SUBPROCESS,
-        new_agent=AgentRunnerType.RETIRED,
-        old_agent_runner_config={"model": "gpt-5.3-codex"},
-        new_agent_runner_config={"model": "claude-sonnet-4-6"},
-    )
-
-    await projector.handle(event, populated_session)
-    await populated_session.flush()
-
-    run = await _get_run(populated_session, "r1")
-    assert run.runner_type == AgentRunnerType.RETIRED.value
-    assert run.runner_config == {"model": "claude-sonnet-4-6"}
-
-
-async def test_clarification_responded_applies_run_config_delta(
-    populated_session: AsyncSession,
-) -> None:
-    projector = RunStateProjector()
-    event = ClarificationResponded(
-        run_id="r1",
-        event_type="clarification_responded",
-        task_id="t1",
-        request_id="req-42",
-        run_config_delta={
-            "_compressed_decisions": [
-                {
-                    "question": "Which color?",
-                    "decision": "Blue",
-                    "rationale": "Selected option",
-                }
-            ],
-            "_compressed_decisions_request_id": "req-42",
-        },
-        timestamp=NOW,
-    )
-
-    await projector.handle(event, populated_session)
-    await populated_session.flush()
-
-    run = await _get_run(populated_session, "r1")
-    assert run.config == {
-        "_compressed_decisions": [
-            {
-                "question": "Which color?",
-                "decision": "Blue",
-                "rationale": "Selected option",
-            }
-        ],
-        "_compressed_decisions_request_id": "req-42",
-    }
-
-
-async def test_clarification_responded_replay_merges_task_scoped_decisions(
-    populated_session: AsyncSession,
-) -> None:
-    projector = RunStateProjector()
-    for task_id, request_id, decision in (
-        ("t1", "req-1", "A"),
-        ("t2", "req-2", "B"),
-    ):
-        await projector.handle(
-            ClarificationResponded(
-                run_id="r1",
-                event_type="clarification_responded",
-                task_id=task_id,
-                request_id=request_id,
-                run_config_delta={
-                    "_compressed_decisions_by_task": {
-                        task_id: {
-                            "request_ids": [request_id],
-                            "decisions": [
-                                {
-                                    "question": f"Question {task_id}?",
-                                    "decision": decision,
-                                    "rationale": "Concurrent replay",
-                                }
-                            ],
-                        }
-                    }
-                },
-                timestamp=NOW,
-            ),
-            populated_session,
-        )
-    await populated_session.flush()
-
-    run = await _get_run(populated_session, "r1")
-    scoped = run.config["_compressed_decisions_by_task"]
-    assert scoped["t1"]["decisions"][0]["decision"] == "A"
-    assert scoped["t2"]["decisions"][0]["decision"] == "B"
-
-
-async def test_unknown_event_type_is_silently_skipped(populated_session: AsyncSession) -> None:
-    """Events not in handled_events set must not raise from either projector."""
-    run_projector = RunStateProjector()
-
-    # HealthCheckEvent is in RunStateProjector.handled_events but has no run-table mutation
-    # Use an event type that neither projector handles
-    unknown_event = HealthCheckEvent(
-        run_id="r1",
-        phase="started",
-        message="health check",
-        timestamp=NOW,
-    )
-    # HealthCheckEvent is in RunStateProjector.handled_events (case _: pass) — no exception
-    await run_projector.handle(unknown_event, populated_session)
-
-    # ChecklistGateEvaluated is in RunStateProjector.handled_events but has no mutation
-    gate_event = ChecklistGateEvaluated(
-        run_id="r1",
-        task_id="t1",
-        passed=True,
-        timestamp=NOW,
-    )
-    await run_projector.handle(gate_event, populated_session)
-
-    # AutoVerifyCompleted is in RunStateProjector.handled_events (case _: pass)
-    av_event = AutoVerifyCompleted(
-        run_id="r1",
-        task_id="t1",
-        passed=True,
-        timestamp=NOW,
-    )
-    await run_projector.handle(av_event, populated_session)
-
-    # GradesEvaluated is in RunStateProjector.handled_events (case _: pass)
-    grades_event = GradesEvaluated(
-        run_id="r1",
-        task_id="t1",
-        passed=True,
-        timestamp=NOW,
-    )
-    await run_projector.handle(grades_event, populated_session)
-
-    # No assertion needed — test passes if no exception is raised
-
-
-async def test_run_created_inserts_run_model(session: AsyncSession) -> None:
-    projector = RunStateProjector()
-    event = RunCreated(
-        run_id="new-run",
-        event_type="run_created",
-        timestamp=NOW,
-        routine_id="routine-1",
-        project_path="/path/to/project",
-        repo_name="my-repo",
-        status=RunStatus.DRAFT,
-        config={"var": "val"},
-    )
-    await projector.handle(event, session)
-    await session.flush()
-
-    result = await session.execute(
-        text(
-            "SELECT id, repo_name, status, routine_id, transition_tracker"
-            " FROM runs WHERE id = 'new-run'"
-        )
-    )
-    row = result.fetchone()
-    assert row is not None
-    assert row[0] == "new-run"
-    assert row[1] == "my-repo"
-    assert row[2] == "draft"
-    assert row[3] == "routine-1"
-    assert row[4] is None
-
-
-async def test_run_created_inserts_explicit_metadata_without_snapshot(
-    session: AsyncSession,
-) -> None:
-    projector = RunStateProjector()
-    event = RunCreated(
-        run_id="metadata-run",
-        event_type="run_created",
-        timestamp=NOW,
-        routine_id="routine-1",
-        project_path="/path/to/project",
-        repo_name="metadata-repo",
-        status=RunStatus.ACTIVE,
-        created_at="2025-01-15T10:00:00+00:00",
-        updated_at="2025-01-15T10:01:00+00:00",
-        started_at="2025-01-15T10:02:00+00:00",
-        completed_at="2025-01-15T10:03:00+00:00",
-        agent_runner_started_at="2025-01-15T10:02:30+00:00",
-        total_tokens_read=100,
-        total_tokens_write=50,
-        total_tokens_cache=10,
-        total_duration_ms=1500,
-        total_num_actions=5,
-        token_usage_by_model=[_legacy_usage_snapshot({"model": "gpt-test", "input_tokens": 3})],
-        transition_tracker={"counts": {"S-02->S-01": 2}},
-    )
-    await projector.handle(event, session)
-    await session.flush()
-
-    run = await _get_run(session, "metadata-run")
-    assert run.created_at == datetime(2025, 1, 15, 10, 0, 0, tzinfo=timezone.utc)
-    assert run.updated_at == datetime(2025, 1, 15, 10, 1, 0, tzinfo=timezone.utc)
-    assert run.started_at == datetime(2025, 1, 15, 10, 2, 0, tzinfo=timezone.utc)
-    assert run.completed_at == datetime(2025, 1, 15, 10, 3, 0, tzinfo=timezone.utc)
-    assert run.runner_started_at == datetime(2025, 1, 15, 10, 2, 30, tzinfo=timezone.utc)
-    assert run.total_duration_ms == 1500
-    assert run.total_num_actions == 5
-    assert run.token_usage_by_model == [
-        _legacy_usage_snapshot({"model": "gpt-test", "input_tokens": 3})
+async def test_run_metadata_rebuild_preserves_creation_worktree_and_selected_runner(session):
+    now = datetime(2026, 10, 27, tzinfo=UTC)
+    events = [
+        RunCreated(run_id="r", repo_name="repo", timestamp=now, runner_type="cli_subprocess"),
+        RunWorktreeUpdated(
+            run_id="r", worktree_path="/tmp/run-r", source_branch_sha="source", timestamp=now
+        ),
+        RunMetadataUpdated(run_id="r", runner_config_delta={"model": "selected"}, timestamp=now),
+        AgentChangedEvent(
+            run_id="r",
+            new_agent=AgentRunnerType.CODEX_SERVER,
+            new_agent_runner_config={"model": "replacement"},
+            timestamp=now,
+        ),
     ]
-    assert run.transition_tracker == {"counts": {"S-02->S-01": 2}}
-
-
-async def test_run_created_inserts_parent_task_link_without_snapshot(
-    session: AsyncSession,
-) -> None:
     projector = RunStateProjector()
-    event = RunCreated(
-        run_id="child-run",
-        event_type="run_created",
-        timestamp=NOW,
-        routine_id="routine-child",
-        project_path="/path/to/project",
-        repo_name="child-repo",
-        status=RunStatus.DRAFT,
-        parent_run_id="parent-run",
-        parent_task_id="parent-task",
-    )
-    await projector.handle(event, session)
-    await session.flush()
-
-    run = await _get_run(session, "child-run")
-    assert run.parent_run_id == "parent-run"
-    assert run.parent_task_id == "parent-task"
+    await projector.rebuild(events, session)
+    row = await session.scalar(select(RunModel).where(RunModel.id == "r"))
+    assert row is not None
+    assert row.status == "draft"
+    assert row.worktree_path == "/tmp/run-r"
+    assert row.source_branch_sha == "source"
+    assert row.runner_type == "codex_server"
+    assert row.runner_config == {"model": "replacement"}
 
 
-async def test_run_deleted_removes_run_model(session: AsyncSession) -> None:
+async def test_deleted_run_stays_deleted_after_metadata_replay(session):
     projector = RunStateProjector()
-    await projector.handle(
-        RunCreated(
-            run_id="deleted-run",
-            event_type="run_created",
-            timestamp=NOW,
-            routine_id="routine-1",
-            repo_name="deleted-repo",
-            status=RunStatus.DRAFT,
-        ),
+    await projector.rebuild(
+        [
+            RunCreated(run_id="deleted", repo_name="repo"),
+            RunDeleted(run_id="deleted"),
+            RunCreated(run_id="survivor", repo_name="repo"),
+        ],
         session,
     )
-    await session.flush()
-
-    await projector.handle(
-        RunDeleted(
-            run_id="deleted-run",
-            event_type="run_deleted",
-            timestamp=NOW,
-            deleted_by="user@example.com",
-        ),
-        session,
-    )
-    await session.flush()
-
-    run_result = await session.execute(select(RunModel).where(RunModel.id == "deleted-run"))
-    assert run_result.scalar_one_or_none() is None
-
-
-def _snapshot_run_created_event() -> RunCreated:
-    return RunCreated(
-        run_id="snapshot-run",
-        timestamp=NOW,
-        routine_id="routine-1",
-        repo_name="snapshot-repo",
-        status=RunStatus.DRAFT,
-        config={"slice": "S-01"},
-        run_snapshot={
-            "id": "snapshot-run",
-            "repo_name": "snapshot-repo",
-            "status": "draft",
-            "pause_reason": None,
-            "last_error": None,
-            "routine_id": "routine-1",
-            "routine_sha": "sha-1",
-            "routine_source": "embedded",
-            "routine_embedded": {"id": "routine-1", "steps": []},
-            "routine_path": "routine.yaml",
-            "routine_commit": "commit-1",
-            "parent_run_id": "parent-run",
-            "parent_task_id": "parent-task",
-            "parent_slice_id": "slice-01",
-            "oversight_state": {"child_count": 1},
-            "agent_runner_type": "cli_subprocess",
-            "agent_runner_config": {"model": "gpt-5.3-codex"},
-            "verifier_model": "gpt-5.3-codex",
-            "worktree_enabled": True,
-            "worktree_path": "/tmp/worktree",
-            "delete_worktree_on_completion": True,
-            "source_branch": "main",
-            "source_branch_sha": "abc123",
-            "merge_strategy": "merge",
-            "config": {"slice": "S-01"},
-            "env_file_specs": [{"name": "OPENAI_API_KEY", "source": "host"}],
-            "env_source_dir": "/tmp/env",
-            "current_step_index": 1,
-            "transition_tracker": {"counts": {"S-02->S-01": 2}},
-            "created_at": "2025-01-15T10:30:00Z",
-            "updated_at": "2025-01-15T10:30:00Z",
-            "started_at": None,
-            "completed_at": None,
-            "agent_runner_started_at": None,
-            "scheduled_resume_at": None,
-            "steps": [
-                {
-                    "id": "step-snapshot",
-                    "config_id": "S-01",
-                    "title": "Snapshot Step",
-                    "order_index": 7,
-                    "completed": False,
-                    "human_approval": None,
-                    "condition": {"when": "true"},
-                    "skipped": False,
-                    "skip_reason": None,
-                    "tasks": [
-                        {
-                            "id": "task-snapshot",
-                            "config_id": "T-01",
-                            "title": "Snapshot Task",
-                            "order_index": 4,
-                            "status": "building",
-                            "complexity": "standard",
-                            "checklist": [
-                                {
-                                    "req_id": "R1",
-                                    "desc": "Requirement",
-                                    "priority": "critical",
-                                    "status": "done",
-                                    "note": "complete",
-                                }
-                            ],
-                            "current_attempt": 1,
-                            "max_attempts": 4,
-                            "has_verification": False,
-                            "attempts": [
-                                {
-                                    "id": "attempt-snapshot",
-                                    "attempt_num": 1,
-                                    "started_at": "2025-01-15T10:30:00Z",
-                                    "outcome": "paused",
-                                    "paused_at": "2025-01-15T10:31:00Z",
-                                    "metrics": _legacy_usage_snapshot(
-                                        {
-                                            "tokens_read": 2,
-                                            "tokens_write": 3,
-                                            "tokens_cache": 4,
-                                            "duration_ms": 5,
-                                            "num_actions": 6,
-                                        }
-                                    ),
-                                    "agent_runner_type": "cli_subprocess",
-                                    "agent_model": "gpt-5.3-codex",
-                                    "agent_settings": {"model": "gpt-5.3-codex"},
-                                    "builder_prompt": "build it",
-                                    "verifier_prompt": "verify it",
-                                    "verifier_comment": "paused for clarification",
-                                    "grade_snapshot": [{"req_id": "R1", "grade": "pass"}],
-                                    "auto_verify_results": [{"cmd": "pytest", "passed": True}],
-                                    "agent_output": "agent output",
-                                    "action_log": {"actions": [{"kind": "edit"}]},
-                                    "token_usage_by_model": [
-                                        _legacy_usage_snapshot(
-                                            {
-                                                "model": "gpt-5.3-codex",
-                                                "input_tokens": 2,
-                                                "output_tokens": 3,
-                                            }
-                                        )
-                                    ],
-                                    "start_commit": "start-sha",
-                                    "end_commit": "end-sha",
-                                }
-                            ],
-                            "pending_action_type": "clarification",
-                            "pending_clarification_id": "clarification-1",
-                            "parent_task_id": None,
-                            "fan_out_index": None,
-                            "fan_out_input": None,
-                            "fan_out_output": None,
-                            "child_id": None,
-                        },
-                        {
-                            "id": "task-snapshot-default",
-                            "config_id": "T-02",
-                            "title": "Snapshot Default Task",
-                            "order_index": 5,
-                            "status": "pending",
-                            "complexity": "standard",
-                            "checklist": [],
-                            "current_attempt": 0,
-                            "max_attempts": 3,
-                            "attempts": [],
-                            "pending_action_type": None,
-                            "pending_clarification_id": None,
-                            "parent_task_id": None,
-                            "fan_out_index": None,
-                            "fan_out_input": None,
-                            "fan_out_output": None,
-                            "child_id": None,
-                        },
-                    ],
-                }
-            ],
-        },
-    )
-
-
-async def test_run_state_projector_does_not_project_snapshot_tasks_or_attempts(
-    session: AsyncSession,
-) -> None:
-    projector = RunStateProjector()
-    event = _snapshot_run_created_event()
-    await projector.handle(event, session)
-    await session.flush()
-
-    run = await _get_run(session, "snapshot-run")
-    assert run.repo_name == "snapshot-repo"
-    assert run.runner_type == "cli_subprocess"
-    assert run.runner_config == {"model": "gpt-5.3-codex"}
-    assert run.verifier_model == "gpt-5.3-codex"
-    assert run.source_branch == "main"
-    assert run.source_branch_sha == "abc123"
-    assert run.merge_strategy == "merge"
-    assert run.worktree_path == "/tmp/worktree"
-    assert run.delete_worktree_on_completion == 1
-    assert run.routine_embedded == {"id": "routine-1", "steps": []}
-    assert run.parent_run_id == "parent-run"
-    assert run.parent_task_id == "parent-task"
-    assert run.transition_tracker == {"counts": {"S-02->S-01": 2}}
-    assert run.env_file_specs == [{"name": "OPENAI_API_KEY", "source": "host"}]
-    assert run.current_step_index == 1
+    assert (await session.scalars(select(RunModel.id))).all() == ["survivor"]

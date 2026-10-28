@@ -22,7 +22,7 @@
     "resume_confirmation_required": false,
     "last_error": null,
     "is_graph_backed": true,
-    "execution_mode": "graph",
+
     "routine_id": "graph-api-test",
     "routine_sha": null,
     "routine_source": null,
@@ -54,7 +54,7 @@
       ],
       "builder_agent": null,
       "verifier_agent": null,
-      "execution_mode": "graph",
+
       "agent_interaction_contract": null,
       "env_files": [],
       "clarifications": null,

@@ -12,7 +12,7 @@ function renderGraphCard(status: RunResponse['status'], availableActions?: strin
     id: 'graph-run',
     repo_name: 'repo',
     routine_id: 'routine',
-    execution_mode: 'graph',
+
     status,
     available_actions: availableActions,
     steps: [],

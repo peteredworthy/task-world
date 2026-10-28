@@ -15,13 +15,13 @@ const noop = () => {};
 afterEach(cleanup);
 function Location() { return <output data-testid="location">{useLocation().search}</output>; }
 
-it('opens a generated task owner from the containing planner pending badge', async () => {
+it('opens the canonical first pending action from the fleet count', async () => {
   render(<QueryClientProvider client={new QueryClient()}><MemoryRouter>
     <RunCard run={run} routineName="Plan" expanded={false} onToggle={noop}
       onStart={noop} onPause={noop} onResume={noop} onCancel={noop} onDelete={noop} />
     <Location />
   </MemoryRouter></QueryClientProvider>);
-  await userEvent.click(screen.getByRole('button', { name: '2 pending actions - open now' }));
+  await userEvent.click(screen.getByRole('link', { name: '2 pending actions — review decisions' }));
   expect(screen.getByTestId('location').textContent).toBe('?action=clarification&task_id=T-01&step_id=generated-a');
 });
 

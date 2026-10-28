@@ -588,7 +588,6 @@ async def test_usage_writer_failure_rolls_back_usage_and_all_staged_read_models(
                     id=run_id,
                     repo_name="writer-repo",
                     status="active",
-                    execution_mode="graph",
                     created_at=datetime(2026, 1, 1, tzinfo=UTC),
                     updated_at=datetime(2026, 1, 1, tzinfo=UTC),
                 )

@@ -9,14 +9,37 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from pydantic import ValidationError
-from sqlalchemy import LargeBinary, case, cast as sql_cast, func, select
+from pydantic import BaseModel, ValidationError
+from sqlalchemy import (
+    ColumnElement,
+    LargeBinary,
+    and_,
+    case,
+    cast as sql_cast,
+    exists,
+    func,
+    not_,
+    or_,
+    select,
+    true,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orchestrator.db import (
     EventV2Model,
+    GraphArchivalViewCheckpointModel,
+    GraphArtifactReferenceModel,
+    GraphNodeDetailCollectionFactModel,
+    GraphOutboxModel,
+    GraphTopologyViewEntryModel,
+    GraphFinalBlockerViewEntryModel,
+    GraphRegionViewEntryModel,
     GraphEventSummaryModel,
+    GraphNodeDetailSummaryCheckpointModel,
     GraphNodeDetailSummaryModel,
+    GraphProjectionCheckpointModel,
+    GraphProjectionSnapshotModel,
+    GraphRuntimeSupervisionModel,
 )
 from orchestrator.graph import EventEnvelope
 from orchestrator.graph_runtime.store import (
@@ -28,6 +51,7 @@ from orchestrator.graph_runtime.store import (
     MAX_EVIDENCE_DIGEST_EVENTS_PER_NODE,
     MAX_EVIDENCE_DIGEST_LEASE_IDENTITIES_PER_NODE,
     MAX_SUMMARY_CANDIDATE_ID_BYTES,
+    GraphReadModelUnavailable,
     graph_aggregate_id,
 )
 
@@ -57,6 +81,16 @@ def _bounded_health_verifier_result(row: Any) -> dict[str, Any]:
     return result
 
 
+class GraphHistoryIntegrity(BaseModel, frozen=True):
+    """Scalar proof that authority is contiguous and has not lost known history."""
+
+    event_count: int
+    position: int
+    complete: bool
+    summary_count: int
+    summary_position: int
+
+
 class GraphHealthEvidenceReader:
     """Read bounded health and evidence facts through an injected session."""
 
@@ -70,33 +104,20 @@ class GraphHealthEvidenceReader:
     ) -> BoundedGraphHealth:
         """Read only compact, bounded facts suitable for graph health.
 
-        The authoritative stream is consulted solely through scalar ``count``
-        and ``max(version)`` queries to prove whether the disposable compact
-        event summary is current.  No event payload, projection snapshot, or
-        checkpoint is selected here.  If that proof fails, callers must expose
-        unavailable facts rather than replaying history on the request path.
+        Scalar authority count/positions and graph-owned high-water positions
+        prove whether compact summaries still cover complete history. No event
+        payload, projection snapshot body, or checkpoint body is selected here.
+        If that proof fails, callers expose unavailable facts without replaying
+        history on the request path.
         """
         if detail_limit < 1:
             raise ValueError("detail_limit must be positive")
-        aggregate_id = graph_aggregate_id(run_id)
-        event_row = (
-            await self._session.execute(
-                select(func.count(), func.max(EventV2Model.version)).where(
-                    EventV2Model.aggregate_id == aggregate_id
-                )
-            )
-        ).one()
-        event_count, event_position = int(event_row[0] or 0), int(event_row[1] or 0)
-        summary_row = (
-            await self._session.execute(
-                select(func.count(), func.max(GraphEventSummaryModel.position)).where(
-                    GraphEventSummaryModel.run_id == run_id
-                )
-            )
-        ).one()
-        summary_count, summary_position = int(summary_row[0] or 0), int(summary_row[1] or 0)
+        integrity = await self.read_history_integrity(run_id)
+        event_count, event_position = integrity.event_count, integrity.position
+        summary_count, summary_position = integrity.summary_count, integrity.summary_position
         summaries_complete = (
-            event_count == summary_count
+            integrity.complete
+            and event_count == summary_count
             and event_position == summary_position
             and not await self._has_over_budget_summary_candidate_id(run_id)
         )
@@ -162,6 +183,158 @@ class GraphHealthEvidenceReader:
             verifier_results_total=verifiers[3],
             verifier_results_truncated=verifiers[3] > detail_limit,
         )
+
+    async def read_history_integrity(self, run_id: str) -> GraphHistoryIntegrity:
+        """Read authority, retained positions and summary parity in one SQL snapshot."""
+        integrity, _ = await self._read_history_state(run_id)
+        return integrity
+
+    async def require_current_history_position(self, run_id: str, *, owner: str) -> int:
+        """Return current position only when empty/current facts are trustworthy."""
+        integrity = await self.read_history_integrity(run_id)
+        self._require_complete(run_id, integrity, owner=owner)
+        return integrity.position
+
+    async def read_current_owner(self, run_id: str, model: Any, *, owner: str) -> tuple[int, Any]:
+        """Read an owner row and its authority proof at the same database instant.
+
+        A healthy concurrent append must not pair an older authority position
+        with a newer owner row, or the reverse. Refresh identity-mapped rows
+        from this statement rather than comparing them with later queries.
+        """
+        integrity, row = await self._read_history_state(run_id, owner_model=model)
+        self._require_complete(run_id, integrity, owner=owner)
+        return integrity.position, row
+
+    @staticmethod
+    def _require_complete(run_id: str, integrity: GraphHistoryIntegrity, *, owner: str) -> None:
+        if not integrity.complete:
+            raise GraphReadModelUnavailable(
+                run_id, owner, "history_incomplete", current_position=integrity.position
+            )
+
+    async def _read_history_state(
+        self, run_id: str, *, owner_model: Any = None
+    ) -> tuple[GraphHistoryIntegrity, Any]:
+        row = (
+            await self._session.execute(self._history_statement(run_id, owner_model=owner_model))
+        ).one()
+        if int(row.position) == 0:
+            # Only empty streams need the workflow finalization receipt probe.
+            # Re-read all scalar facts together so a concurrent seed cannot be
+            # mistaken for erased authority while checking that receipt.
+            row = (
+                await self._session.execute(
+                    self._history_statement(
+                        run_id, owner_model=owner_model, include_finalization_receipt=True
+                    )
+                )
+            ).one()
+        integrity = GraphHistoryIntegrity(
+            event_count=int(row.event_count),
+            position=int(row.position),
+            complete=bool(row.complete),
+            summary_count=int(row.summary_count),
+            summary_position=int(row.summary_position),
+        )
+        return integrity, row[-1] if owner_model is not None else None
+
+    def _history_statement(
+        self,
+        run_id: str,
+        *,
+        owner_model: Any = None,
+        include_finalization_receipt: bool = False,
+    ) -> Any:
+        """Build bounded scalar integrity facts without decoding history or caches."""
+        authority = (
+            select(
+                func.count().label("event_count"),
+                func.coalesce(func.min(EventV2Model.version), 0).label("first_position"),
+                func.coalesce(func.max(EventV2Model.version), 0).label("position"),
+            )
+            .where(EventV2Model.aggregate_id == graph_aggregate_id(run_id))
+            .subquery()
+        )
+        summaries = (
+            select(
+                func.count().label("summary_count"),
+                func.coalesce(func.max(GraphEventSummaryModel.position), 0).label(
+                    "summary_position"
+                ),
+            )
+            .where(GraphEventSummaryModel.run_id == run_id)
+            .subquery()
+        )
+        position = authority.c.position
+        evidence: list[ColumnElement[bool]] = [
+            exists(select(1).where(model.run_id == run_id, column > position).correlate(authority))
+            for model, column in (
+                (GraphEventSummaryModel, GraphEventSummaryModel.position),
+                (GraphArtifactReferenceModel, GraphArtifactReferenceModel.position),
+                (GraphNodeDetailSummaryModel, GraphNodeDetailSummaryModel.position),
+                (GraphNodeDetailCollectionFactModel, GraphNodeDetailCollectionFactModel.position),
+                (GraphProjectionCheckpointModel, GraphProjectionCheckpointModel.position),
+                (GraphProjectionSnapshotModel, GraphProjectionSnapshotModel.position),
+                (GraphArchivalViewCheckpointModel, GraphArchivalViewCheckpointModel.position),
+                (
+                    GraphArchivalViewCheckpointModel,
+                    GraphArchivalViewCheckpointModel.target_position,
+                ),
+                (
+                    GraphNodeDetailSummaryCheckpointModel,
+                    GraphNodeDetailSummaryCheckpointModel.position,
+                ),
+                (GraphRuntimeSupervisionModel, GraphRuntimeSupervisionModel.observed_position),
+            )
+        ]
+        evidence.extend(
+            and_(
+                position == 0, exists(select(1).where(model.run_id == run_id).correlate(authority))
+            )
+            for model in (
+                GraphOutboxModel,
+                GraphTopologyViewEntryModel,
+                GraphFinalBlockerViewEntryModel,
+                GraphRegionViewEntryModel,
+            )
+        )
+        if include_finalization_receipt:
+            evidence.append(
+                and_(
+                    position == 0,
+                    exists(
+                        select(1).where(
+                            EventV2Model.aggregate_id == run_id,
+                            EventV2Model.event_type == "run_worktree_commit_completed",
+                            func.json_extract(EventV2Model.payload, "$.commit_type")
+                            == "graph_run_finalization",
+                            func.json_extract(EventV2Model.payload, "$.accepted_tree_sha").is_not(
+                                None
+                            ),
+                        )
+                    ),
+                )
+            )
+        complete = and_(
+            authority.c.event_count == position,
+            or_(authority.c.event_count == 0, authority.c.first_position == 1),
+            not_(or_(*evidence)),
+        )
+        statement = select(
+            authority.c.event_count,
+            position,
+            complete.label("complete"),
+            summaries.c.summary_count,
+            summaries.c.summary_position,
+        ).select_from(authority.join(summaries, true()))
+        if owner_model is not None:
+            statement = (
+                statement.add_columns(owner_model)
+                .outerjoin(owner_model, owner_model.run_id == run_id)
+                .execution_options(populate_existing=True)
+            )
+        return statement
 
     async def _has_over_budget_summary_candidate_id(self, run_id: str) -> bool:
         """Reject legacy compact rows that can leak an unbounded candidate ID."""

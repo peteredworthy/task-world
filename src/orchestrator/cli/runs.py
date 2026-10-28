@@ -13,7 +13,6 @@ import websockets
 
 from orchestrator.config import (
     AgentRunnerType,
-    ExecutionMode,
     RoutineSource,
     RunStatus,
     is_selectable_agent_runner_type,
@@ -128,13 +127,6 @@ def list_runs(ctx: click.Context, repo: str | None, status: str | None) -> None:
     multiple=True,
     help="Agent runner config key=value pairs",
 )
-@click.option(
-    "--execution-mode",
-    "execution_mode",
-    type=click.Choice(["graph"], case_sensitive=False),
-    default=None,
-    help="Execution carrier for this run (graph only).",
-)
 @click.pass_context
 def create_run(
     ctx: click.Context,
@@ -144,7 +136,6 @@ def create_run(
     config: tuple[str, ...],
     agent: str | None,
     agent_runner_config: tuple[str, ...],
-    execution_mode: ExecutionMode | None,
 ) -> None:
     """Create a new run."""
 
@@ -211,7 +202,6 @@ def create_run(
             if isinstance(matched_routine.path, Path):
                 run.routine_source_dir = str(matched_routine.path.parent)
 
-            run.execution_mode = execution_mode or "graph"
             try:
                 validate_graph_routine(routine_config)
             except ValueError as exc:
@@ -243,7 +233,6 @@ def create_run(
                 "routine_id": run.routine_id,
                 "repo_name": run.repo_name,
                 "status": run.status.value,
-                "execution_mode": run.execution_mode,
                 "agent_runner_type": run.agent_runner_type.value if run.agent_runner_type else None,
             }
             click.echo(json.dumps(result, indent=2))
@@ -251,7 +240,7 @@ def create_run(
             agent_str = (
                 f" with agent {run.agent_runner_type.value}" if run.agent_runner_type else ""
             )
-            click.echo(f"Created run {run.id} ({run.execution_mode}){agent_str}")
+            click.echo(f"Created run {run.id}{agent_str}")
 
     asyncio.run(_create())
 
@@ -420,8 +409,8 @@ def pause_run(ctx: click.Context, run_id: str, url: str) -> None:
 )
 @click.option(
     "--resume-strategy",
-    type=click.Choice(["continue", "reset_worktree"]),
-    help="Keep the checkout or reset it (reset_worktree is legacy-only)",
+    type=click.Choice(["continue"]),
+    help="Continue using the current checkout",
 )
 @click.pass_context
 def resume_run(

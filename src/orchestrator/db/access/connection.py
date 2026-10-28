@@ -6,7 +6,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import event
+from sqlalchemy import event, inspect, select, text
+from sqlalchemy.engine import Connection
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -122,7 +123,7 @@ def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSessi
 
 
 async def init_db(engine: AsyncEngine | str) -> None:
-    """Create the current database schema when its tables do not exist.
+    """Create a fresh graph-only database or validate the supported format.
 
     Accepts either an ``AsyncEngine`` or a SQLite database path string. When a
     string is passed a temporary engine is created and disposed after use.
@@ -134,9 +135,93 @@ async def init_db(engine: AsyncEngine | str) -> None:
     """
     if isinstance(engine, str):
         tmp_engine = create_engine(engine)
-        await init_db(tmp_engine)
-        await tmp_engine.dispose()
+        try:
+            await init_db(tmp_engine)
+        finally:
+            await tmp_engine.dispose()
         return
 
+    from orchestrator.db.format import (
+        DATABASE_FORMAT_VERSION,
+        UnsupportedPersistenceFormatError,
+        validate_materialized_run_metadata,
+        validate_stored_event,
+    )
+    from orchestrator.db.orm.models import EventV2Model, RunModel
+    from orchestrator.runners import AgentConfigModel
+
+    # Agent configuration is owned by runners, but is part of every supported
+    # database. Register its ORM table before inspecting or creating metadata,
+    # including standalone db/CLI callers that have not loaded graph runtime.
+    _ = AgentConfigModel.__table__
+
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        version = (await conn.execute(text("PRAGMA user_version"))).scalar_one()
+        tables = await conn.run_sync(lambda sync: inspect(sync).get_table_names())
+        if not tables and version == 0:
+            await conn.run_sync(Base.metadata.create_all)
+            await conn.execute(text("PRAGMA user_version=1"))
+            return
+        if version != DATABASE_FORMAT_VERSION:
+            raise UnsupportedPersistenceFormatError(
+                f"Unsupported database format {version}; expected {DATABASE_FORMAT_VERSION}. "
+                "Back up and reset disposable history, or recover a supported graph-only backup."
+            )
+
+        def validate_schema(sync: Connection) -> None:
+            inspector = inspect(sync)
+            expected = set(Base.metadata.tables)
+            if set(tables) != expected:
+                raise UnsupportedPersistenceFormatError(
+                    "Unsupported database format: table set differs from current schema"
+                )
+            for name, table in Base.metadata.tables.items():
+                actual = {column["name"] for column in inspector.get_columns(name)}
+                if actual != set(table.columns.keys()):
+                    raise UnsupportedPersistenceFormatError(
+                        f"Unsupported database format: columns differ for {name}"
+                    )
+
+        await conn.run_sync(validate_schema)
+        result = await conn.stream(
+            select(
+                EventV2Model.aggregate_id,
+                EventV2Model.event_type,
+                EventV2Model.payload,
+                EventV2Model.timestamp,
+            ).execution_options(yield_per=64)
+        )
+        try:
+            async for row in result:
+                validate_stored_event(
+                    aggregate_id=row.aggregate_id,
+                    event_type=row.event_type,
+                    payload=row.payload,
+                    timestamp=row.timestamp,
+                )
+        finally:
+            await result.close()
+
+        metadata = await conn.stream(
+            select(
+                RunModel.id,
+                RunModel.status,
+                RunModel.routine_embedded,
+                RunModel.routine_source,
+                RunModel.runner_type,
+                RunModel.merge_strategy,
+                RunModel.env_file_specs,
+                RunModel.token_usage_by_model,
+                RunModel.config,
+                RunModel.created_at,
+                RunModel.updated_at,
+                RunModel.started_at,
+                RunModel.completed_at,
+                RunModel.runner_started_at.label("agent_runner_started_at"),
+            ).execution_options(yield_per=64)
+        )
+        try:
+            async for row in metadata.mappings():
+                validate_materialized_run_metadata({str(key): value for key, value in row.items()})
+        finally:
+            await metadata.close()

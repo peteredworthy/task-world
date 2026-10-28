@@ -61,7 +61,6 @@ def _run_with_metrics() -> tuple[Any, str, str]:
     run.status = RunStatus.PAUSED
     run.pause_reason = "manual_gate"
     run.last_error = "Graph paused for inspection"
-    run.execution_mode = "graph"
 
     step = run.steps[0]
     step.tasks[0].status = TaskStatus.PENDING_USER_ACTION
@@ -213,7 +212,7 @@ def test_build_run_evidence_digest_response_hides_evidence_and_limits_nodes() ->
 
     assert digest.run_id == run.id
     assert digest.status == "paused"
-    assert digest.execution_mode == "graph"
+    assert "execution_mode" not in digest.model_dump()
     assert digest.is_graph_backed is True
     assert digest.run_summary.routine_id == "evidence-digest-unit"
     assert digest.run_summary.repo_name == "repo-1"

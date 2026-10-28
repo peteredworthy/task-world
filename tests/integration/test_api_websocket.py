@@ -6,13 +6,12 @@ from datetime import datetime, timezone
 from starlette.testclient import TestClient
 
 from orchestrator.api.app import create_app
-from orchestrator.config import RunStatus
 from orchestrator.api.websocket import BatchingConnectionManager, ConnectionManager
-from orchestrator.workflow import ClarificationRequested, ClarificationResponded, RunStatusChanged
+from orchestrator.workflow import RunWorktreeUpdated
 
 
-class MockWebSocket:
-    """Lightweight mock WebSocket for testing ConnectionManager directly."""
+class RecordingWebSocket:
+    """Recording WebSocket collaborator for testing ConnectionManager directly."""
 
     def __init__(self) -> None:
         self.messages: list[str] = []
@@ -47,71 +46,19 @@ async def test_connection_manager_broadcast_event() -> None:
     """ConnectionManager.broadcast_event serializes dataclass events."""
     manager = ConnectionManager()
 
-    event = RunStatusChanged(
+    event = RunWorktreeUpdated(
         timestamp=datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc),
         run_id="run-1",
-        event_type="run_status_changed",
-        old_status=RunStatus.DRAFT,
-        new_status=RunStatus.ACTIVE,
+        event_type="run_worktree_updated",
+        worktree_path="/tmp/worktrees/run-1",
     )
-    ws = MockWebSocket()
+    ws = RecordingWebSocket()
     await manager.connect("run-1", ws)  # type: ignore[arg-type]
 
     await manager.broadcast_event(event)
     assert len(ws.messages) == 1
     payload = json.loads(ws.messages[0])
     assert payload["timestamp"].endswith("Z")
-
-
-async def test_connection_manager_broadcast_event_clarification_requested_payload() -> None:
-    """ClarificationRequested uses minimal websocket payload fields."""
-    manager = ConnectionManager()
-    ws = MockWebSocket()
-    await manager.connect("run-1", ws)  # type: ignore[arg-type]
-
-    event = ClarificationRequested(
-        run_id="run-1",
-        task_id="task-1",
-        request_id="req-1",
-        question_count=2,
-        questions=[{"id": "q1"}],
-    )
-
-    await manager.broadcast_event(event)
-
-    assert len(ws.messages) == 1
-    parsed = json.loads(ws.messages[0])
-    assert parsed == {
-        "event_type": "clarification_requested",
-        "run_id": "run-1",
-        "task_id": "task-1",
-        "request_id": "req-1",
-        "question_count": 2,
-    }
-
-
-async def test_connection_manager_broadcast_event_clarification_responded_payload() -> None:
-    """ClarificationResponded uses minimal websocket payload fields."""
-    manager = ConnectionManager()
-    ws = MockWebSocket()
-    await manager.connect("run-1", ws)  # type: ignore[arg-type]
-
-    event = ClarificationResponded(
-        run_id="run-1",
-        task_id="task-1",
-        request_id="req-1",
-    )
-
-    await manager.broadcast_event(event)
-
-    assert len(ws.messages) == 1
-    parsed = json.loads(ws.messages[0])
-    assert parsed == {
-        "event_type": "clarification_responded",
-        "run_id": "run-1",
-        "task_id": "task-1",
-        "request_id": "req-1",
-    }
 
 
 def test_websocket_connect_disconnect() -> None:
@@ -128,7 +75,7 @@ def test_websocket_connect_disconnect() -> None:
 async def test_websocket_receives_broadcast() -> None:
     """Test that a connected WebSocket receives broadcast messages."""
     manager = ConnectionManager()
-    ws = MockWebSocket()
+    ws = RecordingWebSocket()
     await manager.connect("run-1", ws)  # type: ignore[arg-type]
 
     await manager.broadcast_to_run("run-1", {"event": "test", "data": "hello"})
@@ -142,8 +89,8 @@ async def test_websocket_receives_broadcast() -> None:
 async def test_websocket_cross_run_isolation() -> None:
     """Messages for run-1 should not be sent to run-2 subscribers."""
     manager = ConnectionManager()
-    ws1 = MockWebSocket()
-    ws2 = MockWebSocket()
+    ws1 = RecordingWebSocket()
+    ws2 = RecordingWebSocket()
     await manager.connect("run-1", ws1)  # type: ignore[arg-type]
     await manager.connect("run-2", ws2)  # type: ignore[arg-type]
 
@@ -166,8 +113,8 @@ async def test_websocket_cross_run_isolation() -> None:
 async def test_multiple_subscribers() -> None:
     """Multiple WebSocket clients for the same run all receive broadcasts."""
     manager = ConnectionManager()
-    ws1 = MockWebSocket()
-    ws2 = MockWebSocket()
+    ws1 = RecordingWebSocket()
+    ws2 = RecordingWebSocket()
     await manager.connect("run-1", ws1)  # type: ignore[arg-type]
     await manager.connect("run-1", ws2)  # type: ignore[arg-type]
 
@@ -183,7 +130,7 @@ async def test_per_client_throttle() -> None:
     """Rapid broadcasts are throttled per client — only first and post-interval get through."""
     clock = FakeClock()
     manager = ConnectionManager(clock=clock.now)
-    ws = MockWebSocket()
+    ws = RecordingWebSocket()
     await manager.connect("run-1", ws)  # type: ignore[arg-type]
 
     # First broadcast should go through
@@ -207,7 +154,7 @@ async def test_per_client_throttle_independent() -> None:
     """Two clients on the same run throttle independently."""
     clock = FakeClock()
     manager = ConnectionManager(clock=clock.now)
-    ws1 = MockWebSocket()
+    ws1 = RecordingWebSocket()
     await manager.connect("run-1", ws1)  # type: ignore[arg-type]
 
     # Broadcast to establish ws1's throttle timestamp
@@ -218,7 +165,7 @@ async def test_per_client_throttle_independent() -> None:
     clock.advance(0.11)
 
     # Now connect ws2 — it has no throttle history
-    ws2 = MockWebSocket()
+    ws2 = RecordingWebSocket()
     await manager.connect("run-1", ws2)  # type: ignore[arg-type]
 
     # Both clients should receive this broadcast:
@@ -245,7 +192,7 @@ async def test_batching_collects_events_within_window() -> None:
     """Events broadcast within the batch window are collected and sent as a batch."""
     manager = BatchingConnectionManager(batch_window=10.0, batching_enabled=True)
 
-    ws = MockWebSocket()
+    ws = RecordingWebSocket()
     await manager.connect("run-1", ws)  # type: ignore[arg-type]
 
     # Send multiple events rapidly
@@ -272,8 +219,8 @@ async def test_batching_multiple_runs_independent() -> None:
     """Events for different runs are batched independently."""
     manager = BatchingConnectionManager(batch_window=10.0, batching_enabled=True)
 
-    ws1 = MockWebSocket()
-    ws2 = MockWebSocket()
+    ws1 = RecordingWebSocket()
+    ws2 = RecordingWebSocket()
     await manager.connect("run-1", ws1)  # type: ignore[arg-type]
     await manager.connect("run-2", ws2)  # type: ignore[arg-type]
 
@@ -302,7 +249,7 @@ async def test_batching_flush_all() -> None:
     """flush_all() immediately sends all pending batches."""
     manager = BatchingConnectionManager(batch_window=10.0, batching_enabled=True)  # Long window
 
-    ws = MockWebSocket()
+    ws = RecordingWebSocket()
     await manager.connect("run-1", ws)  # type: ignore[arg-type]
 
     # Send events but don't wait for window
@@ -325,23 +272,21 @@ async def test_batching_event_broadcast() -> None:
     """broadcast_event works with batching enabled."""
     manager = BatchingConnectionManager(batch_window=10.0, batching_enabled=True)
 
-    ws = MockWebSocket()
+    ws = RecordingWebSocket()
     await manager.connect("run-1", ws)  # type: ignore[arg-type]
 
     # Send events using broadcast_event
-    event1 = RunStatusChanged(
+    event1 = RunWorktreeUpdated(
         timestamp=datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc),
         run_id="run-1",
-        event_type="run_status_changed",
-        old_status=RunStatus.DRAFT,
-        new_status=RunStatus.ACTIVE,
+        event_type="run_worktree_updated",
+        worktree_path="/tmp/worktrees/run-1",
     )
-    event2 = RunStatusChanged(
+    event2 = RunWorktreeUpdated(
         timestamp=datetime(2025, 1, 15, 10, 31, 0, tzinfo=timezone.utc),
         run_id="run-1",
-        event_type="run_status_changed",
-        old_status=RunStatus.ACTIVE,
-        new_status=RunStatus.COMPLETED,
+        event_type="run_worktree_updated",
+        worktree_path="/tmp/worktrees/run-1-updated",
     )
 
     await manager.broadcast_event(event1)
@@ -352,15 +297,15 @@ async def test_batching_event_broadcast() -> None:
     assert len(ws.messages) == 1
     batch = json.loads(ws.messages[0])
     assert batch["count"] == 2
-    assert batch["events"][0]["event_type"] == "run_status_changed"
-    assert batch["events"][1]["new_status"] == "completed"
+    assert batch["events"][0]["event_type"] == "run_worktree_updated"
+    assert batch["events"][1]["worktree_path"] == "/tmp/worktrees/run-1-updated"
 
 
 async def test_batching_disconnect_cleans_up() -> None:
     """Disconnecting a websocket cleans up buffers and timers."""
     manager = BatchingConnectionManager(batch_window=10.0, batching_enabled=True)
 
-    ws = MockWebSocket()
+    ws = RecordingWebSocket()
     await manager.connect("run-1", ws)  # type: ignore[arg-type]
 
     # Send event to start timer
@@ -387,7 +332,7 @@ async def test_batching_respects_per_client_throttle() -> None:
         clock=clock.now,
     )
 
-    ws = MockWebSocket()
+    ws = RecordingWebSocket()
     await manager.connect("run-1", ws)  # type: ignore[arg-type]
 
     # First batch

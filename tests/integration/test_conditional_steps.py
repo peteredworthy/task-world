@@ -81,7 +81,6 @@ async def _create_graph_run_for_step_response(client: AsyncClient) -> tuple[str,
     create_resp = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "graph",
             "repo_name": "test-repo",
             "branch": "main",
             "routine_embedded": routine_config,
@@ -93,7 +92,7 @@ async def _create_graph_run_for_step_response(client: AsyncClient) -> tuple[str,
     run_resp = await client.get(f"/api/runs/{run_id}")
     assert run_resp.status_code == 200
     run_data = run_resp.json()
-    assert run_data["execution_mode"] == "graph"
+
     step2_id = run_data["steps"][1]["id"]
 
     return run_id, step2_id

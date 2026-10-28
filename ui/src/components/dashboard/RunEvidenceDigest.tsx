@@ -98,7 +98,8 @@ export function RunEvidenceDigest({ runId, enabled = true }: RunEvidenceDigestPr
     return null;
   }
 
-  const graphLabel = data.is_graph_backed ? 'Graph-backed' : 'Legacy';
+  const factsUnavailable = data.graph_facts_status === 'unavailable' && data.status !== 'draft';
+  const graphLabel = data.is_graph_backed ? 'Graph-backed' : data.status === 'draft' ? 'Graph not started' : 'Graph evidence unavailable';
   const blockerPreview = data.blockers.slice(0, 4);
   const hiddenEvidence = data.representative_nodes.some((node) => node.evidence_summary === null);
 
@@ -124,9 +125,9 @@ export function RunEvidenceDigest({ runId, enabled = true }: RunEvidenceDigestPr
       </div>
 
       <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Blockers" value={data.blockers.length.toString()} />
-        <Stat label="Scheduler" value={`${data.scheduler.blocked_count} blocked / ${data.scheduler.ready_count} ready`} />
-        <Stat label="Nodes" value={data.representative_nodes.length.toString()} />
+        <Stat label="Blockers" value={factsUnavailable ? 'Unavailable' : data.blockers.length.toString()} />
+        <Stat label="Scheduler" value={factsUnavailable ? 'Unavailable' : `${data.scheduler.blocked_count} blocked / ${data.scheduler.ready_count} ready`} />
+        <Stat label="Nodes" value={factsUnavailable ? 'Unavailable' : data.representative_nodes.length.toString()} />
         <Stat label="Runtime" value={formatDuration(data.metrics.total_duration_ms)} />
       </div>
 
@@ -143,7 +144,7 @@ export function RunEvidenceDigest({ runId, enabled = true }: RunEvidenceDigestPr
             Blockers
           </div>
           {data.blockers.length === 0 ? (
-            <p className="text-sm text-text-muted italic">No blockers reported.</p>
+            <p className="text-sm text-text-muted italic">{factsUnavailable ? 'Blocker information is unavailable.' : 'No blockers reported.'}</p>
           ) : (
             <ul className="space-y-1">
               {blockerPreview.map((blocker) => (
@@ -171,7 +172,7 @@ export function RunEvidenceDigest({ runId, enabled = true }: RunEvidenceDigestPr
           </div>
           {data.representative_nodes.length === 0 ? (
             <p className="text-sm text-text-muted italic">
-              {data.is_graph_backed ? 'No representative nodes available yet.' : 'Legacy run has no graph evidence.'}
+              {data.is_graph_backed ? 'No representative nodes available yet.' : data.status === 'draft' ? 'Graph execution has not started.' : 'Graph evidence is unavailable.'}
             </p>
           ) : (
             <>

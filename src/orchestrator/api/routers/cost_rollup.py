@@ -22,7 +22,7 @@ from orchestrator.api.schemas.cost_rollup import (
     RunStatusFilter,
     SelectableRunnerTypeFilter,
 )
-from orchestrator.db import EventV2Model, RunModel, operational_run_predicate
+from orchestrator.db import EventV2Model, RunModel
 from orchestrator.graph_runtime import graph_aggregate_id, read_graph_lifecycle_view
 
 router = APIRouter(prefix="/api/runs", tags=["runs"])
@@ -55,7 +55,6 @@ async def load_cost_rollup_facts(
         )
         .where(
             EventV2Model.event_type == "node_usage_recorded",
-            operational_run_predicate(),
         )
         .order_by(EventV2Model.position)
     )

@@ -2,12 +2,23 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import os
+import stat
+from tempfile import TemporaryDirectory
 import shutil
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from orchestrator.db.access.connection import create_engine, init_db
+from orchestrator.db.format import DATABASE_FORMAT_VERSION, UnsupportedPersistenceFormatError
 
 from orchestrator.db.access.jsonl_outbox import discover_journal_segments
 
@@ -93,51 +104,144 @@ async def create_backup(
     return metadata
 
 
+class _RestoreManifest(BaseModel):
+    """Validate every returned field before a restore can replace a file."""
+
+    model_config = ConfigDict(strict=True)
+
+    backup_timestamp: datetime
+    db_path: str = Field(min_length=1)
+    journal_path: str | None = None
+    journal_sequence_marker: int = Field(default=-1, ge=-1)
+    backup_id: str = "unknown"
+    notes: str = ""
+
+    @field_validator("backup_timestamp", mode="before")
+    @classmethod
+    def parse_timestamp(cls, value: object) -> datetime:
+        if not isinstance(value, str):
+            raise ValueError("backup_timestamp must be an ISO datetime string")
+        return datetime.fromisoformat(value)
+
+
+def _restore_path(path: Path, *, required: bool) -> Path:
+    """Resolve parent aliases while refusing ambiguous final file entries."""
+    try:
+        resolved = path.parent.resolve() / path.name
+    except RuntimeError as exc:
+        raise BackupError(f"Backup refused: cannot resolve restore path {path}: {exc}") from exc
+    try:
+        info = resolved.lstat()
+    except FileNotFoundError:
+        if required:
+            raise BackupError(f"Backup file not found: {resolved}") from None
+        return resolved
+    if not stat.S_ISREG(info.st_mode):
+        raise BackupError(
+            f"Backup refused: restore paths must be regular files, not symbolic links "
+            f"or directories: {resolved}. Use distinct regular files and a fresh target path."
+        )
+    return resolved
+
+
+def _check_restore_paths(manifest: Path, source: Path, target: Path) -> None:
+    """Never open a target or consume its SQLite recovery evidence."""
+    paths = (
+        _restore_path(manifest, required=True),
+        _restore_path(source, required=True),
+        _restore_path(target, required=False),
+    )
+    for index, path in enumerate(paths):
+        for other in paths[index + 1 :]:
+            if path == other or (other.exists() and path.samefile(other)):
+                raise BackupError(
+                    f"Backup refused: metadata, backup database and target must be distinct "
+                    f"files: {path}, {other}. Use a fresh target path."
+                )
+    source, target = paths[1], paths[2]
+    for database in (source, target):
+        for suffix in ("-wal", "-shm", "-journal"):
+            sidecar = database.with_name(database.name + suffix)
+            if database == source and sidecar == target:
+                raise BackupError(
+                    f"Backup refused: target occupies a backup database recovery companion "
+                    f"path: {target}. Use a fresh target path outside the backup's recovery files."
+                )
+            # lstat catches dangling links and all other directory entries too.
+            try:
+                sidecar.lstat()
+            except FileNotFoundError:
+                continue
+            raise BackupError(
+                f"Backup refused: SQLite recovery sidecar exists at {sidecar}. "
+                "Stop all database writers. Retain the database and recovery files; "
+                "use a fresh target path or a verified standalone backup."
+            )
+
+
+def _replace_restore_candidate(candidate: Path, manifest: Path, source: Path, target: Path) -> None:
+    _check_restore_paths(manifest, source, target)
+    os.replace(candidate, target)
+
+
 async def restore_backup(
     backup_meta_path: Path,
     target_db_path: Path,
 ) -> BackupMetadata:
-    """Restore a database from backup.
+    """Restore a standalone current backup with all database writers stopped.
 
-    Reads the backup metadata, copies the backup DB to the target location.
-
-    Args:
-        backup_meta_path: Path to the .backup-meta.json file.
-        target_db_path: Where to restore the database.
-
-    Returns:
-        BackupMetadata for use in determining replay start point.
-
-    Raises:
-        BackupError: If backup files are missing or corrupt.
+    Refuse source/target SQLite recovery entries and aliased inputs without
+    opening the target. Validate metadata and an isolated candidate before
+    replacing a safe existing or fresh target. The final filesystem check is
+    not a lock: callers must keep every writer stopped throughout restore.
     """
-    if not backup_meta_path.exists():
-        raise BackupError(f"Backup metadata not found: {backup_meta_path}")
-
     try:
-        meta_dict = json.loads(backup_meta_path.read_text())
-    except (json.JSONDecodeError, OSError) as e:
-        raise BackupError(f"Failed to read backup metadata: {e}") from e
+        if not await asyncio.to_thread(os.path.lexists, backup_meta_path):
+            raise BackupError(f"Backup metadata not found: {backup_meta_path}")
+        manifest_path = await asyncio.to_thread(_restore_path, backup_meta_path, required=True)
+        try:
+            manifest = _RestoreManifest.model_validate_json(
+                await asyncio.to_thread(manifest_path.read_text)
+            )
+        except (ValidationError, UnicodeError) as exc:
+            raise BackupError(f"Invalid backup metadata: {exc}") from exc
+        metadata = BackupMetadata(**manifest.model_dump())
+        backup_db_path = Path(manifest.db_path)
+        # Backups can be relocated with their manifest. A dangling symlink is
+        # evidence to refuse, not a missing file that permits fallback.
+        if not await asyncio.to_thread(os.path.lexists, backup_db_path):
+            backup_db_path = manifest_path.parent / backup_db_path.name
+        source = await asyncio.to_thread(_restore_path, backup_db_path, required=True)
+        target = await asyncio.to_thread(_restore_path, target_db_path, required=False)
+        await asyncio.to_thread(_check_restore_paths, manifest_path, source, target)
 
-    backup_db_path = Path(meta_dict["db_path"])
-    if not backup_db_path.exists():
-        # Try relative to metadata file
-        backup_db_path = backup_meta_path.parent / backup_db_path.name
-        if not backup_db_path.exists():
-            raise BackupError(f"Backup database not found: {backup_db_path}")
-
-    # Copy backup to target
-    target_db_path.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(str(backup_db_path), str(target_db_path))
-
-    return BackupMetadata(
-        backup_timestamp=datetime.fromisoformat(meta_dict["backup_timestamp"]),
-        db_path=meta_dict["db_path"],
-        journal_path=meta_dict.get("journal_path"),
-        journal_sequence_marker=meta_dict.get("journal_sequence_marker", -1),
-        backup_id=meta_dict.get("backup_id", "unknown"),
-        notes=meta_dict.get("notes", ""),
-    )
+        await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)
+        # Candidate SQLite recovery/checkpointing is isolated from both inputs.
+        with TemporaryDirectory(prefix="graph-restore-", dir=target.parent) as staging:
+            candidate = Path(staging) / "candidate.db"
+            await asyncio.to_thread(shutil.copy2, source, candidate)
+            engine = create_engine(candidate)
+            try:
+                async with engine.connect() as connection:
+                    version = (await connection.execute(text("PRAGMA user_version"))).scalar_one()
+                    if version != DATABASE_FORMAT_VERSION:
+                        raise UnsupportedPersistenceFormatError(
+                            f"Unsupported backup database format {version}"
+                        )
+                await init_db(engine)
+                async with engine.connect() as connection:
+                    await connection.execute(text("PRAGMA wal_checkpoint(TRUNCATE)"))
+            finally:
+                await engine.dispose()
+            # Recheck after candidate validation, immediately before replacing.
+            # This closes the ordinary validation window without claiming to
+            # exclude a concurrent writer: stopped writers remain a precondition.
+            await asyncio.to_thread(
+                _replace_restore_candidate, candidate, manifest_path, source, target
+            )
+    except (OSError, ValueError, UnsupportedPersistenceFormatError, SQLAlchemyError) as exc:
+        raise BackupError(f"Backup refused: {exc}") from exc
+    return metadata
 
 
 def scan_max_sequence(journal_path: Path) -> int:
@@ -157,7 +261,7 @@ def scan_max_sequence(journal_path: Path) -> int:
                     if not isinstance(entry, dict):
                         continue
                     record = cast("dict[str, object]", entry)
-                    seq = record.get("position", record.get("sequence_number", -1))
+                    seq = record.get("position", -1)
                     if type(seq) is int and seq > max_seq:
                         max_seq = seq
         except OSError:

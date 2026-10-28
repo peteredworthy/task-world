@@ -23,7 +23,7 @@ class _BoundaryModel(BaseModel):
 class _RunResponse(_BoundaryModel):
     id: str = Field(min_length=1)
     status: str = Field(min_length=1)
-    is_graph_backed: bool = False
+    is_graph_backed: bool
     pause_reason: str | None = None
     last_error: str | None = None
 
@@ -206,7 +206,7 @@ async def _read(run_id: str, base_url: str) -> tuple[RunDiagnostic, bool]:
         )
         if run.id != run_id:
             raise ValueError("run response does not match requested run")
-        if not run.is_graph_backed:
+        if run.status == "draft" and not run.is_graph_backed:
             return build_diagnostic(run, None, ()), True
         try:
             graph = _GraphResponse.model_validate(

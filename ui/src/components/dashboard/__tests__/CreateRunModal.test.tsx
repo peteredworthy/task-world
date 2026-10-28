@@ -72,7 +72,7 @@ function setupDefaultMocks() {
     data: {
       dashboard_refresh_interval_seconds: 5,
       dashboard_max_recent_runs: 50,
-      default_execution_mode: 'graph',
+
       agents_openhands_url: null,
       agents_default_type: null,
     },
@@ -132,7 +132,7 @@ describe('CreateRunModal — model validation error display', () => {
 });
 
 describe('CreateRunModal — execution carrier', () => {
-  it('shows graph as the default carrier and allows legacy opt-out', () => {
+  it('does not offer an execution carrier choice', () => {
     setupDefaultMocks();
     mockUseCreateRun.mockReturnValue({
       isError: false,
@@ -143,8 +143,7 @@ describe('CreateRunModal — execution carrier', () => {
 
     renderModal();
 
-    expect(screen.getByRole('button', { name: /graph/i })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('Default')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /legacy/i })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByText('Carrier')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /legacy/i })).not.toBeInTheDocument();
   });
 });

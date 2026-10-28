@@ -1,6 +1,7 @@
 """Operator discard uses tombstones without replaying or reviving broken runs."""
 
 from pathlib import Path
+import json
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -12,16 +13,22 @@ from orchestrator.db import (
     SqliteEventStore,
     EventV2Model,
     GraphArchivalViewCheckpointModel,
-    RunModel,
     init_db,
+    create_wired_event_store_v2,
 )
-from orchestrator.graph_runtime import pending_graph_lifecycle_run_ids
+from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock
+from orchestrator.graph_runtime import GraphEventStore, pending_graph_lifecycle_run_ids
 from tests.integration.test_api_runs import _create_run
-from orchestrator.workflow import EventSignalTransport
+from orchestrator.workflow import (
+    EventSignalTransport,
+    GraphLifecycleObligationAccepted,
+    SignalEnqueued,
+)
+from tests.unit.graph_test_utils import canonical_event_payload
 
 
 @pytest.mark.graph_qualification
-async def test_discard_requires_execution_disabled_server_and_retains_broken_source(
+async def test_discard_requires_execution_disabled_server_and_retains_unavailable_graph_source(
     tmp_path: Path,
 ) -> None:
     db = str(tmp_path / "discard.db")
@@ -33,40 +40,44 @@ async def test_discard_requires_execution_disabled_server_and_retains_broken_sou
     )
     await init_db(normal.state.engine)
     async with AsyncClient(transport=ASGITransport(app=normal), base_url="http://test") as client:
-        run = await _create_run(client, "unavailable-repo", execution_mode="graph")
+        run = await _create_run(client, "unavailable-repo")
         run_id = run["id"]
         async with normal.state.session_factory() as session:
-            row = await session.get(RunModel, run_id)
-            assert row is not None
-            row.status = "active"
-            malformed = EventV2Model(
-                aggregate_id=f"graph:{run_id}",
-                event_type="unknown_broken_graph_event",
-                payload='{"retained":"invalid source"}',
-                timestamp="2026-09-29T00:00:00Z",
-                version=1,
+            # The source format is supported, but its compact readback is stale.
+            # Maintenance must discard unavailable current graph data without
+            # inventing a lifecycle or applying the pending start obligation.
+            await GraphEventStore(session).append_events(
+                run_id,
+                0,
+                [
+                    EventEnvelope(
+                        event_id="retained-current-graph",
+                        run_id=run_id,
+                        position=-1,
+                        event_type="run_lifecycle_changed",
+                        schema_version=1,
+                        actor=Actor(kind=ActorKind.CONTROLLER),
+                        timestamp=FakeClock().now(),
+                        payload=canonical_event_payload(
+                            "run_lifecycle_changed", {"to_state": "active"}
+                        ),
+                    )
+                ],
             )
-            session.add(malformed)
-            session.add(
-                GraphArchivalViewCheckpointModel(run_id=run_id, position=0, target_position=1)
-            )
-            session.add(
-                EventV2Model(
-                    aggregate_id=run_id,
-                    event_type="graph_lifecycle_obligation_accepted",
-                    payload='{"obligation_id":"pending"}',
-                    timestamp="2026-09-29T00:00:00Z",
-                    version=2,
-                )
-            )
-            session.add(
-                EventV2Model(
-                    aggregate_id=run_id,
-                    event_type="signal_enqueued",
-                    payload='{"signal_type":"run_start"}',
-                    timestamp="2026-09-29T00:00:00Z",
-                    version=3,
-                )
+            checkpoint = await session.get(GraphArchivalViewCheckpointModel, run_id)
+            assert checkpoint is not None
+            checkpoint.position = 0
+            checkpoint.target_position = 1
+            await create_wired_event_store_v2(session).append(
+                [
+                    GraphLifecycleObligationAccepted(
+                        run_id=run_id,
+                        obligation_id="pending",
+                        signal_type="run_start",
+                        enqueued_position=2,
+                    ),
+                    SignalEnqueued(run_id=run_id, signal_type="run_start"),
+                ]
             )
             await session.commit()
         assert (await client.delete(f"/api/runs/{run_id}?discard=true")).status_code == 409
@@ -89,7 +100,8 @@ async def test_discard_requires_execution_disabled_server_and_retains_broken_sou
             retained = await session.scalar(
                 select(EventV2Model.payload).where(EventV2Model.aggregate_id == f"graph:{run_id}")
             )
-            assert retained == '{"retained":"invalid source"}'
+            assert retained is not None
+            assert json.loads(retained)["event_id"] == "retained-current-graph"
             assert (
                 await session.scalar(
                     select(EventV2Model.event_type).where(
@@ -103,13 +115,13 @@ async def test_discard_requires_execution_disabled_server_and_retains_broken_sou
             transport = EventSignalTransport(SqliteEventStore(session))
             assert await transport.pending(run_id) == []
             assert await transport.drain(run_id) == []
-            assert (
-                await session.scalar(
-                    select(EventV2Model.payload).where(
-                        EventV2Model.aggregate_id == run_id,
-                        EventV2Model.event_type == "signal_enqueued",
-                    )
+            retained_signal = await session.scalar(
+                select(EventV2Model.payload).where(
+                    EventV2Model.aggregate_id == run_id,
+                    EventV2Model.event_type == "signal_enqueued",
                 )
-                == '{"signal_type":"run_start"}'
             )
+            assert retained_signal is not None
+            assert json.loads(retained_signal)["signal_type"] == "run_start"
+
         assert await advance_graph_archival_maintenance_once(maintenance) is False

@@ -651,7 +651,11 @@ def test_sql_select_other_model_row_write_is_not_flagged(tmp_path: Path) -> None
             "status",
             "completed",
         ),
-        ("session.execute(update(RunModel).values(current_step_index=2))", "current_step_index", 2),
+        (
+            "session.execute(update(RunModel).values(last_error='failed'))",
+            "last_error",
+            "failed",
+        ),
         (
             "session.execute(update(RunModel).values(pause_reason='waiting'))",
             "pause_reason",

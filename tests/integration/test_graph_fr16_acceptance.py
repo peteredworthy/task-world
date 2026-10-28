@@ -248,7 +248,6 @@ def _routine(*, planner: bool = False, max_attempts: int = 3) -> RoutineConfig:
         {
             "id": "fr16-acceptance",
             "name": "FR-16 Acceptance",
-            "execution_mode": "graph",
             "planner_generation_budget": 1 if planner else 0,
             "steps": steps,
         }
@@ -294,7 +293,7 @@ async def _create_graph_run(
 ) -> None:
     run = create_run_from_routine(routine, repo_name=repo.name, source_branch="main")
     run.id = run_id
-    run.execution_mode = "graph"
+
     run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
     run.worktree_path = str(repo)
     run.agent_runner_type = agent_runner_type
@@ -430,7 +429,7 @@ async def test_fr16_supported_codex_callbacks_complete_and_read_back(
         if isinstance(value.get("record_type"), str)
     }
     assert run["status"] == "completed"
-    assert run["execution_mode"] == "graph"
+
     assert run["agent_runner_type"] == "codex_server"
     assert graph["run_state"] == "completed"
     assert graph["node_states"]["worker-step-1-task-1"] == "completed"

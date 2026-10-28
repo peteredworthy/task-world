@@ -152,8 +152,10 @@ def rebuild_projections_cmd(ctx: click.Context, db_path_override: Path | None) -
             SqliteEventStore,
             create_engine,
             create_session_factory,
+            init_db,
+            validate_stored_event,
         )
-        from orchestrator.workflow import WorkflowEvent, deserialize_event
+        from orchestrator.workflow import WorkflowEvent
         from sqlalchemy import delete
 
         db_path = db_path_override or Path(ctx.obj["db"])
@@ -168,17 +170,22 @@ def rebuild_projections_cmd(ctx: click.Context, db_path_override: Path | None) -
 
         engine = create_engine(db_path)
         try:
+            await init_db(engine)
             factory = create_session_factory(engine)
             async with factory() as session:
                 store = SqliteEventStore(session)
                 stored_events = await store.get_all()
 
                 workflow_events: list[WorkflowEvent] = []
-                for se in stored_events:
-                    try:
-                        workflow_events.append(deserialize_event(se.event_type, se.payload))
-                    except Exception:
-                        pass
+                for stored in stored_events:
+                    event = validate_stored_event(
+                        aggregate_id=stored.aggregate_id,
+                        event_type=stored.event_type,
+                        payload=stored.payload,
+                        timestamp=stored.timestamp,
+                    )
+                    if event is not None:
+                        workflow_events.append(event)
 
                 registry = ProjectionRegistry()
                 registry.register(RunStateProjector())

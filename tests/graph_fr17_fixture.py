@@ -21,7 +21,7 @@ async def create_graph_run(session_factory: async_sessionmaker[AsyncSession], ru
         fr17_routine(), repo_name=f"fr17-repo-{run_id}", source_branch="main"
     )
     run.id = run_id
-    run.execution_mode = "graph"
+
     run.routine_embedded = fr17_routine().model_dump(mode="json", by_alias=True)
     run.agent_runner_type = AgentRunnerType.CODEX_SERVER
     async with session_factory() as session:
@@ -383,7 +383,6 @@ def fr17_routine() -> RoutineConfig:
         {
             "id": "fr17-acceptance",
             "name": "FR-17 Acceptance",
-            "execution_mode": "graph",
             "steps": [
                 {
                     "id": "step-1",

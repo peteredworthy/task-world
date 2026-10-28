@@ -17,15 +17,14 @@ from orchestrator.config import AgentRunnerType, RoutineConfig, RunStatus
 from orchestrator.db import (
     EventV2Model,
     GraphProjectionCheckpointModel,
-    RunModel,
     GraphRuntimeSupervisionRepository,
     commit_with_event_outbox,
     create_wired_event_store_v2,
     create_engine,
     create_session_factory,
     init_db,
-    save_run,
 )
+from tests.run_metadata_fixtures import persist_run_fixture
 from orchestrator.state.factory import create_run_from_routine
 from orchestrator.graph_runtime import (
     GraphController,
@@ -518,10 +517,10 @@ async def _save_active_run(
     run = create_run_from_routine(_routine(), repo_name="liveness-repo", source_branch="main")
     run.id = run_id
     run.status = RunStatus.DRAFT
-    run.execution_mode = "graph"
+
     run.agent_runner_type = AgentRunnerType.CODEX_SERVER
     async with session_factory() as session:
-        await save_run(session, run)
+        await persist_run_fixture(session, run)
         await session.commit()
     await _seed_active_run(
         session_factory, run_id, FixedClock(), SequentialIds(), routine=_routine()
@@ -1339,7 +1338,7 @@ async def test_inactive_graph_run_is_rejected_before_consumer_arm(tmp_path: Path
     )
     run.id = run_id
     run.status = RunStatus.PAUSED
-    run.execution_mode = "graph"
+
     runner = RecordingGraphRunner()
 
     async def create_service(session: AsyncSession) -> WorkflowService:
@@ -1347,7 +1346,7 @@ async def test_inactive_graph_run_is_rejected_before_consumer_arm(tmp_path: Path
 
     try:
         async with session_factory() as session:
-            await save_run(session, run)
+            await persist_run_fixture(session, run)
             await session.commit()
         consumer = SignalConsumer(session_factory, create_service, graph_runner=runner)
         assert await consumer.arm_graph_run(run_id) is False
@@ -1792,7 +1791,7 @@ async def test_reaped_reported_host_root_is_recoverable_after_crash(
 
 
 @pytest.mark.asyncio
-async def test_liveness_reconciliation_is_bounded_keyset_with_stale_mode_row(
+async def test_liveness_reconciliation_is_bounded_keyset_for_all_graph_rows(
     tmp_path: Path,
 ) -> None:
     engine = create_engine(tmp_path / "graph-liveness-bounded.db")
@@ -1810,13 +1809,8 @@ async def test_liveness_reconciliation_is_bounded_keyset_with_stale_mode_row(
 
     try:
         await _save_active_run(session_factory, "a-graph")
-        await _save_active_run(session_factory, "b-stale")
+        await _save_active_run(session_factory, "b-graph")
         await _save_active_run(session_factory, "c-graph")
-        async with session_factory() as session:
-            row = await session.get(RunModel, "b-stale")
-            assert row is not None
-            row.execution_mode = "legacy"
-            await session.commit()
         consumer = SignalConsumer(
             session_factory,
             create_service,
@@ -1831,11 +1825,11 @@ async def test_liveness_reconciliation_is_bounded_keyset_with_stale_mode_row(
 
         assert first.scanned == second.scanned == third.scanned == 1
         assert first.rearmed_run_ids == ("a-graph",)
-        assert second.rearmed_run_ids == ("b-stale",)
+        assert second.rearmed_run_ids == ("b-graph",)
         assert third.rearmed_run_ids == ("c-graph",)
-        assert invoked == ["a-graph", "b-stale", "c-graph"]
+        assert invoked == ["a-graph", "b-graph", "c-graph"]
         assert consumer.graph_driver_ownership("a-graph").owned is True
-        assert consumer.graph_driver_ownership("b-stale").owned is True
+        assert consumer.graph_driver_ownership("b-graph").owned is True
         assert consumer.graph_driver_ownership("c-graph").owned is True
     finally:
         release.set()

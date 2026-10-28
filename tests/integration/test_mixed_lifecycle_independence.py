@@ -51,7 +51,6 @@ async def _create(client: AsyncClient, suffix: str) -> dict[str, Any]:
     response = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "graph",
             "routine_embedded": GRAPH_ROUTINE,
             "repo_name": f"mixed-{suffix}",
             "branch": "main",

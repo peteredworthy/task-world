@@ -13,7 +13,7 @@ from click.testing import CliRunner
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from orchestrator.api import ResumeRunRequest, create_app
 from orchestrator.cli.main import cli
@@ -119,7 +119,7 @@ async def test_accepted_graph_start_hides_duplicate_start_action_until_applied(
 
 
 @pytest.mark.asyncio
-async def test_graph_lifecycle_uses_graph_history_with_stale_mode_row(
+async def test_graph_lifecycle_uses_canonical_history(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
@@ -132,9 +132,7 @@ async def test_graph_lifecycle_uses_graph_history_with_stale_mode_row(
     await _seed_active_run(sessions, run_id, FixedClock(), SequentialIds(), routine=routine)
 
     async with sessions() as session:
-        await session.execute(
-            update(RunModel).where(RunModel.id == run_id).values(execution_mode="legacy")
-        )
+        await session.execute(update(RunModel).where(RunModel.id == run_id).values(status="draft"))
         await session.commit()
 
     async with sessions() as session:
@@ -371,9 +369,7 @@ async def test_graph_run_api_steps_follow_graph_completion_without_legacy_rows(
     run_id = "graph-derived-steps"
     await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
     async with sessions() as session:
-        await session.execute(
-            update(RunModel).where(RunModel.id == run_id).values(execution_mode="legacy")
-        )
+        await session.execute(update(RunModel).where(RunModel.id == run_id).values(status="draft"))
         await session.commit()
     driver = _driver(
         sessions,
@@ -398,7 +394,7 @@ async def test_graph_run_api_steps_follow_graph_completion_without_legacy_rows(
     assert detail.status_code == 200, detail.text
     payload = detail.json()
     assert payload["status"] == "completed"
-    assert payload["execution_mode"] == "graph"
+    assert "execution_mode" not in payload
     assert payload["steps"][0]["completed"] is True
     assert payload["steps"][0]["tasks"][0]["status"] == "completed"
     assert listing.status_code == 200, listing.text
@@ -406,7 +402,7 @@ async def test_graph_run_api_steps_follow_graph_completion_without_legacy_rows(
     assert listed["status"] == "completed"
     assert listed["steps"][0]["tasks"][0]["status"] == "completed"
     assert digest.status_code == 200, digest.text
-    assert digest.json()["execution_mode"] == "graph"
+    assert "execution_mode" not in digest.json()
     assert rejected_pause.status_code == 409
     assert rejected_cancel.status_code == 409
     await app.state.engine.dispose()
@@ -905,7 +901,8 @@ async def test_graph_resume_rejects_worktree_reset_at_rest_boundary(
         )
         readback = await client.get(f"/api/runs/{run_id}")
     assert response.status_code == 422
-    assert "only the continue strategy" in response.json()["detail"]
+    assert response.json()["detail"][0]["loc"] == ["body", "resume_strategy"]
+    assert "continue" in response.json()["detail"][0]["msg"]
     assert readback.json()["status"] == "paused"
     await app.state.engine.dispose()
 
@@ -921,9 +918,7 @@ async def test_graph_start_worktree_preparation_failure_preserves_compatibility_
     run_id = "start-preparation-failure"
     await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
     async with sessions() as session:
-        await session.execute(
-            update(RunModel).where(RunModel.id == run_id).values(execution_mode="legacy")
-        )
+        await session.execute(update(RunModel).where(RunModel.id == run_id).values(status="draft"))
         await session.commit()
 
     async def failed_preparation(_run_id: str, _payload: dict[str, object] | None) -> bool:
@@ -1246,7 +1241,7 @@ async def test_graph_failure_replaces_prior_pause_diagnostics_in_api_readback(
 
 
 @pytest.mark.asyncio
-async def test_startup_retention_preserves_reopened_graph_worktree_with_old_failed_row(
+async def test_startup_retention_preserves_reopened_graph_worktree_with_stale_metadata_time(
     graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
     tmp_path: Path,
 ) -> None:
@@ -1268,7 +1263,6 @@ async def test_startup_retention_preserves_reopened_graph_worktree_with_old_fail
     async with sessions() as session:
         row = await session.get(RunModel, run_id)
         assert row is not None
-        row.status = RunStatus.FAILED.value
         row.completed_at = datetime.now(timezone.utc) - timedelta(days=60)
         await session.commit()
         await GraphRunLifecycleService(session).resume_run(
@@ -1323,7 +1317,6 @@ async def test_startup_retention_rechecks_after_reopen_during_cleanup(
     async with sessions() as session:
         row = await session.get(RunModel, run_id)
         assert row is not None
-        row.status = RunStatus.FAILED.value
         row.completed_at = datetime.now(timezone.utc) - timedelta(days=60)
         await session.commit()
 
@@ -1464,7 +1457,10 @@ async def test_startup_retention_expires_finalized_graph_and_preserves_orphan_ch
                 EventV2Model.aggregate_id == "completed-graph",
                 EventV2Model.event_type == "run_worktree_commit_completed",
             )
-            .values(timestamp=old.isoformat())
+            .values(
+                timestamp=old.isoformat(),
+                payload=func.json_set(EventV2Model.payload, "$.timestamp", old.isoformat()),
+            )
         )
         await session.commit()
         graph_row = await session.get(RunModel, "completed-graph")
@@ -1597,40 +1593,6 @@ async def test_queued_graph_start_rearms_after_seed_crash_without_accepting_paus
         assert recovered.pending_activation is False
     finally:
         await restarted.stop()
-
-
-@pytest.mark.asyncio
-async def test_historical_active_row_without_graph_history_requires_operator_repair(
-    graph_file_db: tuple[AsyncEngine, async_sessionmaker[AsyncSession]],
-    tmp_path: Path,
-) -> None:
-    _, sessions = graph_file_db
-    repo = tmp_path / "historical-unseeded"
-    _init_repo(repo)
-    run_id = "historical-unseeded"
-    await _create_graph_run(sessions, _routine(), run_id=run_id, repo=repo)
-    async with sessions() as session:
-        row = await session.get(RunModel, run_id)
-        assert row is not None
-        row.status = RunStatus.ACTIVE.value
-        row.pause_reason = "graph_operator_reopen"
-        await session.commit()
-
-    async with sessions() as session:
-        view = await read_graph_lifecycle_view(session, run_id)
-    app = create_app(db_path=str(tmp_path / "graph-lifecycle-product.db"))
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get(f"/api/runs/{run_id}")
-    await app.state.engine.dispose()
-    assert view.status == "blocked"
-    assert view.available_actions == ()
-    assert "Canonical graph history is missing" in (view.last_error or "")
-    assert response.status_code == 200, response.text
-    assert response.json()["status"] == "blocked"
-    assert "Canonical graph history is missing" in (response.json()["last_error"] or "")
-    async with sessions() as session:
-        with pytest.raises(InvalidTransitionError):
-            await GraphRunLifecycleService(session).start_run(run_id)
 
 
 @pytest.mark.asyncio

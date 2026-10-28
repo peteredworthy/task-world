@@ -21,31 +21,24 @@ from orchestrator.state import (
     Run,
     StepState,
     TaskState,
-    TransitionTracker,
 )
 from orchestrator.workflow import (
     CreateRunCommand,
     DeleteRunCommand,
     CompleteRunWorktreeCommitCommand,
-    CompleteRunWorktreeResetCommand,
     FailRunWorktreeCreationCommand,
     FailRunWorktreeCommitCommand,
-    FailRunWorktreeResetCommand,
     RequestRunWorktreeCreationCommand,
     RequestRunWorktreeCommitCommand,
-    RequestRunWorktreeResetCommand,
     UpdateRunWorktreeCommand,
     build_create_run_command,
     handle_create_run,
     handle_delete_run,
     handle_complete_run_worktree_commit,
-    handle_complete_run_worktree_reset,
     handle_fail_run_worktree_creation,
     handle_fail_run_worktree_commit,
-    handle_fail_run_worktree_reset,
     handle_request_run_worktree_creation,
     handle_request_run_worktree_commit,
-    handle_request_run_worktree_reset,
     handle_update_run_worktree,
 )
 
@@ -159,8 +152,6 @@ async def test_create_run_emits_event_and_projects_run(harness: CommandHarness) 
             "run_id": "run-1",
             "routine_id": "routine-1",
             "repo_name": "repo-1",
-            "execution_mode": "graph",
-            "run_snapshot": {},
         },
     )
     run = await _get_run(harness.session)
@@ -169,10 +160,9 @@ async def test_create_run_emits_event_and_projects_run(harness: CommandHarness) 
     assert run.runner_type == "cli_subprocess"
     assert run.runner_config == {"model": "gpt-5.3-codex"}
     assert run.source_branch == "main"
-    assert run.current_step_index == 0
 
 
-async def test_create_run_normalizes_legacy_input_without_step_task_rows(
+async def test_create_run_preserves_metadata_without_step_task_rows(
     harness: CommandHarness,
 ) -> None:
     run_usage = ModelTokenUsage(
@@ -188,12 +178,10 @@ async def test_create_run_normalizes_legacy_input_without_step_task_rows(
     runner_started_at = datetime(2025, 1, 15, 10, 2, 30, tzinfo=timezone.utc)
     run = Run(
         id="run-1",
-        execution_mode="legacy",
         routine_id="routine-1",
         repo_name="repo-1",
         parent_run_id="parent-run",
         parent_task_id="parent-task",
-        transition_tracker=TransitionTracker(counts={"S-02->S-01": 2}),
         created_at=created_at,
         updated_at=updated_at,
         started_at=started_at,
@@ -232,13 +220,11 @@ async def test_create_run_normalizes_legacy_input_without_step_task_rows(
     assert command.total_duration_ms == 1500
     assert command.total_num_actions == 5
     assert command.token_usage_by_model == [run_usage.model_dump(mode="json")]
-    assert command.execution_mode == "graph"
     assert command.parent_run_id == "parent-run"
     assert command.parent_task_id == "parent-task"
-    assert command.transition_tracker == {"counts": {"S-02->S-01": 2}}
     emitted = await _run_handler(harness, handle_create_run, command)
     assert [event.event_type for event in emitted] == ["run_created"]
-    assert (await _get_run(harness.session)).execution_mode == "graph"
+    assert (await _get_run(harness.session)).parent_run_id == "parent-run"
 
 
 async def test_create_child_run_emits_event_and_projects_parent_links(
@@ -369,67 +355,6 @@ async def test_run_worktree_lifecycle_events_are_persisted(
         harness.session,
         "run_worktree_creation_failed",
         {"error": "repo missing"},
-    )
-
-
-async def test_run_worktree_reset_events_are_persisted(
-    harness: CommandHarness,
-) -> None:
-    await _create_run(harness)
-
-    await _run_handler(
-        harness,
-        handle_request_run_worktree_reset,
-        RequestRunWorktreeResetCommand(
-            run_id="run-1",
-            worktree_path="/tmp/worktrees/run-1",
-            reset_type="resume_uncommitted",
-            head_before="abc123",
-            reason="resume_strategy=reset_worktree",
-        ),
-    )
-    await _assert_latest_event(
-        harness.session,
-        "run_worktree_reset_requested",
-        {
-            "worktree_path": "/tmp/worktrees/run-1",
-            "reset_type": "resume_uncommitted",
-            "head_before": "abc123",
-        },
-    )
-
-    await _run_handler(
-        harness,
-        handle_complete_run_worktree_reset,
-        CompleteRunWorktreeResetCommand(
-            run_id="run-1",
-            worktree_path="/tmp/worktrees/run-1",
-            reset_type="resume_uncommitted",
-            head_before="abc123",
-            head_after="abc123",
-        ),
-    )
-    await _assert_latest_event(
-        harness.session,
-        "run_worktree_reset_completed",
-        {"reset_type": "resume_uncommitted", "head_after": "abc123"},
-    )
-
-    await _run_handler(
-        harness,
-        handle_fail_run_worktree_reset,
-        FailRunWorktreeResetCommand(
-            run_id="run-1",
-            worktree_path="/tmp/worktrees/run-1",
-            reset_type="checkout_ref",
-            error="bad ref",
-            target_ref="missing",
-        ),
-    )
-    await _assert_latest_event(
-        harness.session,
-        "run_worktree_reset_failed",
-        {"reset_type": "checkout_ref", "error": "bad ref", "target_ref": "missing"},
     )
 
 

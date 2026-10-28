@@ -286,7 +286,7 @@ async def test_projection_snapshot_packs_the_entire_owner_row_deterministically(
         assert not any(key.startswith("_projection_") for key in snapshot.decisions)
         assert list(snapshot.node_states) == [f"node-{index:03d}" for index in range(100)]
         assert metadata["collections"]["node_states"] == {
-            "revision": 1,
+            "revision": store.GRAPH_READ_CONTRACT_REVISION,
             "owner": "graph",
             "truncated": True,
             "total_known": 101,

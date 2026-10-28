@@ -1,5 +1,6 @@
 """Graph run lifecycle requests and readback at the signal boundary."""
 
+import json
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, cast
 
@@ -463,6 +464,163 @@ class GraphRunLifecycleService:
             }
             for item in await read_pending_graph_clarifications(self._session, run_id)
         ]
+
+    async def read_actionable_actions(self, run_id: str) -> list[dict[str, Any]] | None:
+        """Read all actionable requests; None means the current readback is incomplete."""
+        await self.get_run(run_id)
+        store = GraphEventStore(self._session)
+        try:
+            view = await self.lifecycle_view(run_id)
+            snapshot = await store.read_current_projection_snapshot(run_id)
+            if snapshot is None:
+                return [] if view.status == "draft" else None
+            contract = snapshot.decisions.get(READ_CONTRACT_KEY)
+            collections = (
+                cast(dict[str, Any], contract).get("collections")
+                if isinstance(contract, dict)
+                else None
+            )
+            if not isinstance(collections, dict):
+                return None
+            for key in ("decisions", "node_states", "lease_view"):
+                meta = cast(dict[str, Any], collections).get(key)
+                if (
+                    not isinstance(meta, dict)
+                    or cast(dict[str, Any], meta).get("truncated") is not False
+                ):
+                    return None
+            actions = await self.get_pending_actions(run_id)
+            active = {
+                cast(dict[str, Any], item).get("node_id")
+                for item in cast(list[Any], snapshot.lease_view.get("active", []))
+                if isinstance(item, dict)
+            }
+            gates = list(cast(list[Any], snapshot.decisions.get("pending_gates", [])))
+            present = {
+                cast(dict[str, Any], item).get("node_id")
+                for item in gates
+                if isinstance(item, dict)
+            }
+            # A deferral leaves the lease live but the bounded decision view
+            # drops the node after recording its first disposition.
+            for active_node in active - present:
+                if not isinstance(active_node, str):
+                    return None
+                latest = (
+                    await self._session.execute(
+                        select(
+                            EventV2Model.event_type,
+                            func.json_extract(EventV2Model.payload, "$.payload.decision"),
+                        )
+                        .where(
+                            EventV2Model.aggregate_id == graph_aggregate_id(run_id),
+                            EventV2Model.event_type.in_(
+                                ["approval_decision_recorded", "authority_decision_recorded"]
+                            ),
+                            func.json_extract(EventV2Model.payload, "$.payload.node_id")
+                            == active_node,
+                        )
+                        .order_by(EventV2Model.position.desc())
+                        .limit(1)
+                    )
+                ).one_or_none()
+                if latest is not None and latest[1] == "deferred":
+                    gates.append(
+                        {
+                            "node_id": active_node,
+                            "gate_type": "authority_request"
+                            if latest[0] == "authority_decision_recorded"
+                            else "human_approval",
+                        }
+                    )
+            for raw_gate in gates:
+                if not isinstance(raw_gate, dict):
+                    return None
+                gate = cast(dict[str, Any], raw_gate)
+                node_id = gate.get("node_id")
+                if not isinstance(node_id, str):
+                    return None
+                if snapshot.node_states.get(node_id) != "running" or node_id not in active:
+                    continue
+                request_type = (
+                    "authority_request_record"
+                    if gate.get("gate_type") == "authority_request"
+                    else "decision_request"
+                )
+                accepted_request = (
+                    await self._session.execute(
+                        select(
+                            EventV2Model.position,
+                            func.json_extract(EventV2Model.payload, "$.payload.value"),
+                        )
+                        .where(
+                            EventV2Model.aggregate_id == graph_aggregate_id(run_id),
+                            EventV2Model.event_type == "output_record_accepted",
+                            func.json_extract(EventV2Model.payload, "$.payload.producer_node_id")
+                            == node_id,
+                            func.json_extract(EventV2Model.payload, "$.payload.record_type")
+                            == request_type,
+                        )
+                        .order_by(EventV2Model.position.desc())
+                        .limit(1)
+                    )
+                ).one_or_none()
+                # A request from an earlier lease cannot certify a reopened gate.
+                # Until request-to-lease identity is available, disclose uncertainty.
+                lease_count = await self._session.scalar(
+                    select(func.count())
+                    .select_from(EventV2Model)
+                    .where(
+                        EventV2Model.aggregate_id == graph_aggregate_id(run_id),
+                        EventV2Model.event_type == "lease_granted",
+                        func.json_extract(EventV2Model.payload, "$.payload.node_id") == node_id,
+                    )
+                )
+                if accepted_request is None or lease_count != 1:
+                    return None
+                raw_request = accepted_request[1]
+                request_value: Any = (
+                    json.loads(raw_request) if isinstance(raw_request, str) else raw_request
+                )
+                details: dict[str, Any] = {"gate_type": gate.get("gate_type") or "human_approval"}
+                if isinstance(request_value, dict):
+                    for key in (
+                        "options",
+                        "default_option",
+                        "consequence_summary",
+                        "requested_authority",
+                        "target_node_id",
+                        "target_region_id",
+                        "expires_at",
+                    ):
+                        if key in request_value:
+                            details[key] = cast(dict[str, Any], request_value)[key]
+                prompt = gate.get("prompt")
+                if prompt is None:
+                    prompt = await self._session.scalar(
+                        select(func.json_extract(EventV2Model.payload, "$.payload.prompt"))
+                        .where(
+                            EventV2Model.aggregate_id == graph_aggregate_id(run_id),
+                            EventV2Model.event_type == "node_created",
+                            func.json_extract(EventV2Model.payload, "$.payload.node_id") == node_id,
+                        )
+                        .order_by(EventV2Model.position.desc())
+                        .limit(1)
+                    )
+                actions.append(
+                    {
+                        "task_id": node_id,
+                        "step_id": node_id,
+                        "node_id": node_id,
+                        "action_type": "approval",
+                        "is_gate_approval": True,
+                        "approval_prompt": prompt,
+                        "details": details,
+                    }
+                )
+            return actions
+        except GraphReadModelUnavailable:
+            return None
 
     async def summary_states(self, run_id: str) -> tuple[dict[str, str], dict[str, str]]:
         """Read current bounded graph task and node states for run summaries."""

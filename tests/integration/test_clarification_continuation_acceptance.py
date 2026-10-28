@@ -141,15 +141,22 @@ async def test_exact_clarification_redelivery_rearms_missing_owner_then_owned_de
         )
         await commit_with_event_outbox(session)
 
+    initial_started = asyncio.Event()
+    initial_release = asyncio.Event()
     initial_runs: list[str] = []
 
     async def apply_then_lose_owner(received_run_id: str) -> None:
         initial_runs.append(received_run_id)
+        initial_started.set()
+        await initial_release.wait()
 
     first = SignalConsumer(factory, _make_service, graph_runner=apply_then_lose_owner)
     await first._process_run(run_id)
+    await asyncio.wait_for(initial_started.wait(), timeout=2)
     first_task = first._graph_driver_tasks.get(run_id)
     assert first_task is not None
+    assert first.graph_driver_ownership(run_id).owned is True
+    initial_release.set()
     await asyncio.wait_for(first_task, timeout=2)
     assert initial_runs == [run_id]
     assert first.graph_driver_ownership(run_id).owned is False

@@ -14,7 +14,7 @@ from orchestrator.db import create_engine, create_session_factory, init_db
 from orchestrator.db import RunRepository
 from orchestrator.db import SqliteEventStore
 from orchestrator.db import StoredEvent
-from orchestrator.db.access.mutations import save_run
+from tests.run_metadata_fixtures import persist_run_fixture
 from orchestrator.state.models import (
     Run,
 )
@@ -72,7 +72,7 @@ async def test_agent_output_event_stored(
     # First create a run so the FK constraint is satisfied
     repo = RunRepository(session)
     run = _make_run_with_attempt()
-    await save_run(repo.session, run)
+    await persist_run_fixture(repo.session, run)
     await session.flush()
 
     event = AgentOutputEvent(
@@ -88,6 +88,7 @@ async def test_agent_output_event_stored(
     await session.commit()
 
     events = await event_store.get_stream("run-log-1")
+    assert events.pop(0).event_type == "run_created"
     assert len(events) == 1
     assert events[0].event_type == "agent_output"
     payload = _payload(events[0])
@@ -101,7 +102,7 @@ async def test_agent_error_event_stored(
     """AgentErrorEvent can be stored and retrieved via events_v2."""
     repo = RunRepository(session)
     run = _make_run_with_attempt()
-    await save_run(repo.session, run)
+    await persist_run_fixture(repo.session, run)
     await session.flush()
 
     event = AgentErrorEvent(
@@ -117,6 +118,7 @@ async def test_agent_error_event_stored(
     await session.commit()
 
     events = await event_store.get_stream("run-log-1")
+    assert events.pop(0).event_type == "run_created"
     assert len(events) == 1
     assert events[0].event_type == "agent_error"
     payload = _payload(events[0])

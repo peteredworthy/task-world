@@ -18,6 +18,7 @@ from orchestrator.api.deps import (
     get_crash_barrier_status_reader,
     get_global_config,
     get_graph_store,
+    get_graph_run_lifecycle_service,
     get_run_repository,
     get_session_factory,
     get_workflow_service,
@@ -106,6 +107,7 @@ from orchestrator.graph_runtime import (
     GraphController,
     GraphExpectedPositionMismatch,
     GraphReadModelUnavailable,
+    GraphRunLifecycleService,
     StaleProjectionError,
     bounded_crash_barrier_readback,
     bound_graph_json,
@@ -1642,6 +1644,35 @@ async def get_graph_scheduler_view(
     return present_graph_scheduler_from_snapshot(run_id, snapshot)
 
 
+async def _include_live_decisions(
+    run_id: str, response: DecisionViewResponse, graph_service: GraphRunLifecycleService
+) -> DecisionViewResponse:
+    actions = await graph_service.read_actionable_actions(run_id)
+    if actions is None:
+        return response
+    present = {gate.node_id for gate in response.pending_gates}
+    extra = [
+        PendingGateDecisionResponse.model_validate(
+            {
+                **cast(dict[str, Any], action.get("details") or {}),
+                "node_id": action["node_id"],
+                "prompt": action.get("approval_prompt"),
+            }
+        )
+        for action in actions
+        if action.get("action_type") == "approval" and action.get("node_id") not in present
+    ]
+    if extra:
+        all_gates = sorted([*response.pending_gates, *extra], key=lambda gate: gate.node_id)
+        return response.model_copy(
+            update={
+                "pending_gates": all_gates[:100],
+                "truncated": response.truncated or len(all_gates) > 100,
+            }
+        )
+    return response
+
+
 @router.get(
     "/{run_id}/graph/decisions",
     response_model=DecisionViewResponse,
@@ -1650,12 +1681,15 @@ async def get_graph_scheduler_view(
 async def get_graph_decision_view(
     run_id: str,
     graph_store: GraphEventStore = Depends(get_graph_store),
+    graph_service: GraphRunLifecycleService = Depends(get_graph_run_lifecycle_service),
 ) -> DecisionViewResponse:
     try:
         snapshot = await graph_store.read_current_projection_snapshot(run_id)
     except GraphReadModelUnavailable as error:
         _raise_read_model_unavailable(error)
-    return present_graph_decisions_from_snapshot(run_id, snapshot)
+    return await _include_live_decisions(
+        run_id, present_graph_decisions_from_snapshot(run_id, snapshot), graph_service
+    )
 
 
 @router.post(
@@ -1670,6 +1704,7 @@ async def record_graph_decision(
     config: Annotated[GlobalConfig, Depends(get_global_config)],
     session_factory: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
     graph_store: GraphEventStore = Depends(get_graph_store),
+    graph_service: GraphRunLifecycleService = Depends(get_graph_run_lifecycle_service),
 ) -> RecordGraphDecisionResponse:
     auth_config = http_request.app.state.auth_config
     if auth_config.auth_disabled:
@@ -1766,7 +1801,9 @@ async def record_graph_decision(
         run_id=run_id,
         graph_position=snapshot.position if snapshot is not None else 0,
         events=[_event_to_response(event) for event in response_events],
-        decision_view=present_graph_decisions_from_snapshot(run_id, snapshot),
+        decision_view=await _include_live_decisions(
+            run_id, present_graph_decisions_from_snapshot(run_id, snapshot), graph_service
+        ),
     )
 
 

@@ -1,0 +1,117 @@
+{
+  "target": "Prevent backup restoration from reporting success while retaining target SQLite crash-recovery state; independently verify the corrected public CLI and final checkout.",
+  "worktree": "/Users/peter/code/task-world/worktrees/graph-only-cutover",
+  "scope": "Bounded restore fix; preserve existing cutover changes, real application persistence, verified backups, configuration, and worktrees. A precise fail-closed refusal with an actionable fresh-target recovery path is acceptable when safe target replacement cannot be established.",
+  "baseline": {
+    "prior_full_gate": "/private/tmp/graph-cutover-independent-gate-20261028.log",
+    "prior_results": "6427 Python passed, 5 skipped; 213 graph qualification passed; 516 UI passed; static checks passed.",
+    "observed_defect": "/private/tmp/graph-cutover-cli-sidecar-result.json",
+    "focused_status": "46 passed in 1.55s; /private/tmp/graph-restore-fix-baseline.log"
+  },
+  "requirements": [
+    {
+      "id": "R1",
+      "behavior": "A successful restore exposes only the validated backup, never stale target WAL state.",
+      "acceptance": "Real subprocess crash leaves WAL/SHM; public CLI either restores exact backup state safely or refuses before mutating target/sidecars. Cover current-format stale runs and unsupported history.",
+      "status": "validated",
+      "evidence": [
+        "/private/tmp/graph-restore-pass2-independent-review.json",
+        "/private/tmp/graph-restore-independent-pass2-result.json",
+        "/private/tmp/graph-restore-independent-support-pass2-result.json"
+      ]
+    },
+    {
+      "id": "R2",
+      "behavior": "Unsafe or invalid recovery inputs fail without destructive partial changes.",
+      "acceptance": "Source backup and target DB/sidecar bytes remain unchanged on refusal; errors are actionable. Account for relevant SQLite sidecar types and target discovery edge cases.",
+      "status": "validated",
+      "evidence": [
+        "/private/tmp/graph-restore-pass2-independent-review.json",
+        "/private/tmp/graph-restore-independent-pass2-result.json",
+        "/private/tmp/graph-restore-independent-support-pass2-result.json"
+      ]
+    },
+    {
+      "id": "R3",
+      "behavior": "Supported restores remain usable.",
+      "acceptance": "Public CLI restores a current backup into a fresh safe target and a safe existing target; reopen validates correct data. Unsupported backup refusal remains intact.",
+      "status": "validated",
+      "evidence": [
+        "/private/tmp/graph-restore-pass2-independent-review.json",
+        "/private/tmp/graph-restore-independent-pass2-result.json",
+        "/private/tmp/graph-restore-independent-support-pass2-result.json"
+      ]
+    },
+    {
+      "id": "R4",
+      "behavior": "The final implementation and delivered checkout are independently verified.",
+      "acceptance": "Red counterexamples before fix; independent product CLI proof; relevant tests, required full gate and static checks pass; precise changes synchronized without overwriting concurrent work; live empty API/dashboard and backup preservation remain intact.",
+      "status": "validated",
+      "evidence": [
+        "/private/tmp/graph-restore-fix-final-gate-pass2.log",
+        "/private/tmp/graph-restore-pass2-independent-review.json",
+        "/private/tmp/graph-restore-final-delivery-proof.json",
+        "/private/tmp/graph-restore-final-preservation.json",
+        "/private/tmp/graph-restore-final-api.json",
+        "/private/tmp/graph-restore-fix-application.json"
+      ]
+    }
+  ],
+  "passes": [
+    {
+      "pass": 1,
+      "plan": "Refuse target SQLite recovery companions, orphan/dangling companions, and unsafe final path aliases without mutation; validate metadata fully before replacement; retain isolated candidate validation, recheck, and safe nonempty restores. Resolve parent-directory aliases. Offline stopped-writer contract; no generic writer-lock or backup creation redesign.",
+      "rows": [
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "builder": "restore_builder_pass1",
+      "validator": "restore_validator_pass1",
+      "red_evidence": {
+        "log": "/private/tmp/graph-restore-fix-red.log",
+        "result": "42 failed, 3 passed before implementation; stale current/unsupported WAL accepted, unsafe entries accepted, metadata/path failures exposed; supported restores pass."
+      },
+      "focused": "100 passed /private/tmp/graph-restore-fix-focused.log",
+      "independent": "37 CLI scenarios passed; 60 regression passed; R2 failed for absent source-sidecar target collision, /private/tmp/graph-restore-independent-companion-alias-result.json",
+      "full_gate": "1 clarification continuation test failed; 6480 passed 5 skipped, root investigating /private/tmp/graph-restore-fix-final-gate.log"
+    },
+    {
+      "pass": 2,
+      "plan": "Reject target path colliding with source SQLite companion names even when absent, through canonical parent aliases. Preserve pass1 behavior.",
+      "builder": "restore_builder_pass2",
+      "validator": "restore_validator_pass2",
+      "rows": [
+        "R2",
+        "R4"
+      ],
+      "red_evidence": "7 new cases failed before guard, /private/tmp/graph-restore-pass2-red.log",
+      "focused_evidence": "107 passed, /private/tmp/graph-restore-pass2-green.log",
+      "gate_correction": "Initial clarification callback could complete and be removed during signal processing; add real started/release Event handshake, preserving all original assertions.9 passed, /private/tmp/graph-clarification-race-focused.log. No runtime change.",
+      "independent_validation": "R1-R3 passed; 56 external CLI scenarios and 76 focused tests including9continuation tests. /private/tmp/graph-restore-pass2-independent-review.json",
+      "static": "Whole-tree Ruff/format, Pyright0errors/warnings, graph projection/lifecycle/transition/module/signal/enum boundaries and whitespace passed.",
+      "full_gate": {
+        "log": "/private/tmp/graph-restore-fix-final-gate-pass2.log",
+        "python_passed": 6488,
+        "python_skipped": 5,
+        "graph_qualification_passed": 220,
+        "ui_passed": 516,
+        "exit": 0
+      }
+    }
+  ],
+  "remaining_gaps": [],
+  "final_state": {
+    "status": "validated",
+    "mind_the_gap_passes": 2,
+    "independent_external_cli_cases_passed": 56,
+    "main_cli_proof": "Original crashed-WAL target refused exit1 without changing any files; fresh restore exit0 and init_db reopens exactly from-verified-backup. Verified loaded module is main checkout.",
+    "source_files_equal": 3929,
+    "backup_manifest_and_all_358_file_stats_unchanged": true,
+    "protected_fingerprints_and_directory_inventories_unchanged": true,
+    "api": "health200ok; empty fleet; zero complete counts; former run404",
+    "dashboard": "2026-10-28 12:32:01 America/New_York: Running across fleet0; Matches0; Displayed0; No runs exist yet.",
+    "scope_limit": "Restore is offline; all database writers must remain stopped. No generic concurrent-writer lock or multi-file journal restore redesign."
+  }
+}

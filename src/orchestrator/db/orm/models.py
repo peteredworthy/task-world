@@ -14,7 +14,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 
 from orchestrator.db.orm.base import Base
 
@@ -37,7 +37,6 @@ class RunModel(Base):
     status: Mapped[str] = mapped_column(String, nullable=False, index=True)
     pause_reason: Mapped[str | None] = mapped_column(String, nullable=True)
     last_error: Mapped[str | None] = mapped_column(String, nullable=True)
-    execution_mode: Mapped[str] = mapped_column(String, nullable=False, default="graph")
 
     # Routine reference
     routine_id: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -77,12 +76,6 @@ class RunModel(Base):
     # Environment files
     env_file_specs: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     env_source_dir: Mapped[str | None] = mapped_column(String, nullable=True)
-
-    # Runtime state
-    current_step_index: Mapped[int] = mapped_column(Integer, default=0)
-    transition_tracker: Mapped[dict[str, Any] | None] = mapped_column(
-        JSON, nullable=True, default=None
-    )
 
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
@@ -458,28 +451,6 @@ class ProjectionCheckpointModel(Base):
     updated_at: Mapped[str] = mapped_column(String, nullable=False)  # ISO 8601
 
 
-class ClarificationRequestModel(Base):
-    __tablename__ = "clarification_requests"
-
-    id: Mapped[str] = mapped_column(String, primary_key=True)
-    run_id: Mapped[str] = mapped_column(
-        String, ForeignKey("runs.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    task_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
-    attempt_num: Mapped[int] = mapped_column(Integer, nullable=False)
-    questions: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
-    responded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-
-    # Relationships
-    run: Mapped["RunModel"] = relationship("RunModel")
-    response: Mapped["ClarificationResponseModel | None"] = relationship(
-        "ClarificationResponseModel",
-        back_populates="request",
-        uselist=False,
-    )
-
-
 class AgentRunnerModelProfileDefaultModel(Base):
     __tablename__ = "agent_runner_model_profile_defaults"
     __table_args__ = (
@@ -507,23 +478,3 @@ class RoutineMetaModel(Base):
     source: Mapped[str] = mapped_column(String, nullable=False)
     is_archived: Mapped[bool] = mapped_column(Integer, default=0, nullable=False)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-
-
-class ClarificationResponseModel(Base):
-    __tablename__ = "clarification_responses"
-
-    id: Mapped[str] = mapped_column(String, primary_key=True)
-    request_id: Mapped[str] = mapped_column(
-        String,
-        ForeignKey("clarification_requests.id", ondelete="CASCADE"),
-        nullable=False,
-        unique=True,
-    )
-    answers: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
-    responded_by: Mapped[str] = mapped_column(String, nullable=False)
-    responded_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
-
-    # Relationships
-    request: Mapped["ClarificationRequestModel"] = relationship(
-        "ClarificationRequestModel", back_populates="response"
-    )

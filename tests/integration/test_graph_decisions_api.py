@@ -3,7 +3,9 @@
 from typing import Any
 from uuid import uuid4
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -12,8 +14,8 @@ from orchestrator.api.app import create_app
 from orchestrator.api.auth import create_token
 from orchestrator.config.models import RoutineConfig
 from orchestrator.config import AgentRunnerType, RunStatus
-from orchestrator.db.access.mutations import save_run
-from orchestrator.db import init_db
+from tests.run_metadata_fixtures import persist_run_fixture
+from orchestrator.db import GraphProjectionSnapshotModel, RunModel, init_db
 from orchestrator.graph import Actor, ActorKind, EventEnvelope, FakeClock
 from orchestrator.graph_runtime import GraphEventStore
 from orchestrator.state.factory import create_run_from_routine
@@ -61,7 +63,6 @@ async def _save_run(
     session_factory: async_sessionmaker[AsyncSession],
     run_id: str,
     *,
-    execution_mode: str = "legacy",
     repo_path: Path | None = None,
 ) -> None:
     run = create_run_from_routine(
@@ -70,19 +71,18 @@ async def _save_run(
         source_branch="main",
     )
     run.id = run_id
-    run.execution_mode = execution_mode
     if repo_path is not None:
         run.repo_name = repo_path.name
         run.worktree_path = str(repo_path)
         run.agent_runner_type = AgentRunnerType.CODEX_SERVER
     async with session_factory() as session:
-        await save_run(session, run)
+        await persist_run_fixture(session, run)
         await session.commit()
 
 
 async def _seed_decision_graph_run(app: Any, run_id: str) -> None:
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
-    await _save_run(session_factory, run_id, execution_mode="graph")
+    await _save_run(session_factory, run_id)
     events = [
         _event(
             "node_created",
@@ -161,7 +161,7 @@ async def _seed_active_authority_graph_run(
     app: Any, run_id: str, *, repo_path: Path | None = None
 ) -> None:
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
-    await _save_run(session_factory, run_id, execution_mode="graph", repo_path=repo_path)
+    await _save_run(session_factory, run_id, repo_path=repo_path)
     events = [
         _event("run_lifecycle_changed", {"to_state": "active"}),
         _event(
@@ -247,7 +247,7 @@ async def _seed_active_authority_graph_run(
 
 async def _seed_active_human_gate_graph_run(app: Any, run_id: str) -> None:
     session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
-    await _save_run(session_factory, run_id, execution_mode="graph")
+    await _save_run(session_factory, run_id)
     events = [
         _event("run_lifecycle_changed", {"to_state": "active"}),
         _event(
@@ -517,7 +517,7 @@ async def test_rejected_oversight_fails_node_and_releases_lease_without_output(
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"graph-decisions-{uuid4().hex[:8]}"
     session_factory = app.state.session_factory
-    await _save_run(session_factory, run_id, execution_mode="graph")
+    await _save_run(session_factory, run_id)
     events = [
         _event("run_lifecycle_changed", {"to_state": "active"}),
         _event(
@@ -565,7 +565,7 @@ async def test_positive_oversight_verdict_completes_only_the_oversight_node(
     client, _drain, _, _, app = _shared_app_fixture
     run_id = f"graph-decisions-{uuid4().hex[:8]}"
     session_factory = app.state.session_factory
-    await _save_run(session_factory, run_id, execution_mode="graph")
+    await _save_run(session_factory, run_id)
     events = [
         _event("run_lifecycle_changed", {"to_state": "active"}),
         _event("node_created", {"node_id": "worker-running", "kind": "worker", "state": "running"}),
@@ -993,3 +993,154 @@ async def test_api_authority_denial_drives_to_terminal_failure(
     assert run.status_code == 200
     assert run.json()["status"] == RunStatus.FAILED.value
     assert "authority_not_granted:authority-1" in run.json()["last_error"]
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.xdist_group("graph_decisions_api")
+async def test_fleet_filters_only_actionable_approval_and_counts_fleet(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    prefix = f"fleet-{uuid4().hex[:8]}"
+    await _seed_active_human_gate_graph_run(app, f"{prefix}-active")
+    await _seed_decision_graph_run(app, f"{prefix}-future")
+
+    response = await client.get("/api/runs/fleet", params={"search": prefix, "needs_input": "true"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["total_count"] == 1
+    assert [run["id"] for run in body["runs"]] == [f"{prefix}-active"]
+    assert body["runs"][0]["pending_action_count"] == 1
+    assert body["runs"][0]["pending_action_type"] == "approval"
+    assert body["running_count"] >= 1
+    pending = await client.get(f"/api/runs/{prefix}-active/pending-actions")
+    assert pending.status_code == 200
+    assert [item["action_type"] for item in pending.json()] == ["approval"]
+    async with app.state.session_factory() as session:
+        position = await GraphEventStore(session).current_position(f"{prefix}-active")
+    deferred = await client.post(
+        f"/api/runs/{prefix}-active/graph/decisions",
+        json={
+            "decision_type": "approval",
+            "node_id": "human-gate-1",
+            "expected_graph_position": position,
+            "decision": "deferred",
+            "decider": "reviewer",
+        },
+    )
+    assert deferred.status_code == 200
+    assert [gate["node_id"] for gate in deferred.json()["decision_view"]["pending_gates"]] == [
+        "human-gate-1"
+    ]
+    still_pending = await client.get(
+        "/api/runs/fleet", params={"search": prefix, "needs_input": "true"}
+    )
+    assert still_pending.json()["total_count"] == 1
+    decision_context = await client.get(f"/api/runs/{prefix}-active/graph/decisions")
+    assert [gate["node_id"] for gate in decision_context.json()["pending_gates"]] == [
+        "human-gate-1"
+    ]
+    assert decision_context.json()["pending_gates"][0]["prompt"] == "Approve reviewed output?"
+    assert decision_context.json()["pending_gates"][0]["options"] == ["approved", "rejected"]
+    approved = await client.post(
+        f"/api/runs/{prefix}-active/graph/decisions",
+        json={
+            "decision_type": "approval",
+            "node_id": "human-gate-1",
+            "expected_graph_position": deferred.json()["graph_position"],
+            "decision": "approved",
+            "decider": "reviewer",
+        },
+    )
+    assert approved.status_code == 200
+    after = await client.get("/api/runs/fleet", params={"search": prefix, "needs_input": "true"})
+    assert after.json()["total_count"] == 0
+    assert (await client.get(f"/api/runs/{prefix}-active/pending-actions")).json() == []
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.xdist_group("graph_decisions_api")
+async def test_fleet_combines_filters_over_history_and_paginates(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    prefix = f"fleet-history-{uuid4().hex[:8]}"
+    for suffix in ("old", "new", "other"):
+        await _save_run(app.state.session_factory, f"{prefix}-{suffix}")
+    async with app.state.session_factory() as session:
+        for suffix in ("old", "new", "other"):
+            row = await session.get(RunModel, f"{prefix}-{suffix}")
+            assert row is not None
+            row.routine_embedded = _routine().model_dump(mode="json")
+        old = await session.get(RunModel, f"{prefix}-old")
+        assert old is not None
+        old.updated_at = datetime.now(timezone.utc) - timedelta(days=30)
+        await session.commit()
+    params = {"search": prefix, "repo_name": "HISTORY", "status": "draft", "limit": 1}
+    first = (await client.get("/api/runs/fleet", params=params)).json()
+    assert first["total_count"] == 3
+    assert len(first["runs"]) == 1 and first["has_more"] is True
+    last = (await client.get("/api/runs/fleet", params={**params, "offset": 2})).json()
+    assert [run["id"] for run in last["runs"]] == [f"{prefix}-old"]
+    assert last["has_more"] is False
+    recent = (await client.get("/api/runs/fleet", params={**params, "recent_hours": 24})).json()
+    assert recent["total_count"] == 2
+    by_routine_name = await client.get(
+        "/api/runs/fleet", params={"search": "Graph Decisions API Test Routine"}
+    )
+    assert by_routine_name.status_code == 200
+    assert by_routine_name.json()["total_count"] >= 3
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.xdist_group("graph_decisions_api")
+async def test_fleet_discloses_incomplete_attention_readback(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"fleet-unknown-{uuid4().hex[:8]}"
+    await _seed_active_human_gate_graph_run(app, run_id)
+    async with app.state.session_factory() as session:
+        snapshot = await session.get(GraphProjectionSnapshotModel, run_id)
+        assert snapshot is not None
+        decisions = dict(snapshot.decisions)
+        contract = dict(decisions["_graph_read_contract"])
+        collections = dict(contract["collections"])
+        collections["decisions"] = {**collections["decisions"], "truncated": True}
+        contract["collections"] = collections
+        decisions["_graph_read_contract"] = contract
+        snapshot.decisions = decisions
+        await session.commit()
+    result = await client.get("/api/runs/fleet", params={"search": run_id, "needs_input": "true"})
+    assert result.status_code == 200
+    assert result.json()["total_count"] == 0
+    assert result.json()["unknown_attention_count"] == 1
+    assert result.json()["attention_complete"] is False
+    assert (await client.get(f"/api/runs/{run_id}/pending-actions")).status_code == 503
+
+
+@pytest.mark.graph_qualification
+@pytest.mark.xdist_group("graph_decisions_api")
+async def test_running_gate_without_accepted_request_is_unknown(
+    _shared_app_fixture: tuple[AsyncClient, Any, Any, Any, Any],
+) -> None:
+    client, _drain, _, _, app = _shared_app_fixture
+    run_id = f"fleet-no-request-{uuid4().hex[:8]}"
+    await _save_run(app.state.session_factory, run_id)
+    async with app.state.session_factory() as session:
+        await GraphEventStore(session).append_events(
+            run_id,
+            0,
+            [
+                _event("run_lifecycle_changed", {"to_state": "active"}),
+                _event(
+                    "node_created", {"node_id": "gate", "kind": "human_gate", "state": "running"}
+                ),
+                _event("lease_granted", {"lease_id": "lease", "node_id": "gate", "generation": 1}),
+            ],
+        )
+        await session.commit()
+    response = await client.get("/api/runs/fleet", params={"search": run_id, "needs_input": "true"})
+    assert response.status_code == 200
+    assert response.json()["unknown_attention_count"] == 1
+    assert response.json()["total_count"] == 0

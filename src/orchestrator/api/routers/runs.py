@@ -7,7 +7,7 @@ import secrets
 from uuid import uuid4
 from tempfile import TemporaryDirectory
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
@@ -15,7 +15,7 @@ import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
-from sqlalchemy import exists, func, not_, select
+from sqlalchemy import and_, exists, func, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
@@ -52,6 +52,7 @@ from orchestrator.api.schemas.runs import (
     ResumeRunRequest,
     RunEvidenceDigestResponse,
     RunListResponse,
+    FleetRunListResponse,
     RunActionAvailability,
     RunResponse,
     RunTraceResponse,
@@ -73,7 +74,11 @@ from orchestrator.config.enums import (
 )
 from orchestrator.config.global_config import GlobalConfig
 from orchestrator.config.models import RoutineConfig
-from orchestrator.db import EventV2Model, create_wired_event_store_v2
+from orchestrator.db import (
+    EventV2Model,
+    RunModel,
+    create_wired_event_store_v2,
+)
 from orchestrator.db import SqliteEventStore
 from orchestrator.graph import (
     EventEnvelope,
@@ -494,24 +499,29 @@ def _run_to_response(
         pause_reason=graph_lifecycle.pause_reason,
         pause_kind=graph_lifecycle.pause_kind,
         resume_warnings=list(graph_lifecycle.resume_warnings),
-        resume_confirmation_required=bool(graph_pending_actions),
+        resume_confirmation_required=any(
+            action.get("action_type") == "clarification" for action in graph_pending_actions or []
+        ),
         available_actions=available_actions,
         action_availability=action_availability,
         pending_action_count=(
             len(graph_pending_actions) if graph_pending_actions is not None else None
         ),
         pending_action_step_id=(
-            str(graph_pending_actions[0]["step_id"]) if graph_pending_actions else None
+            str(graph_pending_actions[0]["step_id"])
+            if graph_pending_actions and graph_pending_actions[0].get("step_id")
+            else None
         ),
         pending_action_task_id=(
-            str(graph_pending_actions[0]["task_id"]) if graph_pending_actions else None
+            str(graph_pending_actions[0]["task_id"])
+            if graph_pending_actions and graph_pending_actions[0].get("task_id")
+            else None
         ),
         pending_action_type=(
             str(graph_pending_actions[0]["action_type"]) if graph_pending_actions else None
         ),
         is_graph_backed=is_graph_backed,
         last_error=graph_lifecycle.last_error,
-        execution_mode="graph",
         graph_step_summary_available=graph_step_summary_available,
         routine_id=run.routine_id,
         routine_sha=run.routine_sha,
@@ -581,7 +591,7 @@ async def _graph_run_to_response(
         run,
         is_graph_backed=is_graph_backed,
         graph_lifecycle=view,
-        graph_pending_actions=await service.get_pending_actions(run.id),
+        graph_pending_actions=await service.read_actionable_actions(run.id),
         graph_task_states=task_states,
         graph_node_states=node_states,
         graph_task_progress=await service.task_progress(run.id)
@@ -653,7 +663,6 @@ def _build_run_from_request(
     if request.merge_strategy is not None:
         run.merge_strategy = request.merge_strategy
 
-    run.execution_mode = "graph"
     try:
         validate_graph_routine(routine_config)
     except ValueError as exc:
@@ -885,6 +894,135 @@ async def list_runs(
     return RunListResponse(runs=responses)
 
 
+@router.get("/fleet", response_model=FleetRunListResponse)
+async def list_fleet_runs(
+    graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    routine_dirs: Annotated[list[tuple[Path, RoutineSource]], Depends(get_routine_dirs)],
+    search: str | None = Query(default=None, max_length=256),
+    status: Literal[
+        "draft",
+        "active",
+        "stopping",
+        "paused",
+        "cancelled",
+        "failed",
+        "completed",
+        "finalizing",
+        "finalization_failed",
+        "blocked",
+    ]
+    | None = None,
+    repo_name: str | None = Query(default=None, max_length=256),
+    recent_hours: int | None = Query(default=None, ge=1),
+    needs_input: bool = False,
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> FleetRunListResponse:
+    """Scan operational history in bounded batches using canonical readback."""
+    now = datetime.now(timezone.utc)
+    store = GraphEventStore(session)
+    last_key: tuple[datetime, str] | None = None
+    total = 0
+    fleet_count = 0
+    running = 0
+    status_complete = True
+    unknown_attention = 0
+    selected: list[RunResponse] = []
+    needle = search.strip().casefold() if search else ""
+    routine_names = (
+        {
+            item.config.id: item.config.name
+            for item in await asyncio.to_thread(discover_routines, routine_dirs)
+        }
+        if needle
+        else {}
+    )
+    while True:
+        query = (
+            select(RunModel.id, RunModel.updated_at)
+            .order_by(RunModel.updated_at.desc(), RunModel.id.desc())
+            .limit(100)
+        )
+        if last_key is not None:
+            last_time, last_id = last_key
+            query = query.where(
+                or_(
+                    RunModel.updated_at < last_time,
+                    and_(RunModel.updated_at == last_time, RunModel.id < last_id),
+                )
+            )
+        rows = (await session.execute(query)).all()
+        if not rows:
+            break
+        last_key = (rows[-1].updated_at, rows[-1].id)
+        for run_id, _updated_at in rows:
+            run = await graph_service.get_run(run_id)
+            fleet_count += 1
+            try:
+                view = await graph_service.lifecycle_view(run_id)
+                public_status = view.status
+                running += int(public_status == "active")
+            except GraphReadModelUnavailable:
+                status_complete = False
+                public_status = "unknown"
+                view = GraphRunLifecycleView(run_state=None, status="blocked")
+            if repo_name is not None and repo_name.casefold() not in run.repo_name.casefold():
+                continue
+            updated = run.updated_at
+            if updated.tzinfo is None:
+                updated = updated.replace(tzinfo=timezone.utc)
+            if recent_hours is not None and updated < now - timedelta(hours=recent_hours):
+                continue
+            routine = run.routine_embedded or {}
+            routine_name = routine_names.get(run.routine_id or "") or routine.get("name", "")
+            if needle and not any(
+                needle in str(value or "").casefold()
+                for value in (run.id, run.repo_name, run.routine_id, routine_name, public_status)
+            ):
+                continue
+            if status is not None and public_status != status:
+                continue
+            actions = await graph_service.read_actionable_actions(run_id)
+            if actions is None:
+                unknown_attention += 1
+            if needs_input and not actions:
+                continue
+            total += 1
+            if offset <= total - 1 < offset + limit:
+                try:
+                    task_states, node_states = await graph_service.summary_states(run_id)
+                    progress = await graph_service.task_progress(run_id)
+                    summaries_available = True
+                except GraphReadModelUnavailable:
+                    task_states, node_states, progress = {}, {}, {}
+                    summaries_available = False
+                response = _run_to_response(
+                    run,
+                    is_graph_backed=await store.current_position(run_id) > 0,
+                    graph_lifecycle=view,
+                    graph_pending_actions=actions,
+                    graph_task_states=task_states,
+                    graph_node_states=node_states,
+                    graph_task_progress=progress,
+                    graph_step_summary_available=summaries_available,
+                ).model_copy(update={"routine_embedded": None, "status": public_status})
+                selected.append(response)
+    return FleetRunListResponse(
+        runs=selected,
+        total_count=total,
+        running_count=running if status_complete else None,
+        fleet_count=fleet_count,
+        unknown_attention_count=unknown_attention,
+        attention_complete=unknown_attention == 0,
+        status_complete=status_complete,
+        limit=limit,
+        offset=offset,
+        has_more=offset + len(selected) < total,
+        generated_at=now,
+    )
+
+
 @router.get("/{run_id}/trace", response_model=RunTraceResponse)
 async def get_run_trace(
     run_id: str,
@@ -895,9 +1033,9 @@ async def get_run_trace(
 ) -> RunTraceResponse:
     """Read a bounded page of canonical graph runner executions, newest first."""
     run = await graph_service.get_run(run_id)
+    await graph_service.lifecycle_view(run_id)
     page = await read_graph_execution_history(session, run_id, limit=limit, before=before)
     labels = graph_run_labels(run.routine_embedded)
-    unavailable = page.graph_position == 0 and run.status != RunStatus.DRAFT
     executions: list[RunTraceExecution] = []
     for entry in page.executions:
         task_title, step_title = labels.titles(entry.model_dump())
@@ -906,10 +1044,7 @@ async def get_run_trace(
         )
     return RunTraceResponse(
         run_id=run_id,
-        availability="unavailable" if unavailable else "available",
-        unavailable_reason="Canonical graph execution history is unavailable for this run."
-        if unavailable
-        else None,
+        availability="available",
         graph_position=page.graph_position,
         executions=executions,
         has_more=page.has_more,
@@ -1133,11 +1268,6 @@ async def resume_run(
     agent_runner_type = request.agent_runner_type if request else None
     agent_runner_config = request.agent_runner_config if request else None
     resume_strategy = request.resume_strategy if request else None
-    if resume_strategy not in {None, "continue"}:
-        raise HTTPException(
-            status_code=422,
-            detail="Graph resume supports only the continue strategy; reset_worktree is a legacy operation",
-        )
 
     try:
         run = await graph_service.resume_run(

@@ -14,6 +14,7 @@ interface GraphPanelProps {
   onClose: () => void;
   activityEvents?: ActivityEvent[];
   initialNodeId?: string | null;
+  initialDecisions?: boolean;
 }
 
 function runStateChipClass(runState: string | null): string {
@@ -549,7 +550,7 @@ function EventModal({
   );
 }
 
-export function GraphPanel({ runId, run, open, onClose, activityEvents = [], initialNodeId = null }: GraphPanelProps) {
+export function GraphPanel({ runId, run, open, onClose, activityEvents = [], initialNodeId = null, initialDecisions = false }: GraphPanelProps) {
   const {
     data: projection,
     error: projectionError,
@@ -560,7 +561,7 @@ export function GraphPanel({ runId, run, open, onClose, activityEvents = [], ini
   } = useGraphProjection(runId);
   const { data: schedulerView } = useSchedulerView(runId);
   const { data: health } = useGraphHealth(runId, open);
-  const { data: decisionView } = useDecisionView(runId);
+  const { data: decisionView, isLoading: decisionsLoading, refetch: retryDecisions } = useDecisionView(runId);
   const {
     data: fileStateReport,
     hasNextPage: hasMoreFileState,
@@ -658,6 +659,7 @@ export function GraphPanel({ runId, run, open, onClose, activityEvents = [], ini
         </div>
 
         <div className="mt-4 space-y-4">
+          {initialDecisions && (decisionView ? <DecisionsSection runId={runId} view={decisionView} /> : decisionsLoading ? <p role="status">Loading decisions…</p> : <div role="alert">Decisions unavailable. <button className="underline" onClick={() => void retryDecisions()}>Retry</button></div>)}
           {health && <GraphHealth health={health} />}
           <OperatorSummary
             projection={projection}
@@ -667,7 +669,7 @@ export function GraphPanel({ runId, run, open, onClose, activityEvents = [], ini
           />
           <GraphActivitySection activityEvents={activityEvents} />
           {schedulerView && <SchedulerView view={schedulerView} />}
-          {decisionView && <DecisionsSection runId={runId} view={decisionView} />}
+          {!initialDecisions && decisionView && <DecisionsSection runId={runId} view={decisionView} />}
           {isFileStateError && !fileStateReport ? (
             <div className="rounded border border-border bg-bg-card p-3 text-xs text-text-muted" role="alert">
               <p>

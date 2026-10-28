@@ -15,10 +15,10 @@ Design documentation lives in `docs/intent/`. Implementation follows the phased 
 - Routine-declared orchestrator MCP access is scoped per task. Runners should use the scoped MCP config generated from `available_tools` instead of exposing the full `/mcp/sse` tool set by default.
 - Artifacts created by agents are written inside the run worktree first (for example `worktrees/run-<run-id>/docs/<feature>/...`).
 - Auto-verify and verification steps run against the run worktree path.
-- Legacy submit, commit, and reset operations use `workflow/worktree_mutations.py` for process-external checkout ownership. Keep Git work off the API event loop and drain cancelled operations before releasing ownership; do not replace this with shared API/executor memory locks.
+- Graph worktree commits use `workflow/worktree_mutations.py` for process-external checkout ownership. Keep Git work off the API event loop and drain cancelled operations before releasing ownership; do not replace this with shared API/executor memory locks.
 - Run commits (`start_commit`/`end_commit`) are recorded from the worktree branch (`orchestrator/run-<run-id>`), then merged back according to completion actions.
 - If expected files are not visible in the main repo root, check the run worktree before assuming generation failed.
-- Graph runs use graph commands and events for applied lifecycle. `graph_runtime/lifecycle_acceptance.py` owns identified signal obligations; `graph_runtime/lifecycle_view.py` derives public status; `workflow/graph_finalization.py` owns accepted-tree commit receipts. Legacy `WorkflowService` lifecycle mutations must not advance graph execution. See `docs/ARCHITECTURE.md` for transaction and quiescence boundaries.
+- Graph runs use graph commands and events for applied lifecycle. `graph_runtime/lifecycle_acceptance.py` owns identified signal obligations; `graph_runtime/lifecycle_view.py` derives public status; `workflow/graph_finalization.py` owns accepted-tree commit receipts. `WorkflowService` does not own graph lifecycle mutations. See `docs/ARCHITECTURE.md` for transaction and quiescence boundaries.
 - Paused graph back-merge conflicts use durable auxiliary jobs in `graph_runtime/conflict_resolution.py`; they own the selected runner and worktree without advancing the graph DAG.
 - `graph_runtime/worktree_preparation.py` owns graph start/resume worktree seeding and stale-base refusal before lifecycle acceptance.
 - `graph_runtime/lifecycle_service.py` owns graph lifecycle signal requests and run readback for API, CLI, and driver callers.
@@ -235,9 +235,13 @@ settings page. Omit or set `null` to inherit from the level above.
 
 **Never delete `orchestrator.db` without an explicit user request.** The database contains run history, events, and state that cannot be recovered. Even when the user explicitly asks to wipe the database, **back it up first** (`cp orchestrator.db orchestrator.db.bak`).
 
-The application has no database schema-upgrade contract. `init_db()` creates
-missing tables directly from the current SQLAlchemy ORM metadata for both file
-and in-memory databases; it does not alter existing tables. Make schema changes
+The application supports graph-only database format 1 (`PRAGMA user_version`)
+and journal record format 1 (`format_version`). `init_db()` creates the current
+ORM schema only in a fresh database. Existing databases must have the supported
+marker, exact current table/column structure and supported event payloads;
+otherwise startup refuses before serving. Journals are validated across all
+segments before atomic bootstrap; old envelopes, run snapshots and legacy
+execution records are rejected even in a current wrapper. Make schema changes
 in the ORM models and validate them against a fresh temporary database. Do not
 add migration frameworks, revision files, upgrade/downgrade code, or automatic
 database deletion/recreation.
@@ -270,7 +274,7 @@ database deletion/recreation.
 
 **Pessimistic locking.** Lock tasks when agent starts working, release on completion. The lock is in-memory and process-local: a single server process is the supported deployment (two uvicorn processes sharing the DB is a known death loop).
 
-**Event sourcing for recovery.** SQL events are canonical for normal writes. JSONL is a secondary sink and an empty-DB bootstrap source; reconstruct from history on startup.
+**Event sourcing for recovery.** SQL events are canonical for normal writes. Versioned graph-only JSONL is a secondary sink and an empty-DB bootstrap source. Unsupported history must fail without partial import; never skip invalid records or expand historical snapshots. See `docs/reviews/graph-only-cutover/storage-and-recovery.md` for the explicit backup/reset/recovery procedure.
 
 **Graph projections are grouped and deeply immutable.** Schema-26 `GraphProjection`
 uses frozen Pydantic groups, `FrozenMap` dynamic indexes, recursively frozen JSON,
@@ -366,8 +370,7 @@ The no-model recovery lifecycle entry point is
 `uv run python examples/recovery/deterministic_lifecycle.py`. It uses disposable
 Git/SQLite state and scripted runners through production graph dispatch,
 submission, checks and finalization. It does not start the live server or a model.
-The default smoke uses decision-v1; `run_legacy_lifecycle` retains the separate
-legacy control. `graph_runtime/joined_reliable_plan_driver.py` assembles disposable
+The deterministic smoke uses the current graph decision-v1 contract. `graph_runtime/joined_reliable_plan_driver.py` assembles disposable
 typed cases over the existing `GraphRunDriver`, signal consumer, dispatcher and
 scripted runner routing. `run_reliable_plan_joined_cases` is the public qualification
 entry point. A scripted result proves deterministic infrastructure, not model reliability.

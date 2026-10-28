@@ -27,7 +27,7 @@ from orchestrator.graph_runtime import (
     GraphEventStore,
     OutboxDispatcher,
 )
-from orchestrator.runners import AgentRunner
+from orchestrator.runners import AgentRunner, seed_default_agents
 from orchestrator.runners.types import ExecutionContext
 
 
@@ -230,10 +230,22 @@ async def test_fr09_execution_packets_and_prompt_hydration_are_readable_for_less
         and event["payload"].get("trigger") == "runtime_start_acknowledged"
         and event["payload"].get("node_id") in {"summarizer-1", "gap-planner-1"}
     }
-    assert runtime_starts == {
-        "summarizer-1": summarizer["prompt_summary"],
-        "gap-planner-1": gap_planner["prompt_summary"],
-    }
+    for node in (summarizer, gap_planner):
+        progress = node["prompt_summary"]["task_progress"]
+        assert progress["step_id"] == "graph-generated"
+        assert progress["task_id"] == "task-fr09"
+        assert progress["attempt_number"] == 1
+        assert progress["max_attempts"] == 3
+        assert progress["failure_trigger"] == "runtime_start_acknowledged"
+        assert progress["work_started_position"] > progress["ready_position"] > 0
+        assert node["prompt_summary"] == {
+            **runtime_starts[node["node_id"]],
+            "task_progress": progress,
+        }
+        assert (
+            node["callback_history"][0]["payload"]["prompt_summary"]
+            == runtime_starts[node["node_id"]]
+        )
     verification_report = next(
         event["payload"]
         for event in gap_events
@@ -243,15 +255,6 @@ async def test_fr09_execution_packets_and_prompt_hydration_are_readable_for_less
     assert verification_report["value"]["grades"] == [
         {"requirement_id": "fr09-verification-requirement", "grade": "A"}
     ]
-    assert (
-        summarizer["callback_history"][0]["payload"]["prompt_summary"]
-        == summarizer["prompt_summary"]
-    )
-    assert (
-        gap_planner["callback_history"][0]["payload"]["prompt_summary"]
-        == gap_planner["prompt_summary"]
-    )
-
     summarizer_summary = summarizer["prompt_summary"]
     assert summarizer_summary["packet_type"] == "summarizer"
     assert summarizer_summary["prompt_sections"] == ["summarizer_context_packet"]
@@ -493,13 +496,12 @@ async def _save_graph_run(
         id=run_id,
         repo_name=f"graph-fr09-acceptance-repo-{run_id}",
         status=RunStatus.ACTIVE.value,
-        execution_mode="graph",
         source_branch="main",
         created_at=now,
         updated_at=now,
-        current_step_index=0,
     )
     async with session_factory() as session:
+        await seed_default_agents(session)
         session.add(run)
         await session.commit()
 

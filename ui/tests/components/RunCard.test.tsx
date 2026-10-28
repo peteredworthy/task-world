@@ -509,6 +509,9 @@ describe('RunCard', () => {
   it('shows approval CTA in expanded view when current step is awaiting gate approval', () => {
     const run = makeRun({
       status: 'active',
+      pending_action_count: 1,
+      pending_action_type: 'approval',
+      pending_action_task_id: 't-approval',
       steps: [
         makeStep({
           id: 's1',
@@ -575,5 +578,22 @@ describe('RunCard', () => {
     renderCard(run, { expanded: true });
     expect(screen.getByText('Step one')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Task actions' })).not.toBeInTheDocument();
+  });
+});
+
+describe('fleet attention readback', () => {
+  it('shows the authoritative number of decisions even without task summaries', () => {
+    renderCard(makeRun({ pending_action_count: 2, pending_action_type: 'approval' }));
+    expect(screen.getByRole('link', { name: '2 pending actions — review decisions' })).toHaveAttribute('href', '/runs/run-1/history?panel=decisions');
+  });
+
+  it('discloses an unavailable action count rather than treating it as zero', () => {
+    renderCard(makeRun({ pending_action_count: null }));
+    expect(screen.getByText('Decision status unavailable')).toBeInTheDocument();
+  });
+
+  it('does not infer a decision from an unreached approval gate', () => {
+    renderCard(makeRun({ pending_action_count: 0, steps: [makeStep({ id: 's1', config_id: 's1', has_approval_gate: true, approval_status: 'pending' })] }));
+    expect(screen.queryByLabelText(/pending action/)).not.toBeInTheDocument();
   });
 });

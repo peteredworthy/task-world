@@ -1,12 +1,11 @@
-import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
-import { useRuns, useRoutines, useStartRun, usePauseRun, useCancelRun, useDeleteRun, useGlobalConfig } from '../hooks/useApi';
+import { useState, useCallback, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useFleet, useRoutines, useStartRun, usePauseRun, useCancelRun, useDeleteRun } from '../hooks/useApi';
 import { RunCard } from '../components/dashboard/RunCard';
 import { RunFilters } from '../components/dashboard/RunFilters';
 import { recencyToMs } from '../lib/recency';
 import { CreateRunModal } from '../components/dashboard/CreateRunModal';
 import { ResumeDialog } from '../components/run/ResumeDialog';
-import { EmptyState } from '../components/EmptyState';
 import { Spinner } from '../components/Spinner';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ApiError } from '../api/client';
@@ -15,15 +14,65 @@ import { InspectorPanel } from '../components/detail/InspectorPanel';
 import type { TaskSummary, RunResponse } from '../types';
 
 export function Dashboard() {
-  const maxRecentRuns = useGlobalConfig().data?.dashboard_max_recent_runs ?? 50;
-  const [statusFilter, setStatusFilter] = useState('');
-  const [projectFilter, setProjectFilter] = useState('');
-  const [recencyFilter, setRecencyFilter] = useState('');
   const createRunModal = useCreateRunModal();
   const [searchParams, setSearchParams] = useSearchParams();
-  const navigate = useNavigate();
   const searchQuery = searchParams.get('search') ?? '';
+  const [searchInput, setSearchInput] = useState(searchQuery);
+  const statusFilter = searchParams.get('status') ?? '';
+  const projectFilter = searchParams.get('project') ?? '';
+  const recencyFilter = searchParams.get('recency') ?? '';
+  const needsInput = searchParams.get('needs_input') === 'true';
+  const rawOffset = Number(searchParams.get('offset') ?? 0);
+  const offset = Number.isSafeInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
+  const pageSize = 50;
+  function updateFilter(key: string, value: string) {
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      if (value) next.set(key, value); else next.delete(key);
+      next.delete('offset');
+      return next;
+    });
+  }
+  const setOffset = useCallback((value: number) => {
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      if (value) next.set('offset', String(value)); else next.delete('offset');
+      return next;
+    });
+  }, [setSearchParams]);
+  function clearFilters() {
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      for (const key of ['search', 'status', 'project', 'recency', 'needs_input', 'offset']) next.delete(key);
+      return next;
+    });
+  }
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const pendingSearchRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (pendingSearchRef.current === searchQuery) {
+      pendingSearchRef.current = null;
+    } else {
+      pendingSearchRef.current = null;
+      setSearchInput(searchQuery);
+    }
+  }, [searchQuery]);
+
+  useEffect(() => {
+    if (searchInput === searchQuery) return;
+    const timer = setTimeout(() => {
+      pendingSearchRef.current = searchInput;
+      setSearchParams(prev => {
+        const next = new URLSearchParams(prev);
+        if (searchInput) next.set('search', searchInput); else next.delete('search');
+        next.delete('offset');
+        return next;
+      });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchInput, searchQuery, setSearchParams]);
+
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -68,10 +117,6 @@ export function Dashboard() {
     }
   }
 
-  const handleRecencyChange = useCallback((value: string) => {
-    setRecencyFilter(value);
-  }, []);
-
   const handleToggle = useCallback((runId: string) => {
     setExpandedRunId(prev => (prev === runId ? null : runId));
   }, []);
@@ -82,14 +127,21 @@ export function Dashboard() {
     return () => clearTimeout(timer);
   }, [mutationError]);
 
-  const runsParams = useMemo(
-    () =>
-      statusFilter && statusFilter !== 'needs_input'
-        ? { status: statusFilter, limit: maxRecentRuns }
-        : { limit: maxRecentRuns },
-    [statusFilter, maxRecentRuns],
-  );
-  const { data, isLoading, isPlaceholderData, error, dataUpdatedAt } = useRuns(runsParams);
+  const recencyMs = recencyToMs(recencyFilter);
+  const { data, isLoading, error, isFetching, refetch } = useFleet({
+    search: searchQuery || undefined,
+    status: statusFilter || undefined,
+    repo_name: projectFilter || undefined,
+    recent_hours: recencyMs === null ? undefined : recencyMs / 3600000,
+    needs_input: needsInput || undefined,
+    limit: pageSize,
+    offset,
+  });
+  useEffect(() => {
+    if (data && offset > 0 && data.runs.length === 0) {
+      setOffset(data.total_count > 0 ? Math.floor((data.total_count - 1) / pageSize) * pageSize : 0);
+    }
+  }, [data, offset, setOffset]);
   const { data: routinesData } = useRoutines();
   const routineNames = new Map(routinesData?.routines?.map(r => [r.id, r.name]) ?? []);
   const startRun = useStartRun();
@@ -102,51 +154,10 @@ export function Dashboard() {
       ? err.message
       : 'Something went wrong';
     setMutationError(`Failed to ${action} run: ${detail}`);
-  }, []);
+  }, [setMutationError]);
 
-  const runs = useMemo(() => {
-    let filtered = data?.runs ?? [];
-
-    // Handle "needs_input" filter by checking for pending actions
-    if (statusFilter === 'needs_input') {
-      filtered = filtered.filter(r =>
-        r.steps.some(step =>
-          step.tasks.some(task => task.pending_action_type !== null) ||
-          (step.has_approval_gate && step.approval_status === 'pending')
-        ),
-      );
-    }
-
-    // Client-side repo filter
-    if (projectFilter) {
-      const lower = projectFilter.toLowerCase();
-      filtered = filtered.filter(r => r.repo_name.toLowerCase().includes(lower));
-    }
-
-    // Client-side recency filter: use dataUpdatedAt as fresh timestamp
-    // so cutoff refreshes on each data refetch instead of drifting
-    const ms = recencyToMs(recencyFilter);
-    if (ms !== null) {
-      const cutoff = dataUpdatedAt - ms;
-      filtered = filtered.filter(r => new Date(r.updated_at).getTime() >= cutoff);
-    }
-
-    // Client-side text search filter (from URL ?search=)
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      filtered = filtered.filter(r =>
-        r.id.toLowerCase().includes(q) ||
-        r.repo_name.toLowerCase().includes(q) ||
-        (r.routine_id ?? '').toLowerCase().includes(q) ||
-        r.status.toLowerCase().includes(q)
-      );
-    }
-
-    return filtered;
-  }, [data, projectFilter, recencyFilter, dataUpdatedAt, searchQuery, statusFilter]);
-
-  const activeCount = runs.filter(r => r.status === 'active').length;
-  const totalCount = runs.length;
+  const runs = data?.runs ?? [];
+  const hasFilters = !!(searchQuery || statusFilter || projectFilter || recencyFilter || needsInput);
 
   return (
     <div className="flex h-full">
@@ -159,15 +170,9 @@ export function Dashboard() {
                 ref={searchInputRef}
                 type="text"
                 placeholder="Search runs..."
-                value={searchQuery}
-                onChange={e => {
-                  const value = e.target.value;
-                  if (value) {
-                    navigate('/?search=' + encodeURIComponent(value), { replace: true });
-                  } else {
-                    navigate('/', { replace: true });
-                  }
-                }}
+                value={searchInput}
+                aria-label="Search runs"
+                onChange={e => setSearchInput(e.target.value)}
                 className="rounded-md border border-border bg-bg-card px-3 py-1.5 text-sm text-text-primary shadow-sm placeholder:text-text-muted focus:border-accent-purple focus:outline-none hover:border-border-hover transition-colors w-full sm:w-48"
               />
               <span className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted text-[10px] bg-bg-hover px-1 py-0.5 rounded pointer-events-none">
@@ -176,13 +181,13 @@ export function Dashboard() {
             </div>
             <RunFilters
               statusFilter={statusFilter}
-              onStatusChange={setStatusFilter}
+              onStatusChange={value => updateFilter('status', value)}
               projectFilter={projectFilter}
-              onProjectChange={setProjectFilter}
+              onProjectChange={value => updateFilter('project', value)}
               recencyFilter={recencyFilter}
-              onRecencyChange={handleRecencyChange}
-              activeCount={activeCount}
-              totalCount={totalCount}
+              onRecencyChange={value => updateFilter('recency', value)}
+              needsInput={needsInput}
+              onNeedsInputChange={value => updateFilter('needs_input', value ? 'true' : '')}
             />
             <button
               onClick={() => createRunModal.open()}
@@ -196,19 +201,26 @@ export function Dashboard() {
           </div>
         </div>
 
-        {isLoading && !isPlaceholderData && (
-          <div className="flex justify-center py-12">
+        <p className="mb-3 text-xs text-text-muted">Search matches run ID, repository, routine ID or name, and status. Recency uses last updated time.</p>
+        {searchInput !== searchQuery && <p role="status" className="mb-3 text-sm text-text-muted">Updating search; displayed results reflect the previous query.</p>}
+        {isLoading && (
+          <div className="flex justify-center py-12" role="status" aria-label="Loading runs">
             <Spinner />
           </div>
         )}
 
         {error && (
-          <div className="rounded-md bg-status-failed/10 border border-status-failed/30 p-4">
-            <p className="text-sm text-status-failed">
-              {error instanceof ApiError
-                ? error.message
-                : 'Failed to load runs. Is the backend running?'}
-            </p>
+          <div role="alert" className="rounded-md bg-status-failed/10 border border-status-failed/30 p-4">
+            <p className="text-sm text-status-failed">{data ? 'Refresh failed. The results below may be stale.' : 'Runs are unavailable.'} {error instanceof ApiError ? error.message : ''}</p>
+            <button className="text-sm underline" onClick={() => void refetch()}>Retry</button>
+          </div>
+        )}
+        {data && (
+          <div role="status" className="mb-4 space-y-1 text-sm text-text-secondary">
+            <p>Running across fleet: {data.running_count ?? 'unavailable'} · {(!data.status_complete || (needsInput && !data.attention_complete)) ? 'Confirmed matches' : 'Matches'}: {data.total_count} · Displayed: {runs.length}</p>
+            <p>Updated {new Date(data.generated_at).toLocaleString()}{isFetching ? ' · Refreshing…' : ''}. Results can change between pages.</p>
+            {!data.status_complete && <p>Status unavailable for some runs; matching counts may be incomplete.</p>}
+            {!data.attention_complete && <p>Decision status unavailable for {data.unknown_attention_count} run{data.unknown_attention_count === 1 ? '' : 's'} matching the other filters.{needsInput ? ' They are not included in the matches.' : ''}</p>}
           </div>
         )}
 
@@ -227,8 +239,14 @@ export function Dashboard() {
           </div>
         )}
 
-        {!isLoading && !isPlaceholderData && !error && runs.length === 0 && (
-          <EmptyState message="No runs found. Create one to get started." />
+        {!isLoading && !error && searchInput === searchQuery && data && runs.length === 0 && offset === 0 && (
+          data.fleet_count === 0 ? (
+            <div className="py-8 text-center text-text-muted"><p>No runs exist yet.</p><button className="text-accent-purple underline" onClick={() => createRunModal.open()}>Create a run</button></div>
+          ) : !data.status_complete || (needsInput && !data.attention_complete) ? (
+            <p role="status" className="py-8 text-text-muted">No confirmed matches. Some run or decision statuses are unavailable.</p>
+          ) : hasFilters ? (
+            <div className="py-8 text-center text-text-muted"><p>No runs match these filters.</p><button className="text-accent-purple underline" onClick={clearFilters}>Clear filters</button></div>
+          ) : <p className="py-8 text-text-muted">No runs available.</p>
         )}
 
         <div className="space-y-2">
@@ -254,6 +272,14 @@ export function Dashboard() {
             />
           ))}
         </div>
+
+        {data && (offset > 0 || data.has_more) && (
+          <nav aria-label="Run pages" className="flex flex-wrap items-center gap-3 mt-4 text-sm">
+            <button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - pageSize))} className="underline disabled:opacity-40">Previous</button>
+            <span>Showing {runs.length ? offset + 1 : 0}–{offset + runs.length} of {data.total_count}</span>
+            <button disabled={!data.has_more} onClick={() => setOffset(offset + pageSize)} className="underline disabled:opacity-40">Next</button>
+          </nav>
+        )}
 
         <CreateRunModal open={createRunModal.isOpen} onClose={createRunModal.close} />
 

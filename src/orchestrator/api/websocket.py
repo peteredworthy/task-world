@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import WebSocket
 from orchestrator.time_utils import format_utc_datetime
-from orchestrator.workflow import ClarificationRequested, ClarificationResponded, WorkflowEvent
+from orchestrator.workflow import WorkflowEvent
 
 # Maximum updates per second per client (throttle interval in seconds)
 _THROTTLE_INTERVAL = 0.1  # 10 updates/sec
@@ -90,27 +90,6 @@ class ConnectionManager:
             logging.getLogger(__name__).debug(
                 "broadcast_event called with non-WorkflowEvent event: %s", type(event).__name__
             )
-            return
-
-        if isinstance(event, ClarificationRequested):
-            data = {
-                "event_type": "clarification_requested",
-                "run_id": event.run_id,
-                "task_id": event.task_id,
-                "request_id": event.request_id,
-                "question_count": event.question_count,
-            }
-            await self.broadcast_to_run(event.run_id, data)
-            return
-
-        if isinstance(event, ClarificationResponded):
-            data = {
-                "event_type": "clarification_responded",
-                "run_id": event.run_id,
-                "task_id": event.task_id,
-                "request_id": event.request_id,
-            }
-            await self.broadcast_to_run(event.run_id, data)
             return
 
         data: dict[str, Any] = event.model_dump(mode="json")

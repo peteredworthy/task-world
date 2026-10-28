@@ -49,21 +49,16 @@ function ModelRow({ usage }: ModelRowProps) {
   );
 }
 
-interface LegacyFallbackProps {
+interface AggregateUsageProps {
   run: RunResponse;
 }
 
-function LegacyFallback({ run }: LegacyFallbackProps) {
+function AggregateUsage({ run }: AggregateUsageProps) {
   const estimateCost = (): string => {
     if (run.estimated_cost_usd !== null) {
       return '$' + run.estimated_cost_usd.toFixed(2);
     }
-    const inputCost = (run.total_tokens_read / 1_000_000) * 3;
-    const outputCost = (run.total_tokens_write / 1_000_000) * 15;
-    const total = inputCost + outputCost;
-    if (total === 0) return '—';
-    if (total < 0.01) return '<$0.01';
-    return '$' + total.toFixed(2);
+    return '—';
   };
 
   return (
@@ -71,7 +66,7 @@ function LegacyFallback({ run }: LegacyFallbackProps) {
       <div className="px-3 py-2 border-b border-border flex items-center gap-2">
         <span className="text-xs font-semibold text-text-muted uppercase tracking-wide">Token Usage</span>
         <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold bg-bg-elevated border border-border text-text-muted">
-          legacy metrics
+          aggregate usage
         </span>
       </div>
       <table className="w-full text-left">
@@ -117,13 +112,13 @@ export function ModelCostBreakdown({ run }: ModelCostBreakdownProps) {
   const usages = run.token_usage_by_model;
 
   if (!usages || usages.length === 0) {
-    const hasLegacy =
+    const hasAggregateUsage =
       run.total_tokens_read > 0 ||
       run.total_tokens_write > 0 ||
       run.total_tokens_cache > 0 ||
       run.estimated_cost_usd !== null;
-    if (!hasLegacy) return null;
-    return <LegacyFallback run={run} />;
+    if (!hasAggregateUsage) return null;
+    return <AggregateUsage run={run} />;
   }
 
   const grandTotal = usages.reduce((sum, u) => sum + u.cost_usd, 0);

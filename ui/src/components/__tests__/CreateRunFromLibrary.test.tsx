@@ -217,7 +217,7 @@ describe('CreateRunModal – pre-selected routine from Routine Library', () => {
       data: {
         dashboard_refresh_interval_seconds: 5,
         dashboard_max_recent_runs: 50,
-        default_execution_mode: 'graph',
+
         agents_openhands_url: null,
         agents_default_type: null,
       },

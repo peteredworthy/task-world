@@ -15,6 +15,7 @@ from orchestrator.db import (
     GraphNodeDetailSummaryCheckpointModel,
     GraphNodeDetailSummaryModel,
 )
+from orchestrator.graph_runtime.health_evidence_readers import GraphHealthEvidenceReader
 from orchestrator.graph_runtime.store import (
     GRAPH_ARCHIVAL_ENTRY_BYTES,
     GRAPH_JSON_ARRAY_ITEMS,
@@ -49,12 +50,9 @@ class GraphNodeDetailReader:
         self._session = session
 
     async def current_position(self, run_id: str) -> int:
-        result = await self._session.execute(
-            select(func.max(EventV2Model.version)).where(
-                EventV2Model.aggregate_id == graph_aggregate_id(run_id)
-            )
+        return await GraphHealthEvidenceReader(self._session).require_current_history_position(
+            run_id, owner="node_detail"
         )
-        return int(result.scalar_one_or_none() or 0)
 
     async def read_current_summary(
         self,

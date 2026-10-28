@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Callable, Protocol, TextIO, cast
 
 from orchestrator.db.access.event_store_v2 import StoredEvent
 from orchestrator.db.access.event_outbox import EventOutboxObserver
+from orchestrator.db.format import JOURNAL_FORMAT_VERSION
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,7 +27,7 @@ _ARCHIVE_NAME = re.compile(
     r"(?:\.(?P<content_hash>[0-9a-f]{16})(?:\.(?P<collision>\d+))?)?\.jsonl$"
 )
 _TAIL_SCAN_CHUNK_SIZE = 64 * 1024
-_CHECKPOINT_VERSION = 2
+_CHECKPOINT_VERSION = 3
 
 
 @dataclass(frozen=True)
@@ -40,18 +41,9 @@ class JournalSegment:
 
 @dataclass(frozen=True)
 class JournalDeliveryCheckpoint:
-    """Truthful journal delivery state across legacy adoption and new writes.
-
-    ``verified_through_position`` is the contiguous prefix whose journal
-    coverage has been established.  ``tail_through_position`` is the SQL
-    frontier already handled by normal startup delivery.  The frontiers may
-    differ only while ``unverified_legacy_through_position`` preserves the
-    bounded legacy range that still requires an explicit audit.
-    """
+    """Contiguous SQL prefix verified present in the current graph journal."""
 
     verified_through_position: int
-    tail_through_position: int
-    unverified_legacy_through_position: int | None
 
 
 class JournalFileOperations(Protocol):
@@ -290,7 +282,6 @@ async def drain_committed_events_to_journal(
     max_bytes: int = 64 * 1024 * 1024,
     observer: EventOutboxObserver | None = None,
     use_checkpoint: bool = False,
-    defer_untrusted_legacy_audit: bool = False,
 ) -> int:
     """Write committed DB events absent from the journal in bounded batches.
 
@@ -306,58 +297,14 @@ async def drain_committed_events_to_journal(
     journal_observer = observer or JsonlOutboxObserver(path, max_bytes=max_bytes)
     after_position = 0
     through_position: int | None = None
-    checkpoint: JournalDeliveryCheckpoint | None = None
     checkpoint_after_success: JournalDeliveryCheckpoint | None = None
     checkpoint_path = _journal_checkpoint_path(path)
     if use_checkpoint:
         through_position = await _current_sql_head(session)
         checkpoint = await asyncio.to_thread(_read_journal_checkpoint, checkpoint_path)
         if checkpoint is not None:
-            checkpoint = _clamp_journal_checkpoint(checkpoint, through_position)
-            if (
-                not defer_untrusted_legacy_audit
-                and checkpoint.unverified_legacy_through_position is not None
-            ):
-                # The audit is intentionally bounded by the head captured when
-                # legacy history was adopted.  New SQL tail delivery remains
-                # independent and can continue on normal startup.
-                after_position = checkpoint.verified_through_position
-                through_position = checkpoint.unverified_legacy_through_position
-                checkpoint_after_success = JournalDeliveryCheckpoint(
-                    verified_through_position=checkpoint.tail_through_position,
-                    tail_through_position=checkpoint.tail_through_position,
-                    unverified_legacy_through_position=None,
-                )
-            else:
-                after_position = checkpoint.tail_through_position
-                checkpoint_after_success = JournalDeliveryCheckpoint(
-                    verified_through_position=(
-                        through_position
-                        if checkpoint.unverified_legacy_through_position is None
-                        else checkpoint.verified_through_position
-                    ),
-                    tail_through_position=through_position,
-                    unverified_legacy_through_position=(
-                        checkpoint.unverified_legacy_through_position
-                    ),
-                )
-        elif defer_untrusted_legacy_audit and _has_existing_journal_history(path):
-            # Adopting a pre-checkpoint journal must not make readiness depend
-            # on a full legacy audit.  The skipped range remains explicit debt;
-            # unlike the v1 checkpoint, it is never described as verified.
-            adopted = JournalDeliveryCheckpoint(
-                verified_through_position=0,
-                tail_through_position=through_position,
-                unverified_legacy_through_position=(through_position or None),
-            )
-            await asyncio.to_thread(_write_journal_checkpoint, checkpoint_path, adopted)
-            return 0
-        else:
-            checkpoint_after_success = JournalDeliveryCheckpoint(
-                verified_through_position=through_position,
-                tail_through_position=through_position,
-                unverified_legacy_through_position=None,
-            )
+            after_position = min(checkpoint.verified_through_position, through_position)
+        checkpoint_after_success = JournalDeliveryCheckpoint(through_position)
     if isinstance(journal_observer, JsonlOutboxObserver):
         observed = await journal_observer.reconcile(
             store,
@@ -402,15 +349,6 @@ def _journal_checkpoint_path(path: Path) -> Path:
     return path.with_name(f"{path.name}.checkpoint")
 
 
-def _has_existing_journal_history(path: Path) -> bool:
-    try:
-        if path.stat().st_size:
-            return True
-    except FileNotFoundError:
-        pass
-    return bool(discover_journal_segments(path))
-
-
 def _read_journal_checkpoint(path: Path) -> JournalDeliveryCheckpoint | None:
     try:
         raw = json.loads(path.read_text())
@@ -422,38 +360,9 @@ def _read_journal_checkpoint(path: Path) -> JournalDeliveryCheckpoint | None:
     if payload.get("version") != _CHECKPOINT_VERSION:
         return None
     verified = payload.get("verified_through_position")
-    tail = payload.get("tail_through_position")
-    legacy = payload.get("unverified_legacy_through_position")
     if type(verified) is not int or verified < 0:
         return None
-    if type(tail) is not int or tail < verified:
-        return None
-    if legacy is not None and (type(legacy) is not int or legacy <= verified or legacy > tail):
-        return None
-    return JournalDeliveryCheckpoint(
-        verified_through_position=verified,
-        tail_through_position=tail,
-        unverified_legacy_through_position=legacy,
-    )
-
-
-def _clamp_journal_checkpoint(
-    checkpoint: JournalDeliveryCheckpoint,
-    sql_head: int,
-) -> JournalDeliveryCheckpoint:
-    """Clamp valid persisted frontiers to the current authoritative SQL head."""
-    tail = min(checkpoint.tail_through_position, sql_head)
-    verified = min(checkpoint.verified_through_position, tail)
-    legacy = checkpoint.unverified_legacy_through_position
-    if legacy is not None:
-        legacy = min(legacy, tail)
-        if legacy <= verified:
-            legacy = None
-    return JournalDeliveryCheckpoint(
-        verified_through_position=verified,
-        tail_through_position=tail,
-        unverified_legacy_through_position=legacy,
-    )
+    return JournalDeliveryCheckpoint(verified)
 
 
 def _write_journal_checkpoint(path: Path, checkpoint: JournalDeliveryCheckpoint) -> None:
@@ -463,8 +372,6 @@ def _write_journal_checkpoint(path: Path, checkpoint: JournalDeliveryCheckpoint)
         {
             "version": _CHECKPOINT_VERSION,
             "verified_through_position": checkpoint.verified_through_position,
-            "tail_through_position": checkpoint.tail_through_position,
-            "unverified_legacy_through_position": (checkpoint.unverified_legacy_through_position),
         },
         sort_keys=True,
     )
@@ -484,6 +391,7 @@ def _write_journal_checkpoint(path: Path, checkpoint: JournalDeliveryCheckpoint)
 
 def _to_record(e: StoredEvent) -> dict[str, object]:
     return {
+        "format_version": JOURNAL_FORMAT_VERSION,
         "position": e.position,
         "aggregate_id": e.aggregate_id,
         "event_type": e.event_type,

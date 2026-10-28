@@ -148,7 +148,6 @@ def test_run_metrics_extracts_dynamic_graph_metrics_from_graph_events() -> None:
         if path == "/api/runs/test-run":
             return {
                 "status": "completed",
-                "execution_mode": "graph",
                 "agent_runner_type": "cli_subprocess",
                 "total_tokens_read": 20,
                 "total_tokens_write": 30,
@@ -296,7 +295,6 @@ def test_run_metrics_defaults_on_missing_or_malformed_graph_payload() -> None:
         if path == "/api/runs/missing-run":
             return {
                 "status": "failed",
-                "execution_mode": "graph",
                 "agent_runner_type": "cli_subprocess",
             }
         if path == "/api/runs/missing-run/activity?limit=200&payload_mode=summary":

@@ -253,35 +253,31 @@ async def test_missing_run_signal_is_marked_processed(session_factory) -> None:
 
 
 @pytest.mark.asyncio
-async def test_retired_signal_processed_marker_is_exported_to_jsonl(tmp_path: Path) -> None:
-    """Retired signals export their SignalProcessed marker through the outbox."""
+async def test_orphaned_signal_processed_marker_is_exported_to_jsonl(tmp_path: Path) -> None:
+    """Signals for removed runs export their SignalProcessed marker through the outbox."""
     db_path = tmp_path / "orchestrator.db"
     engine = create_engine(db_path)
     await init_db(engine)
     factory = create_session_factory(engine)
     try:
-        service = RecordingWorkflowService()
+
+        class MissingRunService(RecordingWorkflowService):
+            async def get_run(self, run_id: str) -> ServiceRun:
+                raise RunNotFoundError(run_id)
+
+        service = MissingRunService()
         consumer = _consumer(factory, service)
-        pos = await _insert_signal_event(factory, "run-1", WorkflowSignal.ACTIVITY_COMPLETED)
+        pos = await _insert_signal_event(factory, "run-1", WorkflowSignal.CANCEL)
 
         await consumer._process_run("run-1")
 
         journal_path = tmp_path / ".orchestrator" / "state" / "history.jsonl"
         records = [json.loads(line) for line in journal_path.read_text().splitlines()]
-        assert records == [
-            {
-                "position": pos + 1,
-                "aggregate_id": "run-1",
-                "event_type": "signal_processed",
-                "timestamp": records[0]["timestamp"],
-                "payload": {
-                    "run_id": "run-1",
-                    "event_type": "signal_processed",
-                    "enqueued_position": pos,
-                    "timestamp": records[0]["payload"]["timestamp"],
-                },
-            }
-        ]
+        assert len(records) == 1
+        assert records[0]["position"] == pos + 1
+        assert records[0]["aggregate_id"] == "run-1"
+        assert records[0]["event_type"] == "signal_processed"
+        assert records[0]["payload"]["enqueued_position"] == pos
     finally:
         await engine.dispose()
 

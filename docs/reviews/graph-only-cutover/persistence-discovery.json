@@ -1,0 +1,729 @@
+{
+  "discovery_only": true,
+  "database": "/Users/peter/code/task-world/orchestrator.db",
+  "journal": "/Users/peter/code/task-world/.orchestrator/state/history.jsonl",
+  "environment_and_dotenv_path_overrides": null,
+  "global_database_override": null,
+  "configured_database_bytes": 7196573696,
+  "journal_jsonl_count": 176,
+  "total_bytes": 69634653775,
+  "files": [
+    {
+      "path": "/Users/peter/code/task-world/orchestrator.db",
+      "bytes": 7196573696
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38623-38774.96f36d3318d65a61.7.jsonl",
+      "bytes": 375954650
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40001-40387.31c8dde8ddf15d27.1.jsonl",
+      "bytes": 192119586
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38801-38996.55059bfaee146edb.4.jsonl",
+      "bytes": 774182376
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40930-41129.be2e75918b29a2a3.3.jsonl",
+      "bytes": 122154540
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39809-40000.cab8c355844998d0.6.jsonl",
+      "bytes": 166608466
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39001-39191.0d9927e83ee29ec9.1.jsonl",
+      "bytes": 501263717
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39403-39597.320db3f9f4e7e57f.7.jsonl",
+      "bytes": 451292730
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.41130-41729.8813c8482d43a05c.jsonl",
+      "bytes": 76812010
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39809-40000.cab8c355844998d0.4.jsonl",
+      "bytes": 166608466
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39403-39597.320db3f9f4e7e57f.5.jsonl",
+      "bytes": 451292730
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39001-39191.0d9927e83ee29ec9.3.jsonl",
+      "bytes": 501263717
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39001-39191.0d9927e83ee29ec9.10.jsonl",
+      "bytes": 501263717
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38801-38996.55059bfaee146edb.6.jsonl",
+      "bytes": 774182376
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.41130-41729.8813c8482d43a05c.5.jsonl",
+      "bytes": 76812010
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40930-41129.be2e75918b29a2a3.1.jsonl",
+      "bytes": 122154540
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42930-43173.c335b95de788bece.5.jsonl",
+      "bytes": 122412321
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.23201-38594.jsonl",
+      "bytes": 707171229
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39207-39400.142d8e778c27cbc9.9.jsonl",
+      "bytes": 426140859
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38623-38774.96f36d3318d65a61.5.jsonl",
+      "bytes": 375954650
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40001-40387.31c8dde8ddf15d27.3.jsonl",
+      "bytes": 192119586
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.7252-38774.jsonl",
+      "bytes": 376077563
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40756-40923.3d4e1e3b35155e6b.jsonl",
+      "bytes": 280510154
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.7252-45080.0bbdcda1dae9f02a.jsonl",
+      "bytes": 105265009
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42930-43173.c335b95de788bece.1.jsonl",
+      "bytes": 122412321
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40001-40387.31c8dde8ddf15d27.7.jsonl",
+      "bytes": 192119586
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38623-38774.96f36d3318d65a61.1.jsonl",
+      "bytes": 375954650
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39001-39191.0d9927e83ee29ec9.7.jsonl",
+      "bytes": 501263717
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39403-39597.320db3f9f4e7e57f.1.jsonl",
+      "bytes": 451292730
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.7252-23000.jsonl",
+      "bytes": 103937936
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.41130-41729.8813c8482d43a05c.1.jsonl",
+      "bytes": 76812010
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40930-41129.be2e75918b29a2a3.5.jsonl",
+      "bytes": 122154540
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39001-39191.0d9927e83ee29ec9.jsonl",
+      "bytes": 501263717
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38801-38996.55059bfaee146edb.2.jsonl",
+      "bytes": 774182376
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39809-40000.jsonl",
+      "bytes": 166608466
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.23007-38594.b60b7bf26c702ee6.8.jsonl",
+      "bytes": 707321485
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.41130-41729.8813c8482d43a05c.3.jsonl",
+      "bytes": 76812010
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39403-39597.320db3f9f4e7e57f.3.jsonl",
+      "bytes": 451292730
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39001-39191.0d9927e83ee29ec9.5.jsonl",
+      "bytes": 501263717
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39809-40000.cab8c355844998d0.2.jsonl",
+      "bytes": 166608466
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40001-40387.31c8dde8ddf15d27.5.jsonl",
+      "bytes": 192119586
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39602-39798.8d2edfce1ac1a030.jsonl",
+      "bytes": 626803057
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.1-40929.jsonl",
+      "bytes": 300516398
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38623-38774.96f36d3318d65a61.3.jsonl",
+      "bytes": 375954650
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42930-43173.c335b95de788bece.3.jsonl",
+      "bytes": 122412321
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.41130-41729.8813c8482d43a05c.4.jsonl",
+      "bytes": 76812010
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38623-38774.jsonl",
+      "bytes": 375954650
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38801-38996.55059bfaee146edb.7.jsonl",
+      "bytes": 774182376
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39403-39597.320db3f9f4e7e57f.4.jsonl",
+      "bytes": 451292730
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39001-39191.0d9927e83ee29ec9.2.jsonl",
+      "bytes": 501263717
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39809-40000.cab8c355844998d0.5.jsonl",
+      "bytes": 166608466
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40001-40387.31c8dde8ddf15d27.2.jsonl",
+      "bytes": 192119586
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.7252-38594.jsonl",
+      "bytes": 707444398
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39207-39400.142d8e778c27cbc9.8.jsonl",
+      "bytes": 426140859
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.7252-46777.72d5b2f0c3b84140.jsonl",
+      "bytes": 105323910
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38623-38774.96f36d3318d65a61.4.jsonl",
+      "bytes": 375954650
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.7252-38996.9f2e96ce6cb5b077.jsonl",
+      "bytes": 1961396447
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42930-43173.c335b95de788bece.4.jsonl",
+      "bytes": 122412321
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.7252-23200.jsonl",
+      "bytes": 104088192
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42930-43173.c335b95de788bece.6.jsonl",
+      "bytes": 122412321
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38623-38774.96f36d3318d65a61.6.jsonl",
+      "bytes": 375954650
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39403-39597.320db3f9f4e7e57f.6.jsonl",
+      "bytes": 451292730
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39809-40000.cab8c355844998d0.7.jsonl",
+      "bytes": 166608466
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40930-41129.be2e75918b29a2a3.2.jsonl",
+      "bytes": 122154540
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.41130-41729.8813c8482d43a05c.6.jsonl",
+      "bytes": 76812010
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39403-39597.jsonl",
+      "bytes": 451292730
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.46778-96529.b3220528d271c118.jsonl",
+      "bytes": 67111205
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38801-38996.55059bfaee146edb.5.jsonl",
+      "bytes": 774182376
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39809-40000.cab8c355844998d0.3.jsonl",
+      "bytes": 166608466
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39403-39597.320db3f9f4e7e57f.2.jsonl",
+      "bytes": 451292730
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39001-39191.0d9927e83ee29ec9.4.jsonl",
+      "bytes": 501263717
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38801-38996.55059bfaee146edb.1.jsonl",
+      "bytes": 774182376
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.7401-23000.jsonl",
+      "bytes": 103815023
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.23007-38594.b60b7bf26c702ee6.9.jsonl",
+      "bytes": 707321485
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40930-41129.be2e75918b29a2a3.6.jsonl",
+      "bytes": 122154540
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.41130-41729.8813c8482d43a05c.2.jsonl",
+      "bytes": 76812010
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40001-40387.jsonl",
+      "bytes": 192119586
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42930-43173.c335b95de788bece.2.jsonl",
+      "bytes": 122412321
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.23007-38594.b60b7bf26c702ee6.jsonl",
+      "bytes": 707321485
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42930-43173.c335b95de788bece.jsonl",
+      "bytes": 122412321
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38623-38774.96f36d3318d65a61.2.jsonl",
+      "bytes": 375954650
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40756-40923.jsonl",
+      "bytes": 280510154
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40001-40387.31c8dde8ddf15d27.4.jsonl",
+      "bytes": 192119586
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40001-40387.31c8dde8ddf15d27.6.jsonl",
+      "bytes": 192119586
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38801-38996.55059bfaee146edb.3.jsonl",
+      "bytes": 774182376
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40930-41129.be2e75918b29a2a3.4.jsonl",
+      "bytes": 122154540
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39001-39191.jsonl",
+      "bytes": 501263717
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39809-40000.cab8c355844998d0.1.jsonl",
+      "bytes": 166608466
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39001-39191.0d9927e83ee29ec9.6.jsonl",
+      "bytes": 501263717
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42530-42929.ca84575e648661a8.6.jsonl",
+      "bytes": 122745251
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40428-40549.af3c3d164c8ef47f.jsonl",
+      "bytes": 280494812
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39602-39798.8d2edfce1ac1a030.7.jsonl",
+      "bytes": 626803057
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38623-38774.96f36d3318d65a61.jsonl",
+      "bytes": 375954650
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40756-40923.3d4e1e3b35155e6b.7.jsonl",
+      "bytes": 280510154
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.23007-38594.b60b7bf26c702ee6.7.jsonl",
+      "bytes": 707321485
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.7252-45110.1f857d4e3341256d.jsonl",
+      "bytes": 103960754
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.23007-38594.jsonl",
+      "bytes": 707321485
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.41730-42329.f4a5d54818f8f5fd.5.jsonl",
+      "bytes": 178780034
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40428-40549.af3c3d164c8ef47f.2.jsonl",
+      "bytes": 280494812
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39207-39400.142d8e778c27cbc9.2.jsonl",
+      "bytes": 426140859
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42330-42529.93471bc7bf2aaa09.5.jsonl",
+      "bytes": 249637193
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.7252-23000.27aa1f22a640e202.2.jsonl",
+      "bytes": 103937936
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39602-39798.8d2edfce1ac1a030.5.jsonl",
+      "bytes": 626803057
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40756-40923.3d4e1e3b35155e6b.5.jsonl",
+      "bytes": 280510154
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.23007-38594.b60b7bf26c702ee6.5.jsonl",
+      "bytes": 707321485
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39001-39191.0d9927e83ee29ec9.8.jsonl",
+      "bytes": 501263717
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42530-42929.ca84575e648661a8.4.jsonl",
+      "bytes": 122745251
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40756-40923.3d4e1e3b35155e6b.1.jsonl",
+      "bytes": 280510154
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.23007-38594.b60b7bf26c702ee6.1.jsonl",
+      "bytes": 707321485
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42530-42929.ca84575e648661a8.jsonl",
+      "bytes": 122745251
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39602-39798.8d2edfce1ac1a030.1.jsonl",
+      "bytes": 626803057
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38801-38996.55059bfaee146edb.9.jsonl",
+      "bytes": 774182376
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39403-39597.320db3f9f4e7e57f.jsonl",
+      "bytes": 451292730
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40428-40549.af3c3d164c8ef47f.4.jsonl",
+      "bytes": 280494812
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.41730-42329.f4a5d54818f8f5fd.3.jsonl",
+      "bytes": 178780034
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39207-39400.142d8e778c27cbc9.6.jsonl",
+      "bytes": 426140859
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42330-42529.93471bc7bf2aaa09.1.jsonl",
+      "bytes": 249637193
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42330-42529.93471bc7bf2aaa09.3.jsonl",
+      "bytes": 249637193
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39207-39400.jsonl",
+      "bytes": 426140859
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40428-40549.af3c3d164c8ef47f.6.jsonl",
+      "bytes": 280494812
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38801-38996.55059bfaee146edb.jsonl",
+      "bytes": 774182376
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39207-39400.142d8e778c27cbc9.4.jsonl",
+      "bytes": 426140859
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38623-38774.96f36d3318d65a61.8.jsonl",
+      "bytes": 375954650
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38801-38996.jsonl",
+      "bytes": 774182376
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.41730-42329.f4a5d54818f8f5fd.1.jsonl",
+      "bytes": 178780034
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39403-39597.320db3f9f4e7e57f.8.jsonl",
+      "bytes": 451292730
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42530-42929.ca84575e648661a8.2.jsonl",
+      "bytes": 122745251
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.7252-43417.d972b5642af4b9f7.jsonl",
+      "bytes": 104282949
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40756-40923.3d4e1e3b35155e6b.3.jsonl",
+      "bytes": 280510154
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.23007-38594.b60b7bf26c702ee6.3.jsonl",
+      "bytes": 707321485
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.7252-23000.27aa1f22a640e202.4.jsonl",
+      "bytes": 103937936
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39602-39798.8d2edfce1ac1a030.3.jsonl",
+      "bytes": 626803057
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42330-42529.93471bc7bf2aaa09.4.jsonl",
+      "bytes": 249637193
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.7252-45616.5ef1271e2492a03e.jsonl",
+      "bytes": 104391487
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40001-40387.31c8dde8ddf15d27.jsonl",
+      "bytes": 192119586
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40428-40549.af3c3d164c8ef47f.1.jsonl",
+      "bytes": 280494812
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39207-39400.142d8e778c27cbc9.3.jsonl",
+      "bytes": 426140859
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.41730-42329.f4a5d54818f8f5fd.6.jsonl",
+      "bytes": 178780034
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42530-42929.ca84575e648661a8.5.jsonl",
+      "bytes": 122745251
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39001-39191.0d9927e83ee29ec9.9.jsonl",
+      "bytes": 501263717
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40756-40923.3d4e1e3b35155e6b.4.jsonl",
+      "bytes": 280510154
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.23007-38594.b60b7bf26c702ee6.4.jsonl",
+      "bytes": 707321485
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.23401-38594.jsonl",
+      "bytes": 707023779
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40930-41129.be2e75918b29a2a3.jsonl",
+      "bytes": 122154540
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.7252-23000.27aa1f22a640e202.3.jsonl",
+      "bytes": 103937936
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42330-42529.93471bc7bf2aaa09.jsonl",
+      "bytes": 249637193
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39602-39798.8d2edfce1ac1a030.4.jsonl",
+      "bytes": 626803057
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40756-40923.3d4e1e3b35155e6b.6.jsonl",
+      "bytes": 280510154
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.23007-38594.b60b7bf26c702ee6.6.jsonl",
+      "bytes": 707321485
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40428-40549.jsonl",
+      "bytes": 280494812
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39602-39798.8d2edfce1ac1a030.6.jsonl",
+      "bytes": 626803057
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.7252-23000.27aa1f22a640e202.1.jsonl",
+      "bytes": 103937936
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.jsonl",
+      "bytes": 26756531
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40428-40549.af3c3d164c8ef47f.3.jsonl",
+      "bytes": 280494812
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39809-40000.cab8c355844998d0.jsonl",
+      "bytes": 166608466
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.41730-42329.f4a5d54818f8f5fd.4.jsonl",
+      "bytes": 178780034
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39207-39400.142d8e778c27cbc9.1.jsonl",
+      "bytes": 426140859
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42330-42529.93471bc7bf2aaa09.6.jsonl",
+      "bytes": 249637193
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.7252-23400.jsonl",
+      "bytes": 104235642
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39207-39400.142d8e778c27cbc9.5.jsonl",
+      "bytes": 426140859
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38623-38774.96f36d3318d65a61.9.jsonl",
+      "bytes": 375954650
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40428-40549.af3c3d164c8ef47f.7.jsonl",
+      "bytes": 280494812
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39207-39400.142d8e778c27cbc9.jsonl",
+      "bytes": 426140859
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42330-42529.93471bc7bf2aaa09.2.jsonl",
+      "bytes": 249637193
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.41730-42329.f4a5d54818f8f5fd.jsonl",
+      "bytes": 178780034
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39602-39798.jsonl",
+      "bytes": 626803057
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39602-39798.8d2edfce1ac1a030.2.jsonl",
+      "bytes": 626803057
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40756-40923.3d4e1e3b35155e6b.2.jsonl",
+      "bytes": 280510154
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.23007-38594.b60b7bf26c702ee6.2.jsonl",
+      "bytes": 707321485
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.7252-23000.27aa1f22a640e202.jsonl",
+      "bytes": 103937936
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39403-39597.320db3f9f4e7e57f.9.jsonl",
+      "bytes": 451292730
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42530-42929.ca84575e648661a8.3.jsonl",
+      "bytes": 122745251
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.42530-42929.ca84575e648661a8.1.jsonl",
+      "bytes": 122745251
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.38801-38996.55059bfaee146edb.8.jsonl",
+      "bytes": 774182376
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.41730-42329.f4a5d54818f8f5fd.2.jsonl",
+      "bytes": 178780034
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.39207-39400.142d8e778c27cbc9.7.jsonl",
+      "bytes": 426140859
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.40428-40549.af3c3d164c8ef47f.5.jsonl",
+      "bytes": 280494812
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.jsonl.lock",
+      "bytes": 0
+    },
+    {
+      "path": "/Users/peter/code/task-world/.orchestrator/state/history.jsonl.checkpoint",
+      "bytes": 125
+    }
+  ],
+  "process_observation": "No normal orchestrator/uvicorn/vite server listeners on 8000/5173; no server lock. Unrelated Codex desktop app-server processes preserved. No reset performed."
+}

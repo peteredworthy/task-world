@@ -1,10 +1,6 @@
 """Status enums for the orchestrator."""
 
 from enum import Enum
-from typing import Literal
-
-
-ExecutionMode = Literal["graph"]
 
 
 class RunStatus(str, Enum):

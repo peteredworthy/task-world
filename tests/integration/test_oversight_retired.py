@@ -76,7 +76,6 @@ async def test_super_parent_routine_creates_graph_backed_run(
             "routine_embedded": LEGACY_SUPER_PARENT_ROUTINE,
             "repo_name": repo_name,
             "branch": "main",
-            "execution_mode": "graph",
         },
     )
 
@@ -94,7 +93,7 @@ async def test_super_parent_routine_creates_graph_backed_run(
     body = fetched.json()
     assert body["routine_id"] == "super-parent"
     assert body["is_graph_backed"] is True
-    assert body["execution_mode"] == "graph"
+
     assert body["parent_run_id"] is None
 
 
@@ -109,7 +108,6 @@ async def test_archived_super_parent_run_loads_stored_facts_read_only(
             "routine_embedded": LEGACY_SUPER_PARENT_ROUTINE,
             "repo_name": repo_name,
             "branch": "main",
-            "execution_mode": "graph",
         },
     )
     assert create_response.status_code == 201

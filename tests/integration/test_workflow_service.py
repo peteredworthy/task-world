@@ -9,12 +9,11 @@ from pathlib import Path
 import pytest
 from collections.abc import AsyncGenerator
 
-from sqlalchemy import event as sqlalchemy_event, text
+from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from orchestrator.config import (
     AgentRunnerType,
-    ChecklistStatus,
     Priority,
     RoutineSource,
     RunStatus,
@@ -33,21 +32,14 @@ from orchestrator.graph_runtime import GraphEventStore
 from orchestrator.db import (
     create_engine,
     create_session_factory,
-    create_wired_event_store_v2,
     init_db,
 )
 from orchestrator.db import (
-    ProjectionRegistry,
-    RunStateProjector,
     SqliteEventStore,
 )
 from orchestrator.state.errors import RunNotFoundError
 from orchestrator.state.models import ChecklistItem, Run, StepState, TaskState
 from orchestrator.workflow.service import WorkflowService
-from orchestrator.workflow import (
-    RunStatusChanged,
-    deserialize_event,
-)
 from tests.unit.graph_test_utils import canonical_event_payload
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "routines"
@@ -71,7 +63,6 @@ def service(session: AsyncSession, tmp_path: Path) -> WorkflowService:
 def _make_simple_run() -> Run:
     now = datetime(2025, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
     return Run(
-        execution_mode="legacy",
         id="run-1",
         repo_name="proj-1",
         source_branch="main",
@@ -391,95 +382,3 @@ async def test_delete_run_keeps_committed_tombstone_when_artifact_sweep_fails(
 async def test_delete_run_not_found(service: WorkflowService) -> None:
     with pytest.raises(RunNotFoundError):
         await service.delete_run("missing-run")
-
-
-def _make_failed_run_with_downstream() -> Run:
-    now = datetime(2025, 1, 15, 11, 0, 0, tzinfo=timezone.utc)
-    return Run(
-        execution_mode="legacy",
-        id="run-recover-1",
-        repo_name="proj-1",
-        source_branch="main",
-        status=RunStatus.FAILED,
-        routine_id="recover-routine",
-        routine_source=RoutineSource.LOCAL,
-        current_step_index=0,
-        completed_at=now,
-        steps=[
-            StepState(
-                id="step-1",
-                config_id="S-01",
-                completed=True,
-                tasks=[
-                    TaskState(
-                        id="task-1",
-                        config_id="T-01",
-                        status=TaskStatus.FAILED,
-                        current_attempt=2,
-                        max_attempts=2,
-                        checklist=[
-                            ChecklistItem(
-                                req_id="R1",
-                                desc="Target task requirement",
-                                priority=Priority.CRITICAL,
-                                status=ChecklistStatus.DONE,
-                            )
-                        ],
-                    ),
-                    TaskState(
-                        id="task-2",
-                        config_id="T-02",
-                        status=TaskStatus.COMPLETED,
-                        current_attempt=1,
-                        max_attempts=2,
-                        checklist=[
-                            ChecklistItem(
-                                req_id="R2",
-                                desc="Downstream requirement",
-                                priority=Priority.EXPECTED,
-                                status=ChecklistStatus.DONE,
-                                note="kept note",
-                            )
-                        ],
-                    ),
-                ],
-            )
-        ],
-        created_at=now,
-        updated_at=now,
-    )
-
-
-async def _rebuild_run_from_events(
-    session: AsyncSession,
-    service: WorkflowService,
-    run_id: str,
-) -> Run:
-    stored_events = await SqliteEventStore(session).get_stream(run_id)
-    await session.execute(text("DELETE FROM runs"))
-    await session.commit()
-
-    workflow_events = [
-        deserialize_event(event.event_type, event.payload) for event in stored_events
-    ]
-    registry = ProjectionRegistry()
-    registry.register(RunStateProjector())
-    await registry.rebuild_all(workflow_events, session)
-    await session.commit()
-    return await service.get_run(run_id)
-
-
-async def _seed_historical_run_status(session: AsyncSession, run: Run) -> None:
-    await create_wired_event_store_v2(session, include_outbox=False).append(
-        [
-            RunStatusChanged(
-                run_id=run.id,
-                event_type="run_status_changed",
-                old_status=RunStatus.DRAFT,
-                new_status=run.status,
-                pause_reason=run.pause_reason,
-                last_error=run.last_error,
-            )
-        ]
-    )
-    await session.commit()

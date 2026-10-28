@@ -79,7 +79,6 @@ def test_graph_operator_actions_respect_kernel_edges_and_composite_state() -> No
                 pending_stop=pending_stop,
                 pending_pause=pending_pause,
                 pending_activation=pending_activation,
-                missing_history_after_legacy_activity=False,
             )
             == expected
         )
@@ -91,7 +90,6 @@ def test_graph_operator_actions_respect_kernel_edges_and_composite_state() -> No
             pending_stop=False,
             pending_pause=False,
             pending_activation=False,
-            missing_history_after_legacy_activity=True,
         )
         == ()
     )

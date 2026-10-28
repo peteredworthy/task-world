@@ -25,13 +25,11 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import update
 
 from tests.integration.git_helpers import _commit_file, _git
 from tests.integration.graph_merge_setup import create_paused_graph_run
 from tests.integration.signal_helpers import DrainFn
 from orchestrator.graph_runtime import GraphConflictResolutionJobs
-from orchestrator.db import RunModel
 from orchestrator.runners import (
     AgentRunnerInfo,
     ExecutionContext,
@@ -132,11 +130,6 @@ async def test_agent_conflict_job_resolves_paused_graph_worktree(
     """The review action queues graph-owned work and reports its final result."""
     client, repo, drain, app = client_repo_app
     run_id, worktree = await _setup_conflict(client, repo, drain, app)
-    async with app.state.session_factory() as session:
-        await session.execute(
-            update(RunModel).where(RunModel.id == run_id).values(execution_mode="legacy")
-        )
-        await session.commit()
     route = f"/api/runs/{run_id}/review/conflicts/agent-resolve"
     response = await client.post(route, json={"agent_runner_type": "cli_subprocess"})
     assert response.status_code == 202
@@ -356,7 +349,6 @@ class TestGetConflicts:
         resp = await client.post(
             "/api/runs",
             json={
-                "execution_mode": "legacy",
                 "routine_id": "simple-routine",
                 "agent_runner_type": "cli_subprocess",
                 "repo_name": repo.name,
@@ -605,7 +597,6 @@ class TestRevertBackMerge:
         resp = await client.post(
             "/api/runs",
             json={
-                "execution_mode": "legacy",
                 "routine_id": "simple-routine",
                 "agent_runner_type": "cli_subprocess",
                 "repo_name": repo.name,

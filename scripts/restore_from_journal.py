@@ -1,8 +1,8 @@
 """Restore an empty database from a JSONL event journal.
 
 This is the maintained operational wrapper around the events_v2 bootstrap path.
-It supports both JSONL outbox records and the older history.jsonl shape; parsed
-events are inserted into events_v2 and projections are rebuilt from those events.
+Only current, versioned graph-only outbox records are accepted. Every journal
+segment is validated before events or projections enter the operational store.
 
 Usage:
     uv run python scripts/restore_from_journal.py
@@ -66,7 +66,7 @@ def parse_args() -> argparse.Namespace:
         dest="journal_path",
         type=Path,
         default=DEFAULT_JOURNAL_PATH,
-        help="JSONL journal path. Supports outbox and legacy history formats.",
+        help="JSONL journal path. Requires current versioned graph-only outbox records.",
     )
     return parser.parse_args()
 

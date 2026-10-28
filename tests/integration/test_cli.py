@@ -16,7 +16,7 @@ from orchestrator.db import init_db
 from orchestrator.db import RunRepository, create_engine, create_session_factory
 from orchestrator.db import RunModel
 from orchestrator.config import RunStatus
-from orchestrator.db.access.mutations import save_run
+from tests.run_metadata_fixtures import persist_run_fixture
 from orchestrator.graph import FakeClock
 from orchestrator.graph_runtime import GraphController, seed_run
 from orchestrator.state.factory import create_run_from_routine
@@ -56,11 +56,11 @@ def test_serve_command_is_registered(runner: CliRunner) -> None:
     assert "--reload" in result.output
 
 
-def test_resume_cli_exposes_continue_and_legacy_reset_contract(runner: CliRunner) -> None:
+def test_resume_cli_only_exposes_continue_strategy(runner: CliRunner) -> None:
     result = runner.invoke(cli, ["runs", "resume", "--help"])
     assert result.exit_code == 0
     assert "--resume-strategy" in result.output
-    assert "legacy-only" in result.output
+    assert "reset_worktree" not in result.output
     invalid = runner.invoke(cli, ["runs", "resume", "run-1", "--resume-strategy", "unsupported"])
     assert invalid.exit_code != 0
     assert "Invalid value" in invalid.output
@@ -107,9 +107,9 @@ def test_runs_list_filters_by_graph_status_with_stale_workflow_row(
         routine = _routine()
         run = create_run_from_routine(routine, repo_name="repo", source_branch="main")
         run.id = run_id
-        run.execution_mode = "graph"
+
         async with sessions() as session:
-            await save_run(session, run)
+            await persist_run_fixture(session, run)
             await session.commit()
         clock = FakeClock()
         ids = SequentialIds()
@@ -121,7 +121,7 @@ def test_runs_list_filters_by_graph_status_with_stale_workflow_row(
             row = await session.get(RunModel, run_id)
             assert row is not None
             row.status = RunStatus.CANCELLED.value
-            row.execution_mode = "legacy"
+
             await session.commit()
         await engine.dispose()
 
@@ -201,14 +201,7 @@ steps:
 
 
 def test_runs_create_defaults_to_graph_execution_mode(runner: CliRunner) -> None:
-    """`orchestrator runs create` without --execution-mode must default to graph.
-
-    Regression test: run creation used to silently rely on the Run model's
-    "legacy" default here, since this CLI path builds and persists the Run
-    directly and never goes through the POST /api/runs precedence logic. A
-    legacy-mode run has no executor wired up and immediately pauses with
-    pause_reason="no_executor_running".
-    """
+    """CLI creation retains the graph routine without an execution discriminator."""
     with runner.isolated_filesystem():
         routines_dir = Path("routines")
         routines_dir.mkdir()
@@ -231,7 +224,7 @@ def test_runs_create_defaults_to_graph_execution_mode(runner: CliRunner) -> None
         )
         assert result.exit_code == 0, result.output
         data = json.loads(result.output)
-        assert data["execution_mode"] == "graph"
+        assert "execution_mode" not in data
 
         async def read_created_run() -> Run:
             engine = create_engine("test.db")
@@ -271,8 +264,7 @@ def test_runs_create_rejects_legacy_execution_mode(runner: CliRunner) -> None:
             ],
         )
         assert result.exit_code != 0
-        assert "Invalid value for '--execution-mode'" in result.output
-        assert "legacy" in result.output
+        assert "No such option: --execution-mode" in result.output
 
 
 def test_cli_graph_start_enqueues_signal_and_keeps_draft_readback(runner: CliRunner) -> None:

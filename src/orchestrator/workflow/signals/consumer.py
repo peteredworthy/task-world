@@ -1163,27 +1163,21 @@ class SignalConsumer:
         run_id: str,
         signal_data: tuple[int, WorkflowSignal, dict[str, Any] | None],
     ) -> bool:
-        """Accept graph lifecycle intent and acknowledge retired signal types."""
+        """Accept graph lifecycle intent and acknowledge signals for removed runs."""
         from orchestrator.db import commit_with_event_outbox, create_wired_event_store_v2
         from orchestrator.state.errors import RunNotFoundError
         from orchestrator.workflow import SignalProcessed
 
         enqueued_position, signal_type, payload = signal_data
-        lifecycle_signals = {
-            WorkflowSignal.RUN_START,
-            WorkflowSignal.RESUME,
-            WorkflowSignal.PAUSE,
-            WorkflowSignal.CANCEL,
-        }
         async with self._session_factory() as session:
             service = await self._create_service(session)
             try:
                 run = await service.get_run(run_id)
             except RunNotFoundError:
                 run = None
-            if run is None or signal_type not in lifecycle_signals:
+            if run is None:
                 logger.info(
-                    "SignalConsumer: acknowledging retired or orphaned %s for %s",
+                    "SignalConsumer: acknowledging orphaned %s for %s",
                     signal_type.value,
                     run_id,
                 )

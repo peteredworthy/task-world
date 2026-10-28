@@ -35,7 +35,6 @@ async def _add_graph_usage(
             id=run_id,
             repo_name=f"repo-{run_id}",
             status=status,
-            execution_mode="graph",
             runner_type=runner_type,
             created_at=datetime(2026, 7, 1, tzinfo=timezone.utc),
             updated_at=datetime(2026, 7, 1, tzinfo=timezone.utc),
@@ -122,7 +121,7 @@ async def test_cost_rollup_reads_only_graph_usage_events_and_applies_sql_filters
         await _add_graph_usage(session, run_id="included")
         included_row = await session.get(RunModel, "included")
         assert included_row is not None
-        included_row.execution_mode = "legacy"
+
         await _add_graph_usage(session, run_id="wrong-status", graph_state="paused")
         await _add_graph_usage(session, run_id="wrong-runner", runner_type="codex_server")
         await _add_graph_usage(

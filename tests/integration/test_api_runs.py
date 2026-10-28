@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from orchestrator.config import AgentRunnerType
 from orchestrator.db import RunRepository
 from orchestrator.db import SqliteEventStore
-from orchestrator.db.access.mutations import save_run
+from tests.run_metadata_fixtures import persist_run_fixture
 from collections.abc import AsyncGenerator
 
 from tests.integration.conftest import cleanup_runs_for_repo
@@ -54,7 +54,7 @@ async def client(client_and_drain: tuple[AsyncClient, DrainFn]) -> AsyncClient:
 
 
 async def _create_run(
-    client: AsyncClient, repo_name: str, *, execution_mode: str = "legacy"
+    client: AsyncClient, repo_name: str, *, execution_mode: str = "graph"
 ) -> dict[str, Any]:
     """Helper: create a run and return the response data.
 
@@ -98,7 +98,7 @@ async def test_legacy_recover_route_is_removed(client: AsyncClient, repo_name: s
     assert response.status_code == 404
 
 
-async def test_create_graph_run_normalizes_mode_and_reads_it_back(
+async def test_create_graph_run_reads_graph_steps_back(
     client: AsyncClient,
     _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     repo_name: str,
@@ -106,7 +106,7 @@ async def test_create_graph_run_normalizes_mode_and_reads_it_back(
     response = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "GRAPH",
+            "execution_mode": "graph",
             "routine_id": "simple-routine",
             "repo_name": repo_name,
             "branch": "main",
@@ -114,13 +114,13 @@ async def test_create_graph_run_normalizes_mode_and_reads_it_back(
     )
     assert response.status_code == 201, response.text
     run_id = response.json()["id"]
-    assert response.json()["execution_mode"] == "graph"
+    assert response.json()["status"] == "draft"
 
     assert response.json()["steps"][0]["tasks"][0]["title"]
 
     readback = await client.get(f"/api/runs/{run_id}")
     assert readback.status_code == 200
-    assert readback.json()["execution_mode"] == "graph"
+    assert readback.json()["status"] == "draft"
     assert readback.json()["steps"] == response.json()["steps"]
     listing = await client.get("/api/runs")
     listed = next(item for item in listing.json()["runs"] if item["id"] == run_id)
@@ -151,11 +151,11 @@ async def test_graph_execution_budget_is_validated_and_persisted(
     run_id = response.json()["id"]
     async with app.state.session_factory() as session:
         run = await RunRepository(session).get(run_id)
-    assert run.execution_mode == "graph"
+    assert "execution_mode" not in run.model_dump()
     assert run.config["graph_execution_budget"] == {"max_runner_starts": 3}
 
 
-async def test_graph_execution_budget_accepts_legacy_create_field(
+async def test_graph_execution_budget_rejects_legacy_create_field(
     client: AsyncClient,
     repo_name: str,
 ) -> None:
@@ -173,15 +173,15 @@ async def test_graph_execution_budget_accepts_legacy_create_field(
             },
         },
     )
-    assert response.status_code == 201
-    assert response.json()["execution_mode"] == "graph"
+    assert response.status_code == 422
+    assert "graph" in response.text
 
 
 async def test_create_run_routine_not_found(client: AsyncClient, repo_name: str) -> None:
     response = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "routine_id": "nonexistent",
             "repo_name": repo_name,
             "branch": "main",
@@ -260,13 +260,13 @@ async def test_start_retired_run_returns_clear_conflict(
         run = await repository.get(run_id)
         run.agent_runner_type = AgentRunnerType.RETIRED
         run.agent_runner_config = {"legacy_sdk_setting": "must-not-run"}
-        await save_run(repository.session, run)
+        await persist_run_fixture(repository.session, run)
         await session.commit()
 
     historical = await client.get(f"/api/runs/{run_id}")
     assert historical.status_code == 200
     assert historical.json()["agent_runner_type"] == "retired"
-    assert historical.json()["execution_mode"] == "graph"
+    assert historical.json()["status"] == "draft"
 
     response = await client.post(f"/api/runs/{run_id}/start")
 
@@ -354,7 +354,7 @@ async def test_run_agent_runner_requests_reject_non_string_runner_type(
     create_response = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "routine_id": "simple-routine",
             "repo_name": repo_name,
             "branch": "main",
@@ -375,7 +375,7 @@ async def test_create_run_with_agent_runner_config(client: AsyncClient, repo_nam
     response = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "routine_id": "simple-routine",
             "repo_name": repo_name,
             "branch": "main",
@@ -496,7 +496,7 @@ async def test_create_run_embedded_routine_persisted(client: AsyncClient, repo_n
     create_resp = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "repo_name": repo_name,
             "branch": "main",
             "routine_embedded": EMBEDDED_ROUTINE,
@@ -519,7 +519,7 @@ async def test_create_run_both_routine_id_and_embedded_fails(
     response = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "routine_id": "simple-routine",
             "repo_name": repo_name,
             "branch": "main",
@@ -535,7 +535,7 @@ async def test_create_run_neither_routine_id_nor_embedded_fails(
     """Providing neither routine_id nor routine_embedded returns 422."""
     response = await client.post(
         "/api/runs",
-        json={"execution_mode": "legacy", "repo_name": repo_name, "branch": "main"},
+        json={"execution_mode": "graph", "repo_name": repo_name, "branch": "main"},
     )
     assert response.status_code == 422
 
@@ -547,7 +547,7 @@ async def test_create_run_embedded_routine_invalid_schema(
     response = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "repo_name": repo_name,
             "branch": "main",
             "routine_embedded": {"id": "bad", "name": "Bad"},
@@ -591,7 +591,7 @@ async def test_create_run_embedded_routine_with_ref_rejected(
     response = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "repo_name": repo_name,
             "branch": "main",
             "routine_embedded": {
@@ -643,7 +643,7 @@ async def test_create_run_embedded_with_config(client: AsyncClient, repo_name: s
     response = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "repo_name": repo_name,
             "branch": "main",
             "routine_embedded": routine_with_inputs,
@@ -682,7 +682,7 @@ async def test_create_run_embedded_missing_required_input(
     response = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "repo_name": repo_name,
             "branch": "main",
             "routine_embedded": routine_with_inputs,
@@ -727,7 +727,7 @@ async def test_run_response_includes_recorded_model_cost(
                 cost_usd=1.25,
             )
         ]
-        await save_run(repo.session, run)
+        await persist_run_fixture(repo.session, run)
         await session.commit()
 
     # Now fetch the run again
@@ -918,7 +918,7 @@ async def test_create_run_produces_run_created_event_in_events_v2(
     response = await client.post(
         "/api/runs",
         json={
-            "execution_mode": "legacy",
+            "execution_mode": "graph",
             "routine_id": "simple-routine",
             "repo_name": repo_name,
             "branch": "main",
@@ -944,6 +944,7 @@ async def test_create_run_produces_run_created_event_in_events_v2(
     payload = json.loads(run_created.payload)
     assert payload["run_id"] == run_id
     assert payload["repo_name"] == repo_name
-    assert payload["run_snapshot"] == {}
+    assert "run_snapshot" not in payload
+    assert "execution_mode" not in payload
 
     await cleanup_runs_for_repo(client, repo_name)

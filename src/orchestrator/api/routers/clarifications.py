@@ -6,7 +6,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orchestrator.api.deps import get_run_repository, get_session, get_signal_transport
+from orchestrator.api.deps import (
+    get_graph_run_lifecycle_service,
+    get_run_repository,
+    get_session,
+    get_signal_transport,
+)
 from orchestrator.api.schemas.clarifications import (
     ClarificationAnswerSchema,
     ClarificationHistoryItem,
@@ -20,10 +25,10 @@ from orchestrator.api.schemas.tasks import TransitionResponse
 from orchestrator.db import RunRepository, commit_with_event_outbox
 from orchestrator.graph import ClarificationValue
 from orchestrator.graph_runtime import (
+    GraphRunLifecycleService,
     StaleProjectionError,
     answer_graph_clarification,
     read_graph_clarifications,
-    read_pending_graph_clarifications,
 )
 from orchestrator.workflow import (
     ClarificationAnswer,
@@ -173,17 +178,13 @@ async def respond_to_clarification(
 async def get_pending_actions(
     run_id: str,
     repo: Annotated[RunRepository, Depends(get_run_repository)],
-    session: Annotated[AsyncSession, Depends(get_session)],
+    graph_service: Annotated[GraphRunLifecycleService, Depends(get_graph_run_lifecycle_service)],
 ) -> list[PendingActionSchema]:
-    """List graph clarifications requiring user action."""
+    """List current actionable graph clarifications and human decisions."""
     await repo.get(run_id)
-    pending = await read_pending_graph_clarifications(session, run_id)
-    return [
-        PendingActionSchema(
-            task_id=item.task_id,
-            step_id=item.step_id or item.task_id,
-            action_type="clarification",
-            clarification_request=_graph_clarification_response(run_id, item),
+    pending = await graph_service.read_actionable_actions(run_id)
+    if pending is None:
+        raise HTTPException(
+            status_code=503, detail="Pending action readback unavailable or incomplete"
         )
-        for item in pending
-    ]
+    return [PendingActionSchema.model_validate(item) for item in pending]

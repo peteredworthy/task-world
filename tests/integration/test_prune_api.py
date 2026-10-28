@@ -32,6 +32,7 @@ from orchestrator.db import init_db
 from orchestrator.workflow import InMemorySignalTransport
 
 from tests.integration.git_helpers import _commit_file, _git
+from tests.integration.graph_merge_setup import create_active_empty_graph_run
 from tests.integration.signal_helpers import DrainFn, make_drain_fn
 
 pytestmark = pytest.mark.slow
@@ -47,7 +48,7 @@ FIXTURES = Path(__file__).parent.parent / "fixtures" / "routines"
 @pytest.fixture
 async def _shared_app_fixture(
     tmp_path_factory: pytest.TempPathFactory,
-) -> AsyncGenerator[tuple[AsyncClient, DrainFn, Path, Path], None]:
+) -> AsyncGenerator[tuple[AsyncClient, DrainFn, Path, Path, Any], None]:
     """A fresh FastAPI app + in-memory DB per test, built from cached routes.
 
     See ``tests/integration/conftest.py`` for the isolation model.
@@ -78,7 +79,7 @@ async def _shared_app_fixture(
     drain = make_drain_fn(app, signal_transport)
     transport = ASGITransport(app=app)  # type: ignore[arg-type]
     async with AsyncClient(transport=transport, base_url="http://test") as c:
-        yield c, drain, repos_dir, worktrees_dir
+        yield c, drain, repos_dir, worktrees_dir, app
     await app.state.engine.dispose()
 
 
@@ -87,7 +88,7 @@ _repo_counter = 0
 
 @pytest.fixture
 def git_repo(
-    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path],
+    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     _base_repo: Path,
 ) -> Path:
     """Create a uniquely-named git repo inside the shared repos_dir.
@@ -97,7 +98,7 @@ def git_repo(
     """
     global _repo_counter
     _repo_counter += 1
-    _, _, repos_dir, _ = _shared_app_fixture
+    _, _, repos_dir, _, _ = _shared_app_fixture
     repo = repos_dir / f"project_{_repo_counter}"
     shutil.copytree(str(_base_repo), str(repo))
     return repo
@@ -105,38 +106,12 @@ def git_repo(
 
 @pytest.fixture
 async def client_with_repo(
-    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path],
+    _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     git_repo: Path,
 ) -> AsyncGenerator[tuple[AsyncClient, Path, DrainFn], None]:
     """Test client backed by the shared app, with a per-test git repo."""
-    client, drain, _, _ = _shared_app_fixture
+    client, drain, _, _, _ = _shared_app_fixture
     yield client, git_repo, drain
-
-
-async def _create_and_start_run(
-    client: AsyncClient, project_path: Path, drain: DrainFn
-) -> dict[str, Any]:
-    """Helper: create and start a run pointing at a real git repo."""
-    resp = await client.post(
-        "/api/runs",
-        json={
-            "execution_mode": "legacy",
-            "routine_id": "simple-routine",
-            "agent_runner_type": "cli_subprocess",
-            "repo_name": project_path.name,
-            "branch": "main",
-        },
-    )
-    assert resp.status_code == 201
-    run_id = resp.json()["id"]
-
-    start_resp = await client.post(f"/api/runs/{run_id}/start")
-    assert start_resp.status_code == 202
-    await drain(run_id)
-    data = (await client.get(f"/api/runs/{run_id}")).json()
-    assert data["status"] == "active"
-    assert data["worktree_path"] is not None
-    return data
 
 
 # ---------------------------------------------------------------------------
@@ -146,14 +121,16 @@ async def _create_and_start_run(
 
 class TestPrunePreview:
     async def test_preview_file_mode_lifecycle(
-        self, client_with_repo: tuple[AsyncClient, Path, DrainFn]
+        self,
+        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     ) -> None:
         """Preview is read-only and returns full stats: an empty selection
         yields zero stats, a file-mode selection reports counts and excludes
         the pruned file from resulting_diff, and neither call modifies the
         worktree."""
         client, repo, drain = client_with_repo
-        run_data = await _create_and_start_run(client, repo, drain)
+        run_data = await create_active_empty_graph_run(_shared_app_fixture[4], client, repo)
         run_id = run_data["id"]
         worktree_path = Path(run_data["worktree_path"])
 
@@ -197,7 +174,9 @@ class TestPrunePreview:
         assert (worktree_path / "prune_me.py").read_text() == content_before
 
     async def test_preview_hunk_mode_selects_hunks(
-        self, client_with_repo: tuple[AsyncClient, Path, DrainFn]
+        self,
+        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     ) -> None:
         """Hunk-mode preview counts lines for exactly the selected hunks;
         previews are read-only so one two-hunk setup serves both selections."""
@@ -207,7 +186,7 @@ class TestPrunePreview:
         base_lines = [f"line{i}\n" for i in range(1, 21)]
         _commit_file(repo, "hunky.py", "".join(base_lines), "Add hunky.py to main")
 
-        run_data = await _create_and_start_run(client, repo, drain)
+        run_data = await create_active_empty_graph_run(_shared_app_fixture[4], client, repo)
         run_id = run_data["id"]
         worktree_path = Path(run_data["worktree_path"])
 
@@ -250,7 +229,9 @@ class TestPrunePreview:
         assert data["lines_removed"] == 2
 
     async def test_preview_line_mode_returns_stats(
-        self, client_with_repo: tuple[AsyncClient, Path, DrainFn]
+        self,
+        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     ) -> None:
         """Preview with line mode returns stats for the selected line range."""
         client, repo, drain = client_with_repo
@@ -258,7 +239,7 @@ class TestPrunePreview:
         # Add base file to main so it exists at merge-base
         _commit_file(repo, "lined.py", "keep\n", "Add lined.py to main")
 
-        run_data = await _create_and_start_run(client, repo, drain)
+        run_data = await create_active_empty_graph_run(_shared_app_fixture[4], client, repo)
         run_id = run_data["id"]
         worktree_path = Path(run_data["worktree_path"])
 
@@ -304,7 +285,6 @@ class TestPrunePreview:
         resp = await client.post(
             "/api/runs",
             json={
-                "execution_mode": "legacy",
                 "routine_id": "simple-routine",
                 "agent_runner_type": "cli_subprocess",
                 "repo_name": repo.name,
@@ -328,13 +308,15 @@ class TestPrunePreview:
 
 class TestPruneApply:
     async def test_apply_file_mode_lifecycle(
-        self, client_with_repo: tuple[AsyncClient, Path, DrainFn]
+        self,
+        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     ) -> None:
         """File-mode apply over one run: an empty selection is a 400, applying
         an added file removes it (new commit, correct stats, unselected files
         untouched), and a follow-up apply restores a modified file to base."""
         client, repo, drain = client_with_repo
-        run_data = await _create_and_start_run(client, repo, drain)
+        run_data = await create_active_empty_graph_run(_shared_app_fixture[4], client, repo)
         run_id = run_data["id"]
         worktree_path = Path(run_data["worktree_path"])
 
@@ -389,7 +371,9 @@ class TestPruneApply:
         assert (worktree_path / "README.md").read_text() == "# Test\n"
 
     async def test_apply_hunk_mode_partial_prune(
-        self, client_with_repo: tuple[AsyncClient, Path, DrainFn]
+        self,
+        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     ) -> None:
         """Hunk-mode apply prunes exactly the selected hunk of a multi-hunk
         file, keeping the other hunk intact."""
@@ -399,7 +383,7 @@ class TestPruneApply:
         base_lines = [f"x{i}\n" for i in range(1, 25)]
         _commit_file(repo, "partial.py", "".join(base_lines), "Add partial.py to main")
 
-        run_data = await _create_and_start_run(client, repo, drain)
+        run_data = await create_active_empty_graph_run(_shared_app_fixture[4], client, repo)
         run_id = run_data["id"]
         worktree_path = Path(run_data["worktree_path"])
 
@@ -423,7 +407,9 @@ class TestPruneApply:
         assert "HUNK1" not in content
 
     async def test_apply_line_mode_removes_selected_lines(
-        self, client_with_repo: tuple[AsyncClient, Path, DrainFn]
+        self,
+        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     ) -> None:
         """Line-mode apply removes only the selected lines."""
         client, repo, drain = client_with_repo
@@ -431,7 +417,7 @@ class TestPruneApply:
         # Add base file to main so it exists at merge-base (diff shows only added line)
         _commit_file(repo, "lined.py", "keep1\nkeep2\n", "Add lined.py to main")
 
-        run_data = await _create_and_start_run(client, repo, drain)
+        run_data = await create_active_empty_graph_run(_shared_app_fixture[4], client, repo)
         run_id = run_data["id"]
         worktree_path = Path(run_data["worktree_path"])
 
@@ -460,7 +446,9 @@ class TestPruneApply:
         assert "keep2" in content
 
     async def test_apply_adjacent_line_prune(
-        self, client_with_repo: tuple[AsyncClient, Path, DrainFn]
+        self,
+        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     ) -> None:
         """Apply line-mode correctly removes a subset of adjacent added lines."""
         client, repo, drain = client_with_repo
@@ -468,7 +456,7 @@ class TestPruneApply:
         # Add base file to main so it exists at merge-base
         _commit_file(repo, "adj.py", "before\nafter\n", "Add adj.py to main")
 
-        run_data = await _create_and_start_run(client, repo, drain)
+        run_data = await create_active_empty_graph_run(_shared_app_fixture[4], client, repo)
         run_id = run_data["id"]
         worktree_path = Path(run_data["worktree_path"])
 
@@ -516,7 +504,6 @@ class TestPruneApply:
         resp = await client.post(
             "/api/runs",
             json={
-                "execution_mode": "legacy",
                 "routine_id": "simple-routine",
                 "agent_runner_type": "cli_subprocess",
                 "repo_name": repo.name,
@@ -540,13 +527,15 @@ class TestPruneApply:
 
 class TestRevertFileEndpoint:
     async def test_revert_file_lifecycle(
-        self, client_with_repo: tuple[AsyncClient, Path, DrainFn]
+        self,
+        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     ) -> None:
         """Revert over one run: a body without file_path is a 422, reverting
         an added file removes it (new commit, full response schema), and a
         follow-up revert restores a modified file to its base content."""
         client, repo, drain = client_with_repo
-        run_data = await _create_and_start_run(client, repo, drain)
+        run_data = await create_active_empty_graph_run(_shared_app_fixture[4], client, repo)
         run_id = run_data["id"]
         worktree_path = Path(run_data["worktree_path"])
 
@@ -607,7 +596,6 @@ class TestRevertFileEndpoint:
         resp = await client.post(
             "/api/runs",
             json={
-                "execution_mode": "legacy",
                 "routine_id": "simple-routine",
                 "agent_runner_type": "cli_subprocess",
                 "repo_name": repo.name,
@@ -624,11 +612,13 @@ class TestRevertFileEndpoint:
         assert resp.status_code == 409
 
     async def test_revert_file_already_at_base_returns_500(
-        self, client_with_repo: tuple[AsyncClient, Path, DrainFn]
+        self,
+        client_with_repo: tuple[AsyncClient, Path, DrainFn],
+        _shared_app_fixture: tuple[AsyncClient, DrainFn, Path, Path, Any],
     ) -> None:
         """Reverting a file with no diff from base returns 500 (GitCommandError)."""
         client, repo, drain = client_with_repo
-        run_data = await _create_and_start_run(client, repo, drain)
+        run_data = await create_active_empty_graph_run(_shared_app_fixture[4], client, repo)
         run_id = run_data["id"]
 
         # README.md has no changes on the run branch — already at base

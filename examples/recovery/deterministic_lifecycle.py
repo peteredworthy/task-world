@@ -77,6 +77,8 @@ from orchestrator.workflow import GraphRunDriver, GraphRunFinalizer, SignalConsu
 ROOT = Path(__file__).resolve().parents[2]
 ROUTINE_PATH = ROOT / "routines" / "dynamic-graph-feature" / "routine.yaml"
 EXPECTED_BYTES = b"stage3-smoke-ok\n"
+# Cover the driver's 240-second outcome budget plus setup and quiescent cleanup.
+LIFECYCLE_TIMEOUT_SECONDS = 300
 
 
 class LifecyclePhaseCounts(BaseModel):
@@ -479,7 +481,7 @@ async def run_lifecycle(workspace: Path) -> LifecycleEvidence:
             config=run_config,
         )
         run.id = run_id
-        run.execution_mode = "graph"
+
         run.routine_embedded = routine.model_dump(mode="json", by_alias=True)
         run.worktree_path = str(worktree)
         run.worktree_enabled = True
@@ -744,13 +746,17 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.workspace is not None:
             args.workspace.mkdir(parents=True, exist_ok=True)
-            evidence = asyncio.run(asyncio.wait_for(run_lifecycle(args.workspace), timeout=60))
+            evidence = asyncio.run(
+                asyncio.wait_for(run_lifecycle(args.workspace), timeout=LIFECYCLE_TIMEOUT_SECONDS)
+            )
         else:
             canonical_temp = Path(tempfile.gettempdir()).resolve(strict=True)
             with tempfile.TemporaryDirectory(
                 prefix="recovery-stage3-deterministic-", dir=canonical_temp
             ) as raw:
-                evidence = asyncio.run(asyncio.wait_for(run_lifecycle(Path(raw)), timeout=60))
+                evidence = asyncio.run(
+                    asyncio.wait_for(run_lifecycle(Path(raw)), timeout=LIFECYCLE_TIMEOUT_SECONDS)
+                )
     except Exception as exc:
         print(
             json.dumps(
